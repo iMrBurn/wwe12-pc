@@ -7,7 +7,8 @@ pour les autres conversations.
 
 ## État (2026-11-19)
 
-- **Lecture seule jusqu'ici** : rien compilé, rien lancé.
+- **Étude finie (2026-11-19 au soir)** : mesures faites, voir « Conclusion finale » plus bas. On s'arrête là ; la
+  suite (régénération du code) est à décider par l'utilisateur.
 - On dessine déjà tout nous-mêmes (re:Blue + plume, ~50 crochets D3D). Ce qui reste de la Xbox : la **bibliothèque
   D3D du jeu** (≈ `0x82AA0000`–`0x82AC0000`) tourne encore dans nos crochets (appels `__imp__…`) et écrit ses paquets
   PM4 dans un ring buffer. Le **GPU « null » du SDK** (`src/graphics/null/graphics_system.cpp`) lit ce ring buffer :
@@ -114,6 +115,38 @@ struct `0x8324CE28`). Le GPU null ne dort plus, et les ~61 attentes par image da
 
 Avant d'écrire ce crochet : une sonde de 1 h qui note par image l'écart entre le vblank invité et la présentation, pour
 **prouver les deux horloges**. Si l'écart est stable, l'étape 3 ne changera pas la régularité, et on s'arrête là.
+
+## Mesure « deux horloges » (2026-11-19, Main ; exe 21:16, iGPU 720p)
+
+Fichiers du worktree : `mesure_2_0_horloges.log` (104 lignes `[clockprobe]`) et `mesure_2_0_horloges_benchmark.txt`
+(benchmark OK : entrées 31 i/s, match 60 i/s, fil de rendu 3,7 ms, jeu entier 13,1 ms de CPU par image).
+
+- **Les deux horloges sont calées.** En match, 18 fenêtres de 2 s : vblanks invités 60,0/s (période 16,66-16,67 ms) et
+  présentations 59-60/s. La phase « présentation − vblank invité » vaut en moyenne 1,2-1,5 ms (2,8 une fois), et de
+  la première à la dernière image d'une fenêtre elle reste dans 0,2-3 ms : **aucun glissement** d'une fenêtre à
+  l'autre. Entrées : 0,7-2,0 ms.
+- **Les images de plus de 20 ms** (25 en ~36 s de match, par paquets de 1 à 3) tombent dans les fenêtres où la phase
+  **maximale** monte à 7-13 ms : la présentation part tard après le vblank. **Cette image-là a demandé plus de travail**,
+  ce n'est pas une dérive d'horloge.
+- **Les rafales de vblanks invités** (372/s, 781/s, puis 168/s à 21:19:43) tombent dans les écrans de chargement : c'est
+  notre turbo des chargements (`wwe12_load_turbo.cpp`), qui fait battre le vblank invité à 1 kHz, et sa fin au début
+  du match. Rien d'anormal.
+
+**Critère atteint : on s'arrête là.** `wwe12_native_present_sync` n'est pas écrit : une seule horloge n'apporterait
+rien, puisqu'elles sont déjà calées.
+
+## Conclusion finale (2026-11-19)
+
+**2.0 « couche PM4 / D3D » : pas de gain d'images par seconde, et pas de gain de régularité prouvé.** Les images
+lentes viennent d'images qui demandent plus de travail. D'après le CPU mesuré (jeu entier 13-14 ms, fil de rendu
+3,7 ms), ce travail est **probablement dans les fils du jeu** ; sur l'iGPU, la carte graphique peut aussi y être pour
+quelque chose (pas séparé ici). Le levier, c'est la **régénération du code** (section suivante), pas le rendu.
+Les étapes 3 à 7 du plan restent écrites ici, mais ne sont pas recommandées.
+
+Ce qui reste utile de ce travail : le compteur `[perf] frames:` (sur `main`, 1.4.2 ; 100 % des images montrées en
+jeu, ce qui écarte la piste « images jetées » de #70), les sondes `wwe12_syncprobe` / `wwe12_clockprobe` (dev) et le
+lanceur `lancer_mesure_2_0.bat`. **À refaire un jour** : les mêmes mesures avec la RTX (elle n'était pas visible ce
+soir-là), et une mesure qui sépare CPU et GPU sur les images à plus de 20 ms.
 
 ## Conclusion pour l'utilisateur (2026-11-19)
 
