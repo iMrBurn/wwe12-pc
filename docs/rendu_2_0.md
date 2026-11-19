@@ -57,6 +57,64 @@ le lien avec `wwe12_fps.cpp` et le turbo des chargements (`wwe12_load_turbo.cpp`
 - Le recensement `-DWWE12_D3D_CENSUS=ON` **ne peut pas servir ici** : il est interdit avec le rendu natif
   (`port/CMakeLists.txt` : les deux crochètent les mêmes fonctions). On garde `callgraph.py` et la sonde.
 
+## Mesures de l'étape 1 (2026-11-19, Main ; build du worktree, exes 20:36)
+
+Benchmark (une passe : menus → 1 contre 1 avec entrées → 30 s de match), sonde `wwe12_syncprobe`. **Les deux passes
+sont sur l'iGPU Intel** (la RTX 5070 n'était pas visible par Windows ce soir-là) : `mesure_2_0_gros_pc.log` (1080p,
+échelle auto) et `mesure_2_0_intel.log` (720p, échelle 1), avec leurs résumés `*_benchmark.txt` dans le worktree.
+
+| | 1080p | 720p |
+|---|---|---|
+| Entrées | 31 i/s, CPU fil de rendu 5,5 ms, jeu entier 16,8 ms | 33 i/s, 4,8 / 14,9 ms |
+| Match | 60 i/s, 1 % pire 18,3 ms, pire 31,4 ms, 8 images > 20 ms ; CPU fil de rendu 3,8 ms, jeu entier 14,3 ms | 60 i/s, 18,2 / 30,5 ms, 10 > 20 ms ; 3,8 / 14,0 ms |
+| Images (`[perf] frames:`) | 100 % montrées en jeu ; seules les images cachées du turbo de chargement sont « skipped » (342 dans la fenêtre du chargement) | idem |
+
+**Ce que dit la sonde** (lignes `[syncprobe]` toutes les 2 s) :
+
+- **SynchronizeToPresentationInterval (`sub_82AA83D8`)** : 60 appels/s en match, 30/s en entrée, ~0,001 ms par appel. Elle
+  ne fait qu'écrire le `WAIT_REG_MEM` : **elle ne coûte rien**.
+- **`sub_82AAAAF8`** : ~61 appels par image en match (~3 660/s), ~64 par image en entrée. Par fenêtre de 2 s, le
+  total va de 380 à 1 290 ms en match, et de ~1 700 ms en entrée. **Il reste toujours sous les 2 000 ms d'une fenêtre** :
+  c'est un seul fil, le fil de rendu, pas plusieurs fils. Le « 114 578 ms cumulés » vient de l'addition de toutes les
+  fenêtres de toute la passe (~4 min), pas de 30 s. Pire attente : ~30 ms en entrée, 6-14 ms en match.
+- **Ce n'est pas du CPU brûlé** : depuis 1.0 / 1.1, l'attente dort par pas de 200 µs (`wwe12_gpu_wait_sleep_us`). Le CPU
+  réel du fil de rendu reste 3,4-5,8 ms par image. Ce sont des **attentes de cadence** : le GPU null dort dans le
+  `WAIT_REG_MEM` jusqu'au vblank invité ; le ring (petit) se remplit derrière, et presque chaque réservation de place
+  (`sub_82AABF80`) attend.
+- **Les 28 ms de « game D3D in hooks » en entrée** : à 30 i/s, une image dure 33,3 ms. Le fil de rendu passe ~28 ms à
+  attendre le 2e vblank dans le ring, ~5 ms à travailler. C'est le rythme de 30 voulu par le jeu, pas un coût. Même
+  chose en match (4-9 ms d'attente sur 16,7). Attention : la valeur « work » du benchmark **compte ces attentes comme du
+  travail** (elle ne retire que nos attentes à nous : GPU, swap, cadence). Il faut lire « CPU per frame » pour le vrai
+  coût.
+
+**Deux horloges** : la cadence du jeu suit le vblank **invité** (fil « GPU VSync » du SDK, ~60 Hz minuté par le CPU), et
+la présentation suit le V-sync **de l'écran** (FIFO, `swap/vsync` 5-9 ms par image en match). Deux horloges à « presque
+60 Hz » qui ne sont pas calées l'une sur l'autre glissent : de temps en temps, une image attend un vblank de trop. C'est
+une explication possible des 8 à 10 images de plus de 20 ms par 30 s de match, alors que le CPU et le GPU sont loin de
+leur limite. **Pas encore prouvé** : à vérifier en journalisant, image par image, l'heure du vblank invité et celle de
+la présentation.
+
+### Verdict pour la vitesse
+
+- **Pour les images par seconde, la 2.0 ne vaut pas le coup seule.** Ce que la bibliothèque D3D du jeu coûte vraiment
+  en CPU tient dans les ~3,8 ms du fil de rendu. Ce fil n'est pas la limite : le jeu entier fait 14 ms de CPU, surtout
+  dans les fils du jeu, qui sont la cible de la régénération (point 6 de `etude_jarrod_v040.md`). On gagnerait au mieux
+  1 à 2 ms par image sur le fil de rendu, utile seulement sur un CPU à 4 fils (Steam Deck).
+- **Pour la régularité, elle vaut le coup, en commençant petit** : une seule horloge au lieu de deux (étape 3) peut
+  retirer les images à plus de 20 ms et la sensation de saccade (#70), sans réécrire le rendu.
+- Les étapes 5 à 7 (ne plus appeler `__imp__`, retirer le GPU null) : **à garder pour plus tard**. Elles rapportent peu
+  en vitesse pour beaucoup de risque. On les fera seulement si l'étape 3 réussit et que l'utilisateur veut aller au bout.
+
+### Première attente à remplacer (confirmé)
+
+Toujours **SynchronizeToPresentationInterval (`sub_82AA83D8`)**, mais pour la régularité et non pour la vitesse. Avec la
+cvar `wwe12_native_present_sync` (coupée par défaut), on ne fait plus écrire le `WAIT_REG_MEM`. Le jeu attend alors
+l'image suivante sur **notre** cadence (celle du Present et du V-sync de l'écran, 1 ou 2 intervalles selon 60 / 30 :
+struct `0x8324CE28`). Le GPU null ne dort plus, et les ~61 attentes par image dans le ring disparaissent.
+
+Avant d'écrire ce crochet : une sonde de 1 h qui note par image l'écart entre le vblank invité et la présentation, pour
+**prouver les deux horloges**. Si l'écart est stable, l'étape 3 ne changera pas la régularité, et on s'arrête là.
+
 ## Plan par étapes
 
 Règle à chaque étape (style Jarrod) : **une cvar coupée par défaut** active le nouveau chemin, l'ancien reste à côté.
