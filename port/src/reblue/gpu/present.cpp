@@ -51,6 +51,9 @@
 #include "platform/platform.h"
 
 bool Wwe12LoadTurboSkipPresent();  // native/wwe12_load_turbo.cpp
+#if defined(WWE12_DEV_PROBES)
+void Wwe12ClockProbePresented();  // native/wwe12_clockprobe.cpp (Rendu 2.0, "two clocks")
+#endif
 
 // 1.3, the WWE 2K14 recomp's "late frame" idea: with V-sync, a frame that misses its vblank waits for
 // the next one (shown 33 ms after the one before: a visible hitch on PCs that sit just under 60). A late
@@ -741,6 +744,9 @@ void Video::Present(GuestTexture *frontBuffer) {
 #endif
     swap_ms += MsSince(present_start);
   }
+#if defined(WWE12_DEV_PROBES)
+  Wwe12ClockProbePresented();
+#endif
   double gpu_wait_ms = 0;
   {
     BD_CPU_ZONE("WaitFence");

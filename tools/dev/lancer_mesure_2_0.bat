@@ -3,6 +3,7 @@ rem Mesure (Rendu, 2026-11-19) : le test de performance integre (une passe seule
 rem 2 entrees -> 30 s de match, ~3 min, puis le jeu se ferme), avec en plus :
 rem   - [syncprobe] toutes les 2 s : SynchronizeToPresentationInterval (sub_82AA83D8) et les attentes du ring
 rem     (sub_82AAAAF8 / sub_82AA7040) : appels, temps total, pire temps (Rendu 2.0, etape 1, docs/rendu_2_0.md) ;
+rem   - [clockprobe] toutes les 2 s : ecart entre le vblank du jeu (invite) et nos presentations ("deux horloges") ;
 rem   - [perf] toutes les 10 s, deja dans tous les journaux : "game D3D in hooks", CPU du fil de rendu, et
 rem     "[perf] frames:" (images montrees / abandonnees, #70).
 rem Build : celui de la branche 2.0-natif (dossier wwe12-pc-2.0, compile avec WWE12_DEV_PROBES), pas celui du dossier partage.
@@ -25,5 +26,5 @@ if /i "%3"=="igpu" set GPU=--svr_gpu_device "Intel(R) RaptorLake-S Mobile Graphi
 set ROOT=%USERPROFILE%\Documents\wwe12_benchmark
 if exist "%ROOT%" rmdir /s /q "%ROOT%"
 cd /d "%BIN%"
-start "" "%BIN%\%EXE%" --user_data_root "%ROOT%" --wwe12_benchmark=true --wwe12_syncprobe=true %GPU% --log_file "%~dp0..\..\mesure_2_0_%NOM%.log" --log_flush_interval 1
+start "" "%BIN%\%EXE%" --user_data_root "%ROOT%" --wwe12_benchmark=true --wwe12_syncprobe=true --wwe12_clockprobe=true %GPU% --log_file "%~dp0..\..\mesure_2_0_%NOM%.log" --log_flush_interval 1
 exit 0

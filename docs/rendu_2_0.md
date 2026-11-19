@@ -115,6 +115,45 @@ struct `0x8324CE28`). Le GPU null ne dort plus, et les ~61 attentes par image da
 Avant d'écrire ce crochet : une sonde de 1 h qui note par image l'écart entre le vblank invité et la présentation, pour
 **prouver les deux horloges**. Si l'écart est stable, l'étape 3 ne changera pas la régularité, et on s'arrête là.
 
+## Conclusion pour l'utilisateur (2026-11-19)
+
+**Retirer la couche PM4 / D3D du jeu ne fera pas gagner d'images par seconde.** Elle coûte peu de calcul : le fil
+de rendu entier prend ~3,8 ms par image, et il n'est pas ce qui limite le jeu. Ce qui ressemblait à un gros coût
+(28 ms par image dans les entrées), c'est le jeu qui **attend** le bon moment pour afficher l'image suivante. C'est
+voulu. Elle peut seulement rendre l'image **plus régulière** (une horloge au lieu de deux), si la sonde « deux
+horloges » le confirme.
+
+**Le vrai gain de vitesse est dans les fils du jeu** : ~14 ms de calcul par image sur le i7, et 36-43 ms sur le petit
+Ryzen de l'issue #53. Le moyen, c'est la **régénération du code du jeu** (`docs/regeneration_1_3.md`, mise dans
+« Plus tard » par l'utilisateur le 2026-11-11), ajoutée du point 6 de `etude_jarrod_v040.md` :
+- garder les registres de la Xbox dans ceux du PC (six réglages du générateur, sans code à écrire) ;
+- retirer `volatile` des accès mémoire (patch du SDK) ;
+- retirer le test d'adresse sous Windows (`REX_PHYS_HOST_OFFSET`, une projection mémoire de Windows 10). C'est le
+  « −25 % de code » de Jarrod.
+
+Gain attendu : 10 à 20 % du calcul du jeu d'après Jarrod (WWE 2K14, même générateur : −15 % sur le fil principal),
+un peu plus avec le test d'adresse retiré. Sur le i7, rien de visible : il tient déjà 60. Sur les petits PC et le
+Steam Deck, c'est **le seul gain « partout à la fois »** qui reste.
+
+**Effort** : 10-14 h pour la régénération seule (étude du 2026-11-10), plus 6-10 h pour le test d'adresse. Total
+≈ **16-24 h**, en 3-4 séances, plus ~1 h de machine par compilation complète.
+
+**Ce qui la rendrait sûre** :
+1. **Des paliers**, chacun régénéré, compilé et passé au benchmark. On s'arrête au dernier qui tient :
+   (1) `cr` / `ctr` / `xer` / `reserved_as_local`, presque sans risque ; (2) `non_argument_as_local` ;
+   (3) `non_volatile_as_local` ; (4) sans `volatile` ; (5) sans test d'adresse.
+2. **Le travail dans ce worktree** (`2.0-natif`, son propre build) : la 1.4.x et les autres sessions ne sont pas
+   touchées. On compare au même benchmark que `main` (le lanceur de mesure existe déjà).
+3. **Avant de compiler** : lire le C++ régénéré pour vérifier que `ctx.lr` est toujours écrit avant chaque appel
+   (correctifs THQ et Univers), et réécrire les 12 crochets qui lisent un registre après l'original (liste dans
+   `regeneration_1_3.md`).
+4. **Avant de retirer `volatile`** : repérer les boucles du jeu qui attendent l'écriture d'un autre fil (risque de gel).
+5. **Le gros test de l'utilisateur** (1 h 30 à 2 h, une fois, sur le dernier palier qui tient) et le benchmark en
+   4 fils. Le retour en arrière, c'est la version précédente (aucun réglage dans le jeu ne peut défaire une
+   régénération).
+
+C'est à l'utilisateur de décider s'il sort la régénération de « Plus tard ».
+
 ## Plan par étapes
 
 Règle à chaque étape (style Jarrod) : **une cvar coupée par défaut** active le nouveau chemin, l'ancien reste à côté.
