@@ -126,6 +126,12 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   (sonde `gpu_wait_probe`, coupée par défaut, `rexglue-sdk-wait-probe.patch`) : seul `rexgpu-xenos.dll` a changé, rien
   dans le générateur (`src/codegen`, `.inja`) ; les compiles du worktree faites ensuite l'incluent, les exes
   `exes_2_0_palier*` d'avant ne l'ont pas.
+- **Preuve en Univers** (utilisateur, 2026-11-20 14:17-14:23, `mallettes_test.log`, exes 08:28, 2 mallettes) : « tout
+  marche bien ». 4 sites prouvés `ok`, **aucune différence** (`recorded` : 0) : MITB `sub_82DEA688` r30,
+  `sub_826C0910` r29, `sub_826DB518` r28, et le show `sub_826BBE30` r31 (le site des arènes passe à chaque match
+  d'Univers, même sans arène ajoutée). Pas vus : MITB `sub_826E6238`, `sub_826D7A40`, et l'écran de musique du jukebox
+  (même méthode). Remarque de l'utilisateur, **pas liée à la 2.0** (« encore » : bug déjà connu) : les shows SmackDown
+  n'ont souvent que 0 ou 1 match (transmis à la Main pour la session Univers).
 - **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
