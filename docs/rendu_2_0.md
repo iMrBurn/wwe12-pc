@@ -98,6 +98,24 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   `0x82E0xxxx`…) : ce sont surtout des funclets SEH, que le générateur repère seul (tables de portée,
   `function_graph.cpp`, `setSharesRegisters`) et laisse sur `ctx`. À vérifier sur le C++ du palier 3 : chacune des 52
   doit encore utiliser `ctx.rN`, sinon la marquer `share_registers` dans `wwe12_config.toml`.
+- **Les 3 crochets réécrits** (2026-11-20, un commit chacun, worktree) : la valeur de l'appelant est prise par un
+  petit crochet « enregistreur » (variable `thread_local`) là où l'appelant l'obtient, au lieu de `ctx.r28`-`r31` :
+
+  | Crochet | Lu avant | Source dans le code du jeu | Enregistreur |
+  |---|---|---|---|
+  | `sub_828AC150` arènes Univers (lr `826BBE88`) | `r31` de `sub_826BBE30` | retour de `sub_826CCD90` (appel `826BBE58`) | `sub_826CCD90` |
+  | `sub_826CC718` MITB, lr `826C0BE8` | `r29` de `sub_826C0910` | retour de `sub_82A35618` (appel `826C0B48`) | `sub_82A35618` |
+  | idem, lr `82DEA6B4` | `r30` de `sub_82DEA688` | son `r3` à l'entrée | `sub_82DEA688` |
+  | idem, lr `826DB618` | `r28` de `sub_826DB518` (+8) | retour de `sub_826BA5F0` (appel `826DB574`) | `sub_826BA5F0` |
+  | idem, lr `826E6278` | `r31` de `sub_826E6238` | retour de `sub_82A31FD0` (appel `826E625C`) | `sub_82A31FD0` |
+  | idem, lr `826D7A94` | `r31` de `sub_826D7A40` (+8) | retour de `sub_826BA5F0` (appel `826D7A78`) | `sub_826BA5F0` |
+  | `sub_821D6368` jukebox (lr `8261A07C` / `8261B6E0`) | `r31` (l'écran) | `r3` à l'entrée de `sub_8261A020` / `sub_8261B688` | ces deux-là (journal seul) |
+
+  Contrôle `Wwe12RegenCheck` (`wwe12_regen_check.h`) : tant que `ctx` est juste (palier 1), il compare la valeur
+  enregistrée à `ctx` : « [regen] <site> ok » une fois par site, ou un avertissement par différence (20 au plus).
+  Les sites MITB et arènes ne passent qu'en Univers (deux mallettes, arènes ajoutées) : le benchmark ne les voit
+  pas, il faut une semaine d'Univers. Non repris : la sonde `sub_822769C8` (Gameplay, coupée par défaut), qui
+  affichera des valeurs fausses au palier 3.
 - **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
