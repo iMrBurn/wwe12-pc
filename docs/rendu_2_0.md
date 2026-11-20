@@ -122,6 +122,10 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   **saine** (entrées jouées, match 60 i/s, jeu entier 13,0 ms, verdict OK) ; aucune ligne `[regen]`, normal : le
   benchmark ne passe ni par l'Univers ni par l'écran de musique. **Preuve en Univers à faire par l'utilisateur**
   (`tools\dev\lancer_test_mallettes.bat` du worktree, 2 mallettes, arène ajoutée, journal `mallettes_test.log`).
+- Attention aux comparaisons : `recomp/` est partagé (jonction). Le 2026-11-20 vers 09:30, Rendu a reconstruit le SDK
+  (sonde `gpu_wait_probe`, coupée par défaut, `rexglue-sdk-wait-probe.patch`) : seul `rexgpu-xenos.dll` a changé, rien
+  dans le générateur (`src/codegen`, `.inja`) ; les compiles du worktree faites ensuite l'incluent, les exes
+  `exes_2_0_palier*` d'avant ne l'ont pas.
 - **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
