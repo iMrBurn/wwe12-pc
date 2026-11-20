@@ -53,6 +53,7 @@
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
+#include "wwe12_regen_check.h"
 
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_menu, true, "WWE12",
                     "OPTIONS menu: CREDITS becomes JUKEBOX (the menus play the entrance themes).");
@@ -589,10 +590,32 @@ extern "C" REX_FUNC(sub_8271BFD0) {
 // a loading screen is up or slot 2 is busy (Create an Entrance's preview).
 constexpr u32 kMusicManager = 0x83231754u;  // M = [[kMusicManager] + 52]
 
+// 2.0 regeneration: the screen is the callers' r31 (= their r3 at entry), which non_volatile_as_local keeps out of
+// ctx: recorded at their entry instead (only the screens log uses it).
+thread_local u32 t_music_screen = 0;
+REX_EXTERN(__imp__sub_8261A020);
+extern "C" REX_FUNC(sub_8261A020) {
+  const u32 outer = t_music_screen;
+  t_music_screen = ctx.r3.u32;
+  __imp__sub_8261A020(ctx, base);
+  t_music_screen = outer;
+}
+REX_EXTERN(__imp__sub_8261B688);
+extern "C" REX_FUNC(sub_8261B688) {
+  const u32 outer = t_music_screen;
+  t_music_screen = ctx.r3.u32;
+  __imp__sub_8261B688(ctx, base);
+  t_music_screen = outer;
+}
+
 extern "C" REX_FUNC(sub_821D6368) {
   const u32 song = ctx.r3.u32;
   const u32 caller = u32(ctx.lr);
-  const u32 screen = ctx.r31.u32;
+  const u32 screen = (caller == 0x8261A07C || caller == 0x8261B6E0) ? t_music_screen : 0;
+  if (screen) {
+    static std::atomic<bool> s_seen{false};
+    Wwe12RegenCheck(s_seen, "music screen (r31)", screen, ctx.r31.u32);
+  }
   const bool theme_on = REXCVAR_GET(wwe12_jukebox) && g_menus && g_step != Step::Idle && g_step != Step::GameSong;
   bool take_over = false;
   if (REXCVAR_GET(wwe12_jukebox) && REXCVAR_GET(wwe12_jukebox_keep_theme) && !g_menus && g_step == Step::Idle &&
