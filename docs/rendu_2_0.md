@@ -60,7 +60,31 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
 - **Référence palier 0 sur la RTX** (Main, 20/11 07:53, 1080p, une passe) : entrées 31 i/s, jeu entier 17,0 ms/image,
   fil de rendu 5,9 ms ; match 60 i/s, 1 % pire 18,0 ms, 4 images > 20 ms, jeu entier **14,5 ms**/image, fil de rendu
   4,0 ms (`mesure_2_0_rtx_benchmark.txt`).
-- À faire : mesure du palier 1 (Main, RTX, une passe), test court. **Pas encore lancé ni testé en jeu.**
+- Mesure palier 1, essai 1 (Main, 07:58) : **passe ratée, pas à cause du code**. Le parcours de boutons minuté s'est
+  décalé avant l'écran d'arène (« arena select opened » absent, match lancé 26 s après le menu au lieu de 43 s) ; les
+  appuis suivants sont tombés en match et ont passé les entrées (aucun script 604, seulement la victoire 6139, 8 min
+  plus tard). Le contrôle du benchmark ne vérifie que le type de match et le nombre de catcheurs, pas les entrées.
+  Essai 2 (08:08, même exe) : arène ouverte, script 604, vidéo d'entrée, scène atteinte : **normal**. À retenir : ne
+  compter que les passes où les entrées se sont jouées ; idée pour le benchmark (pas fait) : échouer si l'écran
+  d'arène n'a pas été vu.
+- **Résultat essai 2** (RTX, 1080p, une passe, `mesure_2_0_rtx_palier1_benchmark.txt`), palier 0 → palier 1 :
+  match : jeu entier **14,5 → 12,3 ms** (−15 %), work 11,1 → 10,4, fil de rendu 4,0 → 3,6, 1 % pire 18,0 → 18,2,
+  images > 20 ms 4 → 2, 60 i/s ; entrées : jeu entier 17,0 → 16,6 ms (−2 %), fil de rendu 5,9 → 5,7. Prudence :
+  une passe chacun, bruit ~1 ms entre passes ; la Main refera 2 passes par palier pour des moyennes.
+- Comportement vu par le benchmark : même verdict, pas de plantage, entrées jouées. **Pas encore testé en jeu par
+  l'utilisateur.**
+
+### Palier 2 (2026-11-20)
+
+- `non_argument_as_local = true` ajouté. Le piège `r12` (point 4 des contrôles) laissé tel quel : aucun comportement
+  touché. Effets connus : 3 lignes de sondes affichent « from 00000000 » (`sub_8224B008` finisher,
+  `sub_826E11E0` / `sub_826E1230` NXT) ; les sondes de dev qui remontent la pile invitée (`LogChain` d'Univers,
+  `au_sol`) et la copie de pile invitée de `crash_trace` perdent des adresses de retour. La pile du PC des traces de
+  plantage (RtlVirtualUnwind + `wwe12.map`) n'est pas touchée. Corriger demanderait un patch du générateur.
+- **Compile OK** (exes 08:17, aucun saut non résolu). C++ vérifié : plus aucun `ctx.r0/r2/r11/r12/f0`, `ctx.lr = 0x…`
+  toujours 301 360 fois ; le `stw r12,-8(r1)` de `__savegprlr` écrit bien le `r12` local (piège attendu).
+- Taille : `wwe12.exe` 89,8 → 86,7 Mo (−13,8 Mo depuis le palier 0). Copie : `Documents\WWE12-PC\exes_2_0_palier2\`.
+- À faire : mesure (Main), test du filet motion. **Pas encore lancé ni testé en jeu.**
 
 ## État (2026-11-19)
 

@@ -17,6 +17,10 @@ cr_as_local = true
 ctr_as_local = true
 xer_as_local = true
 reserved_as_local = true
+# Palier 2 : r0, r2, r11, r12, f0, v32-v63 en locaux. Effet connu : __savegprlr / __restgprlr passent
+# l'adresse de retour par r12, devenu local : la case LR de la pile vaut 0 et ctx.lr = 0 après leur retour
+# (jusqu'au prochain appel). Aucun crochet de joueur ne s'en sert (docs/rendu_2_0.md, palier 2).
+non_argument_as_local = true
 
 [functions]
 # Fonctions sans entrée .pdata, atteintes seulement par un saut b (tail-call) :
