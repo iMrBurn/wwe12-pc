@@ -84,7 +84,22 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
 - **Compile OK** (exes 08:17, aucun saut non résolu). C++ vérifié : plus aucun `ctx.r0/r2/r11/r12/f0`, `ctx.lr = 0x…`
   toujours 301 360 fois ; le `stw r12,-8(r1)` de `__savegprlr` écrit bien le `r12` local (piège attendu).
 - Taille : `wwe12.exe` 89,8 → 86,7 Mo (−13,8 Mo depuis le palier 0). Copie : `Documents\WWE12-PC\exes_2_0_palier2\`.
-- À faire : mesure (Main), test du filet motion. **Pas encore lancé ni testé en jeu.**
+- **ÉCHEC : le jeu gèle au démarrage** (Main, 08:17, `mesure_2_0_rtx_palier2_a_bloque.log`) : tas créés, puis plus
+  rien pendant 1 min 30 (vblank invité seul), avant l'initialisation GPU / audio ; pas de plantage.
+- **Cause (lecture du code)** : `__savefpr_N` / `__restfpr_N` / `__savevmx_N` / `__restvmx_N` (plus de 2 000 appels)
+  reçoivent dans `r12` l'adresse de la zone où ranger `f14`-`f31` / les vecteurs (`stfd f28,-32(r12)`). Avec
+  `non_argument_as_local`, leur `r12` est une variable locale à 0 : les flottants s'écrivent près de l'adresse 0 et
+  reviennent faux. Script (`livein.py`, code du palier 0) : 66 autres fonctions lisent aussi `r11` / `r12` laissés par
+  leur appelant (surtout des petites fonctions du CRT vers `0x82A7xxxx`, une dizaine de `r11`). Le générateur ne
+  supporte ce réglage **qu'avec** `non_volatile_as_local`, qui supprime tous les appels `__save*` / `__rest*`.
+- **Retour en arrière** : `non_argument_as_local` retiré, palier 1 recompilé dans le worktree.
+- **Préparation du palier 3** (script, code du palier 0, sauvegardes de prologue exclues) : 52 fonctions lisent un
+  `r14`-`r31` / `f14`-`f31` laissé par leur appelant, presque toutes avec un seul appelant (`0x82A7xxxx`,
+  `0x82E0xxxx`…) : ce sont surtout des funclets SEH, que le générateur repère seul (tables de portée,
+  `function_graph.cpp`, `setSharesRegisters`) et laisse sur `ctx`. À vérifier sur le C++ du palier 3 : chacune des 52
+  doit encore utiliser `ctx.rN`, sinon la marquer `share_registers` dans `wwe12_config.toml`.
+- **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
+  `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
 ## État (2026-11-19)
 
