@@ -71,6 +71,8 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   match : jeu entier **14,5 → 12,3 ms** (−15 %), work 11,1 → 10,4, fil de rendu 4,0 → 3,6, 1 % pire 18,0 → 18,2,
   images > 20 ms 4 → 2, 60 i/s ; entrées : jeu entier 17,0 → 16,6 ms (−2 %), fil de rendu 5,9 → 5,7. Prudence :
   une passe chacun, bruit ~1 ms entre passes ; la Main refera 2 passes par palier pour des moyennes.
+- 2e passe (palier 1 recompilé, exes 08:24, saine) : match jeu entier 13,2 ms, entrées 16,6 ms. **Moyenne palier 1
+  en match : 12,75 ms contre 14,5 (≈ −12 %)**, bruit ~1 ms.
 - Comportement vu par le benchmark : même verdict, pas de plantage, entrées jouées. **Pas encore testé en jeu par
   l'utilisateur.**
 
