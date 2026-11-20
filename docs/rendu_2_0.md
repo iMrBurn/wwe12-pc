@@ -125,7 +125,9 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
 - Attention aux comparaisons : `recomp/` est partagé (jonction). Le 2026-11-20 vers 09:30, Rendu a reconstruit le SDK
   (sonde `gpu_wait_probe`, coupée par défaut, `rexglue-sdk-wait-probe.patch`) : seul `rexgpu-xenos.dll` a changé, rien
   dans le générateur (`src/codegen`, `.inja`) ; les compiles du worktree faites ensuite l'incluent, les exes
-  `exes_2_0_palier*` d'avant ne l'ont pas.
+  `exes_2_0_palier*` d'avant ne l'ont pas. 2e reconstruction le même jour après 14:28 (journal d'E/S `io_log_all`,
+  coupé par défaut, `rexglue-sdk-z-io-log-all.patch`) : `rexruntime.dll` change ; les exes du palier 3 (14:28) ne
+  l'ont pas, la prochaine compile du worktree l'aura.
 - **Preuve en Univers** (utilisateur, 2026-11-20 14:17-14:23, `mallettes_test.log`, exes 08:28, 2 mallettes) : « tout
   marche bien ». 4 sites prouvés `ok`, **aucune différence** (`recorded` : 0) : MITB `sub_82DEA688` r30,
   `sub_826C0910` r29, `sub_826DB518` r28, et le show `sub_826BBE30` r31 (le site des arènes passe à chaque match
