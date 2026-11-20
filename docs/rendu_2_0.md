@@ -118,6 +118,10 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   Les sites MITB et arènes ne passent qu'en Univers (deux mallettes, arènes ajoutées) : le benchmark ne les voit
   pas, il faut une semaine d'Univers. Non repris : la sonde `sub_822769C8` (Gameplay, coupée par défaut), qui
   affichera des valeurs fausses au palier 3.
+- Compilé (palier 1 + enregistreurs, exes 08:28, copie `exes_2_0_palier1_crochets`). Passe de contrôle (Main) :
+  **saine** (entrées jouées, match 60 i/s, jeu entier 13,0 ms, verdict OK) ; aucune ligne `[regen]`, normal : le
+  benchmark ne passe ni par l'Univers ni par l'écran de musique. **Preuve en Univers à faire par l'utilisateur**
+  (`tools\dev\lancer_test_mallettes.bat` du worktree, 2 mallettes, arène ajoutée, journal `mallettes_test.log`).
 - **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
