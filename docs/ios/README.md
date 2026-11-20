@@ -135,3 +135,32 @@ Arrivent aussi côté iPhone : les ceintures portées d'un autre jeu WWE (mods `
 numéro de version affiché dans le launcher. Il venait de `CFBundleShortVersionString`, que le workflow
 écrit en dur à `0.1` ; il vient maintenant de `WWE12_VERSION` (le fichier VERSION), puisqu'un fichier
 de workflow ne peut pas être modifié d'ici.
+
+## Ce que disent boot.log et le log 020 (IPA 20, 2026-11-20, 15 min)
+
+Les deux corrections de l'IPA 19/20 sont validées sur le téléphone :
+
+- **Graine de shaders acceptée** : `336 from the shipped seed`, `pso boot: 220 shader(s) ... 3 ms`, et
+  **zéro** `pso: render-thread compile` (il y en avait 6 dans le log 019). Les gels d'une demi-seconde
+  à chaque nouvelle scène ont disparu, sans allonger le démarrage. `boot.log` confirme l'écriture :
+  `pipelines_seed.w12p: 52432 of 52432 bytes written`.
+- **Le bridage thermique est écrit par iOS lui-même** : `[thermal] nominal` au lancement (13:47),
+  `fair` à 13:53, `serious` à 14:01. Les menus tiennent 600 images / 10 s sans une saccade ; le match
+  s'installe à 500-540 (50-54 fps, 17-20 ms de travail) pendant dix minutes, puis tombe à 270-282
+  (27 fps, 34 ms) à la fin. Le GPU n'attend jamais plus de 1 ms : c'est le processeur qui ralentit.
+  **60 fps n'est pas tenable sur un long match**, et le mode 30 n'a pas encore été essayé.
+
+**Le wwe12.toml du téléphone date du premier lancement.** `[boot] wwe12.toml: copied` n'apparaît qu'une
+fois, à la ligne 2 de boot.log : `IosInstallDefaultSettings` ne remplace jamais un fichier existant, donc
+tous les démarrages suivants ont relu le même. Il porte encore les réglages de nos expériences, dont
+`wwe12_bc_decode = true` — d'où les **1024 textures décodées sur le processeur** en 15 minutes alors que
+l'avertissement « le GPU refuse BC » n'apparaît jamais : le décodage CPU avait été mesuré inutile (4 à 8
+fois la mémoire, aucun gain) et laissé allumé par oubli. `svr_draw_log_every_s = 2` y est aussi, mais la
+cvar n'existe plus dans le code (0 ligne `drawlog` dans le log), donc elle ne fait rien.
+
+`bd_geometry_gpu_upload = false` et `svr_rt_no_compression = true` sont dans ce fichier depuis le début :
+c'est donc le **seul réglage jamais validé sur un iPhone**, et la branche actuelle ne les livrait plus. Ils
+sont remis par `docs/ios/ios_port_edits.py`, sinon une installation neuve (ou le bouton « Reset the
+settings », qui supprime le fichier) repartait sur les défauts PC — ceux qui faisaient planter le GPU aux
+changements de scène le 2026-11-05. La résolution est laissée telle quelle : l'automatique choisit 1080p
+sur un 15 Pro, ce que le log 020 a tenu quinze minutes sans problème.

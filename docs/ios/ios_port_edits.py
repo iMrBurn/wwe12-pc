@@ -134,3 +134,19 @@ pat = re.compile(r'add_custom_command\(\s*OUTPUT "\$\{CMAKE_CURRENT_SOURCE_DIR\}
 assert len(pat.findall(s)) == 1, "generated/rexglue.cmake: codegen command anchor"
 write(rg, pat.sub("add_custom_target(wwe12_codegen)", s, count=1))
 print("ok: generated/rexglue.cmake: codegen not re-run")
+
+# ---- iPhone defaults in wwe12.toml (copied to Documents at the first start only) ----------------
+# These two are the only setup ever validated on an iPhone: the user's own wwe12.toml, read on
+# 2026-11-20, has carried them since the very first IPA, so every session we have ever measured ran
+# with geometry copies kept on the CPU side and render targets made without Apple's lossless
+# compression. With the PC defaults instead, Metal faulted and the GPU hung at scene changes
+# (2026-11-05). The block had been dropped from the iOS line, so a fresh install - or anyone using
+# the launcher's "Reset the settings", which deletes the file - silently got the PC defaults back.
+# The resolution is deliberately left alone: automatic picks 1080p on a 15 Pro, which log 020 ran at
+# for fifteen minutes without trouble, and forcing 720p would blur the picture for everyone.
+toml = port / "config/wwe12.toml"
+s = read(toml)
+assert "bd_geometry_gpu_upload" not in s, "wwe12.toml: iOS defaults already present"
+write(toml, s.rstrip("\n") + "\n\n# iOS defaults (added by the iOS build, docs/ios/ios_port_edits.py)\n"
+      "bd_geometry_gpu_upload = false\nsvr_rt_no_compression = true\n")
+print("ok: wwe12.toml: iOS defaults")
