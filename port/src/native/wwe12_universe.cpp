@@ -4466,18 +4466,72 @@ extern "C" REX_FUNC(sub_826CCA90) {
   __imp__sub_826CCA90(ctx, base);
 }
 
+// 2.0 regeneration: the Superstar asked about sits in a non-volatile register of the caller (r28-r31), which
+// non_volatile_as_local keeps out of ctx. Recorded where the caller gets it (docs/rendu_2_0.md, palier 3):
+//   sub_826C0910  r29 = sub_82A35618's result (call 0x826C0B48)
+//   sub_82DEA688  r30 = its own r3 at entry
+//   sub_826DB518  r28 = sub_826BA5F0's result (call 0x826DB574), the Superstar at +8
+//   sub_826E6238  r31 = sub_82A31FD0's result (call 0x826E625C)
+//   sub_826D7A40  r31 = sub_826BA5F0's result (call 0x826D7A78), the Superstar at +8
+thread_local u32 t_holder_ask_826C0910 = 0, t_holder_ask_82DEA688 = 0, t_holder_ask_826DB518 = 0,
+                 t_holder_ask_826E6238 = 0, t_holder_ask_826D7A40 = 0;
+REX_EXTERN(__imp__sub_82A35618);
+extern "C" REX_FUNC(sub_82A35618) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_82A35618(ctx, base);
+  if (from == 0x826C0B48)
+    t_holder_ask_826C0910 = ctx.r3.u32;
+}
+REX_EXTERN(__imp__sub_82DEA688);
+extern "C" REX_FUNC(sub_82DEA688) {
+  t_holder_ask_82DEA688 = ctx.r3.u32;
+  __imp__sub_82DEA688(ctx, base);
+}
+REX_EXTERN(__imp__sub_826BA5F0);
+extern "C" REX_FUNC(sub_826BA5F0) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_826BA5F0(ctx, base);
+  if (from == 0x826DB574)
+    t_holder_ask_826DB518 = ctx.r3.u32;
+  else if (from == 0x826D7A78)
+    t_holder_ask_826D7A40 = ctx.r3.u32;
+}
+REX_EXTERN(__imp__sub_82A31FD0);
+extern "C" REX_FUNC(sub_82A31FD0) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_82A31FD0(ctx, base);
+  if (from == 0x826E625C)
+    t_holder_ask_826E6238 = ctx.r3.u32;
+}
+
 // sub_826CC718(view): the game's holder. For its "is he the holder?" callers, the Superstar asked about is answered
 // when he holds either briefcase.
 extern "C" REX_FUNC(sub_826CC718) {
   const u32 from = u32(ctx.lr);
   u32 asked = 512;
   if (TwoBriefcases()) {
+    static std::atomic<bool> s_seen[5];
     switch (from) {
-    case 0x826C0BE8: asked = ctx.r29.u32; break;                          // sub_826C0910 (entrance)
-    case 0x82DEA6B4: asked = ctx.r30.u32; break;                          // sub_82DEA688 (in the match)
-    case 0x826DB618: asked = bd::mem::load<u32>(ctx.r28.u32 + 8); break;  // sub_826DB518 (a story's role 20)
-    case 0x826E6278: asked = ctx.r31.u32; break;                          // sub_826E6238
-    case 0x826D7A94: asked = bd::mem::load<u32>(ctx.r31.u32 + 8); break;  // sub_826D7A40
+    case 0x826C0BE8:  // sub_826C0910 (entrance)
+      asked = t_holder_ask_826C0910;
+      Wwe12RegenCheck(s_seen[0], "MITB ask sub_826C0910 r29", asked, ctx.r29.u32);
+      break;
+    case 0x82DEA6B4:  // sub_82DEA688 (in the match)
+      asked = t_holder_ask_82DEA688;
+      Wwe12RegenCheck(s_seen[1], "MITB ask sub_82DEA688 r30", asked, ctx.r30.u32);
+      break;
+    case 0x826DB618:  // sub_826DB518 (a story's role 20)
+      Wwe12RegenCheck(s_seen[2], "MITB ask sub_826DB518 r28", t_holder_ask_826DB518, ctx.r28.u32);
+      asked = bd::mem::load<u32>(t_holder_ask_826DB518 + 8);
+      break;
+    case 0x826E6278:  // sub_826E6238
+      asked = t_holder_ask_826E6238;
+      Wwe12RegenCheck(s_seen[3], "MITB ask sub_826E6238 r31", asked, ctx.r31.u32);
+      break;
+    case 0x826D7A94:  // sub_826D7A40
+      Wwe12RegenCheck(s_seen[4], "MITB ask sub_826D7A40 r31", t_holder_ask_826D7A40, ctx.r31.u32);
+      asked = bd::mem::load<u32>(t_holder_ask_826D7A40 + 8);
+      break;
     default: break;
     }
   }
