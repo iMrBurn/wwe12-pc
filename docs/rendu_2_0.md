@@ -5,6 +5,63 @@ Base : `docs/etude_jarrod_v040.md` et `docs/couches.md`. Travail sur la branche 
 f83429f), dans le dossier à part `Documents\WWE12-PC\wwe12-pc-2.0` (worktree git) : le dossier partagé reste sur `main`
 pour les autres conversations.
 
+## Régénération du code (conversation « 2.0 Régénération », depuis le 2026-11-20)
+
+Décision de l'utilisateur (2026-11-19) : la 2.0 commence par la régénération (`docs/regeneration_1_3.md`). Paliers
+dans l'ordre : (1) `cr` / `ctr` / `xer` / `reserved_as_local` ; (2) `non_argument_as_local` ; (3)
+`non_volatile_as_local` ; (4) sans `volatile` ; (5) sans test d'adresse. Mesures « avant » : celles du 2026-11-19
+plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu entier 13-14 ms de CPU par image).
+
+**Retour en arrière** : le code généré d'avant est copié dans `Documents\WWE12-PC\sauvegarde_generated_2_0_palier0`
+(268 Mo, hors dépôt). Revenir = retirer les lignes `*_as_local` de `port/wwe12_config.toml`, remettre cette copie dans
+`port/generated` du worktree, recompiler. Aucun réglage dans le jeu ne peut défaire une régénération.
+
+### Contrôles avant régénération (2026-11-20, lecture du générateur et de nos crochets)
+
+1. **`ctx.lr` avant chaque appel : OK.** Le générateur (`src/codegen/builders/control_flow.cpp`, `build_bl`,
+   `build_bctrl`, `build_blrl`, appels conditionnels) écrit `ctx.lr = 0x…;` avant chaque appel tant que `skip_lr`
+   n'est pas mis (il ne l'est pas). `lr` n'est jamais une variable locale, quel que soit le réglage.
+2. **Registres rendus locaux par chaque palier** (`builders/context.cpp`) :
+   - palier 1 : `cr0`-`cr7`, `ctr`, `xer`, `reserved` ;
+   - palier 2 : `r0`, `r2`, `r11`, `r12`, `f0`, `v32`-`v63` ;
+   - palier 3 : `r14`-`r31`, `f14`-`f31`, `v14`-`v31` et `v64`-`v127` (et les appels `__savegprlr` / `__restgprlr`
+     disparaissent).
+   - `r3`-`r10`, `f1`-`f13`, `r1` restent toujours dans `ctx`.
+3. **Nos crochets (port/src) et les registres des paliers 1-2 : aucun ne les lit.** Recherche de `ctx.r0/r2/r11/r12/f0/
+   cr*/ctr/xer/reserved` : zéro résultat. Le SDK ne les lit que pour copier le contexte d'un fil (débogage).
+4. **Palier 2, piège trouvé** : les petites fonctions `__savegprlr_N` / `__restgprlr_N` passent l'adresse de retour par
+   `r12`. Avec `non_argument_as_local`, leur `r12` est une variable locale (zéro) : la case « adresse de retour » de la
+   pile reçoit 0, et après `__restgprlr`, `ctx.lr` vaut 0 jusqu'au prochain appel. Le retour des fonctions n'en dépend
+   pas (c'est un `return` C++). Ce qui pourrait en dépendre :
+   - un crochet qui lit `ctx.lr` **après** l'original : seulement des journaux de sondes (`sub_8224B008` finisher,
+     `sub_826E11E0` / `sub_826E1230` NXT, `sub_822769C8` réglages TU), aucun comportement de joueur ;
+   - un crochet qui lit `ctx.lr` à l'entrée, atteint par un saut de fin (`b`) depuis une fonction qui sauve ses
+     registres par `__savegprlr` : **aucun cas** (script sur tout le code généré : 68 crochets lisent `ctx.lr`,
+     8 sont atteints par un saut de fin, jamais depuis une telle fonction).
+5. **Palier 3 : 4 crochets lisent un registre non volatile de l'appelant à l'entrée**, ils liraient une valeur
+   périmée (le registre de l'appelant serait une variable locale chez lui) :
+   - `wwe12_jukebox.cpp` `sub_821D6368` (`r31` = l'écran) : **comportement du joueur** (musique du menu sur le thème) ;
+   - `wwe12_universe.cpp` `sub_826CC718` (`r28`-`r31` selon 5 appelants : deux mallettes Money in the Bank) :
+     **comportement du joueur** ;
+   - `wwe12_universe.cpp` `sub_828AC150` (`r31` = le show : arènes ajoutées de l'Univers) : **comportement du joueur** ;
+   - `wwe12_title_update.cpp` `sub_822769C8` (`r25` / `r28` / `r31`, `f30`) : sonde coupée par défaut.
+   L'étude du 2026-11-10 n'avait vu que la sonde. Avant le palier 3 il faudra réécrire les trois premiers (lire la
+   valeur autrement, ou crocheter l'appelant). Marquer les appelants `share_registers` **ne convient pas** : ce
+   réglage est fait pour les funclets SEH (l'appelé recopie ses registres dans ceux de l'appelant).
+
+### Palier 1 (2026-11-20)
+
+- Réglages ajoutés dans `port/wwe12_config.toml` ; régénération + compilation release dans le worktree (20/11, exes
+  07:57-07:58) : **compile OK**, aucun saut non résolu.
+- **C++ produit vérifié** : 301 360 écritures `ctx.lr = 0x…` avant et après (identique) ; plus aucun `ctx.cr*` /
+  `ctx.ctr` / `ctx.xer` / `ctx.reserved` dans le code généré (déclarés en locaux, ex. `PPCCRRegister cr6{};`).
+- Taille : `wwe12.exe` 100,5 → 89,8 Mo (−10,7 Mo) ; `wwe12_d3d11.exe` 101,4 → 90,9 ; `wwe12_d3d12.exe` 106,4 → 95,6.
+- Exes copiés pour comparer le même jour : `Documents\WWE12-PC\exes_2_0_palier0\` (avant) et `…\exes_2_0_palier1\`.
+- **Référence palier 0 sur la RTX** (Main, 20/11 07:53, 1080p, une passe) : entrées 31 i/s, jeu entier 17,0 ms/image,
+  fil de rendu 5,9 ms ; match 60 i/s, 1 % pire 18,0 ms, 4 images > 20 ms, jeu entier **14,5 ms**/image, fil de rendu
+  4,0 ms (`mesure_2_0_rtx_benchmark.txt`).
+- À faire : mesure du palier 1 (Main, RTX, une passe), test court. **Pas encore lancé ni testé en jeu.**
+
 ## État (2026-11-19)
 
 - **Étude finie (2026-11-19 au soir)** : mesures faites, voir « Conclusion finale » plus bas. On s'arrête là ; la

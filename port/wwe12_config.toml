@@ -9,6 +9,15 @@
 setjmp_address = 0x82DF9300
 longjmp_address = 0x82DF8FE0
 
+# 2.0 régénération, palier 1 (docs/rendu_2_0.md) : CR, CTR, XER et la réservation lwarx/stwcx
+# deviennent des variables locales de chaque fonction au lieu de champs de ctx. Aucun de nos crochets
+# ne les lit (vérifié le 2026-11-20). ctx.lr reste écrit avant chaque appel (skip_lr absent).
+# Retour en arrière : supprimer ces lignes et remettre Documents\WWE12-PC\sauvegarde_generated_2_0_palier0.
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+
 [functions]
 # Fonctions sans entrée .pdata, atteintes seulement par un saut b (tail-call) :
 # signalées « UnresolvedCall » par le premier codegen, et retrouvées par tools/find_fptrs.py.
