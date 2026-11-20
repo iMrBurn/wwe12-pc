@@ -94,6 +94,65 @@ rapportait rien ; sur 2 cœurs, il prend une part visible du CPU.
   profil, les pistes 1 et 2 rapportent probablement **plus, pour moins de risque**.
 - Ordre conseillé : pistes 1 → 2 (sûres, mesurables, une fonction à la fois), puis 3, puis la régénération.
 
+## Piste 1 faite (2026-11-20, sur `main`)
+
+`sub_8282D920` en code PC : `port/src/native/wwe12_native_vmx.cpp`, avec la cvar `wwe12_native_vmx` (coupée par
+défaut) et le contrôle `wwe12_native_vmx_check`. Commits fb4a1f2 et ad637ff.
+- **Contrôle** : 0 différence sur 12 248 352 appels (match complet, petit PC simulé), une fois reproduit un défaut du
+  code généré : la 1re demi-valeur perd son signe (elle est écrite dans la moitié haute du mot dont le signe est lu
+  ensuite).
+- **Vitesse** (petit PC simulé, une passe chacune) : jeu entier 14,1 → 13,7 ms par image en match, tous les fils
+  16,4 → 15,6 ms. Environ −0,2 à −0,4 ms, moins que l'estimation de 1 ms.
+- Aussi sur `main` : la ligne `[perf] cpu per frame by thread (ms)` (`wwe12_thread_cpu.cpp`, `GetThreadTimes`),
+  sans le biais de l'échantillonneur.
+
+## Piste 2 : plan (déformation des catcheurs en code PC)
+
+**Le répartiteur** `sub_821E8788` (fil `F8000074`, sous verrou `RtlEnterCriticalSection`) appelle selon le type de
+maillage : `sub_821E6AE0` (320 o), **`sub_821E6C20` (544 o, 54 % du fil)**, `sub_821E6E40` (688 o, 4,5 %),
+`sub_821E70F0` (824 o, 1,8 %). Un autre chemin, `sub_821E85B8`, appelle `sub_821E5D08` (416 o) et `sub_821E7540`
+(1 192 o) : ils n'apparaissent presque pas dans l'échantillonnage. **On commence par `sub_821E6C20` seule**, on
+mesure, puis `sub_821E6E40` / `sub_821E70F0` seulement si la ligne par fil montre qu'elles comptent encore.
+
+**`sub_821E6C20`, lue dans le code généré** (`port/generated/default/wwe12_recomp.65.cpp`) :
+- **Entrées** :
+  - `r4` = description du maillage : `+0` nombre de sommets (int) ; `+104` pointeur vers le pointeur des sommets
+    source, de 28 octets (position xyz, normale xyz, 4 octets non lus) ; `+108` fiches d'os, 16 octets par sommet
+    (octet `+0` os A, float `+4` poids A, octet `+8` os B ; 255 = pas d'os) ; `+112` les UV, 2 floats par sommet ;
+  - `r5` = matrices des os, 64 octets chacune (4 lignes de 4 floats) ;
+  - `r6` = sommets de sortie, 28 octets.
+- **Calcul par sommet** :
+  - `os A` : position = ligne0·x + ligne1·y + ligne2·z + ligne3, normale = ligne0·nx + ligne1·ny + ligne2·nz, les
+    deux × poids A ;
+  - `os B` : pareil avec le poids `1 − A` (`fsubs` sur la constante `f30`, ou `f30 − f31` si A est absent) ;
+  - somme des deux. Les os absents comptent 0.
+- **Sorties** :
+  - position xyz (12 o) et normale xyz (12 o), écrites float par float (`stvewx`) ;
+  - UV en 2 demi-flottants par `sub_8282D920`, en ligne, avec son défaut de signe ;
+  - rien d'autre en mémoire qu'on lise ensuite. Les registres non volatils sont rendus tels quels.
+- **Exactitude** : le code généré fait `mul` puis `add` séparés (pas de FMA), en float, avec le mode « flush » allumé
+  (`enableFlushModeUnconditional` avant les calculs vectoriels). La soustraction `1 − A` est faite en double puis
+  arrondie en float, avec le flush éteint. Le code PC refait **exactement ces opérations, dans le même ordre**
+  (SSE `_mm_mul_ps` / `_mm_add_ps`, même MXCSR). Les constantes `f30` / `f31` sont lues dans la mémoire du jeu
+  comme l'original (`0x8211B034`, `0x82000AD8`).
+- **Contrôle** (`wwe12_native_skin_check`), à chaque appel :
+  1. copier le tampon de sortie (nombre × 28 octets) et les fiches ;
+  2. lancer l'original, garder son résultat ;
+  3. remettre la mémoire comme avant, lancer la version PC ;
+  4. comparer octet par octet le tampon de sortie, ainsi que `r1`, les registres non volatils (r14-r31, f14-f31,
+     v64-v127) et le mode flush ;
+  5. garder le résultat du jeu dans tous les cas, et journaliser le premier écart (sommet, os, valeurs).
+  - Les registres volatils (r3-r12, f0-f13, v0-v63) ne sont pas comparés : l'appelant ne les relit pas, d'après
+    l'ABI. À vérifier une fois dans `sub_821E8788`, après l'appel.
+- **Cvar** `wwe12_native_skin` (coupée par défaut). L'original reste appelable (`__imp__sub_821E6C20`).
+- **Critères** : 0 différence sur un match complet au petit PC simulé, puis sur un Elimination Chamber (6 catcheurs).
+  Ensuite seulement, la mesure off / on.
+- **Gain espéré** : la fonction fait ~54 % du fil de déformation. Avec SSE natif, sans l'émulation des
+  chargements non alignés ni les bascules de MXCSR, on peut viser ×3 à ×5 sur cette part. Soit environ
+  **1-2 ms de CPU par image** sur le petit PC, à confirmer par la ligne par fil (`F8000074`).
+- **Effort** : 4-6 h pour `sub_821E6C20` et son contrôle, plus 1-2 h par variante si utile.
+- **Commits** : (1) le contrôle seul, avec la version PC coupée ; (2) chaque variante à part.
+
 ## Pour une prochaine mesure
 
 - Mettre l'échantillonneur **hors des 2 cœurs du jeu**, ou en priorité « time critical », pour ne plus voir surtout les
