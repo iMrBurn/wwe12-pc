@@ -90,6 +90,7 @@
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 #include "wwe12_graphics_menu.h"
+#include "wwe12_regen_check.h"
 #include "wwe12_preset_names.h"
 
 REXCVAR_DECLARE(uint32_t, user_language);
@@ -7140,10 +7141,22 @@ extern "C" REX_FUNC(sub_826CBE70) {
 // A Universe match's stage (sub_826BBE30: the show's record holder in r31): the show's added arena put on its base's stage,
 // or the game's arena (an added one chosen before, in an exhibition or another show, no longer plays there).
 u32 g_universe_stage = 1;  // the stage of the Universe match being set up (the scene experiment's aux)
+// 2.0 regeneration: sub_826BBE30's r31 is what sub_826CCD90 gave back at 0x826BBE58 (r31 = r3 just after). With
+// non_volatile_as_local r31 is a local of that function, no longer in ctx: recorded here instead.
+thread_local u32 t_show_holder = 0;
+REX_EXTERN(__imp__sub_826CCD90);
+extern "C" REX_FUNC(sub_826CCD90) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_826CCD90(ctx, base);
+  if (from == 0x826BBE58)
+    t_show_holder = ctx.r3.u32;
+}
 extern "C" REX_FUNC(sub_828AC150) {
   if (ctx.lr == 0x826BBE88 && REXCVAR_GET(wwe12_universe_added_arenas)) {
-    // (r31: what sub_826CCD90 gives, a holder whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
-    const u32 stage = ctx.r4.u32, holder = ctx.r31.u32;
+    // (the holder from sub_826CCD90, whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
+    const u32 stage = ctx.r4.u32, holder = t_show_holder;
+    static std::atomic<bool> s_seen{false};
+    Wwe12RegenCheck(s_seen, "show holder (sub_826BBE30 r31)", holder, ctx.r31.u32);
     const u32 record = holder ? bd::mem::try_load<u32>(holder) : 0;
     int n = -1;
     std::string id;
