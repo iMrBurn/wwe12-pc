@@ -23,6 +23,10 @@ reserved_as_local = true
 # fausses. 66 autres fonctions lisent aussi r11 / r12 de leur appelant. Le générateur ne supporte ce
 # réglage qu'avec non_volatile_as_local, qui supprime ces appels (docs/rendu_2_0.md, palier 2).
 
+# Palier 3 : r14-r31, f14-f31, v14-v31 et v64-v127 en locaux ; les appels __save* / __rest* disparaissent.
+# Les crochets qui lisaient r28-r31 de leur appelant prennent la valeur d'enregistreurs (wwe12_regen_check.h).
+non_volatile_as_local = true
+
 [functions]
 # Fonctions sans entrée .pdata, atteintes seulement par un saut b (tail-call) :
 # signalées « UnresolvedCall » par le premier codegen, et retrouvées par tools/find_fptrs.py.

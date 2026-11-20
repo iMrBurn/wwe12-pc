@@ -132,7 +132,20 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   d'Univers, même sans arène ajoutée). Pas vus : MITB `sub_826E6238`, `sub_826D7A40`, et l'écran de musique du jukebox
   (même méthode). Remarque de l'utilisateur, **pas liée à la 2.0** (« encore » : bug déjà connu) : les shows SmackDown
   n'ont souvent que 0 ou 1 match (transmis à la Main pour la session Univers).
-- **Nouvel ordre** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
+### Palier 3 (2026-11-20)
+
+- `non_volatile_as_local = true` (seul, sans `non_argument_as_local`). Régénéré à 14:25, aucun saut non résolu.
+- **C++ lu avant la compile** : `ctx.lr = 0x…` toujours 301 360 fois. Des 51 fonctions qui lisent `r14`-`r31` laissés
+  par l'appelant (script, palier 0) : 31 restent sur `ctx` (funclets marqués par le générateur) ; 20 deviennent
+  locales mais sont de fausses alertes du script (lecture après écriture dans une boucle ; ou tables de données
+  décodées comme du code, 0 appelant ; ou routines de sauvegarde de vecteurs).
+- **Risque noté** : 3 sites setjmp (`ppc_setjmp` = `setjmp` de l'hôte, contexte restauré par `ctx = env`). Les
+  registres non volatils devenus locaux ne sont plus dans `ctx` : après un longjmp, ils peuvent garder leur valeur
+  du moment du longjmp au lieu de celle du setjmp. Ce chemin ne sert qu'aux erreurs (libjpeg : logo / image du Create
+  a Superstar). À tester exprès.
+- **Compile OK** (exes 14:28, aucun saut non résolu). Taille : `wwe12.exe` 89,8 → 84,4 Mo (−16,1 Mo depuis le palier 0).
+  Copie : `Documents\WWE12-PC\exes_2_0_palier3\`. À faire : mesure (Main), tests. **Pas encore lancé ni testé en jeu.**
+- **Ordre ensuite** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
 
 ## État (2026-11-19)
