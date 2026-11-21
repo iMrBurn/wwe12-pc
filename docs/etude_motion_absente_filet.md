@@ -82,3 +82,39 @@ I Quit et avec l'arbitre spécial). Un filet cacherait le problème sans le rég
 `wwe12_motion_guard = false` par défaut. Une ligne de journal à chaque déclenchement : quel acteur, quel numéro
 manquant, libéré seul ou avec son partenaire. À mettre « vrai » par défaut seulement après des essais en jeu
 (entrées 2K16, Royal Rumble, une prise de mod). Crédit à Kaiko dans les notes de version et dans le code.
+
+## Écrit le 2026-11-19 (filet A, 1.4.2, coupé par défaut)
+
+`port/src/native/wwe12_motion_guard.cpp` (cvar `wwe12_motion_guard`, faux par défaut) :
+- un numéro est noté « absent » quand le lecteur de la file le jette (crochet de `sub_8246EB78`, seulement l'appel de
+  0x821D7D00 qui rend 0) ou que le chargeur l'abandonne (état 5, crochet `sub_821D7E78` de `wwe12_motion_trace.cpp`) ;
+  la liste est vidée à chaque répertoire refait (`sub_8246E3B0` case 1, chargement d'un match) ;
+- chaque image, depuis le crochet de la manette (`sub_8225C4D8`, fil principal) : un acteur dont l'animation est un
+  numéro absent depuis 1 s est remis libre (`sub_8247C670`, + 1096 / + 1428 à 0), avec son partenaire de prise s'il
+  en a un ('BPMG') ; filet coupé : une ligne dans le journal seulement ;
+- aide d'essai `wwe12_motion_guard_test=N` : 10 s après le chargement, quand le joueur 1 est debout depuis 2 s, il
+  reçoit la motion N une fois (1852 n'existe dans aucune banque : m.pac + m_dlc). Lanceur sans joueur :
+  `tools/dev/lancer_test_filet_motion.bat [on|off]` (le benchmark joue le match seul).
+Pas encore essayé en jeu.
+
+**Essai du 2026-11-19 (lancé par la Main, sans joueur, `lancer_test_filet_motion.bat`, exe de 20:45) : RÉUSSI.**
+- Le premier essai (20:39 / 20:43) ne s'était pas déclenché : la condition « joueur 1 debout depuis 2 s dans 1350 »
+  n'arrive pas dans le match du benchmark. L'essai force maintenant la motion sur l'acteur 0, 12 s après le
+  chargement du match, et le filet passe sur les six acteurs à chaque image (`4805645`).
+- Filet coupé (20:49) : l'acteur 0 passe de 56159 à 1852, la file jette 1852 (« pas dans le répertoire »), et il reste
+  figé dedans (ligne « fige depuis 1 s … (filet coupe) »).
+- Filet actif (20:54) : même chose, puis « remis libre (motion 20050) » : `sub_8247C670` lui donne son animation libre
+  à lui (20050 pour ce catcheur, pas 1350 : 1350 est celle de l'arbitre). Aucun plantage, résumé du benchmark écrit
+  dans les deux passes.
+- Au chargement, le jeu demande lui-même 2000 et 2001, que son répertoire n'a pas : le filet les note. Aucun acteur n'y
+  est resté 1 s dans ces deux essais. À surveiller : si le filet libérait un jour quelqu'un dans 2000 / 2001, ce serait
+  une motion que le jeu d'origine attend aussi en vain.
+- Pas encore essayé : la prise à deux ('BPMG', les deux hommes libérés ensemble).
+
+**Prise à deux : NON testée (2026-11-19, 21:04).** Aide d'essai `wwe12_motion_guard_test_pair=1852`
+(`lancer_test_filet_motion.bat off prise`, match du benchmark de 90 s). Pendant tout le match, `[acteur + 3404]` est
+resté à 0 pour les six acteurs (« aucun objet de prise ») : soit le CPU n'a fait aucune prise au joueur 1 immobile, soit
++3404 n'est pas l'objet de prise que l'on croit. La disposition 'BPMG' (+32 = 2, +36 porteur, +40 pris) a seulement été
+**lue dans le code, jamais vue en jeu**. Le filet reste coupé par défaut. Avant de l'activer : un essai joué par
+l'utilisateur, une prise pendant le match, avec `wwe12_motion_guard_test_pair=1852`. Sinon, il faut trouver le vrai
+objet de prise d'abord. Décision de la Main : on en reste là (option a).

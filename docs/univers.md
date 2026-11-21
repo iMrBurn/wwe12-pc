@@ -1497,3 +1497,30 @@ que pendant un tournoi ouvert. Tournoi abandonné (42 jours) : un nouveau si 4 s
 titre reste vacant.
 
 **Défauts 1.4 (2026-11-17, décision de l'utilisateur)** : news de rivalité, retours surprise et clause de revanche actifs dans le jeu de base (`wwe12_universe_rivalry_news`, `_surprise_returns`, `_rematches` = 1), sans l'Univers imprévisible ; le reste (en-tête RIVALRY MATCH, titre vacant / tournoi, choix de l'interférence, booking) suit toujours son niveau.
+
+**Idée pour plus tard (utilisateur, 2026-11-20)** : choisir le mois de départ de l'Univers. Piste : question dans
+EDIT UNIVERSE à la remise à zéro, compteur de jours U + 0xDDC4 mis à mois × 28 (mois = jour / 28 % 12) **avant** la
+génération des cartes du premier mois (sinon celles de janvier restent) ; une partie en cours ne change pas. Pas commencé.
+
+**SmackDown à 0-1 match (1.5, 2026-11-20, demandé par l'utilisateur)** : avec le nombre de matchs du jeu (MATCHES PER
+SHOW non réglé), SmackDown avait souvent 0 à 2 matchs (journal 2.0 : RAW 4/4, Superstars 2-3, SmackDown absent ou
+« 1/2 »). Cause : la règle de repos du jeu (§42, catcheurs d'une carte des 7 derniers jours) vide la petite équipe
+SmackDown, et notre réparation (un reposé revient pour un match sur le point d'être jeté) n'était active qu'avec un
+nombre réglé. Correctif : réparation pour toutes les cartes de la semaine, `wwe12_universe_rested_repair` (true ;
+false = avant 1.5). Ligne de journal par carte « card of …: x of n valid » maintenant toujours écrite. Compilé
+plus tard, pas encore vu en jeu.
+Test du 2026-11-20 (copie wwe12_test) : la réparation ne suffit pas, SmackDown reste à 0-1 match sur 4 alors que ses
+26 catcheurs ne sont presque pas au repos (les reposés de sa carte sont des catcheurs de RAW). Cause trouvée : dans
+cette copie, le World Heavyweight (titre majeur de SmackDown) a été laissé vacant le 2026-11-17 (« title 1 left vacant
+by the player », test du titre vacant) ; le jeu vide le classement d'un titre sans champion (déjà vu pour RAW au §48),
+donc les modèles et la réparation de SmackDown ne trouvent personne. Le journal de chaque carte donne maintenant les
+marques des reposés et de l'effectif (« resting: a/b/c RAW/SD/other; roster … »).
+**LAISSER VACANT retiré (2026-11-20, décision de l'utilisateur)** : un titre de show n'est plus jamais laissé vacant.
+VACATE TITLE sur un titre simple d'un show (Univers imprévisible) n'est accepté que si un tournoi à 4 est possible
+(4 prétendants libres, sans le champion ; sinon le message « une émission utilise ce titre ») ; au retour sur le menu
+de l'Univers, le tournoi est lancé directement avec le message « Le %s est vacant. Un tournoi à 4 désignera le
+prochain champion. » (plus de question). `UltimateBeforeVacate` refuse aussi de vider le titre s'il y a moins de 4
+prétendants. Reste : un tournoi abandonné (42 jours) sans 4 libres laisse encore le titre vacant (rare). La copie de
+test garde son World Heavyweight vacant du 2026-11-17 : le redonner dans EDIT TITLES.
+Vu le 2026-11-20 (copie de test) : World Heavyweight redonné dans EDIT TITLES (512 → 103) → SmackDown « 4 of 4 valid »
+dès la semaine suivante (avant : 0 à 2 sur 4). Cause confirmée.

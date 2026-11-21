@@ -1359,12 +1359,32 @@ extern "C" REX_FUNC(sub_82565390) {
     const u32 row = bd::mem::load<u32>(screen + 28) + bd::mem::load<u32>(screen + 2520);
     const u32 title = row < 64 ? bd::mem::load<u32>(screen + 380 + row * 24) : kTitleCount;
     // (with tournaments on, a show's title may be vacated: a tournament crowns the next champion)
-    // (with the unpredictable Universe a single show title may be vacant, a tournament or not, asked after; a tag
-    // title: still refused)
+    // (with the unpredictable Universe a single show title may be vacated when a 4-man tournament can crown the
+    // next champion; never left vacant: the game empties a title's ranking with its champion, and the show then
+    // finds nobody for its matches - SmackDown at 0-1 match, user's test 2026-11-20; a tag title: still refused)
     if (title < kTitleCount && TitleUsedByAShow(ctx, base, title) &&
         (!UltimateTournamentsOn() || Call(ctx, base, __imp__sub_82A39CE8, title))) {
       BD_INFO("[univers] titles: VACATE refused, a show uses title {}", title);
       Call(ctx, base, __imp__sub_8254E680, kTitleUsedText);
+      return;
+    }
+    // (a tournament not possible: fewer than 4 free contenders in the title's ranking - as just after the title was
+    // given back: its ranking comes back with the next show)
+    if (title < kTitleCount && TitleUsedByAShow(ctx, base, title) && !UltimateTourneyPossible(ctx, base, title)) {
+      static const char *const kNoTourney[5] = {
+          "This title cannot be vacant now: its 4-man tournament needs 4 free contenders in its ranking.\n"
+          "Try again after the next show.",
+          "Ce titre ne peut pas \xC3\xAAtre vacant maintenant : son tournoi \xC3\xA0 4 demande 4 pr\xC3\xA9tendants "
+          "libres dans son classement.\nR\xC3\xA9" "essayez apr\xC3\xA8s le prochain show.",
+          "Dieser Titel kann jetzt nicht vakant werden: sein Turnier mit 4 braucht 4 freie Herausforderer in seiner "
+          "Rangliste.\nVersuche es nach der n\xC3\xA4" "chsten Show erneut.",
+          "Este t\xC3\xADtulo no puede quedar vacante ahora: su torneo de 4 necesita 4 aspirantes libres en su "
+          "clasificaci\xC3\xB3n.\nInt\xC3\xA9ntalo de nuevo tras el pr\xC3\xB3ximo show.",
+          "Questo titolo non pu\xC3\xB2 essere vacante ora: il suo torneo a 4 richiede 4 sfidanti liberi nella sua "
+          "classifica.\nRiprova dopo il prossimo show."};
+      BD_INFO("[univers] titles: VACATE refused, fewer than 4 free contenders for title {}", title);
+      g_stats_text = kNoTourney[int(CurrentLang())];
+      Call(ctx, base, __imp__sub_8254E680, kStatsText);
       return;
     }
   }
@@ -6240,6 +6260,13 @@ extern "C" REX_FUNC(sub_8270EEB0) {
 // the other templates. PPVs stay at 6 at most (the game's own number).
 thread_local u32 t_weekly_matches = 0;  // our number for the card being booked on this thread
 thread_local u32 t_weekly_default = 0;  // the game's number for it (its last template: the main event)
+// The rested Superstars' repair below (a match about to be dropped gets a rested Superstar back) was only for our
+// number of matches; since 1.5 (user, 2026-11-20: SmackDown often at 0-1 match with the game's number, its small
+// roster resting) it is for every weekly card. t_weekly_card = the card's number when the repair is on, 0 if not.
+REXCVAR_DEFINE_BOOL(wwe12_universe_rested_repair, true, "WWE12",
+                    "Universe: a weekly match about to be dropped (nobody free) may take a rested Superstar, even "
+                    "with the game's number of matches (false = before 1.5: only with MATCHES PER SHOW set).");
+thread_local u32 t_weekly_card = 0;
 
 namespace {
 u32 MatchCount(u32 slot, u32 game) {
@@ -6500,6 +6527,7 @@ extern "C" REX_FUNC(sub_826F19E0) {  // RAW / SmackDown: 4
     t_weekly_default = ctx.r3.u32;
     ctx.r3.u64 = MatchCount(slot, ctx.r3.u32);
     t_weekly_matches = g_matches[slot] ? ctx.r3.u32 : 0;
+    t_weekly_card = t_weekly_matches || REXCVAR_GET(wwe12_universe_rested_repair) ? ctx.r3.u32 : 0;
   }
 }
 
@@ -6511,6 +6539,7 @@ extern "C" REX_FUNC(sub_82E05C90) {  // Superstars: 3 (shared with other classes
     t_weekly_default = ctx.r3.u32;
     ctx.r3.u64 = MatchCount(2, ctx.r3.u32);
     t_weekly_matches = g_matches[2] ? ctx.r3.u32 : 0;
+    t_weekly_card = t_weekly_matches || REXCVAR_GET(wwe12_universe_rested_repair) ? ctx.r3.u32 : 0;
   }
 }
 
@@ -7814,7 +7843,7 @@ extern "C" REX_FUNC(sub_82554B68) {
 
 REX_EXTERN(__imp__sub_826E2340);  // availability set: take a Superstar out (set, id)
 extern "C" REX_FUNC(sub_826E2340) {
-  if (ctx.lr == 0x826EB8B4 && t_weekly_matches && ctx.r4.u32 < 373) {
+  if (ctx.lr == 0x826EB8B4 && t_weekly_card && ctx.r4.u32 < 373) {
     const u32 flag = bd::mem::load<u32>(ctx.r3.u32 + 4 * ctx.r4.u32);
     if (flag)
       t_rested.push_back({ctx.r3.u32, ctx.r4.u32, flag});
@@ -7828,7 +7857,7 @@ extern "C" REX_FUNC(sub_826F09D0) {
   const PPCContext in = ctx;
   __imp__sub_826F09D0(ctx, base);
   const u32 entry = in.r4.u32 ? in.r3.u32 : 0, record = in.r4.u32;
-  if (!t_weekly_matches || t_rested.empty() || !entry || !record)
+  if (!t_weekly_card || t_rested.empty() || !entry || !record)
     return;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
@@ -7873,10 +7902,10 @@ extern "C" REX_FUNC(sub_826EB510) {
   {  // (a weekly booker: its number read again below by the game; a PPV's: none of ours)
     const u32 v = bd::mem::try_load<u32>(in.r3.u32);
     if (v != kBookerRaw && v != kBookerSmackDown && v != kBookerSuperstars)
-      t_weekly_matches = 0;
+      t_weekly_matches = t_weekly_card = 0;
   }
   __imp__sub_826EB510(ctx, base);
-  const u32 booker = in.r3.u32, n = t_weekly_matches;
+  const u32 booker = in.r3.u32, n = t_weekly_card;
   if (!n || !booker)
     return;
   PPCContext x = in;
@@ -7884,8 +7913,17 @@ extern "C" REX_FUNC(sub_826EB510) {
   u32 valid = 0;
   for (u32 j = 0; j < n && j < 8; ++j)
     valid += Call(x, base, __imp__sub_826EAAF8, booker + 20 + j * 1320) == 1;
-  BD_INFO("[univers] matches: card of {:08X}: {} of {} valid ({} Superstar(s) resting)", bd::mem::load<u32>(booker),
-          valid, n, t_rested.size());
+  // (why a card stays short: the brands of the roster in use and of the rested ones, RAW / SmackDown / other)
+  u32 roster[3] = {}, rested[3] = {};
+  for (u32 id = 0; id < 373; ++id)
+    if (Call(x, base, __imp__sub_826D3218, id, 1))
+      ++roster[std::min<u32>(Call(x, base, __imp__sub_826D2B50, id), 2)];
+  for (const Rested &r : t_rested)
+    ++rested[std::min<u32>(Call(x, base, __imp__sub_826D2B50, r.id), 2)];
+  BD_INFO("[univers] matches: card of {:08X}: {} of {} valid ({} Superstar(s) resting: {}/{}/{} RAW/SD/other; "
+          "roster {}/{}/{})",
+          bd::mem::load<u32>(booker), valid, n, t_rested.size(), rested[0], rested[1], rested[2], roster[0],
+          roster[1], roster[2]);
 }
 
 // ---- Draft news (asked by the user, 2026-11-06) ------------------------------------------------------------------
@@ -9152,7 +9190,12 @@ bool UltimateTourneyPossible(const PPCContext &in, u8 *base, u32 title) {
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-  return u && title < 23 && TourneySeeds(x, base, u, title).size() >= 4;
+  if (!u || title >= 23)
+    return false;
+  std::vector<u32> seeds = TourneySeeds(x, base, u, title);
+  const u32 champ = Call(x, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF;  // (not in his own tournament)
+  seeds.erase(std::remove(seeds.begin(), seeds.end(), champ), seeds.end());
+  return seeds.size() >= 4;
 }
 
 namespace {
@@ -9182,9 +9225,12 @@ bool UltimateBeforeVacate(const PPCContext &in, u8 *base, u32 title) {
   // (the champion who loses it is not in its tournament)
   const u32 champ = Call(x, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF;
   seeds.erase(std::remove(seeds.begin(), seeds.end(), champ), seeds.end());
-  if (seeds.size() > 4)
-    seeds.resize(4);
-  t_seed_title = title;  // (the player's vacate: asked after, tournament or vacant; fewer than 4: vacant)
+  if (seeds.size() < 4) {  // (never vacant: the show would find nobody for its matches, see VACATE TITLE)
+    BD_INFO("[univers] tournament: title {} not vacated, only {} free contenders", title, seeds.size());
+    return false;
+  }
+  seeds.resize(4);
+  t_seed_title = title;  // (the player's vacate: its tournament announced back on the Universe menu)
   t_seeds = std::move(seeds);
   return true;
 }
@@ -9247,16 +9293,12 @@ void UltimateAskVacant(const PPCContext &in, u8 *base) {
     v = g_vacant_ask.front();
     g_vacant_ask.erase(g_vacant_ask.begin());
   }
-  static const char *const kAsk[5] = {"The %s is vacant.\nHow will the next champion be decided?",
-                                      "Le %s est vacant.\nComment d\xC3\xA9signer le prochain champion ?",
-                                      "Der %s ist vakant.\nWie wird der n\xC3\xA4" "chste Champion bestimmt?",
-                                      "El %s est\xC3\xA1 vacante.\n\xC2\xBF" "C\xC3\xB3mo se decidir\xC3\xA1 el pr\xC3\xB3ximo "
-                                      "campe\xC3\xB3n?",
-                                      "Il %s \xC3\xA8 vacante.\nCome si decider\xC3\xA0 il prossimo campione?"};
-  static const char *const kTourney[5] = {"4-MAN TOURNAMENT", "TOURNOI \xC3\x80 4", "TURNIER MIT 4",
-                                          "TORNEO DE 4", "TORNEO A 4"};
-  static const char *const kVacant[5] = {"LEAVE IT VACANT", "LAISSER VACANT", "VAKANT LASSEN", "DEJARLO VACANTE",
-                                         "LASCIARLO VACANTE"};
+  static const char *const kTourneyNow[5] = {
+      "The %s is vacant.\nA 4-man tournament will crown the next champion.",
+      "Le %s est vacant.\nUn tournoi \xC3\xA0 4 d\xC3\xA9signera le prochain champion.",
+      "Der %s ist vakant.\nEin Turnier mit 4 bestimmt den n\xC3\xA4" "chsten Champion.",
+      "El %s est\xC3\xA1 vacante.\nUn torneo de 4 decidir\xC3\xA1 el pr\xC3\xB3ximo campe\xC3\xB3n.",
+      "Il %s \xC3\xA8 vacante.\nUn torneo a 4 decider\xC3\xA0 il prossimo campione."};
   static const char *const kFew[5] = {"The %s stays vacant (fewer than 4 free contenders for a tournament).",
                                       "Le %s reste vacant (moins de 4 pr\xC3\xA9tendants libres pour un tournoi).",
                                       "Der %s bleibt vakant (weniger als 4 freie Herausforderer f\xC3\xBCr ein Turnier).",
@@ -9270,17 +9312,11 @@ void UltimateAskVacant(const PPCContext &in, u8 *base) {
     Inform(in, base, text);
     return;
   }
-  std::snprintf(text, sizeof(text), kAsk[lang], name.c_str());
-  Choose(in, base, text, {kTourney[lang], kVacant[lang]}, [v](const PPCContext &in, u8 *base, size_t k) {
-    if (k == 0) {
-      const u32 u = Call(in, base, __imp__sub_82683A30, 0);
-      if (u)
-        StartTourney(v.title, bd::mem::load<u32>(u + kUniverseDay), v.seeds);
-    } else {
-      BD_INFO("[univers] tournament: title {} left vacant by the player", v.title);
-    }
-    UltimateAskVacant(in, base);  // (another vacated title)
-  });
+  // (LEAVE IT VACANT removed, user 2026-11-20: a vacant show title empties its ranking and the show's cards)
+  if (const u32 u = Call(in, base, __imp__sub_82683A30, 0))
+    StartTourney(v.title, bd::mem::load<u32>(u + kUniverseDay), v.seeds);
+  std::snprintf(text, sizeof(text), kTourneyNow[lang], name.c_str());
+  Inform(in, base, text);
 }
 
 // a singles result: a semi-final's winner
