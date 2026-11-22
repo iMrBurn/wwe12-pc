@@ -27,6 +27,12 @@ reserved_as_local = true
 # Les crochets qui lisaient r28-r31 de leur appelant prennent la valeur d'enregistreurs (wwe12_regen_check.h).
 non_volatile_as_local = true
 
+# Palier 4 : mémoire du jeu sans « volatile » (patch SDK rexglue-sdk-plain-memory.patch). Le matériel (MMIO)
+# le garde ; une barrière du compilateur avant chaque saut en arrière (boucles d'attente d'un autre fil) et à
+# chaque sync / lwsync / eieio / db16cyc. Retour en arrière : supprimer cette ligne, régénérer (ou remettre
+# Documents\WWE12-PC\sauvegarde_generated_2_0_palier3).
+plain_memory = true
+
 [functions]
 # Fonctions sans entrée .pdata, atteintes seulement par un saut b (tail-call) :
 # signalées « UnresolvedCall » par le premier codegen, et retrouvées par tools/find_fptrs.py.
