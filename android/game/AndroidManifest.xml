@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.imrburn.wwe12"
-    android:versionCode="10401"
-    android:versionName="1.4.1">
+    android:versionCode="10500"
+    android:versionName="1.5.0">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
 
@@ -39,6 +39,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- "Share last log": hands the .log file itself to the share sheet (LogProvider.java). -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="io.github.imrburn.wwe12.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".SavesActivity"
             android:exported="false"
