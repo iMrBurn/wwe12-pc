@@ -1,8 +1,20 @@
 diff --git a/include/rex/codegen/config.h b/include/rex/codegen/config.h
-index 8200139..0df208b 100644
+index 8200139..629bd0a 100644
 --- a/include/rex/codegen/config.h
 +++ b/include/rex/codegen/config.h
-@@ -96,6 +96,10 @@ struct RecompilerConfig {
+@@ -53,6 +53,11 @@ struct FunctionConfig {
+   // from a local. Callers sync their localized copies across the call site.
+   bool shareRegisters = false;
+ 
++  // Takes or returns r0 / r2 / r11 / r12 / f0 / v32-v63 on purpose (outside the ABI), e.g.
++  // the stack probe with its size in r12: with non_argument_as_local it keeps them in ctx
++  // and its callers sync their localized copies across the call site.
++  bool nonArgumentInCtx = false;
++
+   // Get effective size (prefers size over end)
+   uint32_t getSize(uint32_t address) const {
+     return size ? size : (end > address ? end - address : 0);
+@@ -96,6 +101,10 @@ struct RecompilerConfig {
    bool crRegistersAsLocalVariables = false;
    bool nonArgumentRegistersAsLocalVariables = false;
    bool nonVolatileRegistersAsLocalVariables = false;
@@ -13,6 +25,31 @@ index 8200139..0df208b 100644
    bool generateExceptionHandlers = false;  ///< Generate SEH exception handler wrappers
  
    // === Analysis tuning (optional) ===
+diff --git a/include/rex/codegen/function_node.h b/include/rex/codegen/function_node.h
+index 569acf2..4d2fa1f 100644
+--- a/include/rex/codegen/function_node.h
++++ b/include/rex/codegen/function_node.h
+@@ -146,6 +146,12 @@ class FunctionNode {
+   bool sharesRegisters() const { return sharesRegisters_; }
+   void setSharesRegisters(bool val) { sharesRegisters_ = val; }
+ 
++  // Takes or returns r0 / r2 / r11 / r12 / f0 / v32-v63 on purpose (non_argument_in_ctx,
++  // e.g. the stack probe with its size in r12): with non_argument_as_local it keeps them
++  // in ctx, and callers sync their localized copies around the call.
++  bool keepsNonArgumentsInCtx() const { return keepsNonArgumentsInCtx_; }
++  void setKeepsNonArgumentsInCtx(bool val) { keepsNonArgumentsInCtx_ = val; }
++
+  private:
+   //=========================================================================
+   // Mutation methods - only FunctionGraph can call these
+@@ -188,6 +194,7 @@ class FunctionNode {
+   FunctionState state_ = FunctionState::kRegistered;
+   bool hasExceptionHandler_ = false;
+   bool sharesRegisters_ = false;
++  bool keepsNonArgumentsInCtx_ = false;
+ 
+   // Populated at discover()
+   std::vector<Block> blocks_;
 diff --git a/resources/templates/codegen/pch_h.inja b/resources/templates/codegen/pch_h.inja
 index 68274d2..401cb4f 100644
 --- a/resources/templates/codegen/pch_h.inja
@@ -72,10 +109,10 @@ index 68274d2..401cb4f 100644
  #define REX_MEMORY_SIZE 0x100000000ull
  
 diff --git a/src/codegen/builders/builder_context.h b/src/codegen/builders/builder_context.h
-index 33ac6d0..e89ce6b 100644
+index 33ac6d0..5296ffe 100644
 --- a/src/codegen/builders/builder_context.h
 +++ b/src/codegen/builders/builder_context.h
-@@ -241,6 +241,12 @@ struct BuilderContext {
+@@ -241,6 +241,22 @@ struct BuilderContext {
     */
    void emit_conditional_branch(bool not_, std::string_view cond);
  
@@ -85,14 +122,132 @@ index 33ac6d0..e89ce6b 100644
 +   */
 +  void emit_loop_fence(uint32_t target);
 +
++  /// Whether r0 / r2 / r11 / r12 / f0 / v32-v63 may be localized in the current function.
++  bool localizeNonArguments() const;
++
++  /**
++   * @brief Copy the localized non-argument registers to ctx (to_ctx) or back from it, around a
++   * call that reads or writes them through ctx (SEH funclet, non_argument_in_ctx function,
++   * indirect call). gprs_only: only r0 / r2 / r11 / r12.
++   */
++  void emit_non_argument_sync(bool to_ctx, bool gprs_only);
++
    /**
     * @brief Emit CSR flush mode change if needed.
     * @param enable true for VMX mode (flush-to-zero), false for FPU mode
 diff --git a/src/codegen/builders/context.cpp b/src/codegen/builders/context.cpp
-index f78e0d8..e549dc7 100644
+index f78e0d8..9e3b76a 100644
 --- a/src/codegen/builders/context.cpp
 +++ b/src/codegen/builders/context.cpp
-@@ -276,6 +276,11 @@ void BuilderContext::emit_function_call(uint32_t address) {
+@@ -48,10 +48,47 @@ bool BuilderContext::localizeNonVolatiles() const {
+   return config().nonVolatileRegistersAsLocalVariables && !fn.sharesRegisters();
+ }
+ 
++// Same for the non-argument registers (r0, r2, r11, r12, f0, v32-v63): an SEH funclet
++// gets its frame pointer in r12, and a function marked non_argument_in_ctx (e.g. the
++// stack probe, size in r12) takes or returns one of them on purpose. Those keep them
++// in ctx, and their callers sync their localized copies around the call.
++bool BuilderContext::localizeNonArguments() const {
++  return config().nonArgumentRegistersAsLocalVariables && !fn.sharesRegisters() &&
++         !fn.keepsNonArgumentsInCtx();
++}
++
++void BuilderContext::emit_non_argument_sync(bool to_ctx, bool gprs_only) {
++  if (!localizeNonArguments())
++    return;
++  static constexpr size_t kGprs[] = {0, 2, 11, 12};
++  for (size_t i : kGprs) {
++    if (!locals.r[i])
++      continue;
++    if (to_ctx)
++      println("\tctx.r{} = r{};", i, i);
++    else
++      println("\tr{} = ctx.r{};", i, i);
++  }
++  if (gprs_only)
++    return;
++  if (locals.f[0]) {
++    if (to_ctx)
++      println("\tctx.f0 = f0;");
++    else
++      println("\tf0 = ctx.f0;");
++  }
++  for (size_t i = 32; i < 64; ++i) {
++    if (!locals.v[i])
++      continue;
++    if (to_ctx)
++      println("\tctx.v{} = v{};", i, i);
++    else
++      println("\tv{} = ctx.v{};", i, i);
++  }
++}
++
+ std::string BuilderContext::r(size_t index) {
+-  const auto& cfg = config();
+-  if ((cfg.nonArgumentRegistersAsLocalVariables &&
+-       (index == 0 || index == 2 || index == 11 || index == 12)) ||
++  if ((localizeNonArguments() && (index == 0 || index == 2 || index == 11 || index == 12)) ||
+       (localizeNonVolatiles() && index >= 14)) {
+     locals.r[index] = true;
+     return fmt::format("r{}", index);
+@@ -60,8 +97,7 @@ std::string BuilderContext::r(size_t index) {
+ }
+ 
+ std::string BuilderContext::f(size_t index) {
+-  const auto& cfg = config();
+-  if ((cfg.nonArgumentRegistersAsLocalVariables && index == 0) ||
++  if ((localizeNonArguments() && index == 0) ||
+       (localizeNonVolatiles() && index >= 14)) {
+     locals.f[index] = true;
+     return fmt::format("f{}", index);
+@@ -70,8 +106,7 @@ std::string BuilderContext::f(size_t index) {
+ }
+ 
+ std::string BuilderContext::v(size_t index) {
+-  const auto& cfg = config();
+-  if ((cfg.nonArgumentRegistersAsLocalVariables && (index >= 32 && index <= 63)) ||
++  if ((localizeNonArguments() && (index >= 32 && index <= 63)) ||
+       (localizeNonVolatiles() && ((index >= 14 && index <= 31) || (index >= 64 && index <= 127)))) {
+     locals.v[index] = true;
+     return fmt::format("v{}", index);
+@@ -212,17 +247,29 @@ void BuilderContext::emit_function_call(uint32_t address) {
+       // the owner left live, so hand it the localized copies through ctx and take
+       // them back afterwards. Only registers already localized here can be live at
+       // this point, so that set is the whole live-in the funclet can see.
+-      if (targetFn->sharesRegisters() && localizeNonVolatiles()) {
+-        for (size_t i = 14; i < 32; ++i) {
+-          if (locals.r[i])
+-            println("\tctx.r{} = r{};", i, i);
++      // The same goes for the non-argument registers: the funclet's frame pointer is in
++      // r12, and a non_argument_in_ctx function takes or returns one of them.
++      const bool syncNonArgs = targetFn->sharesRegisters() || targetFn->keepsNonArgumentsInCtx();
++      const bool syncNonVols = targetFn->sharesRegisters() && localizeNonVolatiles();
++      if (syncNonArgs || syncNonVols) {
++        if (syncNonArgs)
++          emit_non_argument_sync(true, false);
++        if (syncNonVols) {
++          for (size_t i = 14; i < 32; ++i) {
++            if (locals.r[i])
++              println("\tctx.r{} = r{};", i, i);
++          }
+         }
+         emitCtx.reference(name);
+         println("\t{}(ctx, base);", name);
+-        for (size_t i = 14; i < 32; ++i) {
+-          if (locals.r[i])
+-            println("\tr{} = ctx.r{};", i, i);
++        if (syncNonVols) {
++          for (size_t i = 14; i < 32; ++i) {
++            if (locals.r[i])
++              println("\tr{} = ctx.r{};", i, i);
++          }
+         }
++        if (syncNonArgs)
++          emit_non_argument_sync(false, false);
+         return;
+       }
+ 
+@@ -276,6 +323,11 @@ void BuilderContext::emit_function_call(uint32_t address) {
    println("\tREX_FATAL(\"Unresolved call from 0x{:08X} to 0x{:08X}\");", base, address);
  }
  
@@ -104,7 +259,7 @@ index f78e0d8..e549dc7 100644
  void BuilderContext::emit_conditional_branch(bool not_, std::string_view cond) {
    uint32_t target = insn.operands[1];
  
-@@ -286,6 +291,7 @@ void BuilderContext::emit_conditional_branch(bool not_, std::string_view cond) {
+@@ -286,6 +338,7 @@ void BuilderContext::emit_conditional_branch(bool not_, std::string_view cond) {
    switch (kind) {
      case TargetKind::InternalLabel:
        // Target is within this function - local goto
@@ -113,7 +268,7 @@ index f78e0d8..e549dc7 100644
                target);
        break;
 diff --git a/src/codegen/builders/control_flow.cpp b/src/codegen/builders/control_flow.cpp
-index 26957fc..a47cd1e 100644
+index 26957fc..86a0d3f 100644
 --- a/src/codegen/builders/control_flow.cpp
 +++ b/src/codegen/builders/control_flow.cpp
 @@ -34,6 +34,7 @@ bool build_b(BuilderContext& ctx) {
@@ -132,7 +287,15 @@ index 26957fc..a47cd1e 100644
          ctx.println("\tgoto loc_{:X};", target);
        } else {
          REXCODEGEN_WARN("Unresolved b target 0x{:08X} from 0x{:08X}", target, ctx.base);
-@@ -125,6 +127,7 @@ bool build_bctr(BuilderContext& ctx) {
+@@ -99,6 +101,7 @@ bool build_blr(BuilderContext& ctx) {
+ bool build_blrl(BuilderContext& ctx) {
+   // BLRL: save return address, then branch-and-link to current LR
+   ctx.println("\t{{ auto old_lr = ctx.lr;");
++  ctx.emit_non_argument_sync(true, true);  // the target may be an SEH funclet (frame in r12)
+   if (!ctx.config().skipLr)
+     ctx.println("\tctx.lr = 0x{:X};", ctx.base + 4);
+   ctx.println("\tREX_CALL_INDIRECT_FUNC(uint32_t(old_lr)); }}");
+@@ -125,6 +128,7 @@ bool build_bctr(BuilderContext& ctx) {
    }
  
    if (jt) {
@@ -140,6 +303,30 @@ index 26957fc..a47cd1e 100644
      ctx.println("\tswitch ({}.u32) {{", ctx.r(jt->indexRegister));
  
      for (size_t i = 0; i < jt->targets.size(); i++) {
+@@ -177,6 +181,7 @@ bool build_bctr(BuilderContext& ctx) {
+     // NOTE(tomc): If this is actually an unresolved switch table, the code after
+     // will be unreachable. This is caught during analysis by discover_blocks.
+     // The validation phase will report missing switch tables.
++    ctx.emit_non_argument_sync(true, true);  // the target may be an SEH funclet (frame in r12)
+     ctx.println("\tREX_CALL_INDIRECT_FUNC({}.u32);", ctx.ctr());
+     ctx.println("\treturn;");
+   }
+@@ -186,6 +191,7 @@ bool build_bctr(BuilderContext& ctx) {
+ bool build_bctrl(BuilderContext& ctx) {
+   if (!ctx.config().skipLr)
+     ctx.println("\tctx.lr = 0x{:X};", ctx.base + 4);
++  ctx.emit_non_argument_sync(true, true);  // the target may be an SEH funclet (frame in r12)
+   ctx.println("\tREX_CALL_INDIRECT_FUNC({}.u32);", ctx.ctr());
+   ctx.csrState = CSRState::Unknown;  // the call could change it
+   return true;
+@@ -193,6 +199,7 @@ bool build_bctrl(BuilderContext& ctx) {
+ 
+ bool build_bnectr(BuilderContext& ctx) {
+   ctx.println("\tif (!{}.eq) {{", ctx.cr(ctx.insn.operands[0]));
++  ctx.emit_non_argument_sync(true, true);  // the target may be an SEH funclet (frame in r12)
+   ctx.println("\t\tREX_CALL_INDIRECT_FUNC({}.u32);", ctx.ctr());
+   ctx.println("\t\treturn;");
+   ctx.println("\t}}");
 diff --git a/src/codegen/builders/helpers.h b/src/codegen/builders/helpers.h
 index dbc8d51..0d08b7e 100644
 --- a/src/codegen/builders/helpers.h
@@ -207,7 +394,7 @@ index a0484fb..2ad848e 100644
  
    return {
 diff --git a/src/codegen/config.cpp b/src/codegen/config.cpp
-index 5da54a0..6fb67c4 100644
+index 5da54a0..d157471 100644
 --- a/src/codegen/config.cpp
 +++ b/src/codegen/config.cpp
 @@ -114,6 +114,8 @@ void ApplyToml(const toml::table& toml, RecompilerConfig& cfg, const std::string
@@ -219,3 +406,25 @@ index 5da54a0..6fb67c4 100644
    MergeBool(cfg.generateExceptionHandlers, toml["generate_exception_handlers"].value_or(false),
              hasBool("generate_exception_handlers"), "generate_exception_handlers");
    if (hasBool("is_dll")) {
+@@ -198,6 +200,7 @@ void ApplyToml(const toml::table& toml, RecompilerConfig& cfg, const std::string
+       fcfg.name = (*table)["name"].value_or(std::string{});
+       fcfg.parent = (*table)["parent"].value_or(0u);
+       fcfg.shareRegisters = (*table)["share_registers"].value_or(false);
++      fcfg.nonArgumentInCtx = (*table)["non_argument_in_ctx"].value_or(false);
+ 
+       if (fcfg.size && fcfg.end) {
+         REXCODEGEN_ERROR("Function 0x{:08X}: cannot specify both 'size' and 'end'", address);
+diff --git a/src/codegen/phase_register.cpp b/src/codegen/phase_register.cpp
+index 7d1fa44..82bb409 100644
+--- a/src/codegen/phase_register.cpp
++++ b/src/codegen/phase_register.cpp
+@@ -555,6 +555,9 @@ VoidResult registerEntryPoints(CodegenContext& ctx) {
+     if (node && cfg.shareRegisters) {
+       node->setSharesRegisters(true);
+     }
++    if (node && cfg.nonArgumentInCtx) {
++      node->setKeepsNonArgumentsInCtx(true);
++    }
+     configFuncs++;
+ 
+     if (cfg.isChunk()) {
