@@ -149,6 +149,31 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
   Copie : `Documents\WWE12-PC\exes_2_0_palier3\`. À faire : mesure (Main), tests. **Pas encore lancé ni testé en jeu.**
 - **Ordre ensuite** : palier 3 = `non_volatile_as_local` seul (après réécriture des 3 crochets), puis `volatile` ;
   `non_argument_as_local` à la fin, avec `non_volatile`, après vérification des 66 fonctions.
+- **Mesure Main (2026-11-21, 2 cœurs lents + iGPU 720p, 1 passe chacun)** : CPU jeu par image en match p0 22,1 /
+  p1 20,9 / p3 19,0 ms ; images > 20 ms 100 / 93 / 61 ; entrées 28,0 / 26,5 / 25,5 ms ; 58 fps partout ; aucun crash.
+  3 passes de contrôle du palier 3 : 3/3 complètes. Recompilé avec la correction du gel « NOW LOADING » (main 42a0942)
+  : `Documents\WWE12-PC\exes_2_0_palier3_correction\` (2026-11-21 11:22).
+
+### Palier 4 : sans `volatile` (2026-11-22)
+
+- **Nouveau réglage du générateur `plain_memory`** (patch `port/patches/rexglue-sdk-plain-memory.patch`, 9 fichiers du
+  codegen + `pch_h.inja`). Coupé si absent : la sortie du générateur pour `main` ne change pas.
+- **Piège trouvé** : `sync`, `lwsync`, `eieio`, `db16cyc` étaient traduits par **rien** ; seul `volatile` empêchait le
+  compilateur de déplacer les lectures / écritures autour. Et le jeu a de vraies boucles d'attente sans appel ni
+  barrière (ex. `sub_82E364C8` : `while (*(r31) - 1 > 14)`), qui sans `volatile` pourraient lire une seule fois et
+  tourner sans fin.
+- **Ce que fait `plain_memory`** :
+  - `REX_LOAD_*` / `REX_STORE_*` sans `volatile`, types `may_alias` + `aligned(1)` (lectures non alignées et
+    mélanges u8 / u32 sûrs) ;
+  - le MMIO (`REX_MM_*`) garde `volatile` ;
+  - `REX_FENCE()` (asm vide « memory ») à chaque `sync` / `lwsync` / `eieio` / `db16cyc` : 334 dans le code ;
+  - `REX_LOOP_FENCE()` avant chaque saut en arrière et chaque table de sauts : 41 339. Une boucle relit donc la
+    mémoire à chaque tour et ne peut pas être supprimée. On perd l'optimisation d'une boucle à l'autre, on garde
+    celle du code en ligne droite (l'essentiel).
+- **C++ lu avant la compile** : `ctx.lr` toujours 301 360 fois ; boucles d'attente vues avec leur barrière.
+- **Compile OK** (exes 2026-11-22 09:37) : `wwe12.exe` 84,5 → 80,6 Mo. Copie : `Documents\WWE12-PC\exes_2_0_palier4\`.
+  Sauvegarde du code palier 3 : `Documents\WWE12-PC\sauvegarde_generated_2_0_palier3`. **Pas encore lancé.**
+- **Retour en arrière** : retirer `plain_memory = true` de `port/wwe12_config.toml`, régénérer.
 
 ## État (2026-11-19)
 
