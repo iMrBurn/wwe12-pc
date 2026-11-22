@@ -174,6 +174,28 @@ plus haut (iGPU, entrées 31 i/s, match 60 i/s, fil de rendu 3,7-3,8 ms, jeu ent
 - **Compile OK** (exes 2026-11-22 09:37) : `wwe12.exe` 84,5 → 80,6 Mo. Copie : `Documents\WWE12-PC\exes_2_0_palier4\`.
   Sauvegarde du code palier 3 : `Documents\WWE12-PC\sauvegarde_generated_2_0_palier3`. **Pas encore lancé.**
 - **Retour en arrière** : retirer `plain_memory = true` de `port/wwe12_config.toml`, régénérer.
+- **Validé** : contrôles de la Main et test de l'utilisateur, « rien de bizarre » (2026-11-22).
+
+### Palier 2 repris : `non_argument_as_local` (2026-11-22)
+
+- **Lecture du C++ du palier 4** (script `nonarg_scan.py`, écritures simde comptées) : 68 fonctions lisent `r0` / `r2` /
+  `r11` / `r12` / `f0` / `v32`-`v63` laissés par l'appelant :
+  - 58 funclets SEH : cadre de leur propriétaire dans `r12` (`addi r31,r12,-320`). Appelés par le propriétaire (`bl`,
+    `r12` posé juste avant) ou par le gestionnaire d'exceptions (appel indirect) ;
+  - la sonde de pile `__chkstk` `sub_82A77A44` : taille du cadre dans `r12` ;
+  - le reste : données décodées comme du code (0 appelant) ou fausses alertes de boucle.
+  - 11 cas « l'appelant relit après l'appel » : aucun dangereux (l'appelé n'écrit pas le registre, ou la valeur ne
+    compte pas : `subfe r8,r11,r11` ne dépend que de la retenue).
+- **Patch du générateur** (`port/patches/rexglue-sdk-regen-2-0.patch`, renommé : il contient aussi `plain_memory`) :
+  - funclets SEH et fonctions `non_argument_in_ctx = true` gardent ces registres dans `ctx` ;
+  - leurs appelants recopient leurs copies locales dans `ctx` avant l'appel et les reprennent après ;
+  - avant chaque appel indirect, `r0` / `r2` / `r11` / `r12` sont recopiés (gestionnaire d'exceptions → funclet).
+  - `wwe12_config.toml` : `non_argument_as_local = true`, `0x82A77A44 = { non_argument_in_ctx = true }`.
+- **C++ lu** : 84 fonctions seulement lisent encore ces registres dans `ctx`, toutes funclets ou `__chkstk` ;
+  `ctx.lr` toujours 301 360 fois ; barrières du palier 4 intactes.
+- **Compile OK** (exes 2026-11-22 20:04) : `wwe12.exe` 80,6 → 78,9 Mo. Copie : `Documents\WWE12-PC\exes_2_0_palier2b\`.
+  Sauvegarde du code palier 4 : `sauvegarde_generated_2_0_palier4`. **Pas encore lancé.**
+- **Retour en arrière** : retirer `non_argument_as_local = true`, régénérer (ou remettre la sauvegarde du palier 4).
 
 ## État (2026-11-19)
 
