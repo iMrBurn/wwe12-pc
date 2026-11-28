@@ -2216,27 +2216,55 @@ void SaveUniverseOption(const char *key, const std::string &value) {
     BD_INFO("[univers] options: {} = {} saved", key, value);
 }
 
-void UniverseOptions(const PPCContext &in, u8 *base) {
+// UNIVERSE OPTIONS (2.0): three groups, each a box of 2 or 3 lines in the game's own layout (all 7 options in one box
+// laid them out in two columns whose long lines lay on top of each other, user's test of 2026-11-28).
+std::vector<std::string> OptionLines() {
   const OptionWords &o = OWords();
   const int32_t pct = REXCVAR_GET(wwe12_universe_title_defenses);
   const std::string defenses = pct > 0 ? std::to_string(pct) + " %" : o.off;
   const std::string qualifiers = REXCVAR_GET(wwe12_universe_qualifiers) ? o.on : o.off;
   const std::string briefcases = REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2 ? "2" : "1";
-  Choose(in, base, o.options,
-         {std::string(o.defenses) + ":  " + defenses, std::string(o.qualifiers) + ":  " + qualifiers,
+  return {std::string(o.defenses) + ":  " + defenses, std::string(o.qualifiers) + ":  " + qualifiers,
           std::string(o.briefcases) + ":  " + briefcases,
           std::string(o.injuries) + ":  " + (REXCVAR_GET(wwe12_universe_injuries) ? o.on : o.off),
-          // (5 lines were kept: 4 or 6 laid the box out in two columns whose long lines overlapped, tests of
-          // 2026-11-12 and 2026-11-13, before our layout scaled long lines down; B goes back)
           std::string(o.chaos) + ":  " + o.levels[std::clamp<int>(REXCVAR_GET(wwe12_universe_chaos), 0, 3)],
-          // (1.6, #89; a 6th line: two columns of 3, our layout scales long lines down; to be seen in game)
           std::string(o.brands) + ":  " + (REXCVAR_GET(wwe12_universe_same_brand_stories) ? o.on : o.off),
-          // (2.0: a 7th line, the box's most: two columns of 4 and 3)
           std::string(RumbleLegendsWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_rumble_legends) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 1, 4))
-                   : std::string(o.off))},
-         [](const PPCContext &in, u8 *base, size_t i) {
+                   : std::string(o.off))};
+}
+// the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
+// (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2}, {3, 6}, {4, 5}};
+const char *OptionGroupName(size_t g) {
+  static const char *const kNames[5][3] = {
+      {"MATCHES AND TITLES", "SUPERSTARS AND ROYAL RUMBLE", "STORIES"},
+      {"MATCHS ET TITRES", "SUPERSTARS ET ROYAL RUMBLE", "HISTOIRES"},
+      {"MATCHES UND TITEL", "SUPERSTARS UND ROYAL RUMBLE", "STORYS"},
+      {"COMBATES Y T\xC3\x8DTULOS", "SUPERSTARS Y ROYAL RUMBLE", "HISTORIAS"},
+      {"INCONTRI E TITOLI", "SUPERSTAR E ROYAL RUMBLE", "STORIE"}};
+  return kNames[CurrentLang()][std::min<size_t>(g, 2)];
+}
+void OptionChosen(const PPCContext &in, u8 *base, size_t i);
+
+void UniverseOptions(const PPCContext &in, u8 *base) {
+  Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
+         [](const PPCContext &in, u8 *base, size_t g) {
+           if (g > 2)
+             return;
+           const std::vector<std::string> lines = OptionLines();
+           std::vector<std::string> shown;
+           for (const size_t i : kOptionGroups[g])
+             shown.push_back(lines[i]);
+           Choose(in, base, OptionGroupName(g), shown, [g](const PPCContext &in, u8 *base, size_t k) {
+             if (k < kOptionGroups[g].size())
+               OptionChosen(in, base, kOptionGroups[g][k]);
+           });
+         });
+}
+
+void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
            const OptionWords &o = OWords();
            if (i == 6) {
              Choose(in, base, RumbleLegendsWords().label, {o.off, "1", "2", "3", "4"},
@@ -2302,7 +2330,6 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
                       Inform(in, base, text);
                     });
            }
-         });
 }
 
 void OpenUniverseMenu(const PPCContext &in, u8 *base) {
@@ -8829,17 +8856,21 @@ extern "C" REX_FUNC(sub_826E7808) {
 // gender. Nothing else changes (the number of places, the record). 0 = the game's.
 REX_EXTERN(__imp__sub_826F0290);
 extern "C" REX_FUNC(sub_826F0290) {
-  const u32 rec = ctx.r4.u32;
+  const u32 match = ctx.r3.u32, rec = ctx.r4.u32;
   const PPCContext in = ctx;
   __imp__sub_826F0290(ctx, base);
   const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 0, 4);
-  if (!Enabled() || want <= 0 || !rec || bd::mem::load<u32>(0x8324E51C) != 1)
+  if (!Enabled() || want <= 0 || !rec || !match || bd::mem::load<u32>(0x8324E51C) != 1)
     return;
-  const u32 n = bd::mem::load<u32>(rec + 16);
-  if (n < 2 || n > 40)
-    return;
+  // Only the Royal Rumble itself: the function fills every match whose type has a category (sub_82A2FA18 != 0:
+  // 2- to 6-man matches too, user's test of 2026-11-28: their opponents were changed); 1 = the Rumble.
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
+  if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u32>(match + 16)) != 1)
+    return;
+  const u32 n = bd::mem::load<u32>(rec + 16);
+  if (n < 10 || n > 40)
+    return;
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   if (!u)
     return;
