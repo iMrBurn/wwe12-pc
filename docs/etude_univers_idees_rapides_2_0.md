@@ -76,3 +76,13 @@ Proposition : le garder pour plus tard, et le confier à Gameplay (code de match
 1. **Légendes du Royal Rumble** (le plus simple et le plus sûr) : à coder dès qu'iMrBurn a validé le réglage.
 2. Challengers : rien à faire, sauf si iMrBurn précise un manque.
 3. Saignement des catcheuses : plus tard, recherche côté Gameplay. #78 va à Android / Rendu.
+
+## Fait (2026-11-28)
+
+- Décisions d'iMrBurn : clé `wwe12_universe_rumble_legends` (0-4, **0 par défaut** = jeu d'origine), dans UNIVERSE
+  OPTIONS ; challengers : rien à faire ; sang des catcheuses : confié à Gameplay.
+- Légendes du Rumble codées (commit 40b9920, `wwe12_universe.cpp`, crochet après `sub_826F0290`) : n entrants au
+  hasard remplacés par des catcheurs en service, d'aucun show hebdomadaire, pas blessés, du même genre. Pas de « ??? »
+  (plus sûr pour une carte de 30). 7e ligne d'UNIVERSE OPTIONS « ROYAL RUMBLE LEGENDS » (OFF, 1-4).
+- Compilé seul, pas encore testé en jeu. Le journal liste les légendes trouvées et chaque remplacement
+  (« [univers] rumble legends: ... »).
