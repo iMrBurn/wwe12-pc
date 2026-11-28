@@ -3,7 +3,10 @@
 //  - the game's pictures by what they are for: superstars' portraits (menu\menuHD.pac, DLC_HD.pac SSFA / SSFB / SSFC),
 //    arena banners (MatchHD.pac MLYE/MUPA), loading screens (LoadHD.pac LOADSCnn), crowd signs (audience.pac
 //    AUDE/BORD), the main menu superstar (MnLayHD.pac MLYE/EM00), title belts (MLYE/BELT), shows' logos (MLYE/TIMG);
-//    each one can be saved as a PNG (to start a mod from it);
+//    each one can be saved as a PNG (to start a mod from it), or replaced by a picture of the player's (button or a file
+//    dropped on it: file_drop.h): fitted to the game's size, and the replaced ones made into a texture pack
+//    (type=textures, textures/<name>_<hash>.dds, the game's own hash: objects_page.h GameHash), as the BELTS & WEAPONS
+//    page does (2026-11-28, docs/etude_import_images_mod_maker_2_0.md);
 //  - the installed mods in 3D: added superstars, attires and arenas (their models, as the game will draw them);
 //  - animations: a superstar playing the game's motions (pac\m.pac, motions.h / yanm.h), after Kaiko's Animations page.
 #pragma once
@@ -11,18 +14,24 @@
 #include "../launcher/path_utf8.h"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "dlc_stars.h"
+#include "file_drop.h"
 #include "arena_page.h"
 #include "arena_view.h"
 #include "game_disc.h"
 #include "imgui.h"
 #include "media.h"
+#include "mod_version.h"
+#include "mods.h"
 #include "motions.h"
+#include "objects_page.h"
 #include "svrfmt/archive.h"
 #include "svrfmt/texture.h"
 #include "wic_image.h"
@@ -34,11 +43,11 @@ using svrfmt::Bytes;
 
 class Page {
  public:
-  void Draw(bool fr, ID3D11Device *device, const disc::GameDisc &disc, const fs::path &mods_dir) {
+  void Draw(bool fr, ID3D11Device *device, const disc::GameDisc &disc, const fs::path &mods_dir, mods::Manager &mods) {
     device_ = device;
     if (ImGui::BeginTabBar("look_tabs")) {
       if (ImGui::BeginTabItem(fr ? "Images du jeu" : "Game pictures")) {
-        Pictures(fr, disc);
+        Pictures(fr, disc, mods);
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem(fr ? "Mods installés en 3D" : "Installed mods in 3D")) {
@@ -71,6 +80,16 @@ class Page {
   };
   struct Pic {
     std::string name;
+    Bytes dds;
+    arena_page::Thumb thumb;
+    uint64_t hash = 0;  // the game's (0: not a texture the packs can replace)
+  };
+  // A picture replaced by the player's, by the game's hash (kept when another kind is shown).
+  struct Mine {
+    std::string name, kind_en, kind_fr;
+    svrfmt::Image src;  // the player's picture as it came
+    int w = 0, h = 0;   // the game's size
+    int fit = 0;        // 0 fill (edges cut), 1 show all (clear bars), 2 stretch
     Bytes dds;
     arena_page::Thumb thumb;
   };
@@ -112,9 +131,74 @@ class Page {
       if (pics_.size() >= 600)
         break;
     }
+    for (auto &p : pics_)
+      if (!objects_page::GameHash(p.dds, p.hash))
+        p.hash = 0;
   }
 
-  void Pictures(bool fr, const disc::GameDisc &disc) {
+  // The player's picture at the game's size: cut to its shape, inside it with clear bars, or stretched.
+  static svrfmt::Image Fit(const svrfmt::Image &src, int w, int h, int mode) {
+    if (mode == 2 || int64_t(src.w) * h == int64_t(src.h) * w)
+      return svrfmt::Resize(src, w, h);
+    const double sa = double(src.w) / src.h, ta = double(w) / h;
+    if (mode == 0) {
+      int cw = src.w, ch = src.h;
+      if (sa > ta)
+        cw = std::clamp(int(src.h * ta + 0.5), 1, src.w);
+      else
+        ch = std::clamp(int(src.w / ta + 0.5), 1, src.h);
+      svrfmt::Image c;
+      c.w = cw, c.h = ch;
+      c.rgba.resize(size_t(cw) * ch * 4);
+      const int x0 = (src.w - cw) / 2, y0 = (src.h - ch) / 2;
+      for (int y = 0; y < ch; ++y)
+        memcpy(&c.rgba[size_t(y) * cw * 4], &src.rgba[(size_t(y0 + y) * src.w + x0) * 4], size_t(cw) * 4);
+      return svrfmt::Resize(c, w, h);
+    }
+    const double s = std::min(double(w) / src.w, double(h) / src.h);
+    const int iw = std::clamp(int(src.w * s + 0.5), 1, w), ih = std::clamp(int(src.h * s + 0.5), 1, h);
+    const svrfmt::Image r = svrfmt::Resize(src, iw, ih);
+    svrfmt::Image out;
+    out.w = w, out.h = h;
+    out.rgba.assign(size_t(w) * h * 4, 0);
+    const int x0 = (w - iw) / 2, y0 = (h - ih) / 2;
+    for (int y = 0; y < ih; ++y)
+      memcpy(&out.rgba[(size_t(y0 + y) * w + x0) * 4], &r.rgba[size_t(y) * iw * 4], size_t(iw) * 4);
+    return out;
+  }
+  void Encode(Mine &m) {
+    m.dds = svrfmt::DdsEncode(Fit(m.src, m.w, m.h, m.fit), svrfmt::DxtFormat::kDxt5, true);
+    m.thumb = arena_page::MakeThumb(device_, m.dds);
+  }
+  // Pic p replaced by the picture file f.
+  void ReplaceWith(bool fr, const Pic &p, const fs::path &f) {
+    message_ok_ = false;
+    svrfmt::DdsInfo want;
+    Mine m;
+    if (!p.hash || !svrfmt::DdsInfoOf(p.dds, want) || want.w <= 0 || want.h <= 0) {
+      message_ = fr ? "Cette image du jeu ne peut pas être remplacée par un pack de textures."
+                    : "This picture of the game can't be replaced by a texture pack.";
+      return;
+    }
+    if (!wic_image::Load(f, m.src) || m.src.w <= 0 || m.src.h <= 0) {
+      message_ = (fr ? "Ce fichier n'est pas une image lisible (PNG, JPG, BMP, GIF, TIFF) : "
+                     : "This file is not a picture that can be read (PNG, JPG, BMP, GIF, TIFF): ") +
+                 pathutil::Utf8(f.filename());
+      return;
+    }
+    m.name = p.name;
+    m.kind_en = kKinds[kind_].en, m.kind_fr = kKinds[kind_].fr;
+    m.w = want.w, m.h = want.h;
+    const auto old = mine_.find(p.hash);
+    if (old != mine_.end())
+      m.fit = old->second.fit;
+    Encode(m);
+    mine_[p.hash] = std::move(m);
+    message_ok_ = true;
+    message_ = (fr ? "Remplacée par " : "Replaced by ") + pathutil::Utf8(f.filename());
+  }
+
+  void Pictures(bool fr, const disc::GameDisc &disc, mods::Manager &mods) {
     if (!disc.Found()) {
       ImGui::TextDisabled("%s", fr ? "Fichiers du jeu introuvables." : "Game files not found.");
       return;
@@ -130,12 +214,13 @@ class Page {
       Load(disc, kind_);
     ImGui::SameLine();
     ImGui::TextDisabled(fr ? "%zu image(s)" : "%zu picture(s)", pics_.size());
-    if (selected_ >= 0 && selected_ < int(pics_.size())) {
-      ImGui::SameLine();
-      if (ImGui::SmallButton(fr ? "Enregistrer en PNG..." : "Save as PNG..."))
-        SavePng(fr, pics_[size_t(selected_)]);
-    }
-    ImGui::BeginChild("look_grid", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", fr ? "(déposez une image sur une image du jeu pour la remplacer)"
+                                 : "(drop a picture on one of the game's to replace it)");
+    const float side = 360;
+    ImGui::BeginChild("look_grid", ImVec2(std::max(200.0f, ImGui::GetContentRegionAvail().x - side - 8), 0),
+                      ImGuiChildFlags_Borders);
+    const ImVec2 grid_a = ImGui::GetWindowPos(), grid_b(grid_a.x + ImGui::GetWindowWidth(), grid_a.y + ImGui::GetWindowHeight());
     const float box = 110, cell = box + 12;
     const int per_row = std::max(1, int(ImGui::GetContentRegionAvail().x / cell));
     int made = 0;
@@ -152,8 +237,19 @@ class Page {
       const ImVec2 at = ImGui::GetCursorScreenPos();
       if (ImGui::InvisibleButton("##p", ImVec2(box, box)))
         selected_ = i;
+      // (a file dropped on this one, inside the visible part of the grid)
+      fs::path dropped;
+      const ImVec2 a(std::max(at.x, grid_a.x), std::max(at.y, grid_a.y)),
+          b(std::min(at.x + box, grid_b.x), std::min(at.y + box, grid_b.y));
+      if (a.x < b.x && a.y < b.y && file_drop::TakeIn(a, b, dropped)) {
+        selected_ = i;
+        ReplaceWith(fr, p, dropped);
+      }
       ImGui::SetCursorScreenPos(at);
-      arena_page::DrawPicture(p.thumb, box);
+      const auto mine = p.hash ? mine_.find(p.hash) : mine_.end();
+      arena_page::DrawPicture(mine != mine_.end() ? mine->second.thumb : p.thumb, box);
+      if (mine != mine_.end())
+        ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + 4, at.y + 2), IM_COL32(120, 230, 120, 255), "*");
       if (selected_ == i)
         ImGui::GetWindowDrawList()->AddRect(at, ImVec2(at.x + box, at.y + box), IM_COL32(240, 190, 60, 255), 0, 0, 3);
       ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + box);
@@ -164,6 +260,148 @@ class Page {
       col = (col + 1) % per_row;
     }
     ImGui::EndChild();
+    ImGui::SameLine();
+    Side(fr, mods);
+  }
+
+  // The picture picked (the game's and the player's side by side), then the pack of the replaced ones.
+  void Side(bool fr, mods::Manager &mods) {
+    const ImVec4 red(1.0f, 0.45f, 0.35f, 1.0f), green(0.55f, 0.85f, 0.45f, 1.0f), gold(0.94f, 0.75f, 0.24f, 1.0f);
+    ImGui::BeginChild("look_side", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    {  // (a picture dropped on this side: for the picked one)
+      const ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
+      fs::path dropped;
+      if (selected_ >= 0 && selected_ < int(pics_.size()) && file_drop::TakeIn(a, b, dropped))
+        ReplaceWith(fr, pics_[size_t(selected_)], dropped);
+    }
+    if (selected_ < 0 || selected_ >= int(pics_.size())) {
+      ImGui::TextWrapped("%s", fr ? "Choisissez une image à gauche, ou déposez-y la vôtre."
+                                  : "Pick a picture on the left, or drop yours on it.");
+    } else {
+      const Pic &p = pics_[size_t(selected_)];
+      svrfmt::DdsInfo info;
+      svrfmt::DdsInfoOf(p.dds, info);
+      ImGui::TextWrapped("%s", p.name.c_str());
+      ImGui::TextDisabled("%d x %d", info.w, info.h);
+      const float pic = 160;
+      ImGui::BeginGroup();
+      ImGui::TextDisabled("%s", fr ? "Le jeu" : "The game");
+      arena_page::DrawPicture(p.thumb, pic);
+      ImGui::EndGroup();
+      auto it = p.hash ? mine_.find(p.hash) : mine_.end();
+      if (it != mine_.end()) {
+        ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::TextColored(green, "%s", fr ? "La vôtre" : "Yours");
+        arena_page::DrawPicture(it->second.thumb, pic);
+        ImGui::EndGroup();
+      }
+      if (!p.hash) {
+        ImGui::TextColored(red, "%s", fr ? "Celle-ci ne peut pas être remplacée (format inconnu des packs de textures)."
+                                         : "This one can't be replaced (a format texture packs don't know).");
+      } else {
+        if (ImGui::Button(fr ? "Remplacer par mon image..." : "Replace with my picture...")) {
+          const fs::path f = arena_page::PickOpen(fr, false);
+          if (!f.empty())
+            ReplaceWith(fr, p, f);
+        }
+        it = mine_.find(p.hash);
+        if (it != mine_.end()) {
+          ImGui::SameLine();
+          if (ImGui::Button(fr ? "Remettre celle du jeu" : "Back to the game's")) {
+            mine_.erase(it);
+            message_.clear();
+          }
+        }
+      }
+      if (ImGui::SmallButton(fr ? "Enregistrer en PNG..." : "Save as PNG..."))
+        SavePng(fr, p);
+      it = p.hash ? mine_.find(p.hash) : mine_.end();
+      if (it != mine_.end()) {
+        Mine &m = it->second;
+        if (int64_t(m.src.w) * m.h != int64_t(m.src.h) * m.w) {
+          ImGui::TextDisabled("%s", fr ? "Votre image n'a pas la même forme :" : "Your picture has another shape:");
+          const char *fits_fr[] = {"Remplir (bords coupés)", "Tout montrer (bandes transparentes)", "Étirer"},
+                     *fits_en[] = {"Fill (edges cut)", "Show all (clear bars)", "Stretch"};
+          for (int k = 0; k < 3; ++k)
+            if (ImGui::RadioButton(fr ? fits_fr[k] : fits_en[k], m.fit == k) && m.fit != k) {
+              m.fit = k;
+              Encode(m);
+            }
+        }
+        if (m.src.w * 2 < m.w || m.src.h * 2 < m.h)
+          ImGui::TextColored(gold, fr ? "Image petite (%d x %d) : elle sera floue." : "Small picture (%d x %d): it will be blurry.",
+                             m.src.w, m.src.h);
+      }
+    }
+    if (!message_.empty())
+      ImGui::TextColored(message_ok_ ? green : red, "%s", message_.c_str());
+
+    ImGui::SeparatorText(fr ? "Le pack de textures" : "The texture pack");
+    if (mine_.empty())
+      ImGui::TextDisabled("%s", fr ? "Aucune image remplacée." : "No picture replaced.");
+    else
+      ImGui::Text(fr ? "%zu image(s) remplacée(s) :" : "%zu picture(s) replaced:", mine_.size());
+    for (auto it = mine_.begin(); it != mine_.end();) {
+      ImGui::PushID(&it->second);
+      const bool gone = ImGui::SmallButton(fr ? "Retirer" : "Remove");
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s : %s", fr ? it->second.kind_fr.c_str() : it->second.kind_en.c_str(), it->second.name.c_str());
+      ImGui::PopID();
+      it = gone ? mine_.erase(it) : std::next(it);
+    }
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##look_name", fr ? "Nom du pack" : "Pack name", name_, sizeof(name_));
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##look_author", fr ? "Auteur (facultatif)" : "Author (optional)", author_, sizeof(author_));
+    mod_version::Input("Version##look_version", version_, sizeof(version_));
+    ImGui::BeginDisabled(mine_.empty() || !name_[0]);
+    if (ImGui::Button(fr ? "Créer le pack et l'installer..." : "Make the pack and install it..."))
+      Make(fr, mods);
+    ImGui::EndDisabled();
+    if (!pack_message_.empty())
+      ImGui::TextColored(pack_ok_ ? green : red, "%s", pack_message_.c_str());
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", fr ? "Le jeu le lit à son prochain lancement (page TEXTURES du launcher pour le couper)."
+                                 : "The game reads it at its next start (launcher's TEXTURES page to turn it off).");
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+  }
+
+  void Make(bool fr, mods::Manager &mods) {
+    pack_ok_ = false;
+    std::string id = "textures_";
+    std::wstring file;
+    for (unsigned char c : std::string(name_)) {
+      id += std::isalnum(c) ? char(std::tolower(c)) : '_';
+      file += std::isalnum(c) ? wchar_t(c) : L'_';
+    }
+    const fs::path save = media::PickSave(fr, (file.empty() ? L"pictures" : file) + L".svrmod");
+    if (save.empty())
+      return;
+    std::string manifest = "game=wwe12\ntype=textures\nid=" + id + "\nname=" + std::string(name_) +
+                           "\nversion=" + mod_version::Of(version_) + "\n";
+    if (author_[0])
+      manifest += std::string("author=") + author_ + "\n";
+    std::vector<std::pair<std::string, Bytes>> entries = {{"manifest.txt", Bytes()}};
+    for (const auto &[hash, m] : mine_) {
+      std::string n;
+      for (unsigned char c : m.name)
+        n += std::isalnum(c) ? char(c) : '_';
+      char h[20];
+      snprintf(h, sizeof(h), "%016llx", static_cast<unsigned long long>(hash));
+      entries.push_back({"textures/" + (n.empty() ? std::string("tex") : n.substr(0, 48)) + "_" + h + ".dds", m.dds});
+    }
+    manifest += "description=" + std::to_string(entries.size() - 1) +
+                " picture(s) of the game replaced, made with the WWE '12 Mod Maker.\n";
+    entries[0].second.assign(manifest.begin(), manifest.end());
+    if (!mods::Manager::WriteZip(save, entries)) {
+      pack_message_ = (fr ? "Impossible d'écrire " : "Could not write ") + media::Utf8(save.wstring());
+      return;
+    }
+    mods.InstallFile(fr, save);
+    pack_ok_ = true;
+    pack_message_ = (fr ? "Pack créé et installé : " : "Pack made and installed: ") + media::Utf8(save.wstring());
   }
 
   static void SavePng(bool fr, const Pic &p) {
@@ -567,6 +805,10 @@ class Page {
   ID3D11Device *device_ = nullptr;
   int kind_ = 0, loaded_ = -1, selected_ = -1;
   std::vector<Pic> pics_;
+  std::map<uint64_t, Mine> mine_;  // the replaced pictures, by the game's hash
+  std::string message_, pack_message_;
+  bool message_ok_ = false, pack_ok_ = false;
+  char name_[64] = {}, author_[64] = {}, version_[16] = {};
   bool listed_ = false;
   std::vector<Mod> mods_;
   int shown_ = -1;

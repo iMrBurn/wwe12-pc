@@ -4,6 +4,15 @@ Demande d'un joueur, relayée par la Main le 2026-11-28 : importer ses propres i
 d'arène, images de catcheurs...) pour faire des mods. **Étude seulement, rien n'est codé.** Aucune donnée du jeu dans
 le dépôt. Pas de nouvelle clé toml prévue.
 
+**Fait le 2026-11-28 (feu vert d'iMrBurn via la Main) : le cas 1 et le glisser-déposer dans REGARDER.** Onglet
+« Images du jeu » : grille à gauche, à droite l'image choisie (le jeu / la vôtre), « Remplacer par mon image... »,
+« Remettre celle du jeu », forme (remplir / tout montrer / étirer), avertissement si l'image est petite, puis le pack
+(liste avec « Retirer », nom, auteur, version, « Créer le pack et l'installer... », mod `type=textures`). Un fichier
+déposé sur une image de la grille, ou sur le panneau de droite, la remplace (`file_drop.h`, `WM_DROPFILES` dans
+`modmaker.cpp`). Toujours en DXT5 avec mipmaps, à la taille du jeu, comme CEINTURES ET ARMES. Les remplacements restent
+quand on change de catégorie. Les doubles SD (MnLaySD...) ne sont pas touchés. Compilé ; **pas encore essayé dans la
+fenêtre ni en jeu** (test d'iMrBurn). Le glisser-déposer des autres pages n'est pas fait.
+
 ## 0. En bref
 
 **Le Mod Maker importe déjà des images dans presque tous les cas utiles**, page par page (PNG / JPG / BMP / GIF /
