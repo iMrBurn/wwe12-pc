@@ -8853,7 +8853,7 @@ extern "C" REX_FUNC(sub_826E7808) {
 // record: +16 = how many (30), places at +40 + 32 k (+0 the Superstar, +4 and +8 = 0). With
 // wwe12_universe_rumble_legends = n (1-4), after it: n entrants at random give their place to "legends" = Superstars
 // in use, on no weekly show (their brand is ticked on none), not injured, not on the card, of the replaced one's
-// gender. Nothing else changes (the number of places, the record). 0 = the game's.
+// gender, hidden as "???" (the place's mystery flag). Nothing else changes (the number of places). 0 = the game's.
 REX_EXTERN(__imp__sub_826F0290);
 extern "C" REX_FUNC(sub_826F0290) {
   const u32 match = ctx.r3.u32, rec = ctx.r4.u32;
@@ -8918,8 +8918,11 @@ extern "C" REX_FUNC(sub_826F0290) {
     const u32 legend = pool[l];
     pool.erase(pool.begin() + long(l));
     bd::mem::store<u32>(rec + 40 + 32 * k, legend);
+    // a surprise entrant: "???" on the participants' list until his entrance (the place's mystery flag, +28 = 1, as
+    // the game's mystery opponents and our surprise returns; the user's wish after a WWE '13 mod did so, 2026-11-28)
+    bd::mem::store<u32>(rec + 40 + 32 * k + 28, 1);
     ++done;
-    BD_INFO("[univers] rumble legends: place {}: {} instead of {}", k + 1, legend, old);
+    BD_INFO("[univers] rumble legends: place {}: {} instead of {} (\"???\")", k + 1, legend, old);
   }
 }
 
