@@ -8891,7 +8891,7 @@ extern "C" REX_FUNC(sub_826E7808) {
 // record: +16 = how many (30), places at +40 + 32 k (+0 the Superstar, +4 and +8 = 0). With
 // wwe12_universe_rumble_legends = n (1-4), after it: n entrants at random give their place to "legends" = Superstars
 // in use, on no weekly show (their brand is ticked on none), not injured, not on the card, of the replaced one's
-// gender (at least n entrants of no show, the game's own count). Nothing else changes (the number of places). "???":
+// gender (n more, besides the game's own entrants of no show). Nothing else changes (the number of places). "???":
 // the place getter's hook below. 0 = the game's.
 // A Superstar's brand is ticked on a weekly show (RAW, SmackDown, Superstars, NXT when on)
 bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
@@ -8905,8 +8905,7 @@ bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
 }
 
 // One Rumble's n places (read by get, written by put): entrants at random give their place to legends (in use, on no
-// weekly show, not injured, not on the card, of the replaced one's gender) until `want` entrants are of no show (the
-// ones already there count).
+// weekly show, not injured, not on the card, of the replaced one's gender): `want` more, besides the game's own.
 void PutRumbleLegends(PPCContext &x, u8 *base, u32 n, int want, const std::function<u32(u32)> &get,
                       const std::function<void(u32, u32)> &put) {
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
@@ -8939,7 +8938,9 @@ void PutRumbleLegends(PPCContext &x, u8 *base, u32 n, int want, const std::funct
     list += " " + std::to_string(id);
   BD_INFO("[univers] rumble legends: {} wanted, {} already of no show, card of {}; men of no show left:{}", want,
           already, n, list.empty() ? " none" : list);
-  for (int done = already; done < want && !places.empty();) {
+  // (want more: the game's own entrants of no show do not count - user's test of 2026-11-29: 3 already there, nothing
+  // replaced, "pas bon")
+  for (int done = 0; done < want && !places.empty();) {
     const size_t pick = ChaosRand(u32(places.size()));
     const u32 k = places[pick];
     places.erase(places.begin() + long(pick));
@@ -9009,10 +9010,11 @@ void RumbleLegendsOnCard(const PPCContext &in, u8 *base) {
 
 REX_EXTERN(__imp__sub_826D4958);
 extern "C" REX_FUNC(sub_826D4958) {
-  const u32 rec = ctx.r3.u32, out = ctx.r4.u32;
+  const u32 rec = ctx.r3.u32, out = ctx.r4.u32, place = ctx.r5.u32;
+  const u64 in_lr = ctx.lr;
   __imp__sub_826D4958(ctx, base);
   if (!ctx.r3.u32 || !rec || !out || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_legends) <= 0 ||
-      bd::mem::load<u32>(0x8324E51C) != 1 || bd::mem::load<u8>(rec + 3) != 1)
+      bd::mem::load<u32>(0x8324E51C) != 1)
     return;
   const u32 id = bd::mem::load<u16>(out);
   if (id >= 512)
@@ -9021,9 +9023,20 @@ extern "C" REX_FUNC(sub_826D4958) {
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
   if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
     return;
+  const u32 state = bd::mem::load<u8>(rec + 3);
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-  if (u && !OnAWeeklyShow(x, base, u, id))
+  const bool legend = state == 1 && u && !OnAWeeklyShow(x, base, u, id);
+  if (legend)
     bd::mem::store<u8>(out + 6, 1);
+  // (which code reads the Rumble's places: the user saw no "???" on 2026-11-29; one line per caller, to find the list
+  // screen's reader)
+  static std::mutex s_lock;
+  static std::set<u32> s_callers;
+  const u32 from = u32(in_lr);
+  std::lock_guard<std::mutex> lock(s_lock);
+  if (s_callers.size() < 40 && s_callers.insert(from).second)
+    BD_INFO("[univers] rumble legends: places read by {:08X} (place {}: {}, state {}{})", from, place, id, state,
+            legend ? ", hidden" : "");
 }
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
@@ -9312,6 +9325,15 @@ void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
       a = free[i], b = free[j];
     }
     Call(x, base, __imp__sub_826E7AD0, view, a, b);
+    // Partners who like each other: after each match the game takes out of a team every member with no teammate at +1
+    // or more (sub_826E4170: relation sub_826CBCE8(view + 8, member, mate) < 1), so a pair at 0 was dissolved after its
+    // first match (user's test of 2026-11-29). Both ways at +3 at least.
+    for (int k = 0; k < 2; ++k) {
+      const u32 p = k ? b : a, q = k ? a : b;
+      const int r = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, p, q));
+      if (r < 3)
+        Call(x, base, __imp__sub_826CD7F0, view + 8, p, q, 3u);
+    }
     Call(x, base, __imp__sub_826CE098, view);
     const bool made = Call(x, base, __imp__sub_82A3CF90, a, 512, 512) != 0;
     BD_INFO("[univers] teams: {}: new team {} & {} ({}){}", brand ? "SmackDown" : "RAW", a, b,
@@ -9321,7 +9343,9 @@ void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
   }
 }
 
-// (journal: who forms, breaks or deletes teams - the stories' effects 6 / 7, any other way to sub_82A3C8D0)
+// (journal: who forms, breaks or clears teams - the stories' effects 6 / 7; sub_82A3C8D0(record, n) clears a team
+// record: from 826CED2C = a new team's record being made (sub_826CECE0), from 826E4320 = a team dissolved after a match
+// (sub_826E4170: its members without a teammate at +1 or more taken out))
 extern "C" REX_FUNC(sub_826E7AD0) {
   const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
   __imp__sub_826E7AD0(ctx, base);
@@ -9335,10 +9359,11 @@ extern "C" REX_FUNC(sub_826E7B88) {
 }
 REX_EXTERN(__imp__sub_82A3C8D0);
 extern "C" REX_FUNC(sub_82A3C8D0) {
-  const u32 n = ctx.r3.u32, from = u32(ctx.lr);
+  const u32 n = ctx.r4.u32, from = u32(ctx.lr);
   static std::atomic<u32> s_logged{0};
-  if (s_logged.fetch_add(1, std::memory_order_relaxed) < 200)
-    BD_INFO("[univers] teams: team {} deleted (from {:08X})", n, from);
+  if (from != 0x826CED2Cu && s_logged.fetch_add(1, std::memory_order_relaxed) < 200)
+    BD_INFO("[univers] teams: team {} dissolved (from {:08X}{})", n, from,
+            from == 0x826E4320u ? ": after a match, its members not at +1 with each other" : "");
   __imp__sub_82A3C8D0(ctx, base);
 }
 
