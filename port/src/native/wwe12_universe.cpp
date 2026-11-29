@@ -2247,6 +2247,7 @@ const char *OptionGroupName(size_t g) {
   return kNames[CurrentLang()][std::min<size_t>(g, 2)];
 }
 void OptionChosen(const PPCContext &in, u8 *base, size_t i);
+void RumbleLegendsOnCard(const PPCContext &in, u8 *base);  // (Royal Rumble legends, below)
 
 void UniverseOptions(const PPCContext &in, u8 *base) {
   Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
@@ -2270,6 +2271,7 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
              Choose(in, base, RumbleLegendsWords().label, {o.off, "1", "2", "3", "4"},
                     [](const PPCContext &in, u8 *base, size_t k) {
                       SaveUniverseOption("wwe12_universe_rumble_legends", std::to_string(k));
+                      RumbleLegendsOnCard(in, base);  // (a Royal Rumble already on the card gets them too)
                       char text[512];
                       std::snprintf(text, sizeof(text), RumbleLegendsWords().done,
                                     k ? std::to_string(k).c_str() : OWords().off);
@@ -8853,7 +8855,71 @@ extern "C" REX_FUNC(sub_826E7808) {
 // record: +16 = how many (30), places at +40 + 32 k (+0 the Superstar, +4 and +8 = 0). With
 // wwe12_universe_rumble_legends = n (1-4), after it: n entrants at random give their place to "legends" = Superstars
 // in use, on no weekly show (their brand is ticked on none), not injured, not on the card, of the replaced one's
-// gender, hidden as "???" (the place's mystery flag). Nothing else changes (the number of places). 0 = the game's.
+// gender (at least n entrants of no show, the game's own count). Nothing else changes (the number of places). "???":
+// the place getter's hook below. 0 = the game's.
+// A Superstar's brand is ticked on a weekly show (RAW, SmackDown, Superstars, NXT when on)
+bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
+  const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
+  if (brand >= 13)
+    return false;
+  for (u32 s = 0; s < WeeklyShows(); ++s)
+    if (bd::mem::load<u8>(u + kShowRecords + s * kShowRecordSize + 929 + brand) == 1)
+      return true;
+  return false;
+}
+
+// One Rumble's n places (read by get, written by put): entrants at random give their place to legends (in use, on no
+// weekly show, not injured, not on the card, of the replaced one's gender) until `want` entrants are of no show (the
+// ones already there count).
+void PutRumbleLegends(PPCContext &x, u8 *base, u32 n, int want, const std::function<u32(u32)> &get,
+                      const std::function<void(u32, u32)> &put) {
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  std::set<u32> card;
+  int already = 0;
+  std::vector<u32> places;
+  for (u32 k = 0; k < n; ++k) {
+    const u32 id = get(k);
+    card.insert(id);
+    if (id >= 512)
+      continue;
+    if (OnAWeeklyShow(x, base, u, id))
+      places.push_back(k);
+    else
+      ++already;
+  }
+  const auto injured = [&](u32 id) {
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
+  };
+  std::vector<u32> legends[2];  // [woman]
+  for (u32 id = 0; id < 373; ++id)
+    if (!card.count(id) && Call(x, base, __imp__sub_826D3218, id, 1) && !OnAWeeklyShow(x, base, u, id) &&
+        !injured(id))
+      legends[Call(x, base, __imp__sub_82A32DB8, id) ? 1 : 0].push_back(id);
+  std::string list;
+  for (const u32 id : legends[0])
+    list += " " + std::to_string(id);
+  BD_INFO("[univers] rumble legends: {} wanted, {} already of no show, card of {}; men of no show left:{}", want,
+          already, n, list.empty() ? " none" : list);
+  for (int done = already; done < want && !places.empty();) {
+    const size_t pick = ChaosRand(u32(places.size()));
+    const u32 k = places[pick];
+    places.erase(places.begin() + long(pick));
+    const u32 old = get(k);
+    auto &pool = legends[Call(x, base, __imp__sub_82A32DB8, old) ? 1 : 0];
+    if (pool.empty())
+      continue;
+    const size_t l = ChaosRand(u32(pool.size()));
+    const u32 legend = pool[l];
+    pool.erase(pool.begin() + long(l));
+    put(k, legend);
+    ++done;
+    BD_INFO("[univers] rumble legends: place {}: {} instead of {}", k + 1, legend, old);
+  }
+}
+
 REX_EXTERN(__imp__sub_826F0290);
 extern "C" REX_FUNC(sub_826F0290) {
   const u32 match = ctx.r3.u32, rec = ctx.r4.u32;
@@ -8871,59 +8937,57 @@ extern "C" REX_FUNC(sub_826F0290) {
   const u32 n = bd::mem::load<u32>(rec + 16);
   if (n < 10 || n > 40)
     return;
-  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-  if (!u)
+  PutRumbleLegends(x, base, n, want, [&](u32 k) { return bd::mem::load<u32>(rec + 40 + 32 * k); },
+                   [&](u32 k, u32 id) { bd::mem::store<u32>(rec + 40 + 32 * k, id); });
+}
+
+// The card's Royal Rumble entry (104 bytes): +0 type, +2 places, +3 state (1 = to play), the entrants as 40 u16 at
+// +16 + 2 p (sub_826D4958, the place getter: for a Rumble it gives +6 "hidden" = 0 always, the 12-byte places of other
+// matches have it at +16 + 12 p + 6). So:
+//  - the setting changed once the card was made (user's test of 2026-11-29: the Rumble was booked weeks before, no
+//    legend): the Royal Rumble still to play on the card (show 10) gets them when the setting is saved;
+//  - "???" (the user's wish after a WWE '13 mod, 2026-11-28): with the setting on, the getter marks an entrant of no
+//    weekly show hidden while the Rumble is still to play (the game's own entrants of no show too).
+void RumbleLegendsOnCard(const PPCContext &in, u8 *base) {
+  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 0, 4);
+  if (want <= 0 || bd::mem::load<u32>(0x8324E51C) != 1)
     return;
-  std::set<u32> card;
-  for (u32 k = 0; k < n; ++k)
-    card.insert(bd::mem::load<u32>(rec + 40 + 32 * k));
-  const auto on_a_show = [&](u32 id) {
-    const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
-    if (brand >= 13)
-      return false;
-    for (u32 s = 0; s < WeeklyShows(); ++s)
-      if (bd::mem::load<u8>(u + kShowRecords + s * kShowRecordSize + 929 + brand) == 1)
-        return true;
-    return false;
-  };
-  const auto injured = [&](u32 id) {
-    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
-    return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
-  };
-  std::vector<u32> legends[2];  // [woman]
-  for (u32 id = 0; id < 373; ++id)
-    if (!card.count(id) && Call(x, base, __imp__sub_826D3218, id, 1) && !on_a_show(id) && !injured(id))
-      legends[Call(x, base, __imp__sub_82A32DB8, id) ? 1 : 0].push_back(id);
-  BD_INFO("[univers] rumble legends: {} wanted, {} legend(s) found (men), {} (women), card of {}", want,
-          legends[0].size(), legends[1].size(), n);
-  {
-    std::string list;
-    for (const u32 id : legends[0])
-      list += " " + std::to_string(id);
-    BD_INFO("[univers] rumble legends: men of no show:{}", list.empty() ? " none" : list);
-  }
-  std::vector<u32> places;
-  for (u32 k = 0; k < n; ++k)
-    if (bd::mem::load<u32>(rec + 40 + 32 * k) < 512)
-      places.push_back(k);
-  for (int done = 0; done < want && !places.empty();) {
-    const size_t pick = ChaosRand(u32(places.size()));
-    const u32 k = places[pick];
-    places.erase(places.begin() + long(pick));
-    const u32 old = bd::mem::load<u32>(rec + 40 + 32 * k);
-    auto &pool = legends[Call(x, base, __imp__sub_82A32DB8, old) ? 1 : 0];
-    if (pool.empty())
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const u32 entry = Call(x, base, __imp__sub_826CCC38, view, 10);
+  const u32 list = entry ? bd::mem::load<u32>(entry + 4) : 0;
+  for (u32 k = 0; list && k < 8; ++k) {
+    const u32 rec = list + k * 104;
+    const u32 n = bd::mem::load<u8>(rec + 2);
+    if (n < 10 || n > 40 || bd::mem::load<u8>(rec + 3) != 1 ||
+        Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
       continue;
-    const size_t l = ChaosRand(u32(pool.size()));
-    const u32 legend = pool[l];
-    pool.erase(pool.begin() + long(l));
-    bd::mem::store<u32>(rec + 40 + 32 * k, legend);
-    // a surprise entrant: "???" on the participants' list until his entrance (the place's mystery flag, +28 = 1, as
-    // the game's mystery opponents and our surprise returns; the user's wish after a WWE '13 mod did so, 2026-11-28)
-    bd::mem::store<u32>(rec + 40 + 32 * k + 28, 1);
-    ++done;
-    BD_INFO("[univers] rumble legends: place {}: {} instead of {} (\"???\")", k + 1, legend, old);
+    BD_INFO("[univers] rumble legends: the Royal Rumble already on the card (match {})", k);
+    PutRumbleLegends(x, base, n, want, [&](u32 p) { return u32(bd::mem::load<u16>(rec + 16 + 2 * p)); },
+                     [&](u32 p, u32 id) { bd::mem::store<u16>(rec + 16 + 2 * p, u16(id)); });
   }
+  Call(x, base, __imp__sub_826CE098, view);
+}
+
+REX_EXTERN(__imp__sub_826D4958);
+extern "C" REX_FUNC(sub_826D4958) {
+  const u32 rec = ctx.r3.u32, out = ctx.r4.u32;
+  __imp__sub_826D4958(ctx, base);
+  if (!ctx.r3.u32 || !rec || !out || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_legends) <= 0 ||
+      bd::mem::load<u32>(0x8324E51C) != 1 || bd::mem::load<u8>(rec + 3) != 1)
+    return;
+  const u32 id = bd::mem::load<u16>(out);
+  if (id >= 512)
+    return;
+  PPCContext x = ctx;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
+    return;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (u && !OnAWeeklyShow(x, base, u, id))
+    bd::mem::store<u8>(out + 6, 1);
 }
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
