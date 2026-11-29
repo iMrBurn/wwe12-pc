@@ -73,16 +73,17 @@ std::atomic<bool> g_match_at30{false};
 // closing drops to 30 again. Without it the whole match ran at 60 steps on a phone that cannot keep 60.
 std::atomic<bool> g_resume30{false};
 // Once per match (set when the match is loaded, used up by the first resume), and only for a loading screen that
-// stays open for a while (menus open short ones in bursts, 33 ms apart: the first version of this fix kept
-// dropping to 30 in the menus).
+// opens soon after the match loaded (the cutscene before the bell: 12-18 s in the logs of #85). Not by length: on a
+// fast PC that loading lasts 0.3 s, as a menu's. Menus open short ones in bursts, 17-33 ms apart, and the first
+// version of this fix kept dropping to 30 in them.
 std::atomic<bool> g_resume_budget{false};
-std::atomic<long long> g_load_opened_ms{0};
+std::atomic<long long> g_match_loaded_ms{0};
 long long NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
-constexpr long long kMinMidMatchLoadMs = 500;
+constexpr long long kMidMatchLoadWindowMs = 45000;
 // 30 fps mode: a scene script (entrance, victory, results) was asked since the match was dropped to 30.
 std::atomic<bool> g_scene_since_match{false};
 // The last scene script the game thread asked for since it went back to 60 (none: kNoScript). Per
@@ -201,9 +202,9 @@ void Wwe12FpsLoadScreenOpened(PPCContext &ctx, u8 *base) {
     g_resume30.store(false, std::memory_order_relaxed);
     return;
   }
-  g_load_opened_ms.store(NowMs(), std::memory_order_relaxed);
   g_resume30.store(in_match_at30 && !g_scene_since_match.load(std::memory_order_relaxed) &&
-                       g_resume_budget.load(std::memory_order_relaxed),
+                       g_resume_budget.load(std::memory_order_relaxed) &&
+                       NowMs() - g_match_loaded_ms.load(std::memory_order_relaxed) < kMidMatchLoadWindowMs,
                    std::memory_order_relaxed);
   const auto r3 = ctx.r3;
   __imp__sub_82827B58(ctx, base);
@@ -260,7 +261,6 @@ void Wwe12FpsLoadScreenClosed() {
   if (!g_match_pending.exchange(false, std::memory_order_relaxed)) {
     // A second loading screen inside the match (the cutscene before the bell, #85): back to 30.
     if (g_resume30.exchange(false, std::memory_order_relaxed) &&
-        NowMs() - g_load_opened_ms.load(std::memory_order_relaxed) >= kMinMidMatchLoadMs &&
         g_resume_budget.exchange(false, std::memory_order_relaxed)) {
       DropTo30Now();
       g_match_at30.store(true, std::memory_order_relaxed);
@@ -271,6 +271,7 @@ void Wwe12FpsLoadScreenClosed() {
   }
   g_resume30.store(false, std::memory_order_relaxed);
   g_resume_budget.store(true, std::memory_order_relaxed);
+  g_match_loaded_ms.store(NowMs(), std::memory_order_relaxed);
   g_scene_since_match.store(false, std::memory_order_relaxed);
   DropTo30Now();
   g_match_at30.store(true, std::memory_order_relaxed);
