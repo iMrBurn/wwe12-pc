@@ -127,10 +127,10 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_same_brand_stories, false, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
                      "Universe: tag teams a brand keeps at least (0-6): one new team a week while RAW or SmackDown has "
                      "fewer (0 = the game's: only its stories form teams).");
-// (2.0: its hook, sub_826F0290, is after the "stories of one brand" one)
-REXCVAR_DEFINE_INT32(wwe12_universe_rumble_legends, 0, "WWE12",
-                     "Universe: Royal Rumble legends: 0-4 of its entrants replaced by Superstars on no weekly show "
-                     "(0 = the game's).");
+// (2.0: its code is after the "stories of one brand" one)
+REXCVAR_DEFINE_INT32(wwe12_universe_rumble_mystery, 0, "WWE12",
+                     "Universe: Royal Rumble mystery entrants: 0-30 of its entrants shown as \"???\" until the match "
+                     "(those of no weekly show first; the line-up is the game's) (0 = the game's).");
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 2 = a match "
                      "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
@@ -2194,16 +2194,16 @@ struct LegendWords {
 };
 const LegendWords &RumbleLegendsWords() {
   static const LegendWords kWords[5] = {
-      {"ROYAL RUMBLE LEGENDS", "Royal Rumble legends: %s.\nSuperstars on no weekly show take places in the next "
-                               "Royal Rumble."},
-      {"L\xC3\x89GENDES DU ROYAL RUMBLE", "L\xC3\xA9gendes du Royal Rumble : %s.\nDes catcheurs d'aucun show "
-                                          "prennent des places au prochain Royal Rumble."},
-      {"ROYAL-RUMBLE-LEGENDEN", "Royal-Rumble-Legenden: %s.\nSuperstars ohne Wochenshow nehmen Pl\xC3\xA4tze im "
-                                "n\xC3\xA4" "chsten Royal Rumble ein."},
-      {"LEYENDAS DEL ROYAL RUMBLE", "Leyendas del Royal Rumble: %s.\nSuperstars sin show semanal ocupan puestos en "
-                                    "el pr\xC3\xB3ximo Royal Rumble."},
-      {"LEGGENDE DELLA ROYAL RUMBLE", "Leggende della Royal Rumble: %s.\nSuperstar senza show settimanale prendono "
-                                      "posti nella prossima Royal Rumble."}};
+      {"ROYAL RUMBLE MYSTERY ENTRANTS", "Royal Rumble mystery entrants: %s.\nThey show as ??? until the match "
+                                        "(Superstars of no weekly show first)."},
+      {"MYST\xC3\x88RES DU ROYAL RUMBLE", "Participants myst\xC3\xA8res du Royal Rumble : %s.\nIls s'affichent en ??? "
+                                          "jusqu'au match (catcheurs d'aucun show d'abord)."},
+      {"ROYAL-RUMBLE-MYSTERY", "Geheime Royal-Rumble-Teilnehmer: %s.\nSie erscheinen bis zum Match als ??? "
+                               "(zuerst Superstars ohne Wochenshow)."},
+      {"MISTERIOSOS DEL ROYAL RUMBLE", "Participantes misteriosos del Royal Rumble: %s.\nAparecen como ??? hasta el "
+                                       "combate (primero los sin show semanal)."},
+      {"MISTERIOSI DELLA ROYAL RUMBLE", "Partecipanti misteriosi della Royal Rumble: %s.\nAppaiono come ??? fino "
+                                        "all'incontro (prima i Superstar senza show settimanale)."}};
   return kWords[CurrentLang()];
 }
 
@@ -2250,8 +2250,8 @@ std::vector<std::string> OptionLines() {
           std::string(o.chaos) + ":  " + o.levels[std::clamp<int>(REXCVAR_GET(wwe12_universe_chaos), 0, 3)],
           std::string(o.brands) + ":  " + (REXCVAR_GET(wwe12_universe_same_brand_stories) ? o.on : o.off),
           std::string(RumbleLegendsWords().label) + ":  " +
-              (REXCVAR_GET(wwe12_universe_rumble_legends) > 0
-                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 1, 4))
+              (REXCVAR_GET(wwe12_universe_rumble_mystery) > 0
+                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 1, 30))
                    : std::string(o.off)),
           std::string(TeamsWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_min_teams) > 0
@@ -2272,8 +2272,9 @@ const char *OptionGroupName(size_t g) {
 }
 void OptionChosen(const PPCContext &in, u8 *base, size_t i);
 }  // namespace
-// (Royal Rumble legends, below: defined outside the unnamed namespace, so declared here outside it too - the link failed)
-void RumbleLegendsOnCard(const PPCContext &in, u8 *base);
+// (Royal Rumble mystery entrants, below: defined outside the unnamed namespace, so declared here outside it too - the
+// link failed once)
+void RumbleMysteryOnCard(const PPCContext &in, u8 *base);
 namespace {
 
 void UniverseOptions(const PPCContext &in, u8 *base) {
@@ -2304,15 +2305,20 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
                       Inform(in, base, text);
                     });
            } else if (i == 6) {
-             Choose(in, base, RumbleLegendsWords().label, {o.off, "1", "2", "3", "4"},
-                    [](const PPCContext &in, u8 *base, size_t k) {
-                      SaveUniverseOption("wwe12_universe_rumble_legends", std::to_string(k));
-                      RumbleLegendsOnCard(in, base);  // (a Royal Rumble already on the card gets them too)
-                      char text[512];
-                      std::snprintf(text, sizeof(text), RumbleLegendsWords().done,
-                                    k ? std::to_string(k).c_str() : OWords().off);
-                      Inform(in, base, text);
-                    });
+             // (0-30: OFF, 1-10, 15, 20, 25, 30; pages of 7 with MORE...)
+             static const int kCounts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30};
+             std::vector<std::string> counts;
+             for (const int c : kCounts)
+               counts.push_back(c ? std::to_string(c) : std::string(o.off));
+             Choose(in, base, RumbleLegendsWords().label, counts, [](const PPCContext &in, u8 *base, size_t k) {
+               static const int kCounts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30};
+               const int c = k < std::size(kCounts) ? kCounts[k] : 0;
+               SaveUniverseOption("wwe12_universe_rumble_mystery", std::to_string(c));
+               RumbleMysteryOnCard(in, base);  // (the Royal Rumble on the card: its mysteries now)
+               char text[512];
+               std::snprintf(text, sizeof(text), RumbleLegendsWords().done, c ? std::to_string(c).c_str() : OWords().off);
+               Inform(in, base, text);
+             });
            } else if (i == 5) {
              Choose(in, base, o.brands, {o.off, o.on}, [](const PPCContext &in, u8 *base, size_t k) {
                SaveUniverseOption("wwe12_universe_same_brand_stories", k ? "true" : "false");
@@ -8883,16 +8889,22 @@ extern "C" REX_FUNC(sub_826E7808) {
   }
 }
 
-// ---- Royal Rumble legends (2.0) ------------------------------------------------------------------------------
+// ---- Royal Rumble mystery entrants (2.0) -------------------------------------------------------------------------
 //
-// The Royal Rumble's card is made by sub_826F0290(match, record) (only for a Rumble match: sub_82A2FA18(match +16)):
-// the 373 Superstars sorted into groups (in use sub_826D3218(id, 1), lists sub_826E1968, brands 6 and 4), each group
-// shuffled (sub_826F0228(array, n)), 7 places kept for those of no show, then the entrants written into the match's
-// record: +16 = how many (30), places at +40 + 32 k (+0 the Superstar, +4 and +8 = 0). With
-// wwe12_universe_rumble_legends = n (1-4), after it: n entrants at random give their place to "legends" = Superstars
-// in use, on no weekly show (their brand is ticked on none), not injured, not on the card, of the replaced one's
-// gender (n more, besides the game's own entrants of no show). Nothing else changes (the number of places). "???":
-// the place getter's hook below. 0 = the game's.
+// With wwe12_universe_rumble_mystery = n (1-30), n entrants of the Royal Rumble still to play show as "???" on the
+// Universe's screens until the match: picked among the card's own entrants (the line-up is the game's, nothing
+// replaced; user's design of 2026-11-29), those of no weekly show first (the game keeps them 7 places), then the others
+// in an order fixed by the card (a hash of id and the year, so the same ones from one visit to the next).
+// Where the game reads them:
+//  - The card's Rumble entry (104 bytes): +0 type, +2 places, +3 state (1 = to play), the entrants as 40 u16 at
+//    +16 + 2 p, read by the place getter sub_826D4958 (no hidden flag for a Rumble: its +6 is always 0 there; we set it
+//    for the mysteries).
+//  - The screens' list goes through sub_826BE900 (ids only, no flag; user's test of 2026-11-29: no "???" with the flag
+//    alone): the names are the game's sub_82A32618(id), answered "???" for a mystery when the caller is the Universe
+//    menus' screen code (0x82550000-0x82560000) - each caller asking a mystery's name is logged once, to see which one
+//    the list uses.
+// 0 = the game's.
+
 // A Superstar's brand is ticked on a weekly show (RAW, SmackDown, Superstars, NXT when on)
 bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
   const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
@@ -8904,90 +8916,56 @@ bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
   return false;
 }
 
-// One Rumble's n places (read by get, written by put): entrants at random give their place to legends (in use, on no
-// weekly show, not injured, not on the card, of the replaced one's gender): `want` more, besides the game's own.
-void PutRumbleLegends(PPCContext &x, u8 *base, u32 n, int want, const std::function<u32(u32)> &get,
-                      const std::function<void(u32, u32)> &put) {
+std::mutex g_mystery_lock;
+std::set<u32> g_mystery;   // (g_mystery_lock) the Rumble to play's mystery entrants
+u64 g_mystery_key = 0;     // (g_mystery_lock) the card entry and its entrants they were picked from
+
+// The mystery entrants of a Rumble card entry (to play), cached by its entrants.
+void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
+  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 0, 30);
+  const u32 n = std::min<u32>(bd::mem::load<u8>(rec + 2), 40);
+  u64 key = (u64(rec) << 32) ^ u64(want) ^ (u64(n) << 8);
+  for (u32 p = 0; p < n; ++p)
+    key = key * 1099511628211ull + bd::mem::load<u16>(rec + 16 + 2 * p);
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (key == g_mystery_key)
+      return;
+  }
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   if (!u)
     return;
-  std::set<u32> card;
-  int already = 0;
-  std::vector<u32> places;
-  for (u32 k = 0; k < n; ++k) {
-    const u32 id = get(k);
-    card.insert(id);
+  const u32 year = bd::mem::load<u32>(u + kUniverseDay) / 336;
+  struct Pick {
+    u32 order, hash, id;
+  };
+  std::vector<Pick> picks;
+  for (u32 p = 0; p < n; ++p) {
+    const u32 id = bd::mem::load<u16>(rec + 16 + 2 * p);
     if (id >= 512)
       continue;
-    if (OnAWeeklyShow(x, base, u, id))
-      places.push_back(k);
-    else
-      ++already;
+    const u32 h = (id * 2654435761u) ^ (year * 40503u + 0x9E37u);
+    picks.push_back({OnAWeeklyShow(x, base, u, id) ? 1u : 0u, h, id});
   }
-  const auto injured = [&](u32 id) {
-    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
-    return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
-  };
-  std::vector<u32> legends[2];  // [woman]
-  for (u32 id = 0; id < 373; ++id)
-    if (!card.count(id) && Call(x, base, __imp__sub_826D3218, id, 1) && !OnAWeeklyShow(x, base, u, id) &&
-        !injured(id))
-      legends[Call(x, base, __imp__sub_82A32DB8, id) ? 1 : 0].push_back(id);
+  std::sort(picks.begin(), picks.end(),
+            [](const Pick &a, const Pick &b) { return a.order != b.order ? a.order < b.order : a.hash < b.hash; });
+  std::set<u32> chosen;
   std::string list;
-  for (const u32 id : legends[0])
-    list += " " + std::to_string(id);
-  BD_INFO("[univers] rumble legends: {} wanted, {} already of no show, card of {}; men of no show left:{}", want,
-          already, n, list.empty() ? " none" : list);
-  // (want more: the game's own entrants of no show do not count - user's test of 2026-11-29: 3 already there, nothing
-  // replaced, "pas bon")
-  for (int done = 0; done < want && !places.empty();) {
-    const size_t pick = ChaosRand(u32(places.size()));
-    const u32 k = places[pick];
-    places.erase(places.begin() + long(pick));
-    const u32 old = get(k);
-    auto &pool = legends[Call(x, base, __imp__sub_82A32DB8, old) ? 1 : 0];
-    if (pool.empty())
-      continue;
-    const size_t l = ChaosRand(u32(pool.size()));
-    const u32 legend = pool[l];
-    pool.erase(pool.begin() + long(l));
-    put(k, legend);
-    ++done;
-    BD_INFO("[univers] rumble legends: place {}: {} instead of {}", k + 1, legend, old);
+  for (const Pick &p : picks) {
+    if (int(chosen.size()) >= want)
+      break;
+    chosen.insert(p.id);
+    list += " " + std::to_string(p.id);
   }
+  std::lock_guard<std::mutex> lock(g_mystery_lock);
+  g_mystery = chosen;
+  g_mystery_key = key;
+  BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, list.empty() ? " none" : list);
 }
 
-REX_EXTERN(__imp__sub_826F0290);
-extern "C" REX_FUNC(sub_826F0290) {
-  const u32 match = ctx.r3.u32, rec = ctx.r4.u32;
-  const PPCContext in = ctx;
-  __imp__sub_826F0290(ctx, base);
-  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 0, 4);
-  if (!Enabled() || want <= 0 || !rec || !match || bd::mem::load<u32>(0x8324E51C) != 1)
-    return;
-  // Only the Royal Rumble itself: the function fills every match whose type has a category (sub_82A2FA18 != 0:
-  // 2- to 6-man matches too, user's test of 2026-11-28: their opponents were changed); 1 = the Rumble.
-  PPCContext x = in;
-  x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
-  if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u32>(match + 16)) != 1)
-    return;
-  const u32 n = bd::mem::load<u32>(rec + 16);
-  if (n < 10 || n > 40)
-    return;
-  PutRumbleLegends(x, base, n, want, [&](u32 k) { return bd::mem::load<u32>(rec + 40 + 32 * k); },
-                   [&](u32 k, u32 id) { bd::mem::store<u32>(rec + 40 + 32 * k, id); });
-}
-
-// The card's Royal Rumble entry (104 bytes): +0 type, +2 places, +3 state (1 = to play), the entrants as 40 u16 at
-// +16 + 2 p (sub_826D4958, the place getter: for a Rumble it gives +6 "hidden" = 0 always, the 12-byte places of other
-// matches have it at +16 + 12 p + 6). So:
-//  - the setting changed once the card was made (user's test of 2026-11-29: the Rumble was booked weeks before, no
-//    legend): the Royal Rumble still to play on the card (show 10) gets them when the setting is saved;
-//  - "???" (the user's wish after a WWE '13 mod, 2026-11-28): with the setting on, the getter marks an entrant of no
-//    weekly show hidden while the Rumble is still to play (the game's own entrants of no show too).
-void RumbleLegendsOnCard(const PPCContext &in, u8 *base) {
-  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 0, 4);
-  if (want <= 0 || bd::mem::load<u32>(0x8324E51C) != 1)
+// The Royal Rumble still to play on the card (show 10): its mysteries picked now (the setting saved, a new day).
+void RumbleMysteryOnCard(const PPCContext &in, u8 *base) {
+  if (bd::mem::load<u32>(0x8324E51C) != 1)
     return;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
@@ -8995,26 +8973,30 @@ void RumbleLegendsOnCard(const PPCContext &in, u8 *base) {
   Call(x, base, __imp__sub_826CDC48, view);
   const u32 entry = Call(x, base, __imp__sub_826CCC38, view, 10);
   const u32 list = entry ? bd::mem::load<u32>(entry + 4) : 0;
-  for (u32 k = 0; list && k < 8; ++k) {
+  bool found = false;
+  for (u32 k = 0; list && k < 8 && !found; ++k) {
     const u32 rec = list + k * 104;
     const u32 n = bd::mem::load<u8>(rec + 2);
     if (n < 10 || n > 40 || bd::mem::load<u8>(rec + 3) != 1 ||
         Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
       continue;
-    BD_INFO("[univers] rumble legends: the Royal Rumble already on the card (match {})", k);
-    PutRumbleLegends(x, base, n, want, [&](u32 p) { return u32(bd::mem::load<u16>(rec + 16 + 2 * p)); },
-                     [&](u32 p, u32 id) { bd::mem::store<u16>(rec + 16 + 2 * p, u16(id)); });
+    RumbleMystery(x, base, rec);
+    found = true;
   }
   Call(x, base, __imp__sub_826CE098, view);
+  if (!found) {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    g_mystery.clear();
+    g_mystery_key = 0;
+  }
 }
 
 REX_EXTERN(__imp__sub_826D4958);
 extern "C" REX_FUNC(sub_826D4958) {
-  const u32 rec = ctx.r3.u32, out = ctx.r4.u32, place = ctx.r5.u32;
-  const u64 in_lr = ctx.lr;
+  const u32 rec = ctx.r3.u32, out = ctx.r4.u32;
   __imp__sub_826D4958(ctx, base);
-  if (!ctx.r3.u32 || !rec || !out || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_legends) <= 0 ||
-      bd::mem::load<u32>(0x8324E51C) != 1)
+  if (!ctx.r3.u32 || !rec || !out || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 ||
+      bd::mem::load<u32>(0x8324E51C) != 1 || bd::mem::load<u8>(rec + 3) != 1)
     return;
   const u32 id = bd::mem::load<u16>(out);
   if (id >= 512)
@@ -9023,20 +9005,43 @@ extern "C" REX_FUNC(sub_826D4958) {
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
   if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
     return;
-  const u32 state = bd::mem::load<u8>(rec + 3);
-  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-  const bool legend = state == 1 && u && !OnAWeeklyShow(x, base, u, id);
-  if (legend)
+  RumbleMystery(x, base, rec);
+  std::lock_guard<std::mutex> lock(g_mystery_lock);
+  if (g_mystery.count(id))
     bd::mem::store<u8>(out + 6, 1);
-  // (which code reads the Rumble's places: the user saw no "???" on 2026-11-29; one line per caller, to find the list
-  // screen's reader)
+}
+
+// A Superstar's name (the game's): "???" for a Rumble mystery, asked by the Universe menus' screen code
+REX_EXTERN(__imp__sub_82A32618);
+extern "C" REX_FUNC(sub_82A32618) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82A32618(ctx, base);
+  if (id >= 512 || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 ||
+      bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (!g_mystery.count(id))
+      return;
+  }
+  const bool screens = from >= 0x82550000u && from < 0x82560000u;
   static std::mutex s_lock;
   static std::set<u32> s_callers;
-  const u32 from = u32(in_lr);
-  std::lock_guard<std::mutex> lock(s_lock);
-  if (s_callers.size() < 40 && s_callers.insert(from).second)
-    BD_INFO("[univers] rumble legends: places read by {:08X} (place {}: {}, state {}{})", from, place, id, state,
-            legend ? ", hidden" : "");
+  {
+    std::lock_guard<std::mutex> lock(s_lock);
+    if (s_callers.size() < 60 && s_callers.insert(from).second)
+      BD_INFO("[univers] rumble mystery: name of {} asked by {:08X}{}", id, from, screens ? ": \"???\"" : "");
+  }
+  if (!screens)
+    return;
+  static u32 s_text = 0;
+  if (!s_text) {
+    s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(16, 0x10);
+    if (s_text)
+      std::memcpy(bd::mem::at<char>(s_text), "???", 4);
+  }
+  if (s_text)
+    ctx.r3.u64 = s_text;
 }
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
@@ -9374,6 +9379,8 @@ void UltimateDaily(const PPCContext &x0, u8 *base, u32 u, u32 day, bool first) {
     t.r1.u32 = (t.r1.u32 - 0x800) & ~0xFu;
     TeamsWeekly(t, base, u, day);
   }
+  if (REXCVAR_GET(wwe12_universe_rumble_mystery) > 0)  // (the Royal Rumble to play: its mystery entrants)
+    RumbleMysteryOnCard(x0, base);
   // another save loaded (the day back, or more than a week on): what was seen belongs to the other save
   static u32 s_last_day = ~0u;
   static u32 s_week = ~0u;
