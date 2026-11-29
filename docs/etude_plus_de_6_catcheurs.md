@@ -472,3 +472,26 @@ partout, écran de sélection refait. Seulement si le palier 1 tient bien.
 
 **Risques.** Élevé pour la stabilité tant que les tests « < 6 » ne sont pas tous vus : prévoir un réglage coupé
 par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concernés tant qu'on ne touche qu'au match.
+
+## Lecture du 2026-11-29 : la chaîne qui donne son programme d'IA à un personnage (lecture seule)
+
+- **Gestionnaire** `[0x83175724]` (fait par `sub_822ECFE8(…, 12)` depuis `sub_821EF5F8`) : **12 objets de chargement** de
+  48 octets (`sub_823BC030`, classe 0x8200BC14, mise à jour = `sub_823BD9E8`), 12 de 176 et 12 de 56 octets. Les cases
+  7-8 ont donc bien leurs objets. [PROUVÉ]
+- **Demande** : `sub_822ED298(gest, case, fiche, r6, r7, r8)` ; appelée par `sub_8268C3D0`, `sub_8268C578`,
+  `sub_8268CA10`, toutes avec r7 = r8 = 0 et la fiche = `sub_8268B380` (notre getter réécrit). Si l'id de la fiche est
+  ≤ 4999 (`sub_82A33158`), un autre chargeur (`sub_823BB078`, objets de 56 octets) ; sinon notre objet de 48 octets
+  (`sub_823BB8D0` : +20 la fiche, +24, +16, +36 = r7, +40 = r8, état 1). `sub_8268C3D0` ne demande la case que si
+  `[gest + (case + 21) × 4] ≠ 0` et `[[0x8317434C] + (case + 51) × 4] == 0`. [PROUVÉ]
+- **Automate `sub_823BD9E8`** (état à +28 ; **correction** de la lecture précédente, qui avait le test de +108 à l'envers) :
+  1 → `sub_823BD8A0` : met `[[obj+44]+108] = 0` ; avec +36 = 0 (toujours ici), rend 1 → état 2. Avec +36 ≠ 0, chargement
+  à part (`sub_823BD730`) → état 3 → 6, **sans programme d'IA** (aucune demande du jeu ne le fait ici).
+  2 → attend `[[obj+44]+16] ≠ 0` ; puis **+108 = 0 → état 4**, sinon 6.
+  4 → crée le programme (`sub_8295D0E0` / `sub_8295D1C0`) → 5 ; 5 → attend `sub_8295BE88(gest IA, octet [fiche+4])`, la
+  personne de la fiche (lecteur qui veut n < 7) → 6 → 7 → 8 (mise en place finale, `sub_823B4A70` ou `sub_8268BA30`) → 10.
+- **Conséquence pour l'essai 16** (aucun « prêté » vu) : soit la demande des cases 7-8 n'est jamais faite (drapeaux de
+  `sub_8268C3D0`), soit l'automate reste bloqué en 1 ou 2 (`sub_822ECAF8`, `[[obj+44]+16]`). La personne de la case 8
+  (7, notre carte) ferait de toute façon échouer `sub_8295BE88` (n < 7) : le prêt de la place 6 la couvre déjà.
+- **Essai suivant proposé (journal seulement)** : crochets de lecture sur `sub_822ED298` (cases demandées) et sur
+  `sub_823BD9E8` (case = octet +5 de la fiche +20, état, `[[obj+44]+16]`, +108, à chaque changement). Un match à 6
+  de 2 minutes suffit à voir où les cases 7-8 s'arrêtent.
