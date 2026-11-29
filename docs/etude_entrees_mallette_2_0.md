@@ -86,3 +86,43 @@ Risques : la pose (une entrée de champion met souvent la ceinture à l'épaule 
 seuls les moments en main iront ; sinon il faut reprendre les mouvements de bras des scènes MitB, plus long) ; les
 entrées des mods / d'autres jeux, qui ont leurs propres accessoires (2009 / 3009) ; les entrées en équipe ; un
 champion qui a aussi la mallette (garder le titre). Aucun risque pour la sauvegarde aux paliers 0-2.
+
+## (f) Précisions d'iMrBurn (2026-11-29) : pas d'entrée MITB avant 2K18, on la construit
+
+- 2K14-2K17 n'ont pas d'entrée avec mallette (iMrBurn) ; 2K18+ (Xbox One / PC) a un autre moteur : on ne porte rien,
+  des captures vidéo de 2K18 peuvent servir de référence visuelle (pas de données).
+- **Où est le modèle** : `pac\evt\evtobj.pac`, SOBJ 2557 « 2557_briefcase » (+ 2560 « mibhl »), textures DXT5
+  mib_case_a / b. Déjà demandé tel quel par le match d'encaissement (avec `/MOT/WEAP` et la scène `/EVPD/9000`) et
+  posé dans les scènes Season1.pac EVP7 1360 / 1370 / 1380 (« O_Cut_MitB_2 »…) et Season4.pac EVPJ 2570. [PROUVÉ]
+- **Comment une entrée accroche un objet** (ce que nos outils lisent déjà, `entrance13.h`, `svr_scenes.h`) : le script
+  EVP (« 0FOP ») a une table d'objets de 32 octets (+4 le modèle, +8 le genre, 0x100 = accessoire ; +24 le nombre de
+  segments, +28 leurs fiches) et une fiche de 212 octets par segment : +0 bits 8-15 = montré, **+208 moitié haute =
+  l'objet parent** (son numéro dans la table, 9999 = aucun ; le catcheur = objet 0). Un objet tenu suit la main de son
+  parent : sa place est donnée par ses pistes, la piste « root » (0x0100) = le décalage dans la main, la piste « base »
+  (0x0004) = la rotation. [PROUVÉ : le micro de 2K16 / 2K17 a été posé ainsi dans la main en 2026-11-15, réglé en dix
+  essais dans l'aperçu de CREATE AN ENTRANCE]
+- L'os exact de la main n'est pas un champ que nous avons lu : il vient du parent et de la piste « root » (le micro
+  change de main selon le signe de sa rotation). [PROBABLE]
+- **À vérifier au palier 0** : nos notes ne sont pas d'accord sur l'objet 5009. `savoir_acquis.md` et `belt12.h` en
+  font le titre porté, mais `entrance13.h` en fait l'annonceur (accessoire avec squelette, qui tient le micro 2038). Il
+  faut lire la table d'objets d'une entrée de champion (Cena 602) pour savoir quel objet est vraiment la ceinture.
+
+### Ce que coûterait le remplacement de la ceinture par la mallette
+
+1. **Changer le modèle** dans une copie de l'entrée de champion : une écriture (+4 de l'objet : 2557 au lieu de la
+   ceinture), comme `Mic12`. Très peu de code. [PROUVÉ pour le micro]
+2. **Le placer dans la main** : la ceinture est tenue par son milieu, la mallette par sa poignée ; avec les pistes de la
+   ceinture, la mallette sera mal placée. La bonne place se lit dans les scènes MitB de WWE '12, où un catcheur tient
+   2557 : reprendre ses pistes « root » / « base » (comme `PropDonors12` le fait déjà pour les accessoires des entrées
+   SvR). Sinon, régler à la main dans l'aperçu (environ 10 essais, comme le micro).
+3. **Cacher la mallette** dans les segments où la ceinture est à la taille ou sur l'épaule (le mécanisme de
+   `HideTitleUnderOwnBelts`, segment par segment).
+4. **Faire choisir l'entrée de champion** au détenteur : de préférence en servant directement son numéro d'entrée de
+   champion au chargeur d'entrée (fonction à trouver au palier 0), **pas** en faisant croire au jeu qu'il a un titre
+   (cela changerait aussi les annonces, l'écran de présentation, le titre affiché).
+
+Coût estimé : palier 0 (lecture des tables d'objets d'une entrée de champion et de la scène 1360 hors jeu, puis la sonde
+du choix d'entrée) 1-2 séances ; remplacement + placement + segments cachés 2-3 séances, plus les essais dans l'aperçu.
+Une ceinture de rechange (un autre titre) à la place de la mallette serait plus facile (même forme, mêmes pistes),
+mais ce ne serait plus une mallette. Pas de données du jeu dans le dépôt : les copies sont faites au démarrage depuis
+les fichiers du joueur, comme la mallette bleue.
