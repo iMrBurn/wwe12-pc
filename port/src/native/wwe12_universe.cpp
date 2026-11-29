@@ -8919,6 +8919,7 @@ bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
 std::mutex g_mystery_lock;
 std::set<u32> g_mystery;   // (g_mystery_lock) the Rumble to play's mystery entrants
 u64 g_mystery_key = 0;     // (g_mystery_lock) the card entry and its entrants they were picked from
+std::atomic<bool> g_mystery_any{false};  // g_mystery not empty (the record getters' probe: a fast way out)
 
 // The mystery entrants of a Rumble card entry (to play), cached by its entrants.
 void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
@@ -8959,6 +8960,7 @@ void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
   }
   std::lock_guard<std::mutex> lock(g_mystery_lock);
   g_mystery = chosen;
+  g_mystery_any = !chosen.empty();
   g_mystery_key = key;
   BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, list.empty() ? " none" : list);
 }
@@ -8987,6 +8989,7 @@ void RumbleMysteryOnCard(const PPCContext &in, u8 *base) {
   if (!found) {
     std::lock_guard<std::mutex> lock(g_mystery_lock);
     g_mystery.clear();
+    g_mystery_any = false;
     g_mystery_key = 0;
   }
 }
@@ -9042,6 +9045,36 @@ extern "C" REX_FUNC(sub_82A32618) {
   }
   if (s_text)
     ctx.r3.u64 = s_text;
+}
+
+// Probe (2026-11-29): the Rumble list screen (CHANGE / ACCEPT, 2 columns of 15 names) asks no name of sub_82A32618, so
+// it reads them from a record itself: sub_82684BF8(id) (the name at +42) or sub_82684910(id) (the roster's, at +178).
+// Each caller asking either for a mystery entrant is logged once (nothing changed), to find the screen's name code.
+void MysteryRecordProbe(u32 id, u32 from, const char *which) {
+  if (id >= 512 || !g_mystery_any.load(std::memory_order_relaxed) || bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (!g_mystery.count(id))
+      return;
+  }
+  static std::mutex s_lock;
+  static std::set<std::pair<u32, const char *>> s_callers;
+  std::lock_guard<std::mutex> lock(s_lock);
+  if (s_callers.size() < 80 && s_callers.insert({from, which}).second)
+    BD_INFO("[univers] rumble mystery probe: {} of {} asked by {:08X}", which, id, from);
+}
+REX_EXTERN(__imp__sub_82684BF8);
+extern "C" REX_FUNC(sub_82684BF8) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82684BF8(ctx, base);
+  MysteryRecordProbe(id, from, "record (sub_82684BF8)");
+}
+REX_EXTERN(__imp__sub_82684910);
+extern "C" REX_FUNC(sub_82684910) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82684910(ctx, base);
+  MysteryRecordProbe(id, from, "roster record (sub_82684910)");
 }
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
