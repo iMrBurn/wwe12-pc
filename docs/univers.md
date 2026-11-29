@@ -1557,8 +1557,8 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   - Liste CHANGE PARTICIPANTS (écran sub_825A9140) : noms par sub_82697120 (appels 825A81F4 / 825A9894) → « ??? » ; à 30,
     toutes les lignes.
   - Sélection : les 6 places de la sélection tenant un mystère reçoivent sub_828AAFC8(setup, place, 0) (silhouettes vues).
-  - Pas encore vérifié : liste CHANGE PARTICIPANTS dans le dernier build, match joué / simulé (noms à l'entrée,
-    sauvegarde).
+  - Rumble joué validé (2026-11-29, « ça marche nickel », entrants 1 et 2 vus, aucun souci).
+  - Pas encore vérifié : liste CHANGE PARTICIPANTS dans le dernier build, Rumble simulé, sauvegarde après le Rumble.
   - Remplace l'essai « Légendes du Rumble » (abandonné le même jour : la composition ne change plus).
 - **ÉQUIPES MINIMUM** (`wwe12_universe_min_teams`, 0-6, 0 = jeu d'origine) : voir `docs/etude_equipes_univers_2_0.md`.
   Les nouvelles équipes démarrent alliées (+3), sinon le jeu les dissout après un match (sub_826E4170). Validé au
