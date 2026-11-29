@@ -8923,51 +8923,64 @@ bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
 std::mutex g_mystery_lock;
 std::set<u32> g_mystery;   // (g_mystery_lock) the Rumble to play's mystery entrants
 u64 g_mystery_key = 0;     // (g_mystery_lock) the card entry and its entrants they were picked from
+std::set<u32> g_mystery_select;  // (g_mystery_lock) the same, picked again from the select's line-up (see below)
 std::atomic<bool> g_mystery_any{false};  // g_mystery not empty (the record getters' probe: a fast way out)
 REX_EXTERN(__imp__sub_82A32618);  // a Superstar's name (the game's own, not our hook)
 
 // The mystery entrants of a Rumble card entry (to play), cached by its entrants.
+// The mysteries among a Rumble's entrants: `want` of them - those in `first` (still there), then those of no weekly show,
+// then the others, in an order fixed by the year (a hash of the id).
+std::set<u32> PickMysteries(PPCContext &x, u8 *base, const std::vector<u32> &ids, int want, const std::set<u32> &first) {
+  std::set<u32> chosen;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return chosen;
+  const u32 year = bd::mem::load<u32>(u + kUniverseDay) / 336;
+  struct Pick {
+    u32 kept, order, hash, id;
+  };
+  std::vector<Pick> picks;
+  for (const u32 id : ids)
+    if (id < 512)
+      picks.push_back({first.count(id) ? 0u : 1u, OnAWeeklyShow(x, base, u, id) ? 1u : 0u,
+                       (id * 2654435761u) ^ (year * 40503u + 0x9E37u), id});
+  std::sort(picks.begin(), picks.end(), [](const Pick &a, const Pick &b) {
+    return a.kept != b.kept ? a.kept < b.kept : a.order != b.order ? a.order < b.order : a.hash < b.hash;
+  });
+  for (const Pick &p : picks)
+    if (int(chosen.size()) < want)
+      chosen.insert(p.id);
+  return chosen;
+}
+
+std::string IdList(const std::set<u32> &ids) {
+  std::string list;
+  for (const u32 id : ids)
+    list += " " + std::to_string(id);
+  return list.empty() ? " none" : list;
+}
+
 void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
   const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 0, 30);
   const u32 n = std::min<u32>(bd::mem::load<u8>(rec + 2), 40);
   u64 key = (u64(rec) << 32) ^ u64(want) ^ (u64(n) << 8);
-  for (u32 p = 0; p < n; ++p)
-    key = key * 1099511628211ull + bd::mem::load<u16>(rec + 16 + 2 * p);
+  std::vector<u32> ids;
+  for (u32 p = 0; p < n; ++p) {
+    ids.push_back(bd::mem::load<u16>(rec + 16 + 2 * p));
+    key = key * 1099511628211ull + ids.back();
+  }
   {
     std::lock_guard<std::mutex> lock(g_mystery_lock);
     if (key == g_mystery_key)
       return;
   }
-  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-  if (!u)
-    return;
-  const u32 year = bd::mem::load<u32>(u + kUniverseDay) / 336;
-  struct Pick {
-    u32 order, hash, id;
-  };
-  std::vector<Pick> picks;
-  for (u32 p = 0; p < n; ++p) {
-    const u32 id = bd::mem::load<u16>(rec + 16 + 2 * p);
-    if (id >= 512)
-      continue;
-    const u32 h = (id * 2654435761u) ^ (year * 40503u + 0x9E37u);
-    picks.push_back({OnAWeeklyShow(x, base, u, id) ? 1u : 0u, h, id});
-  }
-  std::sort(picks.begin(), picks.end(),
-            [](const Pick &a, const Pick &b) { return a.order != b.order ? a.order < b.order : a.hash < b.hash; });
-  std::set<u32> chosen;
-  std::string list;
-  for (const Pick &p : picks) {
-    if (int(chosen.size()) >= want)
-      break;
-    chosen.insert(p.id);
-    list += " " + std::to_string(p.id);
-  }
+  const std::set<u32> chosen = PickMysteries(x, base, ids, want, {});
   std::lock_guard<std::mutex> lock(g_mystery_lock);
   g_mystery = chosen;
+  g_mystery_select.clear();  // (a new card: the select's own picks are made again when it loads)
   g_mystery_any = !chosen.empty();
   g_mystery_key = key;
-  BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, list.empty() ? " none" : list);
+  BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, IdList(chosen));
 }
 
 // The Royal Rumble still to play on the card (show 10): its mysteries picked now (the setting saved, a new day).
@@ -8994,6 +9007,7 @@ void RumbleMysteryOnCard(const PPCContext &in, u8 *base) {
   if (!found) {
     std::lock_guard<std::mutex> lock(g_mystery_lock);
     g_mystery.clear();
+    g_mystery_select.clear();
     g_mystery_any = false;
     g_mystery_key = 0;
   }
@@ -9065,7 +9079,7 @@ extern "C" REX_FUNC(sub_82697120) {
     return;
   {
     std::lock_guard<std::mutex> lock(g_mystery_lock);
-    if (!g_mystery.count(id))
+    if (!(g_mystery_select.empty() ? g_mystery : g_mystery_select).count(id))
       return;
   }
   static u32 s_text = 0;
@@ -9091,11 +9105,28 @@ extern "C" REX_FUNC(sub_828B0BF0) {
   const u32 from = u32(ctx.lr), count = ctx.r4.u32, req = ctx.r5.u32;
   if (from == 0x825723ECu && req && count >= 10 && count <= 40 && g_mystery_any.load() &&
       Enabled() && REXCVAR_GET(wwe12_universe_rumble_mystery) > 0 && bd::mem::load<u32>(0x8324E51C) == 1) {
+    // The game changes part of the line-up after the card is loaded (user's test of 2026-11-29: 19 of 30 entrants
+    // replaced between the card and this screen, only 11 hidden): the mysteries are picked again from this line-up -
+    // the card's still there first - and the list (built from the same line-up) uses them too.
+    std::vector<u32> ids;
+    for (u32 k = 0; k < count; ++k)
+      ids.push_back(bd::mem::load<u32>(req + 20 * k));
+    std::set<u32> card;
+    {
+      std::lock_guard<std::mutex> lock(g_mystery_lock);
+      card = g_mystery;
+    }
+    PPCContext x = ctx;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    const std::set<u32> picked =
+        PickMysteries(x, base, ids, std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 0, 30), card);
     std::lock_guard<std::mutex> lock(g_mystery_lock);
+    g_mystery_select = picked;
+    BD_INFO("[univers] rumble mystery: the select's line-up, {} hidden:{}", picked.size(), IdList(picked));
     u32 hidden = 0;
     for (u32 k = 0; k < count; ++k) {
       const u32 r = req + 20 * k, id = bd::mem::load<u32>(r);
-      if (id < 512 && g_mystery.count(id)) {
+      if (id < 512 && g_mystery_select.count(id)) {
         bd::mem::store<u32>(r, 373);
         bd::mem::store<u32>(r + 8, 1);
         ++hidden;
