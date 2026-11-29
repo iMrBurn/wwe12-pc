@@ -2271,7 +2271,10 @@ const char *OptionGroupName(size_t g) {
   return kNames[CurrentLang()][std::min<size_t>(g, 2)];
 }
 void OptionChosen(const PPCContext &in, u8 *base, size_t i);
-void RumbleLegendsOnCard(const PPCContext &in, u8 *base);  // (Royal Rumble legends, below)
+}  // namespace
+// (Royal Rumble legends, below: defined outside the unnamed namespace, so declared here outside it too - the link failed)
+void RumbleLegendsOnCard(const PPCContext &in, u8 *base);
+namespace {
 
 void UniverseOptions(const PPCContext &in, u8 *base) {
   Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
