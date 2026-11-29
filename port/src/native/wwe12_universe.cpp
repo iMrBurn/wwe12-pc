@@ -1160,6 +1160,7 @@ constexpr u32 kBackPlusStatsText = 27056;
 
 // Gameplay's texts (wwe12_match_modes.cpp: the character select's "FINISHERS: n"): the game's text it
 // asks for, then its completed copy.
+void RumbleMysteryTextProbe(u32 id, u32 text, u32 from);  // (Royal Rumble mystery entrants, below)
 u32 Wwe12MatchModesGameText(u32 id);  // 0 = not Gameplay's; else the game's text to complete
 u32 Wwe12MatchModesText(u32 game);    // the completed text's guest address (or game as is)
 
@@ -1238,8 +1239,9 @@ extern "C" REX_FUNC(sub_821A4400) {
     }
     return;
   }
-  const u32 id = ctx.r4.u32;
+  const u32 id = ctx.r4.u32, text_from = u32(ctx.lr);
   __imp__sub_821A4400(ctx, base);
+  RumbleMysteryTextProbe(id, ctx.r3.u32, text_from);  // (probe 3: a Rumble mystery's name given as a game text?)
   if (const u32 text = InterferenceQuestionText(id)) {  // (the interference box asking our question)
     ctx.r3.u64 = text;
     return;
@@ -8924,6 +8926,31 @@ std::mutex g_mystery_lock;
 std::set<u32> g_mystery;   // (g_mystery_lock) the Rumble to play's mystery entrants
 u64 g_mystery_key = 0;     // (g_mystery_lock) the card entry and its entrants they were picked from
 std::atomic<bool> g_mystery_any{false};  // g_mystery not empty (the record getters' probe: a fast way out)
+std::vector<std::string> g_mystery_names;  // (g_mystery_lock) their names, upper case (probe 3)
+REX_EXTERN(__imp__sub_82A32618);  // a Superstar's name (the game's own, not our hook)
+
+// Probe 3 (2026-11-29): the list screen asks no record of its names (probes 1-2 saw sorts only): a game text equal to a
+// mystery's name, given by the string manager (sub_821A4400), is logged with its id and caller, once each.
+void RumbleMysteryTextProbe(u32 id, u32 text, u32 from) {
+  if (!text || !g_mystery_any.load(std::memory_order_relaxed) || bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  const char *s = bd::mem::try_at<const char>(text);
+  if (!s)
+    return;
+  std::string up;
+  for (u32 i = 0; i < 64 && s[i]; ++i)
+    up += char(std::toupper(static_cast<unsigned char>(s[i])));
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (std::find(g_mystery_names.begin(), g_mystery_names.end(), up) == g_mystery_names.end())
+      return;
+  }
+  static std::mutex s_lock;
+  static std::set<std::pair<u32, u32>> s_seen;
+  std::lock_guard<std::mutex> lock(s_lock);
+  if (s_seen.size() < 80 && s_seen.insert({id, from}).second)
+    BD_INFO("[univers] rumble mystery probe: text {} = \"{}\" given to {:08X}", id, up, from);
+}
 
 // The mystery entrants of a Rumble card entry (to play), cached by its entrants.
 void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
@@ -8962,8 +8989,19 @@ void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
     chosen.insert(p.id);
     list += " " + std::to_string(p.id);
   }
+  std::vector<std::string> names;  // (probe 3: their names, upper case, to spot them among the game's texts)
+  for (const u32 id : chosen) {
+    const u32 t = Call(x, base, __imp__sub_82A32618, id);
+    const char *s = t ? bd::mem::try_at<const char>(t) : nullptr;
+    std::string up;
+    for (const char *c = s; c && *c; ++c)
+      up += char(std::toupper(static_cast<unsigned char>(*c)));
+    if (!up.empty())
+      names.push_back(up);
+  }
   std::lock_guard<std::mutex> lock(g_mystery_lock);
   g_mystery = chosen;
+  g_mystery_names = names;
   g_mystery_any = !chosen.empty();
   g_mystery_key = key;
   BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, list.empty() ? " none" : list);
