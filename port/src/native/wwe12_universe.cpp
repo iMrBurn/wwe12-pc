@@ -123,6 +123,10 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_injuries, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_universe_same_brand_stories, false, "WWE12",
                     "Universe: a story (and so its rivalry) only joins Superstars of one brand: no RAW Superstar "
                     "with a SmackDown one (false = the game's: any brand).");
+// (2.0: TeamsWeekly, before UltimateDaily; 0 = the game's, user's choice of 2026-11-29)
+REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
+                     "Universe: tag teams a brand keeps at least (0-6): one new team a week while RAW or SmackDown has "
+                     "fewer (0 = the game's: only its stories form teams).");
 // (2.0: its hook, sub_826F0290, is after the "stories of one brand" one)
 REXCVAR_DEFINE_INT32(wwe12_universe_rumble_legends, 0, "WWE12",
                      "Universe: Royal Rumble legends: 0-4 of its entrants replaced by Superstars on no weekly show "
@@ -2203,6 +2207,22 @@ const LegendWords &RumbleLegendsWords() {
   return kWords[CurrentLang()];
 }
 
+// UNIVERSE OPTIONS' tag teams line (2.0): MINIMUM TAG TEAMS
+const LegendWords &TeamsWords() {
+  static const LegendWords kWords[5] = {
+      {"MINIMUM TAG TEAMS", "Minimum tag teams per brand: %s.\nWhile RAW or SmackDown has fewer, a new team is "
+                            "formed each week (allies first)."},
+      {"\xC3\x89QUIPES MINIMUM", "\xC3\x89quipes minimum par marque : %s.\nTant que RAW ou SmackDown en a moins, une "
+                                 "nouvelle \xC3\xA9quipe se forme chaque semaine (alli\xC3\xA9s d'abord)."},
+      {"MINDESTENS TAG-TEAMS", "Mindestens Tag-Teams pro Marke: %s.\nSolange RAW oder SmackDown weniger hat, bildet "
+                               "sich jede Woche ein neues Team (Verb\xC3\xBCndete zuerst)."},
+      {"PAREJAS M\xC3\x8DNIMAS", "Parejas m\xC3\xADnimas por marca: %s.\nMientras RAW o SmackDown tenga menos, se "
+                                 "forma una nueva pareja cada semana (aliados primero)."},
+      {"TAG TEAM MINIMI", "Tag team minimi per brand: %s.\nFinch\xC3\xA9 RAW o SmackDown ne ha meno, ogni settimana "
+                          "si forma un nuovo team (prima gli alleati)."}};
+  return kWords[CurrentLang()];
+}
+
 void SaveUniverseOption(const char *key, const std::string &value) {
   rex::cvar::SetFlagByName(key, value);
   const std::filesystem::path toml = rex::filesystem::GetExecutableFolder() / "wwe12.toml";
@@ -2232,11 +2252,15 @@ std::vector<std::string> OptionLines() {
           std::string(RumbleLegendsWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_rumble_legends) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_legends), 1, 4))
+                   : std::string(o.off)),
+          std::string(TeamsWords().label) + ":  " +
+              (REXCVAR_GET(wwe12_universe_min_teams) > 0
+                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 1, 6))
                    : std::string(o.off))};
 }
 // the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
 // (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2}, {3, 6}, {4, 5}};
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2}, {3, 6, 7}, {4, 5}};
 const char *OptionGroupName(size_t g) {
   static const char *const kNames[5][3] = {
       {"MATCHES AND TITLES", "SUPERSTARS AND ROYAL RUMBLE", "STORIES"},
@@ -2267,7 +2291,16 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
 
 void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
            const OptionWords &o = OWords();
-           if (i == 6) {
+           if (i == 7) {
+             // (7 lines: OFF, 1-6; short ones, two columns)
+             Choose(in, base, TeamsWords().label, {o.off, "1", "2", "3", "4", "5", "6"},
+                    [](const PPCContext &in, u8 *base, size_t k) {
+                      SaveUniverseOption("wwe12_universe_min_teams", std::to_string(k));
+                      char text[512];
+                      std::snprintf(text, sizeof(text), TeamsWords().done, k ? std::to_string(k).c_str() : OWords().off);
+                      Inform(in, base, text);
+                    });
+           } else if (i == 6) {
              Choose(in, base, RumbleLegendsWords().label, {o.off, "1", "2", "3", "4"},
                     [](const PPCContext &in, u8 *base, size_t k) {
                       SaveUniverseOption("wwe12_universe_rumble_legends", std::to_string(k));
@@ -9199,8 +9232,120 @@ void UltimateReturnPlayed(u32 id) {
 }
 
 // Once a day (WeeklyNews, at the Universe menu or after a result): returns from injury, and the week's rivalry news
+// ---- tag teams: new ones when a brand runs short (2.0) ----------------------------------------------------------
+//
+// The game keeps its teams in a global table (EDIT TEAM's): sub_82A3CA40(n) = team n's record (70 x 296 bytes:
+// u16 members at +0, then up to 5 u16 Superstars at +2), sub_82A3CF90(id, 512, 512) = a Superstar's team (0: none).
+// Only the stories make or break teams (sub_826E8CC0's effects: 6 = sub_826E7AD0(view, a, b) form, 7 =
+// sub_826E7B88(view, a, b) break), and more stories break than form: the teams only went down (user, 2026-11-29).
+// With wwe12_universe_min_teams = N (1-6), once a week, a brand (RAW, SmackDown) with fewer than N teams of its own
+// (2+ members, all of the brand) gets one: two men of the brand without a team, in use, not injured, not a singles
+// champion - allies first (relation +2 or more), else two at random -, formed by the game's own sub_826E7AD0. One team
+// per brand and week. 0 = the game's.
+REX_EXTERN(__imp__sub_82A3CA40);  // team n's record (n < 70), 0 if none
+REX_EXTERN(__imp__sub_82A3CF90);  // a Superstar's team record (id, 512, 512), 0 if none
+REX_EXTERN(__imp__sub_826E7AD0);  // stories' effect 6: form a team (view, a, b)
+REX_EXTERN(__imp__sub_826CBCE8);  // relations: a's value of b (-5..+5) (view + 8, a, b)
+
+void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
+  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 0, 6);
+  static u32 s_week = ~0u;
+  if (s_week == day / 7)
+    return;
+  s_week = day / 7;
+  const auto brand_of = [&](u32 id) { return Call(x, base, __imp__sub_826D2B50, id); };
+  const auto injured = [&](u32 id) {
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
+  };
+  std::set<u32> champions;
+  for (u32 t = 0; t < kTitleCount; ++t)
+    champions.insert(bd::mem::load<u16>(kUniverseTitles + t * 4));
+  for (u32 brand = 0; brand < 2; ++brand) {
+    u32 teams = 0;
+    for (u32 n = 0; n < 70; ++n) {
+      const u32 rec = Call(x, base, __imp__sub_82A3CA40, n);
+      const u32 count = rec ? bd::mem::load<u16>(rec) : 0;
+      if (count < 2 || count > 5)
+        continue;
+      bool ours = true;
+      for (u32 k = 0; k < count && ours; ++k) {
+        const u32 id = bd::mem::load<u16>(rec + 2 + 2 * k);
+        ours = id < 373 && brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1);
+      }
+      teams += ours ? 1 : 0;
+    }
+    BD_INFO("[univers] teams: {} has {} team(s) (minimum {})", brand ? "SmackDown" : "RAW", teams, want);
+    if (want <= 0 || int(teams) >= want)
+      continue;
+    std::vector<u32> free;
+    for (u32 id = 0; id < 373; ++id)
+      if (brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1) && !Call(x, base, __imp__sub_82A32DB8, id) &&
+          !Call(x, base, __imp__sub_82A3CF90, id, 512, 512) && !injured(id) && !champions.count(id))
+        free.push_back(id);
+    if (free.size() < 2) {
+      BD_INFO("[univers] teams: {}: fewer than 2 men without a team, none formed", brand ? "SmackDown" : "RAW");
+      continue;
+    }
+    const u32 view = x.r1.u32 + 0x400;
+    Call(x, base, __imp__sub_826CDC48, view);
+    u32 a = 512, b = 512;
+    int best = 3;  // (allies: both ways +2 or more, the strongest pair)
+    for (size_t i = 0; i < free.size(); ++i)
+      for (size_t j = i + 1; j < free.size(); ++j) {
+        const int ab = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, free[i], free[j]));
+        const int ba = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, free[j], free[i]));
+        if (ab >= 2 && ba >= 2 && ab + ba > best) {
+          best = ab + ba;
+          a = free[i], b = free[j];
+        }
+      }
+    const bool allies = a < 512;
+    if (!allies) {
+      const u32 i = ChaosRand(u32(free.size()));
+      u32 j = ChaosRand(u32(free.size() - 1));
+      if (j >= i)
+        ++j;
+      a = free[i], b = free[j];
+    }
+    Call(x, base, __imp__sub_826E7AD0, view, a, b);
+    Call(x, base, __imp__sub_826CE098, view);
+    const bool made = Call(x, base, __imp__sub_82A3CF90, a, 512, 512) != 0;
+    BD_INFO("[univers] teams: {}: new team {} & {} ({}){}", brand ? "SmackDown" : "RAW", a, b,
+            allies ? "allies" : "at random", made ? "" : " - NOT made");
+    if (made)
+      AppendStats({fmt::format("team {} {} {}", a, b, day)});
+  }
+}
+
+// (journal: who forms, breaks or deletes teams - the stories' effects 6 / 7, any other way to sub_82A3C8D0)
+extern "C" REX_FUNC(sub_826E7AD0) {
+  const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
+  __imp__sub_826E7AD0(ctx, base);
+  BD_INFO("[univers] teams: a story forms a team: {} & {} (from {:08X})", a, b, from);
+}
+REX_EXTERN(__imp__sub_826E7B88);
+extern "C" REX_FUNC(sub_826E7B88) {
+  const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
+  __imp__sub_826E7B88(ctx, base);
+  BD_INFO("[univers] teams: a story breaks a team: {} leaves {}'s (from {:08X})", b, a, from);
+}
+REX_EXTERN(__imp__sub_82A3C8D0);
+extern "C" REX_FUNC(sub_82A3C8D0) {
+  const u32 n = ctx.r3.u32, from = u32(ctx.lr);
+  static std::atomic<u32> s_logged{0};
+  if (s_logged.fetch_add(1, std::memory_order_relaxed) < 200)
+    BD_INFO("[univers] teams: team {} deleted (from {:08X})", n, from);
+  __imp__sub_82A3C8D0(ctx, base);
+}
+
 void UltimateDaily(const PPCContext &x0, u8 *base, u32 u, u32 day, bool first) {
   PPCContext x = x0;
+  if (!first) {  // (tag teams: a brand short of them gets one, once a week)
+    PPCContext t = x0;
+    t.r1.u32 = (t.r1.u32 - 0x800) & ~0xFu;
+    TeamsWeekly(t, base, u, day);
+  }
   // another save loaded (the day back, or more than a week on): what was seen belongs to the other save
   static u32 s_last_day = ~0u;
   static u32 s_week = ~0u;

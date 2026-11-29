@@ -73,3 +73,19 @@ Sinon, baisser sa chance.
   - la sauvegarde la garde.
 - La table est globale : une équipe formée dans l'Univers existe aussi dans les autres modes. C'est déjà le cas des
   équipes faites par les histoires du jeu.
+
+## Fait (2026-11-29, compilé seul, pas encore testé en jeu)
+
+- Décision d'iMrBurn : « au minimum 4-5 équipes », puis « restons sur la valeur par défaut du jeu pour pas tout casser ».
+  Clé `wwe12_universe_min_teams` = **0 par défaut** (jeu d'origine), 1 à 6 dans UNIVERSE OPTIONS > SUPERSTARS ET ROYAL
+  RUMBLE (3e ligne, « MINIMUM TAG TEAMS » / « ÉQUIPES MINIMUM »).
+- Paliers 1 et 2 codés (`TeamsWeekly`, appelée par `UltimateDaily` une fois par semaine). Journal :
+  - `[univers] teams: RAW has N team(s)` chaque semaine ;
+  - `new team a & b (allies / at random)` ;
+  - `a story forms / breaks a team`, `team n deleted (from ...)`.
+- Seuls les hommes forment les nouvelles équipes ; une équipe par marque et par semaine. Une ligne `team a b jour` est
+  écrite dans `universe_stats.txt`. Pas de news pour l'instant.
+- À tester avec le réglage à 4 :
+  - une nouvelle équipe chaque semaine tant qu'une marque en a moins de 4 ;
+  - l'équipe apparaît dans EDIT TEAM et sur les cartes ;
+  - la sauvegarde la garde.
