@@ -67,6 +67,12 @@ std::atomic<u8 *> g_base{nullptr};
 std::atomic<bool> g_match_pending{false};
 // 30 fps mode: the match was dropped to 30 at its loading screen's end (until the next loading screen).
 std::atomic<bool> g_match_at30{false};
+// 30 fps mode (#85): a loading screen opened while the match was at 30 and no scene script had been asked
+// since the match loaded (the cutscene before the match has its own loading screen, inside the match): its
+// closing drops to 30 again. Without it the whole match ran at 60 steps on a phone that cannot keep 60.
+std::atomic<bool> g_resume30{false};
+// 30 fps mode: a scene script (entrance, victory, results) was asked since the match was dropped to 30.
+std::atomic<bool> g_scene_since_match{false};
 // The last scene script the game thread asked for since it went back to 60 (none: kNoScript). Per
 // thread: the loader thread asks for the next scene's script early (seen: 219 while 123 started).
 constexpr u32 kNoScript = 0xFFFFFFFFu;
@@ -177,10 +183,14 @@ extern "C" REX_FUNC(sub_82827AB8) {
 // loading run at 60 again (at 30 they felt sluggish, as in Kaiko's SvR 2011 port): the game's own
 // "back to 60", which undoes its "drop to 30" (does nothing when already at 60).
 void Wwe12FpsLoadScreenOpened(PPCContext &ctx, u8 *base) {
-  g_match_at30.store(false, std::memory_order_relaxed);
+  const bool in_match_at30 = g_match_at30.exchange(false, std::memory_order_relaxed);
   g_base.store(base, std::memory_order_relaxed);
-  if (Mode() != FrameMode::k30)
+  if (Mode() != FrameMode::k30) {
+    g_resume30.store(false, std::memory_order_relaxed);
     return;
+  }
+  g_resume30.store(in_match_at30 && !g_scene_since_match.load(std::memory_order_relaxed),
+                   std::memory_order_relaxed);
   const auto r3 = ctx.r3;
   __imp__sub_82827B58(ctx, base);
   ctx.r3 = r3;
@@ -231,8 +241,20 @@ extern "C" REX_FUNC(sub_822B51A0) {
 
 // wwe12_load_turbo.cpp: a loading screen closed (game thread).
 void Wwe12FpsLoadScreenClosed() {
-  if (Mode() != FrameMode::k30 || !g_match_pending.exchange(false, std::memory_order_relaxed))
+  if (Mode() != FrameMode::k30)
     return;
+  if (!g_match_pending.exchange(false, std::memory_order_relaxed)) {
+    // A second loading screen inside the match (the cutscene before the bell, #85): back to 30.
+    if (g_resume30.exchange(false, std::memory_order_relaxed)) {
+      DropTo30Now();
+      g_match_at30.store(true, std::memory_order_relaxed);
+      BD_INFO("[fps] loading screen inside the match closed: dropped to {} again (30 fps mode)",
+              g_pal.load(std::memory_order_relaxed) ? 25 : 30);
+    }
+    return;
+  }
+  g_resume30.store(false, std::memory_order_relaxed);
+  g_scene_since_match.store(false, std::memory_order_relaxed);
   DropTo30Now();
   g_match_at30.store(true, std::memory_order_relaxed);
   BD_INFO("[fps] match loaded: dropped to {} (30 fps mode, entrances or not)",
@@ -242,6 +264,7 @@ void Wwe12FpsLoadScreenClosed() {
 // wwe12_load_turbo.cpp: a scene script "/GMEV/%04d" is asked for (game thread).
 void Wwe12FpsSceneScript(u32 number) {
   t_scene_script = number;
+  g_scene_since_match.store(true, std::memory_order_relaxed);
   static std::atomic<u32> s_logged{0};
   if (s_logged.fetch_add(1, std::memory_order_relaxed) < 200)
     BD_INFO("[fps] scene script {} asked", number);
