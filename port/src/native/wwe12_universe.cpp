@@ -9079,7 +9079,9 @@ extern "C" REX_FUNC(sub_82697120) {
     return;
   {
     std::lock_guard<std::mutex> lock(g_mystery_lock);
-    if (!(g_mystery_select.empty() ? g_mystery : g_mystery_select).count(id))
+    // (30, the most: every line, whoever it is - a participant changed on this screen too)
+    if (REXCVAR_GET(wwe12_universe_rumble_mystery) < 30 &&
+        !(g_mystery_select.empty() ? g_mystery : g_mystery_select).count(id))
       return;
   }
   static u32 s_text = 0;
