@@ -1543,3 +1543,26 @@ Note #85 (sans priorité, la Main a vu que le mode d'images est juste à chaque 
 une promo d'avant-match au 30 du jeu puis l'entrée sans « retour à 60 » entre les deux : `t_scene_script` n'est remis
 qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y est déjà. (b) une scène pendant le match
 (moment 2) qui reviendrait par SetFrameRate(60) seul (pas +36 laissé à l'ancienne valeur).
+
+## 2.0 : participants mystères du Royal Rumble, équipes minimum, options en groupes (2026-11-29)
+
+- **PARTICIPANTS MYSTÈRES DU ROYAL RUMBLE** (`wwe12_universe_rumble_mystery`, 0-30, **0 = jeu d'origine**) :
+  UNIVERSE OPTIONS > SUPERSTARS ET ROYAL RUMBLE. N entrants du Rumble encore à jouer s'affichent « ??? » (nom) et en
+  silhouette « ? » (render) jusqu'au match. La composition est celle du jeu ; **rien n'est écrit dans les fiches ni dans
+  la sauvegarde**. Validé en jeu (option à 30 : 30 silhouettes, « nickel »).
+  - Choix : d'abord ceux d'aucun show, puis ordre fixe par année. Le choix est refait à l'écran du Rumble, car le jeu
+    remplace une partie des entrants entre la carte et cet écran (19 sur 30 au test).
+  - Renders : requêtes de sub_825721D0 → sub_828B0BF0 (appel 825723EC), {id, 2, 10} devient {373, 2, 1}, comme le jeu
+    pour ses places mystère (sub_82555A38).
+  - Liste CHANGE PARTICIPANTS (écran sub_825A9140) : noms par sub_82697120 (appels 825A81F4 / 825A9894) → « ??? » ; à 30,
+    toutes les lignes.
+  - Sélection : les 6 places de la sélection tenant un mystère reçoivent sub_828AAFC8(setup, place, 0) (silhouettes vues).
+  - Pas encore vérifié : liste CHANGE PARTICIPANTS dans le dernier build, match joué / simulé (noms à l'entrée,
+    sauvegarde).
+  - Remplace l'essai « Légendes du Rumble » (abandonné le même jour : la composition ne change plus).
+- **ÉQUIPES MINIMUM** (`wwe12_universe_min_teams`, 0-6, 0 = jeu d'origine) : voir `docs/etude_equipes_univers_2_0.md`.
+  Les nouvelles équipes démarrent alliées (+3), sinon le jeu les dissout après un match (sub_826E4170). Validé au
+  journal.
+- **UNIVERSE OPTIONS en 3 groupes** (MATCHS ET TITRES / SUPERSTARS ET ROYAL RUMBLE / HISTOIRES) : une boîte de 7 lignes
+  se chevauchait.
+- **Mois de départ** au RESET UNIVERSE : validé (« marche nickel »).
