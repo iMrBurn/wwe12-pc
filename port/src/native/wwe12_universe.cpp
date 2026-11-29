@@ -2830,6 +2830,9 @@ extern "C" REX_FUNC(sub_824D1AF0) {
   __imp__sub_824D1AF0(ctx, base);
 }
 
+// (Royal Rumble mystery entrants: the match select's side, with the code of the mysteries below)
+void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m);
+
 // A Universe card loaded into the match select: the attires chosen for its Superstars.
 extern "C" REX_FUNC(sub_826BE900) {
   const PPCContext in = ctx;
@@ -2850,6 +2853,7 @@ extern "C" REX_FUNC(sub_826BE900) {
     BD_INFO("[univers] match place {}: Superstar {} in attire {} (Superstar Threads slot {})", i,
             id, a.attire, a.slot);
   }
+  RumbleMysterySetup(in, base, m);
 }
 
 // ---- every title's full ranking (RANKINGS) -----------------------------------------------------
@@ -9075,6 +9079,50 @@ extern "C" REX_FUNC(sub_82684910) {
   const u32 id = ctx.r3.u32, from = u32(ctx.lr);
   __imp__sub_82684910(ctx, base);
   MysteryRecordProbe(id, from, "roster record (sub_82684910)");
+}
+// (probe 2: the probe above saw only sort functions - 828ABB28, 828B6888 - and checks of 82A3xxxx, which get the record
+// through sub_82A32DB0(id): its callers, the list screen's among them)
+REX_EXTERN(__imp__sub_82A32DB0);
+extern "C" REX_FUNC(sub_82A32DB0) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82A32DB0(ctx, base);
+  MysteryRecordProbe(id, from, "record (sub_82A32DB0)");
+}
+
+// The match select loaded with the Royal Rumble (sub_826BE900, after it): the game gives a Rumble's select its 30
+// entrants as ids only (setup +16144 count, +15984 + 4 k), while an ordinary match's places go one by one through
+// sub_828A9E50(setup, place, id) and sub_828AAFC8(setup, place, known) - known = 0 for its mystery opponents (card place
+// +6), which the VS screen and the select draw as "???". Here: the select's 6 places (setup + [setup + 15960] * 1596 +
+// 124 + 244 p, id & 0x7FFFFFFF) holding a mystery entrant get known = 0 the same way; everything logged (test).
+REX_EXTERN(__imp__sub_828AAFC8);  // match select: a place's Superstar known (setup, place, known)
+void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m) {
+  if (!m || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 || bd::mem::load<u32>(0x8324E51C) != 1 ||
+      !g_mystery_any.load())
+    return;
+  const u32 count = bd::mem::load<u32>(m + 16144);
+  if (count < 10 || count > 40)
+    return;  // (not a Rumble)
+  std::set<u32> mystery;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    mystery = g_mystery;
+  }
+  std::string list;
+  for (u32 k = 0; k < count; ++k) {
+    const u32 id = bd::mem::load<u32>(m + 15984 + 4 * k);
+    list += " " + std::to_string(id) + (mystery.count(id) ? "?" : "");
+  }
+  BD_INFO("[univers] rumble mystery: the select's Rumble list ({}):{}", count, list);
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 places = m + bd::mem::load<u32>(m + 15960) * 1596 + 124;
+  for (u32 i = 0; i < 6; ++i) {
+    const u32 raw = bd::mem::load<u32>(places + i * 244), id = raw & 0x7FFFFFFF;
+    const bool hide = id < 512 && mystery.count(id);
+    BD_INFO("[univers] rumble mystery: select place {}: {:08X}{}", i, raw, hide ? " -> not known (\"???\")" : "");
+    if (hide)
+      Call(x, base, __imp__sub_828AAFC8, m, i, 0);
+  }
 }
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
