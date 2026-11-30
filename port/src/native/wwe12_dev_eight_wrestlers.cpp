@@ -356,6 +356,15 @@ extern "C" REX_FUNC(sub_822D0618) {
   BD_INFO("[eight] made slot {}: character {:08X} class {:08X} role {} hidden {} {}", slot, a,
           a ? bd::mem::try_load<u32>(a) : 0, a ? int(bd::mem::try_load<u32>(a + 3428)) : -1,
           a ? bd::mem::try_load<u32>(a + 1736) : 0, a ? bd::mem::try_load<u32>(a + 1752) : 0);
+  // Try 18 (2026-11-30, log only): slots 7-8 get their AI program (try 17) but their brain keeps going back to the
+  // outside-match wait (motion 20150, actor +1096 = 1). wwe12_pin_trap's DR2 moves from the record to slot 7's actor
+  // +1096: each distinct code that writes it is logged ("[compte] adresse surveillee ... wwe12.exe+X", wwe12.map; our
+  // own Free, which writes 0 there every 2 s, shows up too).
+  if (slot == 7 && a && g_armed.load()) {
+    rex::cvar::SetFlagByName("wwe12_watch_addr", std::to_string(int32_t(a + 1096)));
+    Wwe12PinTrapStart();
+    BD_INFO("[eight] t18 DR2 on slot 7's actor +1096 ({:08X}) if wwe12_pin_trap is on", a + 1096);
+  }
 }
 
 // sub_8268B380(table, slot) = table + 528 + slot x 80: how the game reads a participant table entry (84 callers).
