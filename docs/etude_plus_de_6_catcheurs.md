@@ -522,3 +522,12 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
   remettait à 0 que s'il valait 4. Un rôle inconnu (7 / 8) fait sans doute traiter ces acteurs comme hors match.
 - Essai suivant proposé (19) : remettre le rôle à 0 pour les cases 7-8 quelle que soit sa valeur (fiche +6 à la
   fabrication et dans Force, acteur +3428), avec le journal et le piège de l'essai 18 gardés.
+
+### Essai 19 (2026-11-30, joué par iMrBurn) : le rôle n'était pas la cause
+
+- Le rôle des cases 7-8 a bien été remis à 0 (fiche à la fabrication, acteur +3428 ; la fiche repasse à 7 / 8 deux fois
+  puis reste à 0), mais rien ne change : mouvement 20150, +1096 = 1 réécrit en boucle par `sub_823C6BC0` (120 fois
+  vues, même adresse). Le rôle 7 / 8 n'est donc pas ce qui les tient hors match.
+- Essai suivant proposé (20) : un crochet sur `sub_823C6BC0` lui-même, qui note l'adresse de retour (l'appelant exact,
+  `ctx.lr`) quand il écrit 1 pour les acteurs des cases 7-8 ; et, en option de test (cvar dev, coupée par défaut),
+  refuser ce 1 pour ces deux acteurs, pour voir s'ils se battent alors.
