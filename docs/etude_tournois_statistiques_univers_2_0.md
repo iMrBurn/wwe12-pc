@@ -146,3 +146,34 @@ Réponses :
    **2 séances, plus la recherche.**
 
 Total : environ 10-12 séances. Un test par palier, seulement quand le code est sûr.
+
+### KOTR : « un tour par semaine » ou « tout en un show » (précision d'iMrBurn, 2026-11-30)
+
+Le joueur choisit l'émission (ou le PPV) qui accueille le tournoi.
+
+**Un tour par semaine (ou par émission)**
+- Chaque tour est placé sur la carte de l'émission choisie, au moment où le jeu fabrique la carte (fiches du booker,
+  comme le tournoi de titre vacant). Les participants de chaque tour sont alors connus, puisque les vainqueurs du tour
+  d'avant sont déjà notés par notre crochet de résultat.
+- 8 participants : quarts (4 matchs), puis demies (2), puis finale (1), sur 3 semaines ; la finale peut aller au PPV
+  choisi. 16 : 4 semaines (8 matchs au 1er tour : il faut la carte entière, ou 2 émissions).
+- **Difficulté : faible.** C'est notre méthode du tournoi à 4, qui a déjà marché en jeu.
+
+**Tout en un show** (quarts, demies et finale sur la même carte)
+- Une carte a 8 matchs au plus : 8 participants = 4 + 2 + 1 = 7 matchs, ça tient. 16 participants = 15 matchs : **impossible**
+  sur une seule carte (ni émission, ni PPV).
+- Le problème : la carte est fabriquée **avant** le show, donc les demi-finalistes et les finalistes ne sont pas connus.
+  - Les places des demies et de la finale partent en « ??? » (le drapeau « caché » de la place, +6, qui marche déjà
+    pour les adversaires mystère).
+  - Après chaque quart, notre crochet de résultat (`sub_826CEF28`) écrit le vainqueur dans sa place de demie, sur la
+    fiche de carte (104 octets, places u16 à +16 + 12 p). Même chose après les demies pour la finale.
+  - À vérifier :
+    - que le jeu relit bien la carte entre deux matchs. C'est probable, car il lit la fiche à chaque PLAY ;
+    - qu'avec SIMULATE sur tout le show, les résultats arrivent un par un avant le match suivant ;
+    - que la règle du jeu « un catcheur, un match par carte » ne refuse rien (la carte est déjà écrite, sa vérification
+      se fait au booking).
+- **Difficulté : moyenne.** 2 séances de plus que le mode par semaine, et un risque sur la simulation d'un show entier.
+  Si elle pose problème, on interdit le SIMULATE de ce show.
+
+Recommandation : d'abord « un tour par semaine », qui est sûr et sert aussi au tournoi de titre vacant à 8 ;
+ensuite « tout en un show » pour 8 participants.
