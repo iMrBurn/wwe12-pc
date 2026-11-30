@@ -1902,7 +1902,16 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
 // gives a PPV another PPV's +900 / +902 and sets that bit; the originals are kept in universe_shows.txt
 // ("ppvtheme <ppv> <table> <group> <flags>") for THEME > DEFAULT. A template table or group that does not exist made
 // the game crash (NXT, 2026-11-13): the values must be checked against the log first.
-constexpr bool kPpvThemes = false;
+// Read 2026-11-30 (log "show records", test_history_2): PPV record k (10-22) has table k - 10, group 0, flags 68 (bit
+// 0x40 already set: the booker always reads the record's table): a theme = another PPV's table 0-12, group 0. ON.
+constexpr bool kPpvThemes = true;
+const char *ThemeWord(bool default_word) {
+  static const char *const kTheme[5] = {"THEME", "TH\xC3\x88ME", "THEMA", "TEMA", "TEMA"};
+  static const char *const kDefault[5] = {"DEFAULT (ITS OWN MATCHES)", "PAR D\xC3\x89" "FAUT (SES PROPRES MATCHS)",
+                                          "STANDARD (EIGENE MATCHES)", "PREDETERMINADO (SUS COMBATES)",
+                                          "PREDEFINITO (I SUOI INCONTRI)"};
+  return (default_word ? kDefault : kTheme)[CurrentLang()];
+}
 std::filesystem::path ShowsFile();  // (below: universe_shows.txt)
 void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 0xFF: back to the game's
   const u32 u = UniverseBlock(in, base);
@@ -1948,16 +1957,19 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
   const u32 u = UniverseBlock(in, base);
   std::vector<std::string> what_lines = {w.move, w.host, w.remove};
   if (kPpvThemes)
-    what_lines.push_back("THEME");
+    what_lines.push_back(ThemeWord(false));
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
          what_lines, [ppv](const PPCContext &in, u8 *base, size_t what) {
            if (what == 3) {  // THEME: another PPV's matches, or the game's
              const u32 u = UniverseBlock(in, base);
-             std::vector<std::string> sources = {"DEFAULT"};
+             std::vector<std::string> sources = {ThemeWord(true)};
              for (u32 k = 10; k < 23; ++k)
                sources.push_back(ShowName(u, k));
              Choose(in, base, ShowName(u, ppv), sources, [ppv](const PPCContext &in, u8 *base, size_t s) {
                ThemePpv(in, base, ppv, s == 0 ? 0xFF : u32(9 + s));
+               const u32 uu = UniverseBlock(in, base);
+               Inform(in, base, ShowName(uu, ppv) + "  -  " + ThemeWord(false) + ":  " +
+                                    (s == 0 ? std::string(ThemeWord(true)) : ShowName(uu, u32(9 + s))));
              });
              return;
            }
