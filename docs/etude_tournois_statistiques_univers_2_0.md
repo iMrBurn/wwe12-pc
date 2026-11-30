@@ -217,3 +217,50 @@ thèmes, c'est gauche / droite thème par thème. À garder en ImGui sauf si iMr
    show » à 8. **3-4 séances.**
 5. HALL OF FAME (boîte INTRONISER) et meilleurs matchs (note à trouver). **2 séances, plus la recherche.**
 6. (en option, ImGui) arbre de tournoi dessiné, seulement si iMrBurn le veut en plus du texte.
+
+## 6. WWE '13 : son Univers, ses stats et son historique (lu sur le disque d'iMrBurn, 2026-11-30, lecture seule)
+
+Méthode : les textes de `pac/string.pac` (dossier « WWE 13 » de la recomp, titre 545108B4), décodés par
+`tools/dev/strpac.py` dans le dossier de travail de la session. Rien dans le dépôt. Pas de code désassemblé.
+
+Ce que disent les textes du mode Univers de WWE '13 :
+
+- **STATISTICS** (fiche du catcheur) :
+  - CHAMPIONSHIPS : TIMES et WEEKS HELD, par titre (MAJOR, MINOR, TAG, DIVA) ;
+  - ROYAL RUMBLE : WINNER, PAST WINNERS ;
+  - WRESTLEMANIA : WIN % ;
+  - MONEY IN THE BANK.
+
+  C'est exactement le modèle de notre page STATISTICS et de nos stats générales (déjà faites sur 2K14 / '13 en 1.0).
+- **Rankings** (classements), **New Rivalry** (rivalités par news), **EDIT TEAMS**, **CALENDARIO / calendrier**.
+- **Émissions** : SHOW LOGO, MATCH-UP SCREEN, ROSTER SIZE, ALL BRANDS, THEME, MINIMUM ; des **shows mineurs** (« Please
+  select up to 2 Major Shows to host the Minor Show ») et des PPV co-organisés par 2 shows. Nos émissions créées s'en
+  approchent (marques d'un show de base) ; un « show mineur » organisé par RAW et SmackDown = notre choix « les deux ».
+- **Championship editor** : titres personnalisés (CUSTOM CHAMPIONSHIP, EDIT TITLE, DEFAULT CHAMPIONSHIP).
+- Pas trouvé dans les textes : historique des matchs, records globaux, saisons, Hall of Fame. Dans WWE '13, « Hall of
+  Fame » est le nom d'une émission (un événement), pas un menu de stats.
+
+### Comparaison avec notre tableau natif
+
+| WWE '13 | Chez nous |
+|---|---|
+| STATISTICS de la fiche (titres, Rumble, WrestleMania, MITB) | **déjà là**, plus V / D (palier 1) |
+| Classements | jeu + classements complets et modifiables (1.0) |
+| Rivalités (news) | news de rivalité (1.4), relations |
+| Champions / vainqueurs passés | TITRES, CHAMPIONS, MITB, ROYAL RUMBLE |
+| — | **en plus** : SAISONS, RECORDS (Triple Couronne, Grand Chelem…) |
+| Shows mineurs, PPV co-organisés | émissions créées (base RAW / SmackDown / les deux), organisateur du PPV |
+| Éditeur de titres | non (sujet à part) |
+
+À reprendre de WWE '13 :
+- le **vocabulaire** (STATISTICS, CHAMPIONSHIPS, TIMES / WEEKS HELD, PAST WINNERS, WIN %), déjà proche du nôtre ;
+- une section **RIVALITÉS** (rivalités en cours et passées, d'après les relations et les lignes « vs ») ;
+- éventuellement l'idée de **show mineur organisé par 2 shows** pour nos émissions créées.
+
+Sur l'historique, nous allons déjà plus loin que WWE '13.
+
+Captures utiles d'iMrBurn (pour coller à la présentation de '13) :
+1. le menu principal du mode Univers de WWE '13 ;
+2. l'écran STATISTICS d'un catcheur (toutes ses pages) ;
+3. l'écran des champions / historique des titres, s'il existe ;
+4. l'écran des rivalités (s'il y en a un).
