@@ -126,3 +126,38 @@ du choix d'entrée) 1-2 séances ; remplacement + placement + segments cachés 2
 Une ceinture de rechange (un autre titre) à la place de la mallette serait plus facile (même forme, mêmes pistes),
 mais ce ne serait plus une mallette. Pas de données du jeu dans le dépôt : les copies sont faites au démarrage depuis
 les fichiers du joueur, comme la mallette bleue.
+
+## (g) WWE 2K19 PC (installé par iMrBurn, `D:\SteamLibrary\steamapps\common\WWE 2K19`, lu le 2026-11-30, rien modifié ni copié)
+
+1. **Archives** : 49 Go, `pac\<genre>\…\NNNN.pac` (22 661 fichiers : `evt` 4 394, `prop` 495, `arena`, `ch`, `menu`…), plus
+   `Chunk0.arc/.def`, sons `.pck`, vidéos `.bk2` (Bink 2). Chaque `.pac` est un **HSPC** (en-tête « HSPC », version
+   0x7DA, blocs de 0x800) qui tient une **SHDC** : le même conteneur que 2K17, déjà lu par le Mod Maker
+   (`svrfmt`, `entrance13.h`, `belt_port.h`). **Différences** : en-têtes en **petit-boutiste** (PC x64 ; 2K17 Xbox 360 en
+   grand-boutiste), et des enfants compressés en **Oodle Kraken** (« OODL » … « KRKN »), à côté de BPE et de ZLIB,
+   que nous lisons déjà. Le jeu fournit `oo2core_6_win64.dll` (la DLL Oodle de RAD) : notre code pourrait l'appeler
+   **dans le dossier du joueur**, sans la livrer (comme on lit ses disques). Outil public connu : `ooz` (décodeur
+   Kraken libre). Rien n'est téléchargé sans l'accord d'iMrBurn.
+2. **Mallette et entrées MITB** (noms en clair dans les fichiers) :
+   - entrées MITB : `pac\evt\26000.pac` à `26016.pac` (17) : `26000_Gen_MitB_Face`, `26001_Gen_MitB_Heel`,
+     `26007_GEN_Female_MITB_V1`, `26008/9/10_GEN_Male_V1/V2/V3_MiTB`, et des entrées propres (Baron Corbin, Carmella,
+     Daniel Bryan, Dean Ambrose, Edge, Kane, Randy Orton, Seth Rollins, Sheamus, The Miz, John Cena) ;
+   - mallette : `pac\prop\0120.pac` et `0160.pac` (textures « mib_case »), `6006.pac` (« MitB ») ; échelle + mallette
+     `pac\evt\08102.pac` (`8102_Ladder_Briefcase_1`), match `01003.pac` (`1003_John_Cena_MiTB_Match`).
+   - **Les entrées génériques (Face / Heel / Female / Male V1-V3) sont le meilleur modèle** : c'est ce que 2K19 donne
+     à un catcheur quelconque qui a la mallette.
+3. **Squelette et animations** : les noms de blocs (0FOP = script EVP, YAT2 = commandes, YANM = pistes, BPE) sont ceux
+   de la famille Yuke's que nous convertissons déjà de 2K16 / 2K17 vers WWE '12 (`Evp788To212`, accessoires, micro de
+   2K17 réglé en jeu, entrées de 2K17 jouées dans WWE '12). Mais tout est en **petit-boutiste** : chaque champ de chaque
+   format serait à retourner (pistes, scripts, modèles, textures PC en BCn non tuilées) ; nos convertisseurs supposent
+   des données Xbox 360. **Lire** les pistes de la main qui tient la mallette (objet, parent, décalage « root ») est
+   faisable après Oodle ; **porter** une entrée 2K19 complète est un gros chantier (2K19 n'a pas été lu du tout).
+4. **Effort / risques** :
+   - lecture seule de 2K19 (Oodle via la DLL du joueur + lecteur petit-boutiste des HSPC / SHDC / EVP / YANM) :
+     **3-5 séances**, juste pour lire ;
+   - port d'une entrée MITB générique : **+5-10 séances**, risque élevé (formats plus récents que 2K17, squelette des
+     catcheurs 2K19, poses mal placées), et les données restent celles de 2K19 (jamais dans le dépôt ni le zip :
+     produites depuis les fichiers du joueur, comme nos autres ports).
+   - **Recommandation : continuer la voie A** (mallette de WWE '12, entrée de champion de WWE '12, pose prise dans les
+     scènes MitB de WWE '12) ; se servir de 2K19 **comme référence visuelle** (iMrBurn joue `26000_Gen_MitB_Face` et
+     filme : quand la mallette est levée, tenue, posée). Un port depuis 2K19 ne vaut le coût que si la voie A donne une
+     pose vraiment fausse, et seulement pour 1-2 entrées génériques.
