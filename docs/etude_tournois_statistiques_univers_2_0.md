@@ -177,3 +177,43 @@ Le joueur choisit l'émission (ou le PPV) qui accueille le tournoi.
 
 Recommandation : d'abord « un tour par semaine », qui est sûr et sert aussi au tournoi de titre vacant à 8 ;
 ensuite « tout en un show » pour 8 participants.
+
+### Préférence d'iMrBurn : de vrais menus du jeu (2026-11-30) : plan révisé
+
+Base existante, native et déjà validée en jeu :
+- le **tableau des stats générales** (Y sur RANKINGS) et la page STATISTICS de la fiche : la mise en page RANKINGS du
+  jeu, 12 lignes par page, des **sections avec LB / RB**, des pages avec haut / bas, des titres de section en rouge ;
+  les éléments du jeu sont remis en place à la fermeture ;
+- la **boîte de choix du jeu** pour les actions (pages de 7 lignes avec MORE...).
+
+Le menu UNIVERSE HISTORY devient donc **le tableau natif des stats générales, avec plus de sections (LB / RB)** :
+
+| Onglet / section | Vrai menu ? | Comment |
+|---|---|---|
+| TITRES (lignée de chaque titre) | **oui** | un titre par page (haut / bas), ses règnes en lignes : déjà presque fait (TITLES / CHAMPIONS) |
+| CATCHEURS (fiche : V / D, titres, derniers matchs, Rumble, MITB, KOTR, HOF) | **oui** | page STATISTICS de la fiche (RB / LB de la fiche du catcheur), avec plus de lignes et une 3e page DERNIERS MATCHS |
+| MATCHS (derniers résultats, meilleurs matchs) | **oui** | section du tableau, une ligne par match (« A déf. B, RAW, sem. 3 ») |
+| RECORDS (Triple Crown, Grand Slam, règnes, séries) | **oui** | section du tableau, une ligne par record |
+| SAISONS | **oui** | section du tableau, une année par page (haut / bas) |
+| TOURNOIS : résultats | **oui** | section du tableau, en texte (« QUART 1 : A déf. B », « FINALE : … »), un tournoi par page |
+| TOURNOIS : arbre dessiné | **seulement ImGui** | le jeu n'a aucun écran qui dessine un arbre ; en vrai menu, l'arbre est en lignes de texte |
+| HALL OF FAME | **oui** | section du tableau ; « INTRONISER » = boîte de choix du jeu |
+| Créer un tournoi / KOTR (type, émission ou PPV, participants) | **oui** | boîtes de choix du jeu en suite (déjà utilisées par EDIT CALENDAR) ; participants choisis un par un dans la liste paginée, 8 ou 16 fois (un peu long, mais natif) |
+
+Souris : ces écrans sont ceux du jeu, la souris des menus (Rendu) y marche comme ailleurs. Dans notre tableau, à
+vérifier : la molette pour les pages, le clic sur LB / RB.
+
+**MA PLAYLIST en vrai menu ?** Oui, mais moins pratique. La page JUKEBOX est une page Lua du jeu (5 lignes au plus),
+donc une ligne THÈME + une ligne « DANS MA PLAYLIST : OUI / NON » (l'option A de l'étude du jukebox). Avec environ 150
+thèmes, c'est gauche / droite thème par thème. À garder en ImGui sauf si iMrBurn préfère le natif.
+
+**Paliers révisés (effort)**
+1. Tableau natif des stats générales avec plus de sections : TITRES (lignées), SAISONS, RECORDS, et la fiche du
+   catcheur avec V / D. **1-2 séances** (la machine existe).
+2. MATCHS et DERNIERS MATCHS de la fiche (lignes « res » enrichies). **1 séance.**
+3. Moteur de tournoi (un tour par semaine, 8 / 16), section TOURNOIS en texte, tournoi de titre vacant à 8.
+   **2 séances.**
+4. KOTR : création par les boîtes du jeu, prix (couronne, news, palmarès, match de titre majeur), puis « tout en un
+   show » à 8. **3-4 séances.**
+5. HALL OF FAME (boîte INTRONISER) et meilleurs matchs (note à trouver). **2 séances, plus la recherche.**
+6. (en option, ImGui) arbre de tournoi dessiné, seulement si iMrBurn le veut en plus du texte.
