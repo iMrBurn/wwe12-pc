@@ -1668,6 +1668,42 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_nxt, false, "WWE12",
                     "PER SHOW). Unfinished: off by default.");
 bool NxtOn() { return REXCVAR_GET(wwe12_universe_nxt); }
 u32 WeeklyShows() { return NxtOn() ? 4 : 3; }
+
+// ---- created weekly shows (2.0, as WWE 2K14's "create shows") -----------------------------------------------------
+//
+// The game keeps 10 weekly show records (0 RAW, 1 SmackDown, 2 Superstars, 3 NXT, 4-9 empty: name '', +927 = 255, no
+// brand). A created show takes a free one of 4-9: the whole record of RAW, SmackDown or Superstars is copied into it
+// (its brands, titles, match templates, logo, matchup, flags: every field the game's own), then its number (+927) and
+// its name (+832) are set, and it is put on a weekday. All of it lives in the game's own records and week table, so in
+// the save. Its booker: the factory sub_826EB218 reads the show (sub_826D0840(view)) and gives 0 and 3-9 RAW's booker,
+// 1 SmackDown's, 2 Superstars' - a created show gets its base's (sub_826D0840 answers the base during that call). The
+// booker then books it from its base's Superstars and titles, like its base; the card is the created show's.
+constexpr u32 kFirstCreatedShow = 4, kLastCreatedShow = 9;
+bool CreatedShow(u32 u, u32 k) {
+  return u && k >= kFirstCreatedShow && k <= kLastCreatedShow &&
+         bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) == k;
+}
+// a created show's base: 2 (both brands, as Superstars), 1 (SmackDown), else 0 (RAW)
+u32 CreatedBase(u32 u, u32 k) {
+  const u32 r = u + kShowRecords + k * kShowRecordSize;
+  const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
+  return raw && sd ? 2 : sd ? 1 : 0;
+}
+// the weekly shows offered: RAW, SmackDown, Superstars, NXT (with its setting), then the created ones
+std::vector<u32> WeeklyShowList(u32 u) {
+  std::vector<u32> shows;
+  for (u32 k = 0; k < WeeklyShows(); ++k)
+    shows.push_back(k);
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    if (CreatedShow(u, k))
+      shows.push_back(k);
+  return shows;
+}
+bool IsWeeklyShow(u32 u, u32 show) {
+  const auto shows = WeeklyShowList(u);
+  return std::find(shows.begin(), shows.end(), show) != shows.end();
+}
+thread_local int t_factory_show = -1;  // (sub_826EB218 making a created show's booker: its base, for sub_826D0840)
 thread_local bool t_nxt_booking = false;  // (dev log) inside NXT's card call
 bool NxtProbeLive();  // NXT is on and its booker lives (dev logs)
 u32 g_nxt_probe_lines = 0;
@@ -1769,11 +1805,15 @@ void PickWeeklyShow(const PPCContext &in, u8 *base) {
   if (!u)
     return;
   std::vector<std::string> shows;
-  for (u32 k = 0; k < WeeklyShows(); ++k)
+  const std::vector<u32> list = WeeklyShowList(u);
+  for (const u32 k : list)
     shows.push_back(ShowName(u, k));
-  Choose(in, base, w.pick_show, shows, [](const PPCContext &in, u8 *base, size_t show) {
+  Choose(in, base, w.pick_show, shows, [list](const PPCContext &in, u8 *base, size_t pick) {
     const CalendarWords &w = CWords();
     const u32 u = UniverseBlock(in, base);
+    if (pick >= list.size())
+      return;
+    const size_t show = list[pick];
     std::vector<std::string> days(w.days, w.days + 6);
     days.push_back(w.no_show);
     Choose(in, base, Format(w.pick_day, ShowName(u, u32(show)), ShowDay(u, u32(show))), days,
@@ -1912,13 +1952,158 @@ void PickPpv(const PPCContext &in, u8 *base) {
   });
 }
 
+// ---- EDIT CALENDAR > CREATE A SHOW / DELETE A SHOW (2.0) ----
+struct CreateWords {
+  const char *create, *remove, *pick_name, *pick_base, *pick_day, *raw, *smackdown, *both, *done, *full, *pick_delete,
+      *deleted, *none;
+};
+const CreateWords &CrWords() {
+  static const CreateWords kWords[5] = {
+      {"CREATE A SHOW", "DELETE A SHOW", "New show: its name?", "%s: whose Superstars?", "%s: which day?", "RAW'S",
+       "SMACKDOWN'S", "RAW'S AND SMACKDOWN'S",
+       "%s is created and airs on %s.\nIts cards use %s Superstars and titles, as that show does.",
+       "No room for another show (6 created at most).", "Which created show to delete?",
+       "%s is deleted (its show slot is free again).", "No created show to delete."},
+      {"CR\xC3\x89" "ER UN SHOW", "SUPPRIMER UN SHOW", "Nouveau show : son nom ?", "%s : quels catcheurs ?",
+       "%s : quel jour ?", "CEUX DE RAW", "CEUX DE SMACKDOWN", "CEUX DE RAW ET SMACKDOWN",
+       "%s est cr\xC3\xA9\xC3\xA9 et passe le %s.\nSes cartes prennent %s (catcheurs et titres), comme ce show.",
+       "Plus de place pour un autre show (6 cr\xC3\xA9\xC3\xA9s au plus).", "Quel show cr\xC3\xA9\xC3\xA9 supprimer ?",
+       "%s est supprim\xC3\xA9 (sa place est de nouveau libre).", "Aucun show cr\xC3\xA9\xC3\xA9 \xC3\xA0 supprimer."},
+      {"SHOW ERSTELLEN", "SHOW L\xC3\x96SCHEN", "Neue Show: ihr Name?", "%s: welche Superstars?", "%s: welcher Tag?",
+       "DIE VON RAW", "DIE VON SMACKDOWN", "DIE VON RAW UND SMACKDOWN",
+       "%s ist erstellt und l\xC3\xA4uft am %s.\nIhre Matchkarten nehmen %s (Superstars und Titel), wie diese Show.",
+       "Kein Platz f\xC3\xBCr eine weitere Show (h\xC3\xB6" "chstens 6 erstellt).", "Welche erstellte Show l\xC3\xB6schen?",
+       "%s ist gel\xC3\xB6scht (ihr Platz ist wieder frei).", "Keine erstellte Show zum L\xC3\xB6schen."},
+      {"CREAR UN SHOW", "BORRAR UN SHOW", "Nuevo show: \xC2\xBF" "su nombre?", "%s: \xC2\xBF" "qu\xC3\xA9 Superstars?",
+       "%s: \xC2\xBF" "qu\xC3\xA9 d\xC3\xAD" "a?", "LOS DE RAW", "LOS DE SMACKDOWN", "LOS DE RAW Y SMACKDOWN",
+       "%s est\xC3\xA1 creado y se emite el %s.\nSus carteleras usan %s (Superstars y t\xC3\xADtulos), como ese show.",
+       "No hay sitio para otro show (6 creados como m\xC3\xA1ximo).", "\xC2\xBF" "Qu\xC3\xA9 show creado borrar?",
+       "%s est\xC3\xA1 borrado (su sitio vuelve a estar libre).", "Ning\xC3\xBAn show creado que borrar."},
+      {"CREA UNO SHOW", "ELIMINA UNO SHOW", "Nuovo show: il suo nome?", "%s: quali Superstar?", "%s: quale giorno?",
+       "QUELLE DI RAW", "QUELLE DI SMACKDOWN", "QUELLE DI RAW E SMACKDOWN",
+       "%s \xC3\xA8 creato e va in onda il %s.\nLe sue card usano %s (Superstar e titoli), come quello show.",
+       "Non c'\xC3\xA8 posto per un altro show (6 creati al massimo).", "Quale show creato eliminare?",
+       "%s \xC3\xA8 eliminato (il suo posto \xC3\xA8 di nuovo libero).", "Nessuno show creato da eliminare."}};
+  return kWords[CurrentLang()];
+}
+// The names offered for a created show (the game's font: capitals; one of them per show)
+constexpr const char *kCreatedShowNames[] = {"ECW", "WCW NITRO", "MAIN EVENT", "HEAT", "VELOCITY",
+                                             "SATURDAY NIGHT'S MAIN EVENT", "THUNDER", "SUPERSTARS EXTRA"};
+
+void PutShow(u32 u, u32 show, u32 weekday);  // (below: a show on a weekday, 6 = off the calendar)
+
+void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  u32 k = kFirstCreatedShow;
+  while (k <= kLastCreatedShow && bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) != 0xFF)
+    ++k;
+  if (k > kLastCreatedShow) {
+    Inform(in, base, CrWords().full);
+    return;
+  }
+  const u32 from = u + kShowRecords + base_show * kShowRecordSize, to = u + kShowRecords + k * kShowRecordSize;
+  std::memcpy(bd::mem::at<u8>(to), bd::mem::at<u8>(from), kShowRecordSize);
+  bd::mem::store<u8>(to + 927, u8(k));
+  std::memset(bd::mem::at<char>(to + 832), 0, 32);
+  std::memcpy(bd::mem::at<char>(to + 832), name.data(), std::min<size_t>(name.size(), 31));
+  PutShow(u, k, day);
+  BD_INFO("[univers] calendar: show {} created, '{}' (a copy of show {}), on weekday {}", k, name, base_show, day);
+  const CreateWords &c = CrWords();
+  char text[512];
+  std::snprintf(text, sizeof text, c.done, name.c_str(), CWords().days[day],
+                base_show == 2 ? c.both : base_show == 1 ? c.smackdown : c.raw);
+  Inform(in, base, text);
+}
+
+void CreateShow(const PPCContext &in, u8 *base) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  bool room = false;
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    room = room || bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) == 0xFF;
+  if (!room) {
+    Inform(in, base, CrWords().full);
+    return;
+  }
+  std::vector<std::string> names;  // (the names no show has yet)
+  for (const char *n : kCreatedShowNames) {
+    bool taken = false;
+    for (u32 k = 0; k < 10; ++k)
+      taken = taken || ShowName(u, k) == n;
+    if (!taken)
+      names.push_back(n);
+  }
+  if (names.empty())
+    names.push_back("SHOW " + std::to_string(std::rand() % 90 + 10));
+  Choose(in, base, CrWords().pick_name, names, [names](const PPCContext &in, u8 *base, size_t n) {
+    if (n >= names.size())
+      return;
+    const std::string name = names[n];
+    const CreateWords &c = CrWords();
+    Choose(in, base, Format(c.pick_base, name), {c.raw, c.smackdown, c.both},
+           [name](const PPCContext &in, u8 *base, size_t b) {
+             if (b > 2)
+               return;
+             const u32 base_show = u32(b);
+             std::vector<std::string> days(CWords().days, CWords().days + 6);
+             Choose(in, base, Format(CrWords().pick_day, name), days,
+                    [name, base_show](const PPCContext &in, u8 *base, size_t day) {
+                      if (day < 6)
+                        CreateShowOn(in, base, name, base_show, u32(day));
+                    });
+           });
+  });
+}
+
+void DeleteShow(const PPCContext &in, u8 *base) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  std::vector<u32> created;
+  std::vector<std::string> names;
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    if (CreatedShow(u, k)) {
+      created.push_back(k);
+      names.push_back(ShowName(u, k));
+    }
+  if (created.empty()) {
+    Inform(in, base, CrWords().none);
+    return;
+  }
+  Choose(in, base, CrWords().pick_delete, names, [created](const PPCContext &in, u8 *base, size_t i) {
+    const u32 u = UniverseBlock(in, base);
+    if (!u || i >= created.size())
+      return;
+    const u32 k = created[i];
+    const std::string name = ShowName(u, k);
+    PutShow(u, k, 6);  // (off the calendar first)
+    const u32 r = u + kShowRecords + k * kShowRecordSize;
+    // back to an empty slot as the game made it: no name, no show number, no brand, no flags
+    std::memset(bd::mem::at<char>(r + 832), 0, 32);
+    bd::mem::store<u8>(r + 927, 0xFF);
+    bd::mem::store<u8>(r + 928, 0);
+    for (u32 b = 0; b < 13; ++b)
+      bd::mem::store<u8>(r + 929 + b, 0);
+    BD_INFO("[univers] calendar: created show {} '{}' deleted", k, name);
+    Inform(in, base, Format(CrWords().deleted, name));
+  });
+}
+
 void EditCalendar(const PPCContext &in, u8 *base) {
   const CalendarWords &w = CWords();
-  Choose(in, base, w.calendar, {w.weekly, w.ppvs}, [](const PPCContext &in, u8 *base, size_t i) {
+  const CreateWords &c = CrWords();
+  Choose(in, base, w.calendar, {w.weekly, w.ppvs, c.create, c.remove}, [](const PPCContext &in, u8 *base, size_t i) {
     if (i == 0)
       PickWeeklyShow(in, base);
-    else
+    else if (i == 1)
       PickPpv(in, base);
+    else if (i == 2)
+      CreateShow(in, base);
+    else if (i == 3)
+      DeleteShow(in, base);
   });
 }
 
@@ -2058,13 +2243,17 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
   g_screen = screen;
   if (weekday < 6) {
     const u8 show = bd::mem::load<u8>(u + kWeekTable + weekday);
-    if (show >= WeeklyShows()) {  // empty (or a show we don't schedule): put one here
+    if (!IsWeeklyShow(u, show)) {  // empty (or a show we don't schedule): put one here
       std::vector<std::string> shows;
-      for (u32 k = 0; k < WeeklyShows(); ++k)
+      const std::vector<u32> list = WeeklyShowList(u);
+      for (const u32 k : list)
         shows.push_back(ShowName(u, k) + "  (" + ShowDay(u, k) + ")");
       Choose(in, base, std::string(w.days[weekday]) + "\n" + sw.put, shows,
-             [screen, weekday](const PPCContext &in, u8 *base, size_t k) {
+             [screen, weekday, list](const PPCContext &in, u8 *base, size_t pick) {
                const u32 u = UniverseBlock(in, base);
+               if (pick >= list.size())
+                 return;
+               const u32 k = list[pick];
                PutShow(u, u32(k), weekday);
                BD_INFO("[univers] schedule: show {} put on weekday {}", k, weekday);
                RedrawSchedule(in, base, screen);
@@ -2091,7 +2280,8 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
                         Inform(in, base, Format(CWords().done_day, name, CWords().days[to]) + bumped);
                       });
              } else if (what == 1) {
-               ChooseMatchCount(in, base, MatchSlot(show), name);
+               // (a created show: its base's number of matches - its base's booker books it)
+               ChooseMatchCount(in, base, MatchSlot(CreatedShow(u, show) ? CreatedBase(u, show) : show), name);
              } else {
                PutShow(u, show, 6);
                RedrawSchedule(in, base, screen);
@@ -6579,11 +6769,39 @@ extern "C" REX_FUNC(sub_826F1CF0) {
 }
 REX_EXTERN(__imp__sub_826EB218);
 REX_EXTERN(__imp__sub_826D0840);
+// The view's current show (the one being booked): inside the booker factory, for a created show, its base's number,
+// so the factory builds its base's kind of booker (sub_826EB218 reads it once, right after opening its view).
+extern "C" REX_FUNC(sub_826D0840) {
+  __imp__sub_826D0840(ctx, base);
+  if (t_factory_show >= 0)
+    ctx.r3.u64 = u32(t_factory_show);
+}
 thread_local bool t_making_nxt = false;  // sub_826EB218 is making NXT's booker
 extern "C" REX_FUNC(sub_826EB218) {
+  // (2.0) a created show (4-9): its base's booker - sub_826D0840, read by the factory, answers the base meanwhile
+  t_factory_show = -1;
+  if (Enabled()) {
+    const u32 uu = Call(ctx, base, __imp__sub_82683A30, 0);
+    bool any = false;
+    for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow && !any; ++k)
+      any = CreatedShow(uu, k);
+    if (any) {
+      PPCContext y = ctx;
+      y.r1.u32 = (y.r1.u32 - 0x1000) & ~0xFu;
+      const u32 view = y.r1.u32 + 0x800;
+      Call(y, base, __imp__sub_826CDC48, view);
+      const u32 show = Call(y, base, __imp__sub_826D0840, view);
+      Call(y, base, __imp__sub_826CE098, view);
+      if (CreatedShow(uu, show)) {
+        t_factory_show = int(CreatedBase(uu, show));
+        BD_INFO("[univers] created show {}: booked by show {}'s booker", show, t_factory_show);
+      }
+    }
+  }
   if (!NxtOn()) {
     g_nxt_booker = 0;
     __imp__sub_826EB218(ctx, base);
+    t_factory_show = -1;
     return;
   }
   PPCContext x = ctx;
@@ -6596,6 +6814,7 @@ extern "C" REX_FUNC(sub_826EB218) {
   t_making_nxt = show == 3;
   __imp__sub_826EB218(ctx, base);
   t_making_nxt = false;
+  t_factory_show = -1;
   const u32 booker = ctx.r3.u32;
   if (g_nxt_booker == booker)
     g_nxt_booker = 0;  // (the same address is reused by the next show's booker)
@@ -8914,7 +9133,7 @@ bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
   const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
   if (brand >= 13)
     return false;
-  for (u32 s = 0; s < WeeklyShows(); ++s)
+  for (const u32 s : WeeklyShowList(u))
     if (bd::mem::load<u8>(u + kShowRecords + s * kShowRecordSize + 929 + brand) == 1)
       return true;
   return false;
