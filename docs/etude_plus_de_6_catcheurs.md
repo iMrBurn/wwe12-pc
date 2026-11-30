@@ -507,3 +507,18 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
   donc l'acteur « hors match » à chaque fois.
 - Essai suivant proposé (18, journal) : le piège matériel DR2 (`wwe12_pin_trap`) sur +1096 de l'acteur de la case 7 une
   fois fait, pour attraper la fonction qui le remet à 1 (adresse + pile) ; sans rien changer d'autre.
+
+### Essai 18 (2026-11-30, journal seulement, joué par iMrBurn) : qui remet la case 7 « hors match »
+
+- Le piège DR2 sur +1096 de l'acteur de la case 7 : écrit à 0 pendant la mise en place (`sub_82A76590`, depuis
+  `sub_8247BEB8`), puis **à 1 en boucle (environ 3 fois par image) par `sub_823C6BC0`** (wwe12.exe+4019AC1, `stw r4,68(r3)` :
+  le réglage d'attente du composant de l'acteur à +1028, donc +1096). Ses appelants qui y mettent 1 : `sub_8232CEC8`
+  (cerveau), `sub_82215C50` (méthode de la classe des catcheurs 0x82004220 et de celle des commentateurs 0x8200B4A0),
+  `sub_82671840`, `sub_823A7438` (méthode d'un composant créé pour tous par `sub_822D0618`, qui teste `[acteur+3428]`). La pile
+  n'a pas pu être remontée (la fonction est une feuille).
+- **La vraie différence trouvée dans le même journal** : les cases 7 et 8 sont **faites avec le rôle 7 et 8**
+  (« making slot 7: … role 7 », acteur +3428 = 7 / 8), alors que les catcheurs ont le rôle 0, l'arbitre 1 et les
+  commentateurs 4. La remise en place du jeu (`sub_828C38E0`, depuis les personnes) écrit cet octet +6 ; notre code ne le
+  remettait à 0 que s'il valait 4. Un rôle inconnu (7 / 8) fait sans doute traiter ces acteurs comme hors match.
+- Essai suivant proposé (19) : remettre le rôle à 0 pour les cases 7-8 quelle que soit sa valeur (fiche +6 à la
+  fabrication et dans Force, acteur +3428), avec le journal et le piège de l'essai 18 gardés.
