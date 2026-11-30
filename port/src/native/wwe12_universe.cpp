@@ -1896,11 +1896,71 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
   });
 }
 
+// ---- PPV themes (2.0, as WWE 2K14: "the same matches as the SummerSlam PPV") -- prepared, OFF until the records'
+// values are read (log "show records", 2026-11-30): the PPV booker (sub_826F1F00) takes the match templates of the
+// PPV's own record (+900 table, +902 group) only when +928 has bit 0x40 (sub_826CBE50), else the month's. A theme
+// gives a PPV another PPV's +900 / +902 and sets that bit; the originals are kept in universe_shows.txt
+// ("ppvtheme <ppv> <table> <group> <flags>") for THEME > DEFAULT. A template table or group that does not exist made
+// the game crash (NXT, 2026-11-13): the values must be checked against the log first.
+constexpr bool kPpvThemes = false;
+std::filesystem::path ShowsFile();  // (below: universe_shows.txt)
+void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 0xFF: back to the game's
+  const u32 u = UniverseBlock(in, base);
+  if (!u || ppv < 10 || ppv > 22)
+    return;
+  const u32 r = u + kShowRecords + ppv * kShowRecordSize;
+  std::vector<std::string> keep;
+  u32 t = 0, g = 0, f = 0, p = 0;
+  bool have = false;
+  {
+    std::ifstream file(ShowsFile());
+    std::string line;
+    while (std::getline(file, line)) {
+      if (std::sscanf(line.c_str(), "ppvtheme %u %u %u %u", &p, &t, &g, &f) == 4 && p == ppv) {
+        have = true;
+        continue;
+      }
+      keep.push_back(line);
+    }
+  }
+  const u32 orig_t = have ? t : bd::mem::load<u16>(r + 900), orig_g = have ? g : bd::mem::load<u16>(r + 902),
+            orig_f = have ? f : bd::mem::load<u8>(r + 928);
+  if (source >= 10 && source <= 22) {
+    const u32 s = u + kShowRecords + source * kShowRecordSize;
+    bd::mem::store<u16>(r + 900, bd::mem::load<u16>(s + 900));
+    bd::mem::store<u16>(r + 902, bd::mem::load<u16>(s + 902));
+    bd::mem::store<u8>(r + 928, u8(bd::mem::load<u8>(r + 928) | 0x40));
+    keep.push_back(fmt::format("ppvtheme {} {} {} {}", ppv, orig_t, orig_g, orig_f));
+  } else {
+    bd::mem::store<u16>(r + 900, u16(orig_t));
+    bd::mem::store<u16>(r + 902, u16(orig_g));
+    bd::mem::store<u8>(r + 928, u8(orig_f));
+  }
+  std::ofstream out(ShowsFile(), std::ios::trunc);
+  for (const auto &l : keep)
+    out << l << "\n";
+  BD_INFO("[univers] PPV {} theme: {} (record +900 {} +902 {:04X} +928 {:02X})", ppv, source, bd::mem::load<u16>(r + 900),
+          bd::mem::load<u16>(r + 902), bd::mem::load<u8>(r + 928));
+}
+
 void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
+  std::vector<std::string> what_lines = {w.move, w.host, w.remove};
+  if (kPpvThemes)
+    what_lines.push_back("THEME");
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
-         {w.move, w.host, w.remove}, [ppv](const PPCContext &in, u8 *base, size_t what) {
+         what_lines, [ppv](const PPCContext &in, u8 *base, size_t what) {
+           if (what == 3) {  // THEME: another PPV's matches, or the game's
+             const u32 u = UniverseBlock(in, base);
+             std::vector<std::string> sources = {"DEFAULT"};
+             for (u32 k = 10; k < 23; ++k)
+               sources.push_back(ShowName(u, k));
+             Choose(in, base, ShowName(u, ppv), sources, [ppv](const PPCContext &in, u8 *base, size_t s) {
+               ThemePpv(in, base, ppv, s == 0 ? 0xFF : u32(9 + s));
+             });
+             return;
+           }
            const CalendarWords &w = CWords();
            const u32 u = UniverseBlock(in, base);
            if (!u)
@@ -2146,7 +2206,17 @@ void SaveMatchCounts() {
   const std::filesystem::path file = ShowsFile();
   if (file.empty())
     return;
+  std::vector<std::string> others;  // (other lines kept: the PPV themes' "ppvtheme ...")
+  {
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line))
+      if (line.rfind("matches ", 0) != 0 && !line.empty())
+        others.push_back(line);
+  }
   std::ofstream f(file);
+  for (const auto &l : others)
+    f << l << '\n';
   const u32 keys[5] = {0, 1, 2, 10, 3};
   for (u32 i = 0; i < 5; ++i)
     if (g_matches[i])
