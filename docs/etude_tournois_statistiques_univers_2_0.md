@@ -94,3 +94,55 @@ nécessaire : ce sont des pages à consulter. Exception : un Hall of Fame automa
    Triple Crown, Hall of Fame, meilleurs matchs ?
 5. Les stats sur la fiche du catcheur (pages LB / RB) et dans les stats générales (Y sur RANKINGS), ça te va comme
    endroits ?
+
+## 5. Réponses d'iMrBurn (2026-11-30) et plan révisé
+
+Réponses :
+- King of the Ring **quand le joueur le décide** : une action « créer un tournoi », avec la date choisie dans le
+  calendrier.
+- Le tournoi à 8 pour les titres vacants est gardé aussi.
+- KOTR **ouvert à tous**, participants choisis par le joueur. Prix : le prestige (couronne, news, « King of the Ring »
+  au palmarès) **et** un match pour un titre majeur.
+- Bracket affiché : oui.
+- **Toutes** les stats possibles.
+- Un **vrai menu dédié**, comme le STATS / HISTORY de WWE '13.
+
+### Le menu UNIVERSE HISTORY (écran à nous, comme MA PLAYLIST)
+
+- **Ouverture** : une ligne « UNIVERSE HISTORY » en tête de la boîte EDIT UNIVERSE. Le Y de RANKINGS, qui ouvre
+  aujourd'hui les stats générales, ouvrira aussi ce menu. On ne peut pas ajouter d'entrée au menu Univers du jeu lui-même
+  (`docs/menus_natifs.md` : une entrée insérée casse la navigation).
+- **Écran** : ImGui par-dessus le menu, plein écran, la manette cachée au jeu pendant ce temps (même technique que
+  MA PLAYLIST, déjà validée).
+- **Onglets (LB / RB)** :
+  - CATCHEURS : liste, puis la fiche du catcheur (bilan victoires / défaites, titres, 10 derniers matchs, Rumble, MITB,
+    KOTR, Hall of Fame) ;
+  - TITRES : la lignée de chaque titre, avec dates et durée ;
+  - MATCHS : derniers résultats, meilleurs matchs ;
+  - RECORDS : Triple Crown, Grand Slam, plus de règnes, règne le plus long, séries ;
+  - SAISONS : par année (336 jours), les champions, le Rumble, MITB, KOTR ;
+  - TOURNOIS : bracket en cours et anciens ;
+  - HALL OF FAME.
+- **Navigation** : stick et croix pour les listes, A ouvrir, B retour, LB / RB onglets.
+  - La souris : à voir avec Rendu. La souris des menus agit sur les menus du jeu ; dans notre écran ImGui, il faudra que
+    l'overlay reçoive la souris. Mettre sa file de clics de côté (`Wwe12MouseMenusDrop`) existe déjà.
+- **Données** : `universe_stats.txt`, hors sauvegarde. Aucune clé toml : KOTR et Hall of Fame sont des actions du
+  menu, pas des réglages.
+
+### Paliers (effort en séances)
+
+1. **Menu UNIVERSE HISTORY**, avec ce qu'on a déjà : onglets CATCHEURS (bilan V / D, titres, Rumble, MITB), TITRES,
+   SAISONS. **2 séances.**
+2. **Records et historique** : RECORDS (Triple Crown, Grand Slam, règnes, séries) ; MATCHS et 10 derniers matchs
+   (lignes « res » enrichies du show et du type). **1-2 séances.**
+3. **Moteur de tournoi à 8 / 16** (tours sur les cartes de la semaine, finale à une date), onglet TOURNOIS avec
+   bracket ; le tournoi de titre vacant passe à 8. **2 séances.**
+4. **King of the Ring** : action « CRÉER UN TOURNOI » (participants choisis dans l'écran à nous, date de la finale =
+   un PPV du calendrier). Prix : couronne, news, palmarès, et un match de titre majeur au PPV suivant. Le titre est
+   celui de la marque du vainqueur (WWE pour RAW, World Heavyweight pour SmackDown, au choix sinon), placé comme notre
+   clause de revanche. **2-3 séances.**
+5. **Hall of Fame** (action « INTRONISER » dans le menu, plus une suggestion par palmarès) et **meilleurs matchs**
+   (il faut d'abord trouver la note d'un match dans le jeu ; sans elle, on classe sur la durée et le type).
+   **2 séances, plus la recherche.**
+
+Total : environ 10-12 séances. Un test par palier, seulement quand le code est sûr.
