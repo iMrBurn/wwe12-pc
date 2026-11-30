@@ -495,3 +495,15 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
 - **Essai suivant proposé (journal seulement)** : crochets de lecture sur `sub_822ED298` (cases demandées) et sur
   `sub_823BD9E8` (case = octet +5 de la fiche +20, état, `[[obj+44]+16]`, +108, à chaque changement). Un match à 6
   de 2 minutes suffit à voir où les cases 7-8 s'arrêtent.
+
+### Essai 17 (2026-11-30, journal seulement, joué par iMrBurn) : le chargement n'est PAS le blocage
+
+- Match à 6 : les cases 7 et 8 sont demandées (`sub_822ED298`, fiche de 44 octets de `sub_8268B370` à
+  0xAEECBA10 + case × 44 : id 10202 / 10702, octet +4 = 7 / 8) et leur automate fait **2 → 4 → 5 → 6 → 7 → 8 → 10**, comme
+  les cases 0-5 : le programme d'IA est créé (état 4 réussi) et sa place est prête (état 5, places 7 et 8 que nous
+  créons depuis l'essai 16). [PROUVÉ]
+- Ce qui reste différent : le « cerveau » des cases 7-8 repart sans cesse dans le mouvement 20150 (attente des
+  personnages hors match) avec +1096 = 1 ; notre Free le remet à 0 toutes les 2 s et il y revient. Quelqu'un remet
+  donc l'acteur « hors match » à chaque fois.
+- Essai suivant proposé (18, journal) : le piège matériel DR2 (`wwe12_pin_trap`) sur +1096 de l'acteur de la case 7 une
+  fois fait, pour attraper la fonction qui le remet à 1 (adresse + pile) ; sans rien changer d'autre.
