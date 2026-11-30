@@ -73,3 +73,49 @@ Interface : on reste dans ce qui marche déjà, EDIT CALENDAR et Y EDIT DAY de S
 5. Pour les PPV : les 13 du jeu, chacun **une fois par an** à la date choisie, ça te suffit ? Ou il en faut d'autres ?
 6. Une nouvelle émission peut **emprunter le logo** d'une existante, ou tu veux pouvoir mettre ton logo (par le Mod
    Maker) ?
+
+## 6. WWE 2K14 : ce que son calendrier permet (lu sur le disque d'iMrBurn, 2026-11-30, lecture seule)
+
+Méthode : l'ISO (`WWE2K14Game.iso`, titre 545408B2) est lu en lecture seule par un petit lecteur XDVDFS, et ses textes
+(`pac/string.pac`) sont décodés par `tools/dev/strpac.py`. Tout reste dans le dossier de travail de la session : rien
+dans le dépôt. Le code de 2K14 n'a pas été désassemblé ; on n'en a ni source, ni code traduit. Le dossier
+`Desktop\WWE 2K14` contient la recomp d'un tiers : son exe, sans source.
+
+Ce que disent les textes de 2K14 (anglais) :
+
+- Menu de l'Univers : « Create, edit, or delete shows and PPVs ». On **crée, modifie et supprime des émissions et des
+  PPV**.
+- Une émission a :
+  - un **nom** (SHOW NAME) et un **logo personnalisé** (CUSTOM LOGO) ;
+  - un **jour** (TUESDAY, FRIDAY, SATURDAY… : du lundi au samedi) ;
+  - ses **catcheurs** (SHOW'S SUPERSTARS) et ses titres (MAJOR…), plus une ARENA.
+- Un PPV a :
+  - un **logo** (PPV LOGO) ;
+  - un **organisateur** (HOST SHOW) ;
+  - un **thème** : « This theme is inspired by an actual PPV. The same matches as the SummerSlam PPV will take place. »
+    Le thème choisit les modèles de matchs d'un vrai PPV, ou ceux du PPV par défaut du mois.
+- **Marques** : on peut en créer et en supprimer (« Delete this brand? »). Il faut au moins 15 catcheurs pour faire
+  une émission. Une marque qui organise des PPV ne peut pas être supprimée.
+- Le calendrier est « divided into months, each ending with a Pay-Per-View » : **un PPV par mois**, à la fin du mois.
+- Rien dans les textes ne parle de deux émissions le même jour.
+
+Format de sauvegarde : les données de départ de l'Univers de 2K14 (`pac/misc05_save.pac`) sont compressées avec
+XMemCompress (LZX). C'est un autre format que le bloc Univers de WWE '12 : **rien à recopier tel quel**, ni données,
+ni sauvegardes.
+
+### Comparaison avec WWE '12
+
+| 2K14 | WWE '12 aujourd'hui | Faisable en WWE '12 |
+|---|---|---|
+| Émission : jour du lundi au samedi | **déjà là** (EDIT CALENDAR, Y EDIT DAY) | — |
+| PPV : date, organisateur | **déjà là**, et plus libre : n'importe quel dimanche, jusqu'à 4 par mois | — |
+| Créer une émission (nom, logo, jour, marques) | non | **oui** : les fiches d'émission 4-9 existent déjà dans la sauvegarde, avec un nom (+832) et des marques (+929). Logo emprunté à une émission existante, ou par le Mod Maker plus tard |
+| Supprimer une émission | retirer du calendrier : déjà là | oui (retirée de la semaine type) |
+| Thème d'un PPV (les matchs d'un autre PPV) | non | **probable** : chaque PPV a sa table de modèles MTDT (0-12). Il suffirait de prendre celle d'un autre PPV au moment de faire la carte |
+| Logo / nom d'un PPV | non | nom : probable (texte de la fiche +832) ; logo : par le Mod Maker |
+| Créer / supprimer une marque | non (valeurs 0, 1, 2, 4, 6 existantes) | difficile : les cases de marque des émissions vont jusqu'à 13, mais les menus et le Draft ne connaissent que RAW / SmackDown |
+| 14e PPV, PPV hors dimanche | — | impossible (13 fiches de PPV, dimanche codé en dur) ; 2K14 ne le fait pas non plus |
+| Deux émissions le même jour | — | pas vu dans 2K14 : inutile de le viser |
+
+Conclusion : ce qui manque vraiment à WWE '12 par rapport à 2K14, c'est **créer des émissions** (palier 2,
+shows 4-9) et le **thème d'un PPV** (nouveau palier, petit). Le reste existe déjà, ou n'existe pas non plus dans 2K14.
