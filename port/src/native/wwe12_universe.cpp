@@ -3659,6 +3659,30 @@ REX_EXTERN(__imp__sub_82552910);  // a title's ranking: its belt's image (R)
 
 constexpr u32 kTableRows = 12, kRowLabel = 1020, kRowHeld = 1032, kRowTotal = 1044;
 
+// UNIVERSE HISTORY (2.0): the statistics' new sections (SEASONS, RECORDS) and the Superstar's wins / losses
+struct HistoryWords {
+  const char *seasons, *year, *so_far, *records, *most_reigns, *longest_reign, *most_weeks, *most_wins,
+      *longest_streak, *triple_crown, *grand_slam, *matches, *wins_losses, *win_rate;
+};
+const HistoryWords &HWords() {
+  static const HistoryWords kWords[5] = {
+      {"SEASONS", "YEAR %s", "SO FAR", "RECORDS", "MOST TITLE REIGNS", "LONGEST REIGN", "MOST WEEKS AS CHAMPION",
+       "MOST WINS", "LONGEST WIN STREAK", "TRIPLE CROWN", "GRAND SLAM", "MATCHES", "WINS - LOSSES", "WIN RATE"},
+      {"SAISONS", "ANN\xC3\x89" "E %s", "EN COURS", "RECORDS", "PLUS DE R\xC3\x88GNES", "PLUS LONG R\xC3\x88GNE",
+       "PLUS DE SEMAINES CHAMPION", "PLUS DE VICTOIRES", "PLUS LONGUE S\xC3\x89RIE DE VICTOIRES", "TRIPLE COURONNE",
+       "GRAND CHELEM", "MATCHS", "VICTOIRES - D\xC3\x89" "FAITES", "TAUX DE VICTOIRE"},
+      {"SAISONS", "JAHR %s", "BISHER", "REKORDE", "MEISTE TITELREGENTSCHAFTEN", "L\xC3\x84NGSTE REGENTSCHAFT",
+       "MEISTE WOCHEN ALS CHAMPION", "MEISTE SIEGE", "L\xC3\x84NGSTE SIEGESSERIE", "TRIPLE CROWN", "GRAND SLAM",
+       "MATCHES", "SIEGE - NIEDERLAGEN", "SIEGQUOTE"},
+      {"TEMPORADAS", "A\xC3\x91O %s", "EN CURSO", "R\xC3\x89" "CORDS", "M\xC3\x81S REINADOS", "REINADO M\xC3\x81S LARGO",
+       "M\xC3\x81S SEMANAS DE CAMPE\xC3\x93N", "M\xC3\x81S VICTORIAS", "RACHA DE VICTORIAS M\xC3\x81S LARGA",
+       "TRIPLE CORONA", "GRAND SLAM", "COMBATES", "VICTORIAS - DERROTAS", "\xC3\x89XITO"},
+      {"STAGIONI", "ANNO %s", "IN CORSO", "RECORD", "PI\xC3\x99 REGNI", "REGNO PI\xC3\x99 LUNGO",
+       "PI\xC3\x99 SETTIMANE DA CAMPIONE", "PI\xC3\x99 VITTORIE", "STRISCIA DI VITTORIE PI\xC3\x99 LUNGA",
+       "TRIPLA CORONA", "GRAND SLAM", "INCONTRI", "VITTORIE - SCONFITTE", "PERCENTUALE VITTORIE"}};
+  return kWords[CurrentLang()];
+}
+
 struct StatWords {
   const char *titles, *held, *weeks, *total, *rumble, *singles, *wins, *entries, *mania, *matches,
       *main_events, *win_rate, *mitb, *cash_rate, *page, *kinds[4];
@@ -3724,6 +3748,19 @@ void BuildTable(const PPCContext &in, u8 *base) {
     all_weeks += weeks[title];
   }
   t.push_back({w.total, two(num(all_reigns), num(all_weeks))});
+  {  // (2.0, UNIVERSE HISTORY) wins - losses, from the "res <id> <won> <day>" lines (a match with a winner, no Rumble)
+    const HistoryWords &h = HWords();
+    u32 wins = 0, losses = 0;
+    std::ifstream f(StatsFile());
+    std::string line;
+    u32 id = 0, won = 0, d = 0;
+    while (std::getline(f, line))
+      if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && id == g_pages.id && d <= now)
+        (won ? wins : losses) += 1;
+    t.push_back({h.matches, w.total, true});
+    t.push_back({h.wins_losses, two(num(wins), num(losses))});
+    t.push_back({h.win_rate, rate(wins, wins + losses)});
+  }
   t.push_back({w.rumble, w.total, true});
   t.push_back({w.wins, num(m.rumble_wins)});
   t.push_back({w.entries, num(m.rumble_entries)});
@@ -3968,6 +4005,144 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     }
     if (!any)
       t.push_back({g.nobody, ""});
+    break;
+  }
+  case 4:  // (2.0, UNIVERSE HISTORY) SEASONS: a year a page, latest first
+  case 5: {  // (2.0) RECORDS
+    const HistoryWords &h = HWords();
+    // the shows' titles by kind: majors, minors, tag (each show's 4: major, minor, tag, Diva)
+    std::set<u32> majors, minors, tags;
+    {
+      const u32 view = in.r1.u32 + 0x800, out = view + 0x200;
+      Call(in, base, __imp__sub_826CDC48, view);
+      for (u32 k = 0; k < 2; ++k) {
+        const u32 show = Call(in, base, __imp__sub_826CCB88, view, k);
+        if (!show || !bd::mem::load<u32>(show))
+          continue;
+        for (u32 i = 0; i < 4; ++i)
+          bd::mem::store<u32>(out + i * 4, 23);
+        Call(in, base, __imp__sub_826CC180, show, out);
+        const u32 a = bd::mem::load<u32>(out), b = bd::mem::load<u32>(out + 4), c = bd::mem::load<u32>(out + 8);
+        if (a < 23) majors.insert(a);
+        if (b < 23) minors.insert(b);
+        if (c < 23) tags.insert(c);
+      }
+      Call(in, base, __imp__sub_826CE098, view);
+    }
+    const auto short_title = [&](u32 title) {  // "WORLD HEAVYWEIGHT CHAMPIONSHIP" -> "WORLD HEAVYWEIGHT"
+      std::string s = TitleName(in, base, title);
+      for (const char *cut : {" CHAMPIONSHIP", " Championship", " TITLE", " Title"}) {
+        const size_t p = s.find(cut);
+        if (p != std::string::npos && p > 0)
+          s = s.substr(0, p);
+      }
+      return s;
+    };
+    if (g_pages.section == 4) {
+      g_pages.subtitle = h.seasons;
+      const u32 years = now / 336 + 1;
+      for (u32 y = years; y-- > 0;) {
+        while (t.size() % kTableRows)
+          t.push_back({"", ""});
+        const u32 first = y * 336, last = std::min(now, first + 335);
+        t.push_back({Format(h.year, std::to_string(y + 1)), y + 1 == years ? h.so_far : "", true});
+        u32 shown = 0;
+        for (const u32 title : titles) {
+          if (shown >= 8)
+            break;
+          std::string champ;
+          for (const Reign &r : reigns)
+            if (r.title == title && r.from_day <= last && (r.to_day == ~0u || r.to_day > last))
+              champ += (champ.empty() ? "" : " & ") + NameOf(in, base, r.holder);
+          t.push_back({short_title(title) + ":  " + (champ.empty() ? std::string("--") : champ), ""});
+          ++shown;
+        }
+        std::string rumble, mitb;
+        for (const Event &e : events)
+          if (e.day >= first && e.day <= last) {
+            if (e.kind == "rumble" && e.a)
+              rumble += (rumble.empty() ? "" : ", ") + NameOf(in, base, e.id);
+            else if (e.kind == "mitb")
+              mitb += (mitb.empty() ? "" : ", ") + NameOf(in, base, e.id);
+          }
+        t.push_back({std::string(w.rumble) + ":  " + (rumble.empty() ? std::string("--") : rumble), ""});
+        t.push_back({std::string(w.mitb) + ":  " + (mitb.empty() ? std::string("--") : mitb), ""});
+      }
+    } else {
+      g_pages.subtitle = h.records;
+      std::map<u32, u32> reigns_of, weeks_of_id;
+      u32 longest_id = 512, longest = 0, longest_title = 23;
+      std::map<u32, std::set<u32>> held;  // id -> titles held
+      for (const Reign &r : reigns) {
+        ++reigns_of[r.holder];
+        const u32 wk = weeks_of(r);
+        weeks_of_id[r.holder] += wk;
+        held[r.holder].insert(r.title);
+        if (wk > longest)
+          longest = wk, longest_id = r.holder, longest_title = r.title;
+      }
+      // wins and the longest winning streak ("res <id> <won> <day>", in order)
+      std::map<u32, u32> wins, streak, best_streak;
+      {
+        std::ifstream f(StatsFile());
+        std::string line;
+        u32 id = 0, won = 0, d = 0;
+        while (std::getline(f, line))
+          if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && d <= now) {
+            wins[id] += won ? 1 : 0;
+            streak[id] = won ? streak[id] + 1 : 0;
+            best_streak[id] = std::max(best_streak[id], streak[id]);
+          }
+      }
+      const auto best = [](const std::map<u32, u32> &m) {
+        std::pair<u32, u32> b{512, 0};
+        for (const auto &[id, v] : m)
+          if (v > b.second)
+            b = {id, v};
+        return b;
+      };
+      const auto row = [&](const char *label, std::pair<u32, u32> b) {
+        t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
+                     b.second ? num(b.second) : "--"});
+      };
+      t.push_back({h.records, "", true});
+      row(h.most_reigns, best(reigns_of));
+      t.push_back({std::string(h.longest_reign) + ":  " +
+                       (longest ? NameOf(in, base, longest_id) + " (" + short_title(longest_title) + ")"
+                                : std::string("--")),
+                   longest ? num(longest) : "--"});
+      row(h.most_weeks, best(weeks_of_id));
+      row(h.most_wins, best(wins));
+      row(h.longest_streak, best(best_streak));
+      // Triple Crown: a major, a minor and a tag title; Grand Slam: that and every minor title of the shows
+      std::vector<std::string> crown, slam;
+      for (const auto &[id, ts] : held) {
+        const auto any = [&](const std::set<u32> &kind) {
+          for (const u32 x : kind)
+            if (ts.count(x))
+              return true;
+          return false;
+        };
+        if (!any(majors) || !any(minors) || !any(tags))
+          continue;
+        crown.push_back(NameOf(in, base, id));
+        bool all_minors = !minors.empty();
+        for (const u32 x : minors)
+          all_minors = all_minors && ts.count(x);
+        if (all_minors)
+          slam.push_back(NameOf(in, base, id));
+      }
+      t.push_back({h.triple_crown, num(u32(crown.size())), true});
+      for (const auto &n : crown)
+        t.push_back({n, ""});
+      if (crown.empty())
+        t.push_back({g.nobody, ""});
+      t.push_back({h.grand_slam, num(u32(slam.size())), true});
+      for (const auto &n : slam)
+        t.push_back({n, ""});
+      if (slam.empty())
+        t.push_back({g.nobody, ""});
+    }
     break;
   }
   default: {  // ROYAL RUMBLE: the winners and their next WrestleMania match
@@ -4349,7 +4524,8 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
     g_pages.global = false;
     BD_INFO("[univers] statistics: closed");
   } else if (pressed & (kLB | kRB)) {
-    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : 3)) % 4;
+    // (2.0: 6 sections - TITLES, CHAMPIONS, MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS)
+    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : 5)) % 6;
     BuildGlobal(in, base);
     ShowTablePage(in, base, r, 1);
   } else {
