@@ -1,0 +1,96 @@
+# Étude : tournois et statistiques de l'Univers (2.0)
+
+Session Univers, 2026-11-30. Demande d'iMrBurn relayée par la Main. Étude seulement, rien n'est codé.
+
+## 1. Tournois
+
+### Ce que le jeu fait seul
+
+- Aucun tournoi dans le jeu d'origine : pas de King of the Ring, pas de bracket. Les PPV « à élimination » (Royal
+  Rumble, Elimination Chamber, Money in the Bank, Survivor Series) sont des matchs uniques, faits par les modèles de
+  cartes (MTDT).
+
+### Ce que nous avons déjà (1.0 → 1.5, `docs/univers.md` §36, §48)
+
+- **Matchs de qualification** MITB et Elimination Chamber (`wwe12_universe_qualifiers`, coupé par défaut) :
+  - un match de qualification par carte de la semaine, dans les 2 semaines avant le PPV ;
+  - les qualifiés prennent les places du match au PPV ;
+  - news et en-tête de match.
+- **Tournoi pour un titre vacant, à 4** (Univers imprévisible, ou au choix « TOURNOI À 4 / LAISSER VACANT ») :
+  - demi-finales 1 c. 4 et 2 c. 3 sur la prochaine carte du show, puis la finale = match du titre ;
+  - en-tête TOURNOI : DEMI-FINALE, news TOURNOI ANNONCÉ / FINALE ;
+  - abandonné après 42 jours ;
+  - gardé dans `universe_stats.txt` : lignes « tourney titre jour a b c d » et « tourneysf titre jour vainqueur ».
+  - Vu de bout en bout en jeu le 2026-11-13.
+- Comment on fait l'arbre : un tournoi est une suite de matchs **qu'on place nous-mêmes sur les cartes de la semaine**,
+  dans les fiches du booker, avant que la carte soit écrite. Les résultats viennent de notre crochet de fin de match
+  (`sub_826CEF28`). L'état est dans notre fichier. Le jeu ne sait rien du tournoi : ce sont des matchs normaux avec
+  un en-tête à nous.
+
+### Ce qu'on peut ajouter (même méthode)
+
+| Idée | Effort | Risque |
+|---|---|---|
+| Tournoi à 8 (quarts, demies, finale, sur 3 semaines) pour un titre vacant | 1 séance (on étend celui à 4) | faible |
+| **King of the Ring** : tournoi à 8 ou 16 d'une marque, une fois par an, finale à un PPV choisi, prix : couronne (titre de news) + match de titre au PPV suivant | 2-3 séances | faible à moyen |
+| Tournoi par marque (RAW / SmackDown) ou mixte | inclus ci-dessus | — |
+| Prix : titre, mallette MITB (on sait la poser : `sub_826CCA90`), match de titre | 1 séance | faible |
+| Dates dans le calendrier : les tours sur les émissions de la semaine, la finale sur un PPV | inclus | — |
+| **Bracket affiché** (arbre du tournoi à l'écran) | 1-2 séances | faible : un écran à nous comme MA PLAYLIST (ImGui), ou une page de la fiche / des stats |
+
+Limite : un tour = un match par carte hebdomadaire de la marque. À 16, il faut plusieurs matchs du tournoi par carte,
+ou plus de semaines. 8 se fait en 3 semaines.
+
+## 2. Statistiques
+
+### Ce que le jeu garde seul
+
+- Classements des titres (points de la semaine, `sub_826CE180`), aspirant n° 1, relations, champions en cours.
+- **Aucun historique** : ni des titres, ni des matchs, ni de victoires / défaites.
+
+### Ce que nous avons déjà (§26, §28, §29, §30)
+
+Tout est dans `universe_stats.txt`, à côté de la sauvegarde (hors sauvegarde), lignes par événement : « title »,
+« rumble », « mania », « mitb », « cashin », « res » (résultat de chaque match), « vs » (simples), « team »,
+« tourney ».
+
+- **Fiche du catcheur** (RB / LB) : page STATISTICS = titres détenus et semaines, Royal Rumble (participations,
+  victoires), WrestleMania (matchs, main events), Money in the Bank.
+- **Statistiques générales** (Y sur RANKINGS) : TITLES (plus de règnes, plus de semaines), CHAMPIONS (champion + 5
+  anciens), MONEY IN THE BANK, ROYAL RUMBLE (vainqueurs et leur match de WrestleMania).
+- **News** : séries de victoires et de défaites, règnes longs, Fighting Champion, Double Gold, etc.
+- Remise à zéro de l'Univers : le fichier est mis de côté (`universe_stats_before_reset.txt`).
+
+### Ce qui manque, et où le mettre
+
+| Idée | Données | Affichage | Effort |
+|---|---|---|---|
+| **Victoires / défaites par catcheur** (total, par an) | déjà là : lignes « res » | une ligne de la page STATISTICS de la fiche | petit (½ séance) |
+| **Historique des matchs** d'un catcheur (10 derniers : adversaire, résultat, show, date) | « res » + « vs » : il manque le show et le type de match, à ajouter aux nouvelles lignes | une 3e page de la fiche (LB / RB) | 1 séance |
+| **Par saison** (année = 336 jours) : champions de l'année, vainqueur du Rumble, MITB, KOTR | tout est déjà daté | une page « SEASON » des stats générales, avec choix de l'année | 1 séance |
+| **Palmarès / tableau d'honneur** (Grand Slam, Triple Crown, plus de titres) | calculé des lignes « title » | une page des stats générales | 1 séance |
+| **Hall of Fame** (le joueur intronise un catcheur retiré, ou automatique par palmarès) | une ligne « hof id jour » | page des stats générales + news | 1 séance |
+| **Meilleurs matchs** (note du match) | la note du jeu n'est pas encore trouvée (ni dans le résultat, ni dans les news) : à chercher | page des stats générales | 1-2 séances + recherche |
+
+Stockage : toujours `universe_stats.txt` (pas le bloc de la sauvegarde : aucun risque pour elle). Pas de clé toml
+nécessaire : ce sont des pages à consulter. Exception : un Hall of Fame automatique aurait besoin d'un réglage.
+
+## 3. Paliers proposés
+
+1. **Stats faciles** (1 séance) : victoires / défaites sur la fiche, page SAISON (année par année).
+2. **Historique des matchs** sur la fiche, et palmarès / Triple Crown (1-2 séances).
+3. **Tournoi à 8** pour un titre vacant, et bracket affiché (2 séances).
+4. **King of the Ring annuel** (2-3 séances, demande un réglage : date, marque, prix).
+5. Hall of Fame et meilleurs matchs (2-3 séances, recherche de la note des matchs).
+
+## 4. Questions pour iMrBurn
+
+1. Quel tournoi t'intéresse le plus : **King of the Ring** chaque année, un **tournoi à 8** pour les titres vacants, ou
+   les deux ?
+2. Pour King of the Ring : par marque ou ouvert à tous ? Finale à quel PPV ? Prix : juste le prestige, ou un match de
+   titre ?
+3. Veux-tu voir le **bracket** (l'arbre du tournoi) à l'écran ?
+4. Quelles stats te manquent le plus : victoires / défaites, historique des matchs, stats par saison, palmarès /
+   Triple Crown, Hall of Fame, meilleurs matchs ?
+5. Les stats sur la fiche du catcheur (pages LB / RB) et dans les stats générales (Y sur RANKINGS), ça te va comme
+   endroits ?
