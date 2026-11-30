@@ -800,3 +800,37 @@ extern "C" REX_FUNC(sub_823BD9E8) {
           k, obj, state, rec, rec ? bd::mem::load<u8>(rec + 5) : 0xFFu, rec ? bd::mem::load<u8>(rec + 4) : 0xFFu,
           ready, apart, bd::mem::load<u32>(obj + 36));
 }
+
+// ---- Try 20 (2026-11-30): who holds slots 7-8 in the outside-match wait ----
+// Try 18 / 19: sub_823C6BC0(component, v) (`stw r4,68(r3)`; the component at actor + 1028, so actor + 1096) writes 1 for
+// slot 7's actor about 3 times a frame, role 0 or not. Here: each distinct caller (guest return address) that writes
+// a non-zero value for slots 7-8's actors is logged; with wwe12_dev_eight_block_wait (test, off) the value is refused
+// (0 written instead) for those two actors only.
+REXCVAR_DEFINE_BOOL(wwe12_dev_eight_block_wait, false, "WWE12",
+                    "Dev (8 wrestlers, try 20): refuse the outside-match wait (actor +1096 != 0) for slots 7-8.");
+
+REX_EXTERN(__imp__sub_823C6BC0);
+extern "C" REX_FUNC(sub_823C6BC0) {
+  const u32 comp = ctx.r3.u32, v = ctx.r4.u32;
+  if (v != 0 && REXCVAR_GET(wwe12_dev_eight_wrestlers) && g_armed.load()) {
+    for (u32 slot : {7u, 8u}) {
+      const u32 a = g_made[slot].load();
+      if (!a || comp != a + 1028)
+        continue;
+      const u32 lr = u32(ctx.lr);
+      static std::mutex s_mu;
+      static std::vector<u32> s_seen;
+      {
+        std::lock_guard lock(s_mu);
+        if (std::find(s_seen.begin(), s_seen.end(), lr) == s_seen.end() && s_seen.size() < 32) {
+          s_seen.push_back(lr);
+          BD_INFO("[eight] t20 slot {}: outside-match wait {} written, called from {:08X}{}", slot, v, lr,
+                  REXCVAR_GET(wwe12_dev_eight_block_wait) ? " (refused)" : "");
+        }
+      }
+      if (REXCVAR_GET(wwe12_dev_eight_block_wait))
+        ctx.r4.u64 = 0;
+    }
+  }
+  __imp__sub_823C6BC0(ctx, base);
+}

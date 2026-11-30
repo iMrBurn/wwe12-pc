@@ -10,4 +10,4 @@ rem Essai 3 : role remis a 0 toutes les 100 ms ([eight] force) ; [compte] adress
 rem qui remet la fiche de la case 7 au role 4 (wwe12.exe+X, a traduire avec wwe12.map).
 rem Donnees de test : Documents\wwe12_test.
 cd /d "%~dp0..\..\port\out\build\win-amd64-release"
-start "" wwe12.exe --user_data_root "%USERPROFILE%\Documents\wwe12_test" --wwe12_dev_eight_wrestlers=true --wwe12_heap_grow="37:660,38:660" --wwe12_heap_grow_from=0 --wwe12_heap_watermark=true --wwe12_pin_trap=true %* --log_file "%~dp0..\..\test_8catcheurs.log" --log_flush_interval 1
+start "" wwe12.exe --user_data_root "%USERPROFILE%\Documents\wwe12_test" --wwe12_dev_eight_wrestlers=true --wwe12_heap_grow="37:660,38:660" --wwe12_heap_grow_from=0 --wwe12_heap_watermark=true --wwe12_pin_trap=true --wwe12_dev_eight_block_wait=true %* --log_file "%~dp0..\..\test_8catcheurs.log" --log_flush_interval 1
