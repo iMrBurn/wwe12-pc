@@ -143,10 +143,11 @@ void Force() {
   static int logged = 0;
   for (u32 slot : {7u, 8u}) {
     const u32 rec = g_desc[slot].load(), made = g_made[slot].load();
-    if (rec && bd::mem::try_load<u8>(rec + 6) == 4 && bd::mem::try_load<u32>(rec) == IdFor(slot)) {
+    // (try 19, 2026-11-30: any role, not only 4 - the game's rebuild sub_828C38E0 wrote 7 / 8 there, try 18)
+    if (const u8 r = rec ? bd::mem::try_load<u8>(rec + 6) : 0; r != 0 && bd::mem::try_load<u32>(rec) == IdFor(slot)) {
       bd::mem::try_store<u8>(rec + 6, 0);
       if (logged++ < 20)
-        BD_INFO("[eight] force: slot {} record +6 was 4 again, set to 0", slot);
+        BD_INFO("[eight] force: slot {} record +6 was {} again, set to 0", slot, r);
     }
     const u32 a = bd::mem::try_load<u32>(kList + slot * 4);
     if (a && a == made && bd::mem::try_load<u32>(a + 3468) != ProgramFor(slot)) {
@@ -154,10 +155,10 @@ void Force() {
       if (logged++ < 20)
         BD_INFO("[eight] force: slot {} character {:08X} +3468 set to {}", slot, a, ProgramFor(slot));
     }
-    if (a && a == made && bd::mem::try_load<u32>(a + 3428) == 4) {
+    if (const u32 r = a && a == made ? bd::mem::try_load<u32>(a + 3428) : 0; r != 0) {
       bd::mem::try_store<u32>(a + 3428, 0);
       if (logged++ < 20)
-        BD_INFO("[eight] force: slot {} character {:08X} role was 4 again, set to 0", slot, a);
+        BD_INFO("[eight] force: slot {} character {:08X} role was {}, set to 0", slot, a, r);
     }
   }
 }
@@ -342,8 +343,15 @@ extern "C" REX_FUNC(sub_822D0618) {
     const u32 id = bd::mem::try_load<u32>(rec);
     const u8 role = bd::mem::try_load<u8>(rec + 6);
     BD_INFO("[eight] making slot {}: record {:08X} id {} role {}", slot, rec, id, role);
-    if ((slot == 7 || slot == 8) && g_armed.load())
+    if ((slot == 7 || slot == 8) && g_armed.load()) {
       Rewrite(slot, rec, "making");  // (logs when the record had gone back to role 4)
+      // Try 19 (2026-11-30): try 18 saw slots 7-8 made with role 7 / 8 (the game's rebuild, sub_828C38E0, from the
+      // persons; Rewrite only knew 4) and the character then held in the outside-match wait (+1096 = 1). Role 0.
+      if (const u8 r = bd::mem::try_load<u8>(rec + 6); r != 0 && bd::mem::try_load<u32>(rec) == IdFor(slot)) {
+        bd::mem::try_store<u8>(rec + 6, 0);
+        BD_INFO("[eight] t19 making slot {}: record role {} set to 0", slot, r);
+      }
+    }
   }
   __imp__sub_822D0618(ctx, base);
   if (!on)
