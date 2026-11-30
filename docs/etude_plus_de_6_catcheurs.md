@@ -531,3 +531,15 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
 - Essai suivant proposé (20) : un crochet sur `sub_823C6BC0` lui-même, qui note l'adresse de retour (l'appelant exact,
   `ctx.lr`) quand il écrit 1 pour les acteurs des cases 7-8 ; et, en option de test (cvar dev, coupée par défaut),
   refuser ce 1 pour ces deux acteurs, pour voir s'ils se battent alors.
+
+### Essai 20 (2026-11-30, joué par iMrBurn) : bloquer l'attente ne suffit pas
+
+- Appelants qui écrivent 1 pour la case 7 : **0x823A7488** (dans `sub_823A7438`, méthode du composant « Navi » de
+  l'acteur, `sub_823A6C70`, étiquette 0x4E617669 : il met l'attente quand l'état `[[composant+52]+128]` vaut 4) et
+  **0x8232CFE8** (dans `sub_8232CEC8`, le cerveau). Avec le 1 refusé, +1096 reste à 0 (vérifié) mais les deux restent
+  dans le mouvement 20150 et ne bougent pas (iMrBurn : « rien n'a changé », pas de plantage).
+- Lecture : +1096 n'est qu'un **symptôme**. L'objet du match lu par « Navi » (`[composant+52]`, état +128) dit « pas dans
+  le match » pour les cases 7-8 ; le cerveau ne leur donne rien à faire, sans doute parce que les tables du match
+  (règles à 6 places, équipes, cibles, tombés) ne comptent que 6 catcheurs. C'est le même mur que celui des cases 9+.
+- Bilan des essais 15-20 : chargement, programme d'IA, rôle, attente : tout est maintenant pareil que les cases 0-5, sauf
+  la place dans le match lui-même.
