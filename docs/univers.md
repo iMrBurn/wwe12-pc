@@ -1566,3 +1566,18 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
 - **UNIVERSE OPTIONS en 3 groupes** (MATCHS ET TITRES / SUPERSTARS ET ROYAL RUMBLE / HISTOIRES) : une boîte de 7 lignes
   se chevauchait.
 - **Mois de départ** au RESET UNIVERSE : validé (« marche nickel »).
+- **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
+  sauvegarde / rechargement pas encore confirmés) :
+  - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;
+  - nom dans une liste (ECW, WCW NITRO, MAIN EVENT, HEAT, VELOCITY, SATURDAY NIGHT'S MAIN EVENT, THUNDER, SUPERSTARS
+    EXTRA), catcheurs de RAW / SmackDown / les deux, jour du lundi au samedi ;
+  - la fiche de RAW, SmackDown ou Superstars est copiée entière (marques, titres, modèles +900/+902, logo +896,
+    drapeaux +928), puis +927 = son numéro et +832 = son nom ;
+  - booker : la fabrique `sub_826EB218` lit le show par `sub_826D0840(vue)` (0 et 3-9 RAW, 1 SmackDown, 2 Superstars,
+    PPV si `sub_826D2830`) ; pendant cet appel, notre crochet de `sub_826D0840` répond le show de base ;
+  - supprimer : retiré de la semaine type, fiche remise vide (+927 = 255, nom, marques, +928) ;
+  - limites : le nombre de matchs et le logo sont ceux du show de base.
+- **Thème des PPV (à faire)** : le booker des PPV (`sub_826F1F00`) ne prend les modèles de la fiche (+900 table,
+  +902 groupe, `sub_826EA960` → `sub_826D6800` / `sub_826DC6E8`) que si +928 a le bit 0x40 (`sub_826CBE50`, posé par
+  `sub_826CBE70`, « modifié par SHOW EDIT ») ; sinon ceux du mois. Un journal relève une fois par session les +900 /
+  +902 / +928 des 23 fiches (« show records … »), pour choisir les bonnes valeurs avant de coder.

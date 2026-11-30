@@ -8489,6 +8489,19 @@ REXCVAR_DEFINE_INT32(wwe12_universe_show3_day, 0, "WWE12",
                      "Dev: put the weekly show 3 on this weekday (1 Monday .. 6 Saturday, 0 = off) to see what the game "
                      "does with a 4th show.");
 void Show3Experiment(u32 u) {
+  // (2.0, PPV themes to come: once per session, the 23 show records' match templates - table +900, group +902 - and
+  // flags +928, bit 0x40 = the booker reads +900 / +902 (sub_826F1F00, sub_826CBE50), else the month's default)
+  static bool s_records_logged = false;
+  if (u && !s_records_logged) {
+    s_records_logged = true;
+    std::string line;
+    for (u32 k = 0; k < 23; ++k) {
+      const u32 r = u + kShowRecords + k * kShowRecordSize;
+      line += fmt::format(" {}:{}/{:04X}/{:02X}", k, bd::mem::load<u16>(r + 900), bd::mem::load<u16>(r + 902),
+                          bd::mem::load<u8>(r + 928));
+    }
+    BD_INFO("[univers] show records (show:table/group/flags):{}", line);
+  }
   const int32_t d = REXCVAR_GET(wwe12_universe_show3_day);
   if (!u || d < 1 || d > 6)
     return;
