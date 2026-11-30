@@ -543,3 +543,22 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
   (règles à 6 places, équipes, cibles, tombés) ne comptent que 6 catcheurs. C'est le même mur que celui des cases 9+.
 - Bilan des essais 15-20 : chargement, programme d'IA, rôle, attente : tout est maintenant pareil que les cases 0-5, sauf
   la place dans le match lui-même.
+
+## PAUSE (2026-11-30, décision d'iMrBurn : « on va faire une pause, tant pis ») : reprise après la Régénération (2.0)
+
+**Ce qu'on sait (essais 1-20)** :
+- 8 superstars visibles sur le ring (cases 7-8 prises aux commentateurs), mémoire réglée (patch SDK
+  `physical_alloc_any_range`, tas 37-38 agrandis), 60 fps.
+- Cases 7-8 : chargement de l'IA complet (essai 17), programme d'IA et place (essais 14-16), rôle 0 (essai 19) :
+  **pareil que les cases 0-5**.
+- **Ce qui bloque** : l'objet du match lu par le composant « Navi » (`[composant+52]`, état +128 = 4) dit « pas dans
+  le match » pour les cases 7-8, et le cerveau les laisse dans l'attente 20150 (essais 18-20). Les tables du match
+  (règles RUL à 6 places, équipes, cibles, tombés, éliminations) ne comptent que 6 catcheurs. Même mur que les cases
+  9+ : à reprendre avec la Régénération (listes à déplacer, bornes de boucles, tables par place).
+- Essai non fait (a) : trouver qui remplit l'état +128 et le copier de la case 2 (1 séance ; ils bougeraient
+  peut-être, mais le match ne les compterait pas).
+
+**Options dev, toutes coupées par défaut** : `wwe12_dev_eight_wrestlers` (false ; tous les crochets du fichier
+`wwe12_dev_eight_wrestlers.cpp` sortent aussitôt sans lui), `wwe12_dev_eight_block_wait` (false), cvar SDK
+`physical_alloc_any_range` (false, mise à true seulement par ce code). Aucune n'est dans `wwe12.toml`. Le jeu normal ne
+passe que par un test de cvar dans chaque crochet. Lanceur de test : `tools/dev/lancer_test_8catcheurs.bat`.
