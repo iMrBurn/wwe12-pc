@@ -31,6 +31,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -710,4 +711,75 @@ extern "C" REX_FUNC(sub_8295DBE0) {  // n = the brain's character's +3468 ([[r3]
     return;
   }
   __imp__sub_8295DBE0(ctx, base);
+}
+
+// ---- Try 17 (2026-11-29, log only): where slots 7-8 stop on the way to an AI program ----
+// docs/etude_plus_de_6_catcheurs.md, "Lecture du 2026-11-29". sub_8268C3D0(mgr, slot) asks a slot's load when
+// [mgr + (slot + 21) * 4] != 0 and [[0x8317434C] + (slot + 51) * 4] == 0; sub_822ED298(mgr, slot, record, ...) makes
+// the request; the 48-byte load object's update sub_823BD9E8 (state at +28, record at +20, [+44] its helper: +16
+// ready, +108 "loaded apart") reaches the AI program at states 4-5. Nothing is changed here.
+namespace {
+std::mutex g_t17_mu;
+std::array<u32, 12> g_t17_objs{};   // load objects seen
+std::array<u32, 12> g_t17_last{};   // their last logged state word
+std::atomic<int> g_t17_lines{0};
+bool T17On() { return REXCVAR_GET(wwe12_dev_eight_wrestlers) && g_t17_lines.load() < 400; }
+}  // namespace
+
+REX_EXTERN(__imp__sub_8268C3D0);
+extern "C" REX_FUNC(sub_8268C3D0) {
+  const u32 mgr = ctx.r3.u32, slot = ctx.r4.u32;
+  if (T17On() && slot < 12) {
+    const u32 want = bd::mem::load<u32>(mgr + (slot + 21) * 4);
+    const u32 tbl = bd::mem::load<u32>(0x8317434C);
+    const u32 done = (tbl && slot < 9) ? bd::mem::load<u32>(tbl + (slot + 51) * 4) : 0;
+    static std::array<u32, 12> s_last{};
+    const u32 now = 0x80000000u | (want ? 1u : 0u) | (done ? 2u : 0u);
+    if (s_last[slot] != now) {
+      s_last[slot] = now;
+      ++g_t17_lines;
+      BD_INFO("[eight] t17 ask slot {}: wanted {} already {}", slot, want, done);
+    }
+  }
+  __imp__sub_8268C3D0(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_822ED298);
+extern "C" REX_FUNC(sub_822ED298) {
+  const u32 slot = ctx.r4.u32, rec = ctx.r5.u32;
+  if (T17On()) {
+    ++g_t17_lines;
+    BD_INFO("[eight] t17 request slot {}: record 0x{:08X} id {} person {} slot {} role {} ({} loader)", slot, rec,
+            rec ? bd::mem::load<u32>(rec) : 0u, rec ? bd::mem::load<u8>(rec + 4) : 0u,
+            rec ? bd::mem::load<u8>(rec + 5) : 0u, rec ? bd::mem::load<u8>(rec + 6) : 0u,
+            rec && bd::mem::load<u32>(rec) <= 4999 ? "56-byte" : "48-byte");
+  }
+  __imp__sub_822ED298(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_823BD9E8);
+extern "C" REX_FUNC(sub_823BD9E8) {
+  const u32 obj = ctx.r3.u32;
+  __imp__sub_823BD9E8(ctx, base);
+  if (!T17On())
+    return;
+  const u32 state = bd::mem::load<u32>(obj + 28), rec = bd::mem::load<u32>(obj + 20),
+            help = bd::mem::load<u32>(obj + 44);
+  const u32 ready = help ? bd::mem::load<u32>(help + 16) : 0, apart = help ? bd::mem::load<u32>(help + 108) : 0;
+  const u32 word = (state & 0xFF) | (ready ? 0x100u : 0u) | (apart ? 0x200u : 0u) | (rec ? 0x400u : 0u);
+  std::lock_guard lock(g_t17_mu);
+  u32 k = 0;
+  while (k < g_t17_objs.size() && g_t17_objs[k] && g_t17_objs[k] != obj)
+    ++k;
+  if (k == g_t17_objs.size())
+    return;
+  g_t17_objs[k] = obj;
+  if (g_t17_last[k] == word)
+    return;
+  g_t17_last[k] = word;
+  ++g_t17_lines;
+  BD_INFO("[eight] t17 load object {} (0x{:08X}): state {} | record 0x{:08X} slot {} person {} | helper ready {} "
+          "apart {} | +36 {}",
+          k, obj, state, rec, rec ? bd::mem::load<u8>(rec + 5) : 0xFFu, rec ? bd::mem::load<u8>(rec + 4) : 0xFFu,
+          ready, apart, bd::mem::load<u32>(obj + 36));
 }
