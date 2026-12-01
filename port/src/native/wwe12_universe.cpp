@@ -3764,7 +3764,9 @@ void BuildTable(const PPCContext &in, u8 *base) {
   auto &t = g_pages.table;
   t.clear();
   const auto two = [](const std::string &a, const std::string &b) { return a + "  -  " + b; };
-  t.push_back({w.titles, two(w.held, w.weeks), true});
+  // (the right column's header kept short: "HELD - WEEKS" was squeezed, user's test of 2026-12-01)
+  static const char *const kHeldWeeks[5] = {"TIMES-WKS", "FOIS-SEM", "MAL-WO", "VECES-SEM", "VOLTE-SET"};
+  t.push_back({w.titles, kHeldWeeks[CurrentLang()], true});
   u32 all_reigns = 0, all_weeks = 0;
   for (u32 i = 0; i < 4; ++i) {
     const u32 title = g_pages.titles[i];
@@ -3803,9 +3805,11 @@ void BuildTable(const PPCContext &in, u8 *base) {
           first = d;
     }
     const u32 active = first == ~0u || now < first ? 0 : now - first;
-    t.push_back({H13Words().career,
-                 first == ~0u ? std::string("--")
-                              : Format(H13Words().years_months, num(active / 336), num(active % 336 / 28))});
+    // (on the left: the right column squeezes long text, user's test of 2026-12-01)
+    t.push_back({std::string(H13Words().career) + ":  " +
+                     (first == ~0u ? std::string("--")
+                                   : Format(H13Words().years_months, num(active / 336), num(active % 336 / 28))),
+                 ""});
   }
   t.push_back({w.rumble, w.total, true});
   t.push_back({w.wins, num(m.rumble_wins)});
@@ -4229,15 +4233,18 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     const CalendarWords &cw = CWords();
     g_pages.subtitle = h.shows;
     t.push_back({h.shows, "", true});
+    // (the right column is drawn squeezed when long - user's test of 2026-12-01: names and dates on the left)
     for (u32 d = 0; d < 6; ++d) {
       const u8 show = u ? bd::mem::load<u8>(u + kWeekTable + d) : kNoShow;
-      t.push_back({cw.days[d], show == kNoShow ? std::string("--") : ShowName(u, show)});
+      t.push_back({std::string(cw.days[d]) + ":  " + (show == kNoShow ? std::string("--") : ShowName(u, show)), ""});
     }
     t.push_back({h.ppvs, "", true});
     for (u32 slot = 0; slot < 48 && u; ++slot) {
       const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot);
       if (ppv >= 10 && ppv <= 22)
-        t.push_back({ShowName(u, ppv), MonthName(in, base, slot / 4) + " - " + cw.week + " " + num(slot % 4 + 1)});
+        t.push_back({ShowName(u, ppv) + "  -  " + MonthName(in, base, slot / 4) + " " + cw.week + " " +
+                         num(slot % 4 + 1),
+                     ""});
     }
     break;
   }
