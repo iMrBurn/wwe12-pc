@@ -264,3 +264,60 @@ Captures utiles d'iMrBurn (pour coller à la présentation de '13) :
 2. l'écran STATISTICS d'un catcheur (toutes ses pages) ;
 3. l'écran des champions / historique des titres, s'il existe ;
 4. l'écran des rivalités (s'il y en a un).
+
+### Captures de WWE '13 envoyées par iMrBurn (11, en français, 2026-12-01) : ce qu'elles montrent
+
+Les textes seuls ne le montraient pas : WWE '13 **a des records**, ses « STATS HISTORIQUES ». Son menu STATISTIQUES a
+5 pages, LB / RB, avec un indicateur de page :
+- (a) **fiche d'un catcheur** :
+  - TITRES (MAJEUR / MINEUR / TAG / DIVA : DÉTENU / SEMAINES, TOTAL) ;
+  - **DURÉE D'ACTIVITÉ** (années / mois) ;
+  - ROYAL RUMBLE : victoires, participations, **adversaires éliminés**, **temps sur le ring** (sur un match / au total) ;
+  - WRESTLEMANIA : participations, main events, victoires, taux ;
+  - MONEY IN THE BANK : victoires, taux après cash-in ;
+- (b) **TITRES** : une carte par titre (logo de la marque, ceinture), NB DE FOIS REMPORTÉ et NB DE SEMAINES DÉTENU,
+  chacun **avec le nom du détenteur du record** ;
+- (c) **classement d'un titre** : top 10, avec ◄ ► pour passer de « fois remporté » à « semaines détenu », et un
+  bandeau **NOUVEAU RECORD** ;
+- (d) **SHOWS** : un jour par ligne (LUNDI SOIR RAW…, show mineur), puis les PPV ;
+- (e) **un show** : le champion actuel (portrait) et les **ANCIENS CHAMPIONS** (9 lignes), par catégorie MAJEUR /
+  MINEUR / TAG / DIVA ;
+- (f) **STATS HISTORIQUES** : les records par titre et par show, avec le nom du détenteur :
+  - Rumble : sur un match, éliminés et temps ; au total, victoires, participations, éliminés ;
+  - WrestleMania : victoires, main events, participations ;
+  - MITB : victoires, victoires après cash-in.
+
+Le menu MODIFIER UNIVERS a des **OPTIONS SCÉNARISTIQUES** : un interrupteur général des scénarios, puis 4 sous-options
+(shows sans PPV, former / dissoudre des équipes, humeur de la foule, blessures).
+
+Ce qu'on garde, ce qu'on ajoute (comparé à notre tableau natif) :
+
+| WWE '13 | Chez nous | À faire |
+|---|---|---|
+| 5 pages LB / RB + indicateur | 6 sections LB / RB | **réordonner comme '13** : FICHE, TITRES, CLASSEMENTS, SHOWS, STATS HISTORIQUES, puis nos SAISONS et RECORDS ; indicateur de page dans le sous-titre (« 2 / 7 ») |
+| (a) fiche + DURÉE D'ACTIVITÉ | fiche + V / D | ajouter **DURÉE D'ACTIVITÉ** (du 1er au dernier match noté) |
+| Rumble : éliminés, temps sur le ring | non noté | **recherche** : le jeu compte-t-il les éliminations et le temps d'un entrant ? sinon non faisable |
+| (b) TITRES : records avec nom | section TITRES (déjà avec noms) | OK, garder |
+| (c) top 10 fois / semaines + NOUVEAU RECORD | non | **ajouter** : une page par titre, deux variantes (fois, semaines) avec gauche / droite ; news « NOUVEAU RECORD » quand un record tombe |
+| (d) SHOWS par jour + PPV | non | **ajouter** une page SHOWS (lecture de la semaine type et des PPV) |
+| (e) champion + anciens par show et catégorie | CHAMPIONS par titre | **réorganiser** : une page par show × catégorie |
+| (f) STATS HISTORIQUES avec noms | RECORDS (règnes, semaines, victoires, séries, Triple Couronne, Grand Chelem) | **ajouter** les meneurs Rumble (victoires, participations), WrestleMania (victoires, main events, participations), MITB (victoires, cash-in gagnés) |
+| OPTIONS SCÉNARISTIQUES | UNIVERSE OPTIONS en 3 groupes | **rapprocher** : interrupteur « former / dissoudre des équipes » faisable (on connaît les effets 6 / 7 des histoires) ; blessures déjà là ; humeur de la foule et shows sans PPV : à chercher |
+
+### Plan des paliers révisé (après WWE '13)
+
+1. ~~Palier 1~~ fait (SAISONS, RECORDS, V / D ; build 20:55).
+2. **Palier 1 bis, « comme WWE '13 »** (2 séances) :
+   - ordre des pages, avec indicateur ;
+   - DURÉE D'ACTIVITÉ ;
+   - CLASSEMENTS top 10 (fois / semaines) ;
+   - SHOWS ;
+   - anciens champions par show et catégorie ;
+   - meneurs Rumble / WM / MITB dans STATS HISTORIQUES ;
+   - news NOUVEAU RECORD.
+3. Palier 2 : historique des matchs (1 séance).
+4. Palier 3 : tournois à 8 / 16, section TOURNOIS (2 séances).
+5. Palier 4 : King of the Ring (3-4 séances).
+6. Palier 5 : Hall of Fame et meilleurs matchs (2 séances, plus la recherche).
+7. En plus : options scénaristiques façon '13 (1 séance pour équipes + blessures ; le reste après recherche), et la
+   recherche Rumble éliminations / temps.
