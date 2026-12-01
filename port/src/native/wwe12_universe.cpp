@@ -3676,6 +3676,28 @@ struct HistoryWords {
   const char *seasons, *year, *so_far, *records, *most_reigns, *longest_reign, *most_weeks, *most_wins,
       *longest_streak, *triple_crown, *grand_slam, *matches, *wins_losses, *win_rate;
 };
+// (2.0, as WWE '13) the pages' order: logical kinds 0 TITLES, 6 RANKINGS, 7 SHOWS, 1 FORMER CHAMPIONS, 8 HISTORIC
+// STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 1, 8, 2, 3, 4, 5};
+constexpr u32 kGlobalPages = 9;
+struct History13Words {
+  const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
+};
+const History13Words &H13Words() {
+  static const History13Words kWords[5] = {
+      {"TITLE RANKINGS", "TIMES WON - RANKING", "WEEKS HELD - RANKING", "SHOWS", "PPVs", "HISTORIC STATS",
+       "TIME ACTIVE", "%s YEAR(S) %s MONTH(S)"},
+      {"CLASSEMENT DES TITRES", "NB DE FOIS REMPORT\xC3\x89 - CLASSEMENT", "NB DE SEMAINES D\xC3\x89TENU - CLASSEMENT",
+       "SHOWS", "PPV", "STATS HISTORIQUES", "DUR\xC3\x89" "E D'ACTIVIT\xC3\x89", "%s AN(S) %s MOIS"},
+      {"TITEL-RANGLISTEN", "ANZAHL GEWONNEN - RANGLISTE", "WOCHEN GEHALTEN - RANGLISTE", "SHOWS", "PPVs",
+       "HISTORISCHE STATISTIKEN", "AKTIVE ZEIT", "%s JAHR(E) %s MONAT(E)"},
+      {"CLASIFICACI\xC3\x93N DE T\xC3\x8DTULOS", "VECES GANADO - CLASIFICACI\xC3\x93N",
+       "SEMANAS CON EL T\xC3\x8DTULO - CLASIFICACI\xC3\x93N", "SHOWS", "PPV", "ESTAD\xC3\x8DSTICAS HIST\xC3\x93RICAS",
+       "TIEMPO EN ACTIVO", "%s A\xC3\x91O(S) %s MES(ES)"},
+      {"CLASSIFICHE DEI TITOLI", "VOLTE VINTO - CLASSIFICA", "SETTIMANE DETENUTO - CLASSIFICA", "SHOW", "PPV",
+       "STATISTICHE STORICHE", "TEMPO IN ATTIVIT\xC3\x80", "%s ANNO/I %s MESE/I"}};
+  return kWords[CurrentLang()];
+}
 const HistoryWords &HWords() {
   static const HistoryWords kWords[5] = {
       {"SEASONS", "YEAR %s", "SO FAR", "RECORDS", "MOST TITLE REIGNS", "LONGEST REIGN", "MOST WEEKS AS CHAMPION",
@@ -3772,6 +3794,18 @@ void BuildTable(const PPCContext &in, u8 *base) {
     t.push_back({h.matches, w.total, true});
     t.push_back({h.wins_losses, two(num(wins), num(losses))});
     t.push_back({h.win_rate, rate(wins, wins + losses)});
+    // (as WWE '13) time active: from his first match noted to today (a year = 336 days, a month = 28)
+    u32 first = ~0u;
+    {
+      std::ifstream g(StatsFile());
+      while (std::getline(g, line))
+        if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && id == g_pages.id && d < first)
+          first = d;
+    }
+    const u32 active = first == ~0u || now < first ? 0 : now - first;
+    t.push_back({H13Words().career,
+                 first == ~0u ? std::string("--")
+                              : Format(H13Words().years_months, num(active / 336), num(active % 336 / 28))});
   }
   t.push_back({w.rumble, w.total, true});
   t.push_back({w.wins, num(m.rumble_wins)});
@@ -3931,7 +3965,10 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     if (tag)
       t.push_back({std::string(GWords().champion) + ":  " + g_pages.page_champs.back(), ""});
   };
-  switch (g_pages.section) {
+  // (2.0) the pages in WWE '13's order (index g_pages.section): TITLES, RANKINGS, SHOWS, FORMER CHAMPIONS, HISTORIC
+  // STATS, then MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS; the subtitle says "n / 9"
+  const u32 kind = kGlobalOrder[g_pages.section % kGlobalPages];
+  switch (kind) {
   case 0:  // TITLES: the records
     g_pages.subtitle = w.titles;
     for (u32 title : titles) {
@@ -4050,7 +4087,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       }
       return s;
     };
-    if (g_pages.section == 4) {
+    if (kind == 4) {
       g_pages.subtitle = h.seasons;
       const u32 years = now / 336 + 1;
       for (u32 y = years; y-- > 0;) {
@@ -4157,6 +4194,95 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     }
     break;
   }
+  case 6: {  // (2.0, as WWE '13) TITLE RANKINGS: a title's top 10 by times won, then (next page) by weeks held
+    const History13Words &h = H13Words();
+    g_pages.subtitle = h.rankings;
+    for (const u32 title : titles) {
+      std::map<u32, u32> count, held;
+      for (const Reign &r : reigns)
+        if (r.title == title) {
+          ++count[r.holder];
+          held[r.holder] += weeks_of(r);
+        }
+      for (int which = 0; which < 2; ++which) {
+        const auto &m = which ? held : count;
+        std::vector<std::pair<u32, u32>> top(m.begin(), m.end());  // {id, value}
+        std::sort(top.begin(), top.end(),
+                  [](const auto &a, const auto &b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+        new_page(title);
+        t.push_back({which ? h.weeks_ranking : h.times_ranking, "", true});
+        u32 shown = 0;
+        for (const auto &[id, v] : top) {
+          if (shown >= 10 || t.size() % kTableRows == 0)
+            break;
+          t.push_back({std::to_string(shown + 1) + ".  " + NameOf(in, base, id), num(v)});
+          ++shown;
+        }
+        if (!shown)
+          t.push_back({g.nobody, ""});
+      }
+    }
+    break;
+  }
+  case 7: {  // (2.0, as WWE '13) SHOWS: the week (Monday - Saturday nights), then the PPVs in the calendar's order
+    const History13Words &h = H13Words();
+    const CalendarWords &cw = CWords();
+    g_pages.subtitle = h.shows;
+    t.push_back({h.shows, "", true});
+    for (u32 d = 0; d < 6; ++d) {
+      const u8 show = u ? bd::mem::load<u8>(u + kWeekTable + d) : kNoShow;
+      t.push_back({cw.days[d], show == kNoShow ? std::string("--") : ShowName(u, show)});
+    }
+    t.push_back({h.ppvs, "", true});
+    for (u32 slot = 0; slot < 48 && u; ++slot) {
+      const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot);
+      if (ppv >= 10 && ppv <= 22)
+        t.push_back({ShowName(u, ppv), MonthName(in, base, slot / 4) + " - " + cw.week + " " + num(slot % 4 + 1)});
+    }
+    break;
+  }
+  case 8: {  // (2.0, as WWE '13) HISTORIC STATS: the record holders (Royal Rumble, WrestleMania, Money in the Bank)
+    const History13Words &h = H13Words();
+    g_pages.subtitle = h.historic;
+    std::map<u32, u32> rr_wins, rr_entries, wm_wins, wm_main, wm_matches, mitb_wins, cash_wins;
+    for (const Event &e : events) {
+      if (e.kind == "rumble") {
+        ++rr_entries[e.id];
+        rr_wins[e.id] += e.a ? 1 : 0;
+      } else if (e.kind == "mania") {
+        ++wm_matches[e.id];
+        wm_main[e.id] += e.a ? 1 : 0;
+        wm_wins[e.id] += e.b ? 1 : 0;
+      } else if (e.kind == "mitb") {
+        ++mitb_wins[e.id];
+      } else if (e.kind == "cashin") {
+        cash_wins[e.id] += e.a ? 1 : 0;
+      }
+    }
+    const auto best = [](const std::map<u32, u32> &m) {
+      std::pair<u32, u32> b{512, 0};
+      for (const auto &[id, v] : m)
+        if (v > b.second)
+          b = {id, v};
+      return b;
+    };
+    const auto row = [&](const char *label, const std::map<u32, u32> &m) {
+      const auto b = best(m);
+      t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
+                   b.second ? num(b.second) : "--"});
+    };
+    t.push_back({w.rumble, "", true});
+    row(w.wins, rr_wins);
+    row(w.entries, rr_entries);
+    t.push_back({w.mania, "", true});
+    row(w.wins, wm_wins);
+    row(w.main_events, wm_main);
+    row(w.matches, wm_matches);
+    t.push_back({w.mitb, "", true});
+    row(w.wins, mitb_wins);
+    row("CASH-IN", cash_wins);
+    break;
+  }
   default: {  // ROYAL RUMBLE: the winners and their next WrestleMania match
     g_pages.subtitle = w.rumble;
     u32 wm = 0, wm_wins = 0;
@@ -4183,6 +4309,8 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     break;
   }
   }
+  // (2.0, as WWE '13's page marks) the page's place among the sections
+  g_pages.subtitle += "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " + std::to_string(kGlobalPages) + ")";
 }
 
 u32 TableText(u32 slot, const std::string &text) {  // guest strings of ours, 64 bytes each
@@ -4537,7 +4665,7 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
     BD_INFO("[univers] statistics: closed");
   } else if (pressed & (kLB | kRB)) {
     // (2.0: 6 sections - TITLES, CHAMPIONS, MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS)
-    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : 5)) % 6;
+    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : kGlobalPages - 1)) % kGlobalPages;
     BuildGlobal(in, base);
     ShowTablePage(in, base, r, 1);
   } else {
