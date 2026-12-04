@@ -562,3 +562,31 @@ par défaut, comme pour l'arbitre spécial. Univers et sauvegardes non concerné
 `wwe12_dev_eight_wrestlers.cpp` sortent aussitôt sans lui), `wwe12_dev_eight_block_wait` (false), cvar SDK
 `physical_alloc_any_range` (false, mise à true seulement par ce code). Aucune n'est dans `wwe12.toml`. Le jeu normal ne
 passe que par un test de cvar dans chaque crochet. Lanceur de test : `tools/dev/lancer_test_8catcheurs.bat`.
+
+## Reprise : l'idée « enlever la limite de 512 Mo » (iMrBurn, 2026-12-04), étude courte
+
+1. **La mémoire a-t-elle été un mur ?** Une fois seulement, et ce n'était pas un manque de place : aux essais 6-7, le
+   jeu demandait de la mémoire physique **dans une plage d'adresses** pleine, alors qu'il restait environ **170 Mo
+   libres** (essai 8b). Le patch SDK `physical_alloc_any_range` (essai 9) l'a réglé : 8 catcheurs, 60 images / s. Les
+   tas 37-38 agrandis (`wwe12_heap_grow`) suffisent. Depuis (essais 10-20), **aucun refus de mémoire** pendant le
+   match : le blocage est l'objet du match « pas dans le match » et les tables à 6 places. [PROUVÉ, journaux]
+   Pour 10-20 plus tard : un catcheur coûte son tas (1,1 Mo) plus modèle, textures et mouvements (quelques Mo) ;
+   10 à 12 de plus tiennent sans doute dans les ~170 Mo libres. [PROBABLE, à mesurer le moment venu]
+2. **Peut-on relever les 512 Mo ?** Pas raisonnablement :
+   - le SDK (`xmemory.cpp`) place les 512 Mo physiques en **trois vues collées** de 0x20000000 chacune (0xA0000000,
+     0xC0000000, 0xE0000000) dans l'espace invité de 32 bits : il n'y a pas de place pour les agrandir ;
+   - partout (GPU émulé, code du jeu), une adresse physique = adresse & 0x1FFFFFFF (29 bits) : 512 Mo est câblé ;
+   - au démarrage, le jeu **sonde** la mémoire (demandes de 480 Mo, puis 1 Mo de moins à chaque refus : les ~446 refus
+     de chaque lancement) et prend le plus gros bloc libre pour ses propres réserves ; ses tables de tas
+     (`sub_8269F140`) ont des tailles fixes.
+   Le relever voudrait dire refaire la carte mémoire du SDK, l'adressage du GPU et les masques du jeu : très long,
+   très risqué, pour un gain que les essais ne demandent pas.
+   **Si un jour il en faut plus** (10-20 catcheurs), les bonnes voies sont plus petites : sortir des 512 Mo ce qui n'a
+   pas besoin d'être « physique » (le SDK a des tas virtuels de 1 Go, 0x40000000-0x7FFFFFFF, hors de la mémoire
+   physique), ou redécouper les tas du jeu, souvent à moitié vides (`[heaps]`).
+3. **Ce qui reste de toute façon** : l'objet du match « pas dans le match » (composant « Navi », état +128) et les
+   tables du match à 6 places (règles RUL, équipes, cibles, tombés, éliminations), plus la liste des personnages à
+   9 cases pour aller au-delà de 8. La mémoire n'y change rien.
+
+**Conclusion** : la mémoire seule ne débloque rien pour 8 catcheurs. Relever les 512 Mo ne mérite pas d'être fait
+pour la Régénération / 2.0. Pour 10-20 plus tard, d'abord mesurer ; si besoin, des tas virtuels hors des 512 Mo.
