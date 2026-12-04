@@ -83,3 +83,6 @@ dans `port/dist/THIRD_PARTY_NOTICES.txt` (livré avec chaque version, textes dan
 - Netteté de l'image agrandie (1.3, `svr_upscale_sharpness`, `port/src/reblue/gpu/shaders/hlsl/gamma_correction_ps.hlsl`) :
   idée du mode 720p du recomp WWE 2K14 de Jarrodfeng ; formule de netteté adaptative au contraste décrite par AMD
   FidelityFX CAS (licence MIT), réécrite par nous (aucun code copié).
+- Manettes Android (2.0, `android/game/gamecontrollerdb.txt`, copiée dans le dossier de l'appli et lue par SDL) : les lignes
+  `platform:Android` de [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (licence zlib,
+  Copyright (C) 1997-2025 Sam Lantinga). Fichier modifié (filtré sur Android), la mention est dans son en-tête.

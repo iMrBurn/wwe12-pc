@@ -57,6 +57,8 @@ if ($LASTEXITCODE -ne 0) { throw "échec de d8" }
 
 # 3. Réglages par défaut livrés (copiés au premier lancement s'il n'y en a pas).
 Copy-Item "$Root\port\config\wwe12.toml" "$Out\assets\wwe12.toml"
+# 2.0 : manettes Android (lignes platform:Android de SDL_GameControllerDB, licence zlib, voir THIRD_PARTY.md).
+Copy-Item "$PSScriptRoot\gamecontrollerdb.txt" "$Out\assets\gamecontrollerdb.txt"
 # Pipelines déjà rencontrées (comme tools/package.ps1 pour le zip PC) : préparées dès le premier
 # lancement, moins de gels au premier match. Empreintes et états de rendu, aucune donnée du jeu.
 $Seed = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "wwe12\cache\pipelines.bin"

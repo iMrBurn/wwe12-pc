@@ -653,7 +653,7 @@ public class LauncherActivity extends Activity {
                     public void onCheckedChanged(CompoundButton b, boolean safe) {
                         config.set("svr_readback_defer_streak", safe ? "false" : "true");
                         config.set("svr_reuse_constant_blocks", safe ? "false" : "true");
-                        config.set("svr_geometry_sample_min", safe ? "32768" : "4096");
+                        config.set("svr_geometry_sample_min", "32768");  // same default both ways (4096 lost the blood, #78)
                         config.save();
                     }
                 });

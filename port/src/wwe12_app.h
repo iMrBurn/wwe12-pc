@@ -100,6 +100,7 @@ void Wwe12DiscordStart();  // wwe12_discord.cpp (nothing outside Windows)
 void Wwe12ImportSaves(const std::filesystem::path& user_data_root);  // wwe12_saves.cpp
 #if defined(__ANDROID__)
 void Wwe12AndroidCaptureStderr();  // android/wwe12_android.cpp: plume's errors into the log
+void Wwe12AndroidJoystickLog();    // android/wwe12_joystick_log.cpp: pads without a mapping into the log (#87)
 #endif
 
 class Wwe12App : public rex::ReXApp {
@@ -117,6 +118,12 @@ class Wwe12App : public rex::ReXApp {
   void OnPreSetup(rex::RuntimeConfig& config) override {
 #if defined(__ANDROID__)
     Wwe12AndroidCaptureStderr();
+    // #87: SDL's controller database is read from the app's folder (the relative name of the SDK's default
+    // pointed at no file there), written at each start by WWE12Activity.prepareFolder.
+    if (const char* app_dir = std::getenv("REX_APP_DIR"); app_dir && *app_dir) {
+      rex::cvar::SetFlagByName("hid_mappings_file", std::string(app_dir) + "/gamecontrollerdb.txt");
+    }
+    Wwe12AndroidJoystickLog();
 #endif
     // Jouer sans mods : les mods restent sur le disque, ils ne sont simplement pas lus cette fois.
     if (REXCVAR_GET(wwe12_no_mods)) {
