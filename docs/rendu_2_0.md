@@ -423,3 +423,7 @@ crochets : un seul chantier.
 Rien pour l'instant (doc seul sur la branche). Plus tard : `port/src/native/wwe12_cpu.cpp`,
 `port/src/native/wwe12_syncprobe.cpp`, `port/src/reblue/gpu/present.cpp`, peut-être `wwe12_fps.cpp` et
 `wwe12_load_turbo.cpp`, et le patch du SDK `rexglue-sdk-reblue.patch` (GPU null) à l'étape 7.
+
+## Exe de test « fusion » (2026-12-05)
+
+Le palier 2b (non_argument_as_local) avec main fusionnée jusqu'à 53e7880 (essai sang des catcheuses : crochet sub_82210DB0 coupé par défaut, il lit et écrit seulement r3, sans danger avec les locaux). Contrôles du C++ : ctx.lr identique au palier 4, 41 339 REX_LOOP_FENCE et 334 REX_FENCE. rexruntime.dll contient toujours physical_alloc_any_range. Les exe sont dans Documents\WWE12-PC\exes_2_0_fusion.
