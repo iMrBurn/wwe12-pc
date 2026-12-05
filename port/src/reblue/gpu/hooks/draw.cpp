@@ -57,6 +57,14 @@ REXCVAR_DEFINE_BOOL(wwe12_crowd, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_shadows, true, "WWE12",
                     "Draw the shadows. Off = no shadows, faster on small PCs.");
 
+// The arena's "mirror" screen in a match (iMrBurn, 2026-11-27: "enlever cette fichue camera miroir sur les
+// titantrons pendant les matchs, je déteste ça"). His F9 frame log (Night of Champions, logs/wwe12_549.log): ONE
+// scene draw (#371, 16 indices, vs FE1B685FA8ADA303 ps BB1728FA87997D25 - an arena shader used by 166 draws) samples
+// in t0 the whole match frame (a 1280x720 copy, 2560x1440 on the host): the big screen. Off skips that draw in a
+// match. (First try, wrong: the 512x512 passes with depth are the wrestlers' skin / attire bakes, not the screen.)
+REXCVAR_DEFINE_BOOL(wwe12_live_screen, false, "WWE12",
+                    "Arena screens show the match itself during a match (the 'mirror' picture). Off = not drawn.");
+
 REXCVAR_DEFINE_BOOL(svr_edge_blur, false, "SvR",
                     "SvR 2010's own edge-blur filter (the console's anti-aliasing): off keeps the image "
                     "sharp; the higher internal resolution already smooths edges");
@@ -74,6 +82,18 @@ REXCVAR_DEFINE_BOOL(svr_edge_blur, false, "SvR",
 namespace bd::gpu {
 bool SvrSkipHiddenDraw();  // hooks/device.cpp (svr_test_half_frames, turbo loading screens)
 }
+extern std::atomic<bool> g_wwe12_hide_hud;  // native/wwe12_match_camera.cpp (free camera, F7 / F8)
+bool Wwe12InMatchNow();                     // native/wwe12_match_camera.cpp: a match is being played (no scene)
+extern std::atomic<bd::gpu::GuestTexture *> g_wwe12_titan_logo;  // native/wwe12_titantron_logo.cpp
+// The screen draw's texture slot 0 put back after the draw (the logo given to it for that draw only).
+struct SvrSlotSwap {
+  bd::gpu::GuestTexture **slot = nullptr;
+  bd::gpu::GuestTexture *old = nullptr;
+  ~SvrSlotSwap() {
+    if (slot)
+      *slot = old;
+  }
+};
 #endif
 
 namespace {
@@ -242,6 +262,28 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
       s.pipelineState.renderTargetFormat == plume::RenderFormat::R32_FLOAT &&
       s.pipelineState.depthStencilFormat != plume::RenderFormat::UNKNOWN)
     return;
+  SvrSlotSwap tex_swap;
+  if (!REXCVAR_GET(wwe12_live_screen) && args.indexed && s.textures[0] &&
+      s.textures[0]->format == plume::RenderFormat::R8G8B8A8_UNORM && s.textures[0]->width >= 1280 &&
+      u64(s.textures[0]->width) * 9 == u64(s.textures[0]->height) * 16 &&
+      s.pipelineState.depthStencilFormat != plume::RenderFormat::UNKNOWN &&
+      (bd::mem::load<u32>(device_guest + 0x2934) & 2u)) {
+    const auto *dev = bd::mem::at<const bd::gpu::D3DDevice>(device_guest);
+    if (dev && u32(dev->viewport.Width) >= 1152 && u32(dev->viewport.Height) >= 640 && Wwe12InMatchNow()) {
+      // The show's logo instead of the frame copy (wwe12_titantron_logo.cpp), else nothing.
+      bd::gpu::GuestTexture *logo = g_wwe12_titan_logo.load(std::memory_order_relaxed);
+      static std::atomic<bool> s_logged{false};
+      if (!s_logged.exchange(true))
+        BD_INFO("[draw] the arena screen showing the match (mirror): {} ({} indices)",
+                logo ? "the show's logo instead" : "not drawn", args.vertexOrIndexCount);
+      if (!logo || !logo->texture)
+        return;
+      bd::gpu::BindTextureSRVLocked(s, logo);
+      tex_swap.slot = &s.textures[0];
+      tex_swap.old = s.textures[0];
+      s.textures[0] = logo;
+    }
+  }
   if (!REXCVAR_GET(wwe12_crowd) && s.vertex_shader && s.vertex_shader->shaderCacheEntry) {
     const u64 vs = s.vertex_shader->shaderCacheEntry->hash;
     if (vs == 0x5B5BA6E0BD55C5A2ull || vs == 0x89B81CEC1095FF3Bull || vs == 0xF578E8C06A67CD09ull ||
@@ -251,6 +293,11 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
   if (!REXCVAR_GET(svr_edge_blur) && s.pixel_shader && s.pixel_shader->shaderCacheEntry &&
       s.pixel_shader->shaderCacheEntry->hash == 0x73413A409D5E296Bull)
     return;
+  // The free camera's F7 / F8 (native/wwe12_match_camera.cpp): the HUD sprites (and the pause menu) not drawn.
+  if (g_wwe12_hide_hud.load(std::memory_order_relaxed))
+    if (const auto *dev = bd::mem::at<const bd::gpu::D3DDevice>(device_guest))
+      if (SvrHudSprite(device_guest, args, float(dev->viewport.Width), float(dev->viewport.Height)))
+        return;
   // Vulkan has no "no index buffer" state: an indexed draw with none bound, or reaching past the
   // end of the bound one, can hang the GPU. Such a draw is skipped (and counted in the log).
   if (args.indexed && primitive_type != 13) {

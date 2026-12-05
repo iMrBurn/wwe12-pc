@@ -96,6 +96,10 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   l'archive sous... ». **Écriture en place** (`pac_page::Browser::InPlace`) : chaque entrée de premier niveau garde son
   début et sa taille (le jeu trouve les entrées par `plist360.arc`) ; une entrée plus grosse est refusée ; BPE
   recompressé par `bpe_like::EncodeLike`. XMemCompress refusé.
+- **REGARDER > Images du jeu** (2026-11-28) : chaque image peut être remplacée par une image du joueur (bouton ou
+  fichier déposé sur la fenêtre, `file_drop.h`), à la taille du jeu (remplir / tout montrer / étirer), puis mise dans un
+  pack `type=textures` (`textures/<nom>_<empreinte>.dds`, empreinte `objects_page::GameHash`). Pas encore vu en jeu.
+  Étude : `docs/etude_import_images_mod_maker_2_0.md`.
 - **VÉRIFIER LES MODS** (d'après `mod_check.cpp` de Kaiko) : base absente, modèle illisible, NaN, plus de 20 os par
   maillage, vidéo pas en Bink 1, arène de plus de 12,5 Mo, bannière pas en 256 × 128, deux mods sur le même fichier ou
   la même tenue, numéros gardés pour des mods partis… avec boutons de réparation (dont « Retirer du pack »).
@@ -514,8 +518,9 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   (`svr_scenes::PropDonors12`), commande 180 et emplacements identiques à la 506. Différence restante : le GMEV
   (506 : 14 entrées de type 9 en plus, 0xD2-0xDF ; le nôtre vient de SvR 2008). Essai non fait : le GMEV de la 506.
   Ceintures des entrées 2K (titre 5009 caché sous 2009 / 3009, `belt12.h`) : vu bon en jeu (The Miz 2K14).
-- Legends of WrestleMania (Xbox 360) : pas fait, faute de disque pour tester. Plan et notes de Kaiko dans
-  `docs/plan_svr_anciens.md` (2026-11-18).
+- Legends of WrestleMania (Xbox 360) : catcheurs, entrées (sans les chariots), arènes et ceintures faits le
+  2026-11-28, vérifiés hors du jeu seulement ; pas les prises (choix de l'utilisateur). Détail :
+  `docs/etude_lowm_mod_maker.md`.
 - Le disque du rond central de WM 31 caché par le mur vidéo (laissé de côté) ; Mojo Rawley et Tye Dillinger (DLC 2K17)
   verts dans leurs propres fichiers.
 

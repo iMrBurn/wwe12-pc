@@ -81,8 +81,10 @@ struct GuestTexture;
 void Wwe12RemoteOnPresent(bd::gpu::GuestTexture *front_buffer);  // wwe12_remote_pad.cpp
 void Wwe12BenchmarkFrame(double interval_ms, double work_ms, double gpu_wait_ms);  // wwe12_benchmark.cpp
 void Wwe12ThreadCpuReport(double frames);  // wwe12_thread_cpu.cpp: CPU per frame of each thread
+void Wwe12CameraProbePresent();  // wwe12_camera_probe.cpp (dev, off by default)
 float Wwe12GameGammaExponent();  // wwe12_gamma.cpp
 bool Wwe12ConsolePicture();      // wwe12_gamma.cpp
+void Wwe12MouseMenusPicture(int x, int y, int w, int h);  // wwe12_mouse_menus.cpp: the picture in the window
 #endif
 
 namespace bd::gpu {
@@ -373,6 +375,9 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
   i32 off_x = 0, off_y = 0;
   Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,
                           off_y);
+#if defined(SVR_NATIVE_RENDERER)
+  Wwe12MouseMenusPicture(off_x, off_y, int(fit_w), int(fit_h));
+#endif
   {
     static u64 logged = 0;
     const u64 key = (u64(swap_w) << 48) ^ (u64(swap_h) << 32) ^ (u64(fit_w) << 16) ^ fit_h;
@@ -549,12 +554,36 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
     fs.max_gpu = std::max(fs.max_gpu, gpu_wait_ms);
     fs.sum_swap += swap_ms;
     fs.hitches += interval > 25.0;
+    // 2026-12-05: each frame over 50 ms gets its own line (at most 10 per 10 s): where the render thread's time
+    // went in that frame, the rest being the game's own code or a wait for the game's next frame.
+    {
+      using namespace zones;
+      static u64 s_prev[kCount] = {};
+      u64 delta[kCount];
+      for (int i = 0; i < kCount; ++i) {
+        const u64 cur = g_ns[i].load(std::memory_order_relaxed);
+        delta[i] = cur >= s_prev[i] ? cur - s_prev[i] : cur;  // (the [perf] lines reset the totals)
+        s_prev[i] = cur;
+      }
+      static u32 s_logged = 0;
+      if (fs.frames == 0)
+        s_logged = 0;
+      if (interval > 50.0 && s_logged < 10) {
+        ++s_logged;
+        const auto ms = [&](Id id) { return delta[id] / 1e6; };
+        BD_INFO("[hitch] {:.0f} ms: work {:.0f} | gpu wait {:.1f} | swap {:.1f} | draws {:.1f} (constants {:.1f}) | "
+                "textures {:.1f} | geometry {:.1f} | present {:.1f} | game D3D {:.1f}",
+                interval, work, gpu_wait_ms, swap_ms, ms(kDraws), ms(kConstants), ms(kTextures), ms(kGeometry),
+                ms(kPresent), ms(kGuestD3D));
+      }
+    }
     // kNumFrames = 2: the fence wait is for the frame before this one. Over ~0.5 ms means the CPU
     // had to wait for the GPU to finish it (GPU bound, or a stall in the GPU queue).
     if (gpu_wait_ms > 0.5)
       ++fs.fence_waits;
 #if defined(SVR_NATIVE_RENDERER)
     Wwe12BenchmarkFrame(interval, work, gpu_wait_ms);
+    Wwe12CameraProbePresent();
 #endif
     ++fs.frames;
   } else {
@@ -621,6 +650,9 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
               "game D3D in hooks {:.1f} ms",
               draws, constants, textures, geometry, present, guest_d3d);
     }
+    const double report_ms = MsSince(now);
+    if (report_ms > 5.0)
+      BD_INFO("[perf] these lines took {:.1f} ms (render thread)", report_ms);
     fs = FrameStats{};
     fs.window_start = now;
     fs.last_present = now;

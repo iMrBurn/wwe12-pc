@@ -46,9 +46,14 @@
 #include <rex/cvar.h>
 // 1.2: 4096 (was 32 KiB): 97 % of the bytes hashed each frame were in buffers under 32 KiB; at 4096
 // 70 % fewer bytes, no visible change (Intel test 2026-11-09).
-REXCVAR_DEFINE_INT32(svr_geometry_sample_min, 4096, "SvR",
+// 2.0 (#78, 2026-12-04): back to 32 KiB. Blood is painted into the skin texture once, at the hit, with a
+// small vertex buffer that sat unchanged since the match start; rewritten in place, the sampled check can
+// miss it and the one-off paint uses the old vertices: no blood (Android, fixed by Safe GPU mode). The
+// full hash of the small buffers costs ~1.9 MB a frame (~0.3 ms on a Snapdragon 860).
+REXCVAR_DEFINE_INT32(svr_geometry_sample_min, 32768, "SvR",
                      "Size (bytes) from which a geometry buffer that stopped changing is checked by "
-                     "sample instead of hashed in full every frame (min 4096; 32768 = 1.1).")
+                     "sample instead of hashed in full every frame (min 4096; 4096 = 1.2 to 1.5, can "
+                     "miss the blood painted mid-match).")
     .range(4096, 64 * 1024 * 1024);
 
 namespace bd::gpu {

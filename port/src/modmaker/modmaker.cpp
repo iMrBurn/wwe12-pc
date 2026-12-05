@@ -27,6 +27,7 @@
 #include "arena_page.h"
 #include "backgrounds_page.h"
 #include "caw_page.h"
+#include "file_drop.h"
 #include "objects_page.h"
 #include "game_discs.h"
 #include "game_disc.h"
@@ -997,7 +998,7 @@ void DrawUi() {
     break;
   case kLook:
     Title(g_fr ? "REGARDER" : "LOOK");
-    g_look.Draw(g_fr, g_device.Get(), g_disc, ExeDir() / "mods");
+    g_look.Draw(g_fr, g_device.Get(), g_disc, ExeDir() / "mods", g_mods);
     break;
   case kFiles: PageFiles(); break;
   case kDiscs:
@@ -1029,6 +1030,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_GETMINMAXINFO: {
     auto *mm = reinterpret_cast<MINMAXINFO *>(lp);
     mm->ptMinTrackSize = {1000, 640};
+    return 0;
+  }
+  case WM_DROPFILES: {  // (a picture dropped on the window: file_drop.h, the page under it takes it)
+    HDROP drop = reinterpret_cast<HDROP>(wp);
+    wchar_t file[MAX_PATH * 4] = {};
+    POINT at{};
+    if (DragQueryFileW(drop, 0, file, UINT(std::size(file))) && DragQueryPoint(drop, &at)) {
+      file_drop::Last().file = file;
+      file_drop::Last().x = float(at.x);
+      file_drop::Last().y = float(at.y);
+    }
+    DragFinish(drop);
+    SetForegroundWindow(hwnd);
     return 0;
   }
   case WM_DESTROY:
@@ -1081,6 +1095,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"WWE '12 Mod Maker", MB_ICONERROR);
     return 1;
   }
+  DragAcceptFiles(hwnd, TRUE);
   ShowWindow(hwnd, SW_SHOWMAXIMIZED);  // (the whole screen at once, as the user asked, 2026-11-03)
   UpdateWindow(hwnd);
 
@@ -1118,6 +1133,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ImGui::NewFrame();
     ImGui::PushFont(g_font_body, 0.0f);
     DrawUi();
+    file_drop::Forget();  // (a drop no page took)
     ImGui::PopFont();
     ImGui::Render();
     const float clear[4] = {0.05f, 0.05f, 0.06f, 1.0f};

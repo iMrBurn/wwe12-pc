@@ -26,12 +26,19 @@
 
 #include <imgui.h>
 
+#include <string>
+
 #include <rex/cvar.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/keybinds.h>
 
 #include "core/logging.h"
+#include "gpu/device.h"
+
+#include <fmt/format.h>
+#include <functional>
+#include <plume_render_interface.h>
 
 #if REX_PLATFORM_ANDROID
 int Wwe12PhoneTempTenths();  // android/wwe12_temp.cpp
@@ -253,6 +260,99 @@ void WaitUntil(std::chrono::steady_clock::time_point next) {
 
 }  // namespace
 
+// A short text at the top of the screen for 2 s (MATCH CAMERA's F5, wwe12_match_camera.cpp). UI thread.
+namespace {
+std::string g_toast_text;
+double g_toast_until = 0;
+double g_toast_seconds = 2.0;
+std::function<void(std::function<void()>)> g_post;  // to the UI thread (wwe12_app.h)
+class ToastOverlay;
+ToastOverlay *g_toast = nullptr;
+class ToastOverlay final : public rex::ui::ImGuiDialog {
+ public:
+  explicit ToastOverlay(rex::ui::ImGuiDrawer *drawer) : ImGuiDialog(drawer) {}
+
+ protected:
+  void OnClose() override { g_toast = nullptr; }
+  void OnDraw(ImGuiIO &io) override {
+    const double now = ImGui::GetTime();
+    if (g_toast_until == 0)
+      g_toast_until = now + g_toast_seconds;
+    if (now > g_toast_until) {
+      Close();
+      return;
+    }
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    const ImVec2 size = ImGui::CalcTextSize(g_toast_text.c_str());
+    const float x = (io.DisplaySize.x - size.x) * 0.5f, y = io.DisplaySize.y * 0.12f;
+    dl->AddRectFilled(ImVec2(x - 16, y - 8), ImVec2(x + size.x + 16, y + size.y + 8), IM_COL32(12, 12, 14, 170),
+                      (size.y + 16) * 0.5f);
+    dl->AddText(ImVec2(x, y), IM_COL32(255, 255, 255, 255), g_toast_text.c_str());
+  }
+};
+}  // namespace
+
+void Wwe12DisplayToast(const char *text) {
+  g_toast_text = text;
+  g_toast_seconds = 2.0;
+  g_toast_until = 0;  // (set at the next draw: 2 s from then)
+  if (!g_toast && g_drawer)
+    g_toast = new ToastOverlay(g_drawer);  // deletes itself when closed
+}
+
+// From any thread: a longer text (seconds), shown from the UI thread.
+void Wwe12DisplayNotice(std::string text, double seconds) {
+  if (!g_post)
+    return;
+  g_post([text = std::move(text), seconds] {
+    Wwe12DisplayToast(text.c_str());
+    g_toast_seconds = seconds;
+  });
+}
+
+void Wwe12DisplaySetPoster(std::function<void(std::function<void()>)> post) { g_post = std::move(post); }
+
+namespace {
+// 2.0 (chantier 2, 2026-11-28): a laptop drawing on its integrated GPU while a dedicated one is there (the setting
+// left on automatic: the dedicated one could not be used, or Windows hid it) is told so, once, 5 s after the start,
+// with what to do. Nothing when the player chose the GPU himself (svr_gpu_device set).
+void CheckGpuOnce() {
+  static bool s_done = false;
+  if (s_done || g_frames.load(std::memory_order_relaxed) < 300)
+    return;
+  s_done = true;
+  const auto *device = bd::gpu::Video::HostDevice();
+  if (device)
+    BD_INFO("[display] GPU: '{}' ({})", device->getDescription().name,
+            device->getDescription().type == plume::RenderDeviceType::INTEGRATED ? "integrated" : "dedicated");
+  if (!device || device->getDescription().type != plume::RenderDeviceType::INTEGRATED ||
+      !rex::cvar::GetFlagByName("svr_gpu_device").empty())
+    return;
+  std::string dedicated;
+  if (const auto *iface = bd::gpu::state().render_iface.get())
+    for (const auto &n : iface->getDeviceNames()) {
+      const bool big = n.find("NVIDIA") != std::string::npos || n.find("GeForce") != std::string::npos ||
+                       n.find("Radeon RX") != std::string::npos || n.find("Arc(TM) A") != std::string::npos ||
+                       n.find("Radeon Pro") != std::string::npos;
+      if (big && n != device->getDescription().name)
+        dedicated = n;
+    }
+  BD_INFO("[display] GPU: integrated '{}'{}", device->getDescription().name,
+          dedicated.empty() ? std::string(", no dedicated GPU found") : ", dedicated one there: '" + dedicated + "'");
+  if (dedicated.empty())
+    return;
+  Wwe12DisplayNotice(fmt::format("THE GAME RUNS ON THE INTEGRATED GPU ({}).\n{} IS FASTER: PICK IT IN THE LAUNCHER "
+                                 "(GRAPHICS CARD), PLUGGED IN.",
+                                 device->getDescription().name, dedicated),
+                     10.0);
+}
+}  // namespace
+
+void Wwe12MatchCameraNext();  // wwe12_match_camera.cpp
+void Wwe12FreeCameraToggle();
+void Wwe12FreeCameraHud();
+void Wwe12FreeCameraPause();
+
 void Wwe12DisplayInit(rex::ui::ImGuiDrawer *drawer) {
   g_drawer = drawer;
   if (drawer)
@@ -275,11 +375,21 @@ void Wwe12DisplayInit(rex::ui::ImGuiDrawer *drawer) {
     ShowOverlayIfNeeded();
   });
   ShowOverlayIfNeeded();
+  rex::ui::RegisterBind("bind_match_camera", "F5", "Next match camera", [] { Wwe12MatchCameraNext(); });
+  // The free camera (wwe12_match_camera.cpp): F6 on / off, F7 the HUD, F8 the pause. The SDK's achievements
+  // overlay had F7: it moves to F10 (unless the player chose another key).
+  if (rex::cvar::GetFlagByName("bind_achievements") == "F7")
+    rex::cvar::SetFlagByName("bind_achievements", "F10");
+  BD_INFO("[display] achievements overlay key: {}", rex::cvar::GetFlagByName("bind_achievements"));
+  rex::ui::RegisterBind("bind_free_camera", "F6", "Free camera on / off (in a match)", [] { Wwe12FreeCameraToggle(); });
+  rex::ui::RegisterBind("bind_free_camera_hud", "F7", "Free camera: hide / show the HUD", [] { Wwe12FreeCameraHud(); });
+  rex::ui::RegisterBind("bind_free_camera_pause", "F8", "Free camera: pause / play", [] { Wwe12FreeCameraPause(); });
 }
 
 void Wwe12DisplayOnFrame() {
   using clock = std::chrono::steady_clock;
   g_frames.fetch_add(1, std::memory_order_relaxed);
+  CheckGpuOnce();
 
   const int limit = REXCVAR_GET(wwe12_fps_limit);
   static clock::time_point next{};
@@ -293,3 +403,7 @@ void Wwe12DisplayOnFrame() {
   next += std::chrono::nanoseconds(1'000'000'000LL / limit);
   WaitUntil(next);
 }
+
+// (Univers, 2.0: the jukebox's MY PLAYLIST screen writes with the overlay's Latin fonts - accents included -
+// or ImGui's own font when they could not be loaded; bold = the FPS counter's semibold one)
+ImFont *Wwe12OverlayFont(bool bold) { return bold ? g_font_num : g_font_text; }

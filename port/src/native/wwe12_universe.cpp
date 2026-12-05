@@ -120,6 +120,18 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_card_probe, false, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_universe_injuries, true, "WWE12",
                     "Universe: Superstars can be injured, out of action for some weeks, a serious injury included "
                     "(false: nobody is injured; WWE '12 has no other end of career).");
+// (1.6, #89: its hook, sub_826E7808, is with the "ultimate" Universe code at the end of the file)
+REXCVAR_DEFINE_BOOL(wwe12_universe_same_brand_stories, false, "WWE12",
+                    "Universe: a story (and so its rivalry) only joins Superstars of one brand: no RAW Superstar "
+                    "with a SmackDown one (false = the game's: any brand).");
+// (2.0: TeamsWeekly, before UltimateDaily; 0 = the game's, user's choice of 2026-11-29)
+REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
+                     "Universe: tag teams a brand keeps at least (0-6): one new team a week while RAW or SmackDown has "
+                     "fewer (0 = the game's: only its stories form teams).");
+// (2.0: its code is after the "stories of one brand" one)
+REXCVAR_DEFINE_INT32(wwe12_universe_rumble_mystery, 0, "WWE12",
+                     "Universe: Royal Rumble mystery entrants: 0-30 of its entrants shown as \"???\" until the match "
+                     "(those of no weekly show first; the line-up is the game's) (0 = the game's).");
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 2 = a match "
                      "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
@@ -1657,6 +1669,42 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_nxt, false, "WWE12",
                     "PER SHOW). Unfinished: off by default.");
 bool NxtOn() { return REXCVAR_GET(wwe12_universe_nxt); }
 u32 WeeklyShows() { return NxtOn() ? 4 : 3; }
+
+// ---- created weekly shows (2.0, as WWE 2K14's "create shows") -----------------------------------------------------
+//
+// The game keeps 10 weekly show records (0 RAW, 1 SmackDown, 2 Superstars, 3 NXT, 4-9 empty: name '', +927 = 255, no
+// brand). A created show takes a free one of 4-9: the whole record of RAW, SmackDown or Superstars is copied into it
+// (its brands, titles, match templates, logo, matchup, flags: every field the game's own), then its number (+927) and
+// its name (+832) are set, and it is put on a weekday. All of it lives in the game's own records and week table, so in
+// the save. Its booker: the factory sub_826EB218 reads the show (sub_826D0840(view)) and gives 0 and 3-9 RAW's booker,
+// 1 SmackDown's, 2 Superstars' - a created show gets its base's (sub_826D0840 answers the base during that call). The
+// booker then books it from its base's Superstars and titles, like its base; the card is the created show's.
+constexpr u32 kFirstCreatedShow = 4, kLastCreatedShow = 9;
+bool CreatedShow(u32 u, u32 k) {
+  return u && k >= kFirstCreatedShow && k <= kLastCreatedShow &&
+         bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) == k;
+}
+// a created show's base: 2 (both brands, as Superstars), 1 (SmackDown), else 0 (RAW)
+u32 CreatedBase(u32 u, u32 k) {
+  const u32 r = u + kShowRecords + k * kShowRecordSize;
+  const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
+  return raw && sd ? 2 : sd ? 1 : 0;
+}
+// the weekly shows offered: RAW, SmackDown, Superstars, NXT (with its setting), then the created ones
+std::vector<u32> WeeklyShowList(u32 u) {
+  std::vector<u32> shows;
+  for (u32 k = 0; k < WeeklyShows(); ++k)
+    shows.push_back(k);
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    if (CreatedShow(u, k))
+      shows.push_back(k);
+  return shows;
+}
+bool IsWeeklyShow(u32 u, u32 show) {
+  const auto shows = WeeklyShowList(u);
+  return std::find(shows.begin(), shows.end(), show) != shows.end();
+}
+thread_local int t_factory_show = -1;  // (sub_826EB218 making a created show's booker: its base, for sub_826D0840)
 thread_local bool t_nxt_booking = false;  // (dev log) inside NXT's card call
 bool NxtProbeLive();  // NXT is on and its booker lives (dev logs)
 u32 g_nxt_probe_lines = 0;
@@ -1758,11 +1806,15 @@ void PickWeeklyShow(const PPCContext &in, u8 *base) {
   if (!u)
     return;
   std::vector<std::string> shows;
-  for (u32 k = 0; k < WeeklyShows(); ++k)
+  const std::vector<u32> list = WeeklyShowList(u);
+  for (const u32 k : list)
     shows.push_back(ShowName(u, k));
-  Choose(in, base, w.pick_show, shows, [](const PPCContext &in, u8 *base, size_t show) {
+  Choose(in, base, w.pick_show, shows, [list](const PPCContext &in, u8 *base, size_t pick) {
     const CalendarWords &w = CWords();
     const u32 u = UniverseBlock(in, base);
+    if (pick >= list.size())
+      return;
+    const size_t show = list[pick];
     std::vector<std::string> days(w.days, w.days + 6);
     days.push_back(w.no_show);
     Choose(in, base, Format(w.pick_day, ShowName(u, u32(show)), ShowDay(u, u32(show))), days,
@@ -1845,11 +1897,83 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
   });
 }
 
+// ---- PPV themes (2.0, as WWE 2K14: "the same matches as the SummerSlam PPV") -- prepared, OFF until the records'
+// values are read (log "show records", 2026-11-30): the PPV booker (sub_826F1F00) takes the match templates of the
+// PPV's own record (+900 table, +902 group) only when +928 has bit 0x40 (sub_826CBE50), else the month's. A theme
+// gives a PPV another PPV's +900 / +902 and sets that bit; the originals are kept in universe_shows.txt
+// ("ppvtheme <ppv> <table> <group> <flags>") for THEME > DEFAULT. A template table or group that does not exist made
+// the game crash (NXT, 2026-11-13): the values must be checked against the log first.
+// Read 2026-11-30 (log "show records", test_history_2): PPV record k (10-22) has table k - 10, group 0, flags 68 (bit
+// 0x40 already set: the booker always reads the record's table): a theme = another PPV's table 0-12, group 0. ON.
+constexpr bool kPpvThemes = true;
+const char *ThemeWord(bool default_word) {
+  static const char *const kTheme[5] = {"THEME", "TH\xC3\x88ME", "THEMA", "TEMA", "TEMA"};
+  static const char *const kDefault[5] = {"DEFAULT (ITS OWN MATCHES)", "PAR D\xC3\x89" "FAUT (SES PROPRES MATCHS)",
+                                          "STANDARD (EIGENE MATCHES)", "PREDETERMINADO (SUS COMBATES)",
+                                          "PREDEFINITO (I SUOI INCONTRI)"};
+  return (default_word ? kDefault : kTheme)[CurrentLang()];
+}
+std::filesystem::path ShowsFile();  // (below: universe_shows.txt)
+void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 0xFF: back to the game's
+  const u32 u = UniverseBlock(in, base);
+  if (!u || ppv < 10 || ppv > 22)
+    return;
+  const u32 r = u + kShowRecords + ppv * kShowRecordSize;
+  std::vector<std::string> keep;
+  u32 t = 0, g = 0, f = 0, p = 0;
+  bool have = false;
+  {
+    std::ifstream file(ShowsFile());
+    std::string line;
+    while (std::getline(file, line)) {
+      if (std::sscanf(line.c_str(), "ppvtheme %u %u %u %u", &p, &t, &g, &f) == 4 && p == ppv) {
+        have = true;
+        continue;
+      }
+      keep.push_back(line);
+    }
+  }
+  const u32 orig_t = have ? t : bd::mem::load<u16>(r + 900), orig_g = have ? g : bd::mem::load<u16>(r + 902),
+            orig_f = have ? f : bd::mem::load<u8>(r + 928);
+  if (source >= 10 && source <= 22) {
+    const u32 s = u + kShowRecords + source * kShowRecordSize;
+    bd::mem::store<u16>(r + 900, bd::mem::load<u16>(s + 900));
+    bd::mem::store<u16>(r + 902, bd::mem::load<u16>(s + 902));
+    bd::mem::store<u8>(r + 928, u8(bd::mem::load<u8>(r + 928) | 0x40));
+    keep.push_back(fmt::format("ppvtheme {} {} {} {}", ppv, orig_t, orig_g, orig_f));
+  } else {
+    bd::mem::store<u16>(r + 900, u16(orig_t));
+    bd::mem::store<u16>(r + 902, u16(orig_g));
+    bd::mem::store<u8>(r + 928, u8(orig_f));
+  }
+  std::ofstream out(ShowsFile(), std::ios::trunc);
+  for (const auto &l : keep)
+    out << l << "\n";
+  BD_INFO("[univers] PPV {} theme: {} (record +900 {} +902 {:04X} +928 {:02X})", ppv, source, bd::mem::load<u16>(r + 900),
+          bd::mem::load<u16>(r + 902), bd::mem::load<u8>(r + 928));
+}
+
 void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
+  std::vector<std::string> what_lines = {w.move, w.host, w.remove};
+  if (kPpvThemes)
+    what_lines.push_back(ThemeWord(false));
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
-         {w.move, w.host, w.remove}, [ppv](const PPCContext &in, u8 *base, size_t what) {
+         what_lines, [ppv](const PPCContext &in, u8 *base, size_t what) {
+           if (what == 3) {  // THEME: another PPV's matches, or the game's
+             const u32 u = UniverseBlock(in, base);
+             std::vector<std::string> sources = {ThemeWord(true)};
+             for (u32 k = 10; k < 23; ++k)
+               sources.push_back(ShowName(u, k));
+             Choose(in, base, ShowName(u, ppv), sources, [ppv](const PPCContext &in, u8 *base, size_t s) {
+               ThemePpv(in, base, ppv, s == 0 ? 0xFF : u32(9 + s));
+               const u32 uu = UniverseBlock(in, base);
+               Inform(in, base, ShowName(uu, ppv) + "  -  " + ThemeWord(false) + ":  " +
+                                    (s == 0 ? std::string(ThemeWord(true)) : ShowName(uu, u32(9 + s))));
+             });
+             return;
+           }
            const CalendarWords &w = CWords();
            const u32 u = UniverseBlock(in, base);
            if (!u)
@@ -1901,13 +2025,158 @@ void PickPpv(const PPCContext &in, u8 *base) {
   });
 }
 
+// ---- EDIT CALENDAR > CREATE A SHOW / DELETE A SHOW (2.0) ----
+struct CreateWords {
+  const char *create, *remove, *pick_name, *pick_base, *pick_day, *raw, *smackdown, *both, *done, *full, *pick_delete,
+      *deleted, *none;
+};
+const CreateWords &CrWords() {
+  static const CreateWords kWords[5] = {
+      {"CREATE A SHOW", "DELETE A SHOW", "New show: its name?", "%s: whose Superstars?", "%s: which day?", "RAW'S",
+       "SMACKDOWN'S", "RAW'S AND SMACKDOWN'S",
+       "%s is created and airs on %s.\nIts cards use %s Superstars and titles, as that show does.",
+       "No room for another show (6 created at most).", "Which created show to delete?",
+       "%s is deleted (its show slot is free again).", "No created show to delete."},
+      {"CR\xC3\x89" "ER UN SHOW", "SUPPRIMER UN SHOW", "Nouveau show : son nom ?", "%s : quels catcheurs ?",
+       "%s : quel jour ?", "CEUX DE RAW", "CEUX DE SMACKDOWN", "CEUX DE RAW ET SMACKDOWN",
+       "%s est cr\xC3\xA9\xC3\xA9 et passe le %s.\nSes cartes prennent %s (catcheurs et titres), comme ce show.",
+       "Plus de place pour un autre show (6 cr\xC3\xA9\xC3\xA9s au plus).", "Quel show cr\xC3\xA9\xC3\xA9 supprimer ?",
+       "%s est supprim\xC3\xA9 (sa place est de nouveau libre).", "Aucun show cr\xC3\xA9\xC3\xA9 \xC3\xA0 supprimer."},
+      {"SHOW ERSTELLEN", "SHOW L\xC3\x96SCHEN", "Neue Show: ihr Name?", "%s: welche Superstars?", "%s: welcher Tag?",
+       "DIE VON RAW", "DIE VON SMACKDOWN", "DIE VON RAW UND SMACKDOWN",
+       "%s ist erstellt und l\xC3\xA4uft am %s.\nIhre Matchkarten nehmen %s (Superstars und Titel), wie diese Show.",
+       "Kein Platz f\xC3\xBCr eine weitere Show (h\xC3\xB6" "chstens 6 erstellt).", "Welche erstellte Show l\xC3\xB6schen?",
+       "%s ist gel\xC3\xB6scht (ihr Platz ist wieder frei).", "Keine erstellte Show zum L\xC3\xB6schen."},
+      {"CREAR UN SHOW", "BORRAR UN SHOW", "Nuevo show: \xC2\xBF" "su nombre?", "%s: \xC2\xBF" "qu\xC3\xA9 Superstars?",
+       "%s: \xC2\xBF" "qu\xC3\xA9 d\xC3\xAD" "a?", "LOS DE RAW", "LOS DE SMACKDOWN", "LOS DE RAW Y SMACKDOWN",
+       "%s est\xC3\xA1 creado y se emite el %s.\nSus carteleras usan %s (Superstars y t\xC3\xADtulos), como ese show.",
+       "No hay sitio para otro show (6 creados como m\xC3\xA1ximo).", "\xC2\xBF" "Qu\xC3\xA9 show creado borrar?",
+       "%s est\xC3\xA1 borrado (su sitio vuelve a estar libre).", "Ning\xC3\xBAn show creado que borrar."},
+      {"CREA UNO SHOW", "ELIMINA UNO SHOW", "Nuovo show: il suo nome?", "%s: quali Superstar?", "%s: quale giorno?",
+       "QUELLE DI RAW", "QUELLE DI SMACKDOWN", "QUELLE DI RAW E SMACKDOWN",
+       "%s \xC3\xA8 creato e va in onda il %s.\nLe sue card usano %s (Superstar e titoli), come quello show.",
+       "Non c'\xC3\xA8 posto per un altro show (6 creati al massimo).", "Quale show creato eliminare?",
+       "%s \xC3\xA8 eliminato (il suo posto \xC3\xA8 di nuovo libero).", "Nessuno show creato da eliminare."}};
+  return kWords[CurrentLang()];
+}
+// The names offered for a created show (the game's font: capitals; one of them per show)
+constexpr const char *kCreatedShowNames[] = {"ECW", "WCW NITRO", "MAIN EVENT", "HEAT", "VELOCITY",
+                                             "SATURDAY NIGHT'S MAIN EVENT", "THUNDER", "SUPERSTARS EXTRA"};
+
+void PutShow(u32 u, u32 show, u32 weekday);  // (below: a show on a weekday, 6 = off the calendar)
+
+void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  u32 k = kFirstCreatedShow;
+  while (k <= kLastCreatedShow && bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) != 0xFF)
+    ++k;
+  if (k > kLastCreatedShow) {
+    Inform(in, base, CrWords().full);
+    return;
+  }
+  const u32 from = u + kShowRecords + base_show * kShowRecordSize, to = u + kShowRecords + k * kShowRecordSize;
+  std::memcpy(bd::mem::at<u8>(to), bd::mem::at<u8>(from), kShowRecordSize);
+  bd::mem::store<u8>(to + 927, u8(k));
+  std::memset(bd::mem::at<char>(to + 832), 0, 32);
+  std::memcpy(bd::mem::at<char>(to + 832), name.data(), std::min<size_t>(name.size(), 31));
+  PutShow(u, k, day);
+  BD_INFO("[univers] calendar: show {} created, '{}' (a copy of show {}), on weekday {}", k, name, base_show, day);
+  const CreateWords &c = CrWords();
+  char text[512];
+  std::snprintf(text, sizeof text, c.done, name.c_str(), CWords().days[day],
+                base_show == 2 ? c.both : base_show == 1 ? c.smackdown : c.raw);
+  Inform(in, base, text);
+}
+
+void CreateShow(const PPCContext &in, u8 *base) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  bool room = false;
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    room = room || bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 927) == 0xFF;
+  if (!room) {
+    Inform(in, base, CrWords().full);
+    return;
+  }
+  std::vector<std::string> names;  // (the names no show has yet)
+  for (const char *n : kCreatedShowNames) {
+    bool taken = false;
+    for (u32 k = 0; k < 10; ++k)
+      taken = taken || ShowName(u, k) == n;
+    if (!taken)
+      names.push_back(n);
+  }
+  if (names.empty())
+    names.push_back("SHOW " + std::to_string(std::rand() % 90 + 10));
+  Choose(in, base, CrWords().pick_name, names, [names](const PPCContext &in, u8 *base, size_t n) {
+    if (n >= names.size())
+      return;
+    const std::string name = names[n];
+    const CreateWords &c = CrWords();
+    Choose(in, base, Format(c.pick_base, name), {c.raw, c.smackdown, c.both},
+           [name](const PPCContext &in, u8 *base, size_t b) {
+             if (b > 2)
+               return;
+             const u32 base_show = u32(b);
+             std::vector<std::string> days(CWords().days, CWords().days + 6);
+             Choose(in, base, Format(CrWords().pick_day, name), days,
+                    [name, base_show](const PPCContext &in, u8 *base, size_t day) {
+                      if (day < 6)
+                        CreateShowOn(in, base, name, base_show, u32(day));
+                    });
+           });
+  });
+}
+
+void DeleteShow(const PPCContext &in, u8 *base) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  std::vector<u32> created;
+  std::vector<std::string> names;
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k)
+    if (CreatedShow(u, k)) {
+      created.push_back(k);
+      names.push_back(ShowName(u, k));
+    }
+  if (created.empty()) {
+    Inform(in, base, CrWords().none);
+    return;
+  }
+  Choose(in, base, CrWords().pick_delete, names, [created](const PPCContext &in, u8 *base, size_t i) {
+    const u32 u = UniverseBlock(in, base);
+    if (!u || i >= created.size())
+      return;
+    const u32 k = created[i];
+    const std::string name = ShowName(u, k);
+    PutShow(u, k, 6);  // (off the calendar first)
+    const u32 r = u + kShowRecords + k * kShowRecordSize;
+    // back to an empty slot as the game made it: no name, no show number, no brand, no flags
+    std::memset(bd::mem::at<char>(r + 832), 0, 32);
+    bd::mem::store<u8>(r + 927, 0xFF);
+    bd::mem::store<u8>(r + 928, 0);
+    for (u32 b = 0; b < 13; ++b)
+      bd::mem::store<u8>(r + 929 + b, 0);
+    BD_INFO("[univers] calendar: created show {} '{}' deleted", k, name);
+    Inform(in, base, Format(CrWords().deleted, name));
+  });
+}
+
 void EditCalendar(const PPCContext &in, u8 *base) {
   const CalendarWords &w = CWords();
-  Choose(in, base, w.calendar, {w.weekly, w.ppvs}, [](const PPCContext &in, u8 *base, size_t i) {
+  const CreateWords &c = CrWords();
+  Choose(in, base, w.calendar, {w.weekly, w.ppvs, c.create, c.remove}, [](const PPCContext &in, u8 *base, size_t i) {
     if (i == 0)
       PickWeeklyShow(in, base);
-    else
+    else if (i == 1)
       PickPpv(in, base);
+    else if (i == 2)
+      CreateShow(in, base);
+    else if (i == 3)
+      DeleteShow(in, base);
   });
 }
 
@@ -1950,7 +2219,17 @@ void SaveMatchCounts() {
   const std::filesystem::path file = ShowsFile();
   if (file.empty())
     return;
+  std::vector<std::string> others;  // (other lines kept: the PPV themes' "ppvtheme ...")
+  {
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line))
+      if (line.rfind("matches ", 0) != 0 && !line.empty())
+        others.push_back(line);
+  }
   std::ofstream f(file);
+  for (const auto &l : others)
+    f << l << '\n';
   const u32 keys[5] = {0, 1, 2, 10, 3};
   for (u32 i = 0; i < 5; ++i)
     if (g_matches[i])
@@ -2047,13 +2326,17 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
   g_screen = screen;
   if (weekday < 6) {
     const u8 show = bd::mem::load<u8>(u + kWeekTable + weekday);
-    if (show >= WeeklyShows()) {  // empty (or a show we don't schedule): put one here
+    if (!IsWeeklyShow(u, show)) {  // empty (or a show we don't schedule): put one here
       std::vector<std::string> shows;
-      for (u32 k = 0; k < WeeklyShows(); ++k)
+      const std::vector<u32> list = WeeklyShowList(u);
+      for (const u32 k : list)
         shows.push_back(ShowName(u, k) + "  (" + ShowDay(u, k) + ")");
       Choose(in, base, std::string(w.days[weekday]) + "\n" + sw.put, shows,
-             [screen, weekday](const PPCContext &in, u8 *base, size_t k) {
+             [screen, weekday, list](const PPCContext &in, u8 *base, size_t pick) {
                const u32 u = UniverseBlock(in, base);
+               if (pick >= list.size())
+                 return;
+               const u32 k = list[pick];
                PutShow(u, u32(k), weekday);
                BD_INFO("[univers] schedule: show {} put on weekday {}", k, weekday);
                RedrawSchedule(in, base, screen);
@@ -2080,7 +2363,8 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
                         Inform(in, base, Format(CWords().done_day, name, CWords().days[to]) + bumped);
                       });
              } else if (what == 1) {
-               ChooseMatchCount(in, base, MatchSlot(show), name);
+               // (a created show: its base's number of matches - its base's booker books it)
+               ChooseMatchCount(in, base, MatchSlot(CreatedShow(u, show) ? CreatedBase(u, show) : show), name);
              } else {
                PutShow(u, show, 6);
                RedrawSchedule(in, base, screen);
@@ -2132,7 +2416,7 @@ REXCVAR_DEFINE_INT32(wwe12_universe_chaos, 0, "WWE12",
                      "stipulations, contenders, mystery opponents, turns, betrayals, more scenes.");
 struct OptionWords {
   const char *options, *defenses, *qualifiers, *off, *on, *done_defenses, *done_qualifiers, *briefcases,
-      *done_briefcases, *injuries, *done_injuries, *chaos, *done_chaos, *levels[4];
+      *done_briefcases, *injuries, *done_injuries, *chaos, *done_chaos, *levels[4], *brands, *done_brands;
 };
 const OptionWords &OWords() {
   static const OptionWords kWords[5] = {
@@ -2140,35 +2424,75 @@ const OptionWords &OWords() {
        "Title defenses on weekly shows: %s.", "Qualifying matches (Money in the Bank, Elimination "
        "Chamber): %s.", "MONEY IN THE BANK BRIEFCASES", "Money in the Bank briefcases: %s (2 = one for RAW, one for SmackDown).", "INJURIES", "Injuries: %s.",
        "UNPREDICTABLE UNIVERSE", "Unpredictable Universe: %s.\nRandom card layouts and stipulations, surprise "
-       "contenders, mystery opponents, turns, betrayals, more scenes.", {"OFF (THE GAME'S)", "A LITTLE", "A LOT", "MADNESS"}},
+       "contenders, mystery opponents, turns, betrayals, more scenes.", {"OFF (THE GAME'S)", "A LITTLE", "A LOT", "MADNESS"}, "STORIES OF ONE BRAND",
+       "Stories of one brand: %s.\nA new story (and its rivalry) no longer joins RAW and SmackDown Superstars."},
       {"OPTIONS DE L'UNIVERS", "D\xC3\x89" "FENSES DE TITRE", "MATCHS DE QUALIFICATION", "NON", "OUI",
        "D\xC3\xA9" "fenses de titre dans les shows : %s.",
        "Matchs de qualification (Money in the Bank, Elimination Chamber) : %s.", "MALLETTES MONEY IN THE BANK",
        "Mallettes Money in the Bank : %s (2 = une pour RAW, une pour SmackDown).", "BLESSURES", "Blessures : %s.",
        "UNIVERS IMPR\xC3\x89VISIBLE", "Univers impr\xC3\xA9visible : %s.\nCartes et stipulations au hasard, "
        "pr\xC3\xA9tendants surprise, adversaires myst\xC3\xA8re, retournements, trahisons, plus de sc\xC3\xA8nes.",
-       {"NON (LE JEU)", "UN PEU", "BEAUCOUP", "FOLIE"}},
+       {"NON (LE JEU)", "UN PEU", "BEAUCOUP", "FOLIE"}, "HISTOIRES D'UNE SEULE MARQUE",
+       "Histoires d'une seule marque : %s.\nUne nouvelle histoire (et sa rivalit\xC3\xA9) ne m\xC3\xAAle plus RAW et SmackDown."},
       {"WWE-WELT-OPTIONEN", "TITELVERTEIDIGUNGEN", "QUALIFIKATIONSMATCHES", "AUS", "AN",
        "Titelverteidigungen in den Wochenshows: %s.",
        "Qualifikationsmatches (Money in the Bank, Elimination Chamber): %s.", "MONEY-IN-THE-BANK-KOFFER",
        "Money-in-the-Bank-Koffer: %s (2 = einer f\xC3\xBCr RAW, einer f\xC3\xBCr SmackDown).", "VERLETZUNGEN", "Verletzungen: %s.",
        "UNVORHERSEHBARE WWE-WELT", "Unvorhersehbare WWE-Welt: %s.\nZuf\xC3\xA4llige Matchkarten und Stipulationen, "
        "\xC3\xBC" "berraschende Herausforderer, geheime Gegner, Turns, Verrat, mehr Szenen.",
-       {"AUS (DAS SPIEL)", "EIN WENIG", "VIEL", "WAHNSINN"}},
+       {"AUS (DAS SPIEL)", "EIN WENIG", "VIEL", "WAHNSINN"}, "STORYS NUR EINER MARKE",
+       "Storys nur einer Marke: %s.\nEine neue Story (und ihre Rivalit\xC3\xA4t) mischt RAW und SmackDown nicht mehr."},
       {"OPCIONES DEL UNIVERSO", "DEFENSAS DE T\xC3\x8DTULO", "COMBATES CLASIFICATORIOS", "NO", "S\xC3\x8D",
        "Defensas de t\xC3\xADtulo en los shows semanales: %s.",
        "Combates clasificatorios (Money in the Bank, Elimination Chamber): %s.", "MALETINES MONEY IN THE BANK",
        "Maletines Money in the Bank: %s (2 = uno para RAW, uno para SmackDown).", "LESIONES", "Lesiones: %s.",
        "UNIVERSO IMPREVISIBLE", "Universo imprevisible: %s.\nCarteleras y estipulaciones al azar, aspirantes "
        "sorpresa, rivales misteriosos, cambios de bando, traiciones, m\xC3\xA1s escenas.",
-       {"NO (EL JUEGO)", "UN POCO", "MUCHO", "LOCURA"}},
+       {"NO (EL JUEGO)", "UN POCO", "MUCHO", "LOCURA"}, "HISTORIAS DE UNA SOLA MARCA",
+       "Historias de una sola marca: %s.\nUna nueva historia (y su rivalidad) ya no mezcla RAW y SmackDown."},
       {"OPZIONI UNIVERSE", "DIFESE DEL TITOLO", "INCONTRI DI QUALIFICAZIONE", "NO", "S\xC3\x8C",
        "Difese del titolo negli show settimanali: %s.",
        "Incontri di qualificazione (Money in the Bank, Elimination Chamber): %s.", "VALIGETTE MONEY IN THE BANK",
        "Valigette Money in the Bank: %s (2 = una per RAW, una per SmackDown).", "INFORTUNI", "Infortuni: %s.",
        "UNIVERSE IMPREVEDIBILE", "Universe imprevedibile: %s.\nCard e stipulazioni a caso, sfidanti a sorpresa, "
        "avversari misteriosi, turn, tradimenti, pi\xC3\xB9 scene.",
-       {"NO (IL GIOCO)", "UN PO'", "MOLTO", "FOLLIA"}}};
+       {"NO (IL GIOCO)", "UN PO'", "MOLTO", "FOLLIA"}, "STORIE DI UN SOLO BRAND",
+       "Storie di un solo brand: %s.\nUna nuova storia (e la sua rivalit\xC3\xA0) non mescola pi\xC3\xB9 RAW e SmackDown."}};
+  return kWords[CurrentLang()];
+}
+
+// UNIVERSE OPTIONS' 7th line (2.0): ROYAL RUMBLE LEGENDS
+struct LegendWords {
+  const char *label, *done;
+};
+const LegendWords &RumbleLegendsWords() {
+  static const LegendWords kWords[5] = {
+      {"ROYAL RUMBLE MYSTERY ENTRANTS", "Royal Rumble mystery entrants: %s.\nThey show as ??? until the match "
+                                        "(Superstars of no weekly show first)."},
+      {"MYST\xC3\x88RES DU ROYAL RUMBLE", "Participants myst\xC3\xA8res du Royal Rumble : %s.\nIls s'affichent en ??? "
+                                          "jusqu'au match (catcheurs d'aucun show d'abord)."},
+      {"ROYAL-RUMBLE-MYSTERY", "Geheime Royal-Rumble-Teilnehmer: %s.\nSie erscheinen bis zum Match als ??? "
+                               "(zuerst Superstars ohne Wochenshow)."},
+      {"MISTERIOSOS DEL ROYAL RUMBLE", "Participantes misteriosos del Royal Rumble: %s.\nAparecen como ??? hasta el "
+                                       "combate (primero los sin show semanal)."},
+      {"MISTERIOSI DELLA ROYAL RUMBLE", "Partecipanti misteriosi della Royal Rumble: %s.\nAppaiono come ??? fino "
+                                        "all'incontro (prima i Superstar senza show settimanale)."}};
+  return kWords[CurrentLang()];
+}
+
+// UNIVERSE OPTIONS' tag teams line (2.0): MINIMUM TAG TEAMS
+const LegendWords &TeamsWords() {
+  static const LegendWords kWords[5] = {
+      {"MINIMUM TAG TEAMS", "Minimum tag teams per brand: %s.\nWhile RAW or SmackDown has fewer, a new team is "
+                            "formed each week (allies first)."},
+      {"\xC3\x89QUIPES MINIMUM", "\xC3\x89quipes minimum par marque : %s.\nTant que RAW ou SmackDown en a moins, une "
+                                 "nouvelle \xC3\xA9quipe se forme chaque semaine (alli\xC3\xA9s d'abord)."},
+      {"MINDESTENS TAG-TEAMS", "Mindestens Tag-Teams pro Marke: %s.\nSolange RAW oder SmackDown weniger hat, bildet "
+                               "sich jede Woche ein neues Team (Verb\xC3\xBCndete zuerst)."},
+      {"PAREJAS M\xC3\x8DNIMAS", "Parejas m\xC3\xADnimas por marca: %s.\nMientras RAW o SmackDown tenga menos, se "
+                                 "forma una nueva pareja cada semana (aliados primero)."},
+      {"TAG TEAM MINIMI", "Tag team minimi per brand: %s.\nFinch\xC3\xA9 RAW o SmackDown ne ha meno, ogni settimana "
+                          "si forma un nuovo team (prima gli alleati)."}};
   return kWords[CurrentLang()];
 }
 
@@ -2185,22 +2509,97 @@ void SaveUniverseOption(const char *key, const std::string &value) {
     BD_INFO("[univers] options: {} = {} saved", key, value);
 }
 
-void UniverseOptions(const PPCContext &in, u8 *base) {
+// UNIVERSE OPTIONS (2.0): three groups, each a box of 2 or 3 lines in the game's own layout (all 7 options in one box
+// laid them out in two columns whose long lines lay on top of each other, user's test of 2026-11-28).
+std::vector<std::string> OptionLines() {
   const OptionWords &o = OWords();
   const int32_t pct = REXCVAR_GET(wwe12_universe_title_defenses);
   const std::string defenses = pct > 0 ? std::to_string(pct) + " %" : o.off;
   const std::string qualifiers = REXCVAR_GET(wwe12_universe_qualifiers) ? o.on : o.off;
   const std::string briefcases = REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2 ? "2" : "1";
-  Choose(in, base, o.options,
-         {std::string(o.defenses) + ":  " + defenses, std::string(o.qualifiers) + ":  " + qualifiers,
+  return {std::string(o.defenses) + ":  " + defenses, std::string(o.qualifiers) + ":  " + qualifiers,
           std::string(o.briefcases) + ":  " + briefcases,
           std::string(o.injuries) + ":  " + (REXCVAR_GET(wwe12_universe_injuries) ? o.on : o.off),
-          // (5 lines: one column; 4 or 6 make the game lay the box out in two columns whose long lines overlap,
-          // tests of 2026-11-12 and 2026-11-13; B goes back)
-          std::string(o.chaos) + ":  " + o.levels[std::clamp<int>(REXCVAR_GET(wwe12_universe_chaos), 0, 3)]},
-         [](const PPCContext &in, u8 *base, size_t i) {
+          std::string(o.chaos) + ":  " + o.levels[std::clamp<int>(REXCVAR_GET(wwe12_universe_chaos), 0, 3)],
+          std::string(o.brands) + ":  " + (REXCVAR_GET(wwe12_universe_same_brand_stories) ? o.on : o.off),
+          std::string(RumbleLegendsWords().label) + ":  " +
+              (REXCVAR_GET(wwe12_universe_rumble_mystery) > 0
+                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 1, 30))
+                   : std::string(o.off)),
+          std::string(TeamsWords().label) + ":  " +
+              (REXCVAR_GET(wwe12_universe_min_teams) > 0
+                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 1, 6))
+                   : std::string(o.off))};
+}
+// the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
+// (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2}, {3, 6, 7}, {4, 5}};
+const char *OptionGroupName(size_t g) {
+  static const char *const kNames[5][3] = {
+      {"MATCHES AND TITLES", "SUPERSTARS AND ROYAL RUMBLE", "STORIES"},
+      {"MATCHS ET TITRES", "SUPERSTARS ET ROYAL RUMBLE", "HISTOIRES"},
+      {"MATCHES UND TITEL", "SUPERSTARS UND ROYAL RUMBLE", "STORYS"},
+      {"COMBATES Y T\xC3\x8DTULOS", "SUPERSTARS Y ROYAL RUMBLE", "HISTORIAS"},
+      {"INCONTRI E TITOLI", "SUPERSTAR E ROYAL RUMBLE", "STORIE"}};
+  return kNames[CurrentLang()][std::min<size_t>(g, 2)];
+}
+void OptionChosen(const PPCContext &in, u8 *base, size_t i);
+}  // namespace
+// (Royal Rumble mystery entrants, below: defined outside the unnamed namespace, so declared here outside it too - the
+// link failed once)
+void RumbleMysteryOnCard(const PPCContext &in, u8 *base);
+namespace {
+
+void UniverseOptions(const PPCContext &in, u8 *base) {
+  Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
+         [](const PPCContext &in, u8 *base, size_t g) {
+           if (g > 2)
+             return;
+           const std::vector<std::string> lines = OptionLines();
+           std::vector<std::string> shown;
+           for (const size_t i : kOptionGroups[g])
+             shown.push_back(lines[i]);
+           Choose(in, base, OptionGroupName(g), shown, [g](const PPCContext &in, u8 *base, size_t k) {
+             if (k < kOptionGroups[g].size())
+               OptionChosen(in, base, kOptionGroups[g][k]);
+           });
+         });
+}
+
+void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
            const OptionWords &o = OWords();
-           if (i == 0) {
+           if (i == 7) {
+             // (7 lines: OFF, 1-6; short ones, two columns)
+             Choose(in, base, TeamsWords().label, {o.off, "1", "2", "3", "4", "5", "6"},
+                    [](const PPCContext &in, u8 *base, size_t k) {
+                      SaveUniverseOption("wwe12_universe_min_teams", std::to_string(k));
+                      char text[512];
+                      std::snprintf(text, sizeof(text), TeamsWords().done, k ? std::to_string(k).c_str() : OWords().off);
+                      Inform(in, base, text);
+                    });
+           } else if (i == 6) {
+             // (0-30: OFF, 1-10, 15, 20, 25, 30; pages of 7 with MORE...)
+             static const int kCounts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30};
+             std::vector<std::string> counts;
+             for (const int c : kCounts)
+               counts.push_back(c ? std::to_string(c) : std::string(o.off));
+             Choose(in, base, RumbleLegendsWords().label, counts, [](const PPCContext &in, u8 *base, size_t k) {
+               static const int kCounts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30};
+               const int c = k < std::size(kCounts) ? kCounts[k] : 0;
+               SaveUniverseOption("wwe12_universe_rumble_mystery", std::to_string(c));
+               RumbleMysteryOnCard(in, base);  // (the Royal Rumble on the card: its mysteries now)
+               char text[512];
+               std::snprintf(text, sizeof(text), RumbleLegendsWords().done, c ? std::to_string(c).c_str() : OWords().off);
+               Inform(in, base, text);
+             });
+           } else if (i == 5) {
+             Choose(in, base, o.brands, {o.off, o.on}, [](const PPCContext &in, u8 *base, size_t k) {
+               SaveUniverseOption("wwe12_universe_same_brand_stories", k ? "true" : "false");
+               char text[256];
+               std::snprintf(text, sizeof(text), OWords().done_brands, k ? OWords().on : OWords().off);
+               Inform(in, base, text);
+             });
+           } else if (i == 0) {
              Choose(in, base, o.defenses, {o.off, "10 %", "25 %", "50 %", "100 %"},
                     [](const PPCContext &in, u8 *base, size_t k) {
                       static const int kPct[5] = {0, 10, 25, 50, 100};  // as the launcher's
@@ -2248,7 +2647,6 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
                       Inform(in, base, text);
                     });
            }
-         });
 }
 
 void OpenUniverseMenu(const PPCContext &in, u8 *base) {
@@ -2705,6 +3103,9 @@ extern "C" REX_FUNC(sub_824D1AF0) {
   __imp__sub_824D1AF0(ctx, base);
 }
 
+// (Royal Rumble mystery entrants: the match select's side, with the code of the mysteries below)
+void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m);
+
 // A Universe card loaded into the match select: the attires chosen for its Superstars.
 extern "C" REX_FUNC(sub_826BE900) {
   const PPCContext in = ctx;
@@ -2725,6 +3126,7 @@ extern "C" REX_FUNC(sub_826BE900) {
     BD_INFO("[univers] match place {}: Superstar {} in attire {} (Superstar Threads slot {})", i,
             id, a.attire, a.slot);
   }
+  RumbleMysterySetup(in, base, m);
 }
 
 // ---- every title's full ranking (RANKINGS) -----------------------------------------------------
@@ -3270,6 +3672,52 @@ REX_EXTERN(__imp__sub_82552910);  // a title's ranking: its belt's image (R)
 
 constexpr u32 kTableRows = 12, kRowLabel = 1020, kRowHeld = 1032, kRowTotal = 1044;
 
+// UNIVERSE HISTORY (2.0): the statistics' new sections (SEASONS, RECORDS) and the Superstar's wins / losses
+struct HistoryWords {
+  const char *seasons, *year, *so_far, *records, *most_reigns, *longest_reign, *most_weeks, *most_wins,
+      *longest_streak, *triple_crown, *grand_slam, *matches, *wins_losses, *win_rate;
+};
+// (2.0, as WWE '13) the pages' order: logical kinds 0 TITLES, 6 RANKINGS, 7 SHOWS, 1 FORMER CHAMPIONS, 8 HISTORIC
+// STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 1, 8, 2, 3, 4, 5};
+constexpr u32 kGlobalPages = 9;
+struct History13Words {
+  const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
+};
+const History13Words &H13Words() {
+  static const History13Words kWords[5] = {
+      {"TITLE RANKINGS", "TIMES WON - RANKING", "WEEKS HELD - RANKING", "SHOWS", "PPVs", "HISTORIC STATS",
+       "TIME ACTIVE", "%s YEAR(S) %s MONTH(S)"},
+      {"CLASSEMENT DES TITRES", "NB DE FOIS REMPORT\xC3\x89 - CLASSEMENT", "NB DE SEMAINES D\xC3\x89TENU - CLASSEMENT",
+       "SHOWS", "PPV", "STATS HISTORIQUES", "DUR\xC3\x89" "E D'ACTIVIT\xC3\x89", "%s AN(S) %s MOIS"},
+      {"TITEL-RANGLISTEN", "ANZAHL GEWONNEN - RANGLISTE", "WOCHEN GEHALTEN - RANGLISTE", "SHOWS", "PPVs",
+       "HISTORISCHE STATISTIKEN", "AKTIVE ZEIT", "%s JAHR(E) %s MONAT(E)"},
+      {"CLASIFICACI\xC3\x93N DE T\xC3\x8DTULOS", "VECES GANADO - CLASIFICACI\xC3\x93N",
+       "SEMANAS CON EL T\xC3\x8DTULO - CLASIFICACI\xC3\x93N", "SHOWS", "PPV", "ESTAD\xC3\x8DSTICAS HIST\xC3\x93RICAS",
+       "TIEMPO EN ACTIVO", "%s A\xC3\x91O(S) %s MES(ES)"},
+      {"CLASSIFICHE DEI TITOLI", "VOLTE VINTO - CLASSIFICA", "SETTIMANE DETENUTO - CLASSIFICA", "SHOW", "PPV",
+       "STATISTICHE STORICHE", "TEMPO IN ATTIVIT\xC3\x80", "%s ANNO/I %s MESE/I"}};
+  return kWords[CurrentLang()];
+}
+const HistoryWords &HWords() {
+  static const HistoryWords kWords[5] = {
+      {"SEASONS", "YEAR %s", "SO FAR", "RECORDS", "MOST TITLE REIGNS", "LONGEST REIGN", "MOST WEEKS AS CHAMPION",
+       "MOST WINS", "LONGEST WIN STREAK", "TRIPLE CROWN", "GRAND SLAM", "MATCHES", "WINS - LOSSES", "WIN RATE"},
+      {"SAISONS", "ANN\xC3\x89" "E %s", "EN COURS", "RECORDS", "PLUS DE R\xC3\x88GNES", "PLUS LONG R\xC3\x88GNE",
+       "PLUS DE SEMAINES CHAMPION", "PLUS DE VICTOIRES", "PLUS LONGUE S\xC3\x89RIE DE VICTOIRES", "TRIPLE COURONNE",
+       "GRAND CHELEM", "MATCHS", "VICTOIRES - D\xC3\x89" "FAITES", "TAUX DE VICTOIRE"},
+      {"SAISONS", "JAHR %s", "BISHER", "REKORDE", "MEISTE TITELREGENTSCHAFTEN", "L\xC3\x84NGSTE REGENTSCHAFT",
+       "MEISTE WOCHEN ALS CHAMPION", "MEISTE SIEGE", "L\xC3\x84NGSTE SIEGESSERIE", "TRIPLE CROWN", "GRAND SLAM",
+       "MATCHES", "SIEGE - NIEDERLAGEN", "SIEGQUOTE"},
+      {"TEMPORADAS", "A\xC3\x91O %s", "EN CURSO", "R\xC3\x89" "CORDS", "M\xC3\x81S REINADOS", "REINADO M\xC3\x81S LARGO",
+       "M\xC3\x81S SEMANAS DE CAMPE\xC3\x93N", "M\xC3\x81S VICTORIAS", "RACHA DE VICTORIAS M\xC3\x81S LARGA",
+       "TRIPLE CORONA", "GRAND SLAM", "COMBATES", "VICTORIAS - DERROTAS", "\xC3\x89XITO"},
+      {"STAGIONI", "ANNO %s", "IN CORSO", "RECORD", "PI\xC3\x99 REGNI", "REGNO PI\xC3\x99 LUNGO",
+       "PI\xC3\x99 SETTIMANE DA CAMPIONE", "PI\xC3\x99 VITTORIE", "STRISCIA DI VITTORIE PI\xC3\x99 LUNGA",
+       "TRIPLA CORONA", "GRAND SLAM", "INCONTRI", "VITTORIE - SCONFITTE", "PERCENTUALE VITTORIE"}};
+  return kWords[CurrentLang()];
+}
+
 struct StatWords {
   const char *titles, *held, *weeks, *total, *rumble, *singles, *wins, *entries, *mania, *matches,
       *main_events, *win_rate, *mitb, *cash_rate, *page, *kinds[4];
@@ -3317,7 +3765,9 @@ void BuildTable(const PPCContext &in, u8 *base) {
   auto &t = g_pages.table;
   t.clear();
   const auto two = [](const std::string &a, const std::string &b) { return a + "  -  " + b; };
-  t.push_back({w.titles, two(w.held, w.weeks), true});
+  // (the right column's header kept short: "HELD - WEEKS" was squeezed, user's test of 2026-12-01)
+  static const char *const kHeldWeeks[5] = {"TIMES-WKS", "FOIS-SEM", "MAL-WO", "VECES-SEM", "VOLTE-SET"};
+  t.push_back({w.titles, kHeldWeeks[CurrentLang()], true});
   u32 all_reigns = 0, all_weeks = 0;
   for (u32 i = 0; i < 4; ++i) {
     const u32 title = g_pages.titles[i];
@@ -3335,6 +3785,33 @@ void BuildTable(const PPCContext &in, u8 *base) {
     all_weeks += weeks[title];
   }
   t.push_back({w.total, two(num(all_reigns), num(all_weeks))});
+  {  // (2.0, UNIVERSE HISTORY) wins - losses, from the "res <id> <won> <day>" lines (a match with a winner, no Rumble)
+    const HistoryWords &h = HWords();
+    u32 wins = 0, losses = 0;
+    std::ifstream f(StatsFile());
+    std::string line;
+    u32 id = 0, won = 0, d = 0;
+    while (std::getline(f, line))
+      if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && id == g_pages.id && d <= now)
+        (won ? wins : losses) += 1;
+    t.push_back({h.matches, w.total, true});
+    t.push_back({h.wins_losses, two(num(wins), num(losses))});
+    t.push_back({h.win_rate, rate(wins, wins + losses)});
+    // (as WWE '13) time active: from his first match noted to today (a year = 336 days, a month = 28)
+    u32 first = ~0u;
+    {
+      std::ifstream g(StatsFile());
+      while (std::getline(g, line))
+        if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && id == g_pages.id && d < first)
+          first = d;
+    }
+    const u32 active = first == ~0u || now < first ? 0 : now - first;
+    // (on the left: the right column squeezes long text, user's test of 2026-12-01)
+    t.push_back({std::string(H13Words().career) + ":  " +
+                     (first == ~0u ? std::string("--")
+                                   : Format(H13Words().years_months, num(active / 336), num(active % 336 / 28))),
+                 ""});
+  }
   t.push_back({w.rumble, w.total, true});
   t.push_back({w.wins, num(m.rumble_wins)});
   t.push_back({w.entries, num(m.rumble_entries)});
@@ -3493,7 +3970,10 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     if (tag)
       t.push_back({std::string(GWords().champion) + ":  " + g_pages.page_champs.back(), ""});
   };
-  switch (g_pages.section) {
+  // (2.0) the pages in WWE '13's order (index g_pages.section): TITLES, RANKINGS, SHOWS, FORMER CHAMPIONS, HISTORIC
+  // STATS, then MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS; the subtitle says "n / 9"
+  const u32 kind = kGlobalOrder[g_pages.section % kGlobalPages];
+  switch (kind) {
   case 0:  // TITLES: the records
     g_pages.subtitle = w.titles;
     for (u32 title : titles) {
@@ -3581,6 +4061,236 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       t.push_back({g.nobody, ""});
     break;
   }
+  case 4:  // (2.0, UNIVERSE HISTORY) SEASONS: a year a page, latest first
+  case 5: {  // (2.0) RECORDS
+    const HistoryWords &h = HWords();
+    // the shows' titles by kind: majors, minors, tag (each show's 4: major, minor, tag, Diva)
+    std::set<u32> majors, minors, tags;
+    {
+      const u32 view = in.r1.u32 + 0x800, out = view + 0x200;
+      Call(in, base, __imp__sub_826CDC48, view);
+      for (u32 k = 0; k < 2; ++k) {
+        const u32 show = Call(in, base, __imp__sub_826CCB88, view, k);
+        if (!show || !bd::mem::load<u32>(show))
+          continue;
+        for (u32 i = 0; i < 4; ++i)
+          bd::mem::store<u32>(out + i * 4, 23);
+        Call(in, base, __imp__sub_826CC180, show, out);
+        const u32 a = bd::mem::load<u32>(out), b = bd::mem::load<u32>(out + 4), c = bd::mem::load<u32>(out + 8);
+        if (a < 23) majors.insert(a);
+        if (b < 23) minors.insert(b);
+        if (c < 23) tags.insert(c);
+      }
+      Call(in, base, __imp__sub_826CE098, view);
+    }
+    const auto short_title = [&](u32 title) {  // "WORLD HEAVYWEIGHT CHAMPIONSHIP" -> "WORLD HEAVYWEIGHT"
+      std::string s = TitleName(in, base, title);
+      for (const char *cut : {" CHAMPIONSHIP", " Championship", " TITLE", " Title"}) {
+        const size_t p = s.find(cut);
+        if (p != std::string::npos && p > 0)
+          s = s.substr(0, p);
+      }
+      return s;
+    };
+    if (kind == 4) {
+      g_pages.subtitle = h.seasons;
+      const u32 years = now / 336 + 1;
+      for (u32 y = years; y-- > 0;) {
+        while (t.size() % kTableRows)
+          t.push_back({"", ""});
+        const u32 first = y * 336, last = std::min(now, first + 335);
+        t.push_back({Format(h.year, std::to_string(y + 1)), y + 1 == years ? h.so_far : "", true});
+        u32 shown = 0;
+        for (const u32 title : titles) {
+          if (shown >= 8)
+            break;
+          std::string champ;
+          for (const Reign &r : reigns)
+            if (r.title == title && r.from_day <= last && (r.to_day == ~0u || r.to_day > last))
+              champ += (champ.empty() ? "" : " & ") + NameOf(in, base, r.holder);
+          t.push_back({short_title(title) + ":  " + (champ.empty() ? std::string("--") : champ), ""});
+          ++shown;
+        }
+        std::string rumble, mitb;
+        for (const Event &e : events)
+          if (e.day >= first && e.day <= last) {
+            if (e.kind == "rumble" && e.a)
+              rumble += (rumble.empty() ? "" : ", ") + NameOf(in, base, e.id);
+            else if (e.kind == "mitb")
+              mitb += (mitb.empty() ? "" : ", ") + NameOf(in, base, e.id);
+          }
+        t.push_back({std::string(w.rumble) + ":  " + (rumble.empty() ? std::string("--") : rumble), ""});
+        t.push_back({std::string(w.mitb) + ":  " + (mitb.empty() ? std::string("--") : mitb), ""});
+      }
+    } else {
+      g_pages.subtitle = h.records;
+      std::map<u32, u32> reigns_of, weeks_of_id;
+      u32 longest_id = 512, longest = 0, longest_title = 23;
+      std::map<u32, std::set<u32>> held;  // id -> titles held
+      for (const Reign &r : reigns) {
+        ++reigns_of[r.holder];
+        const u32 wk = weeks_of(r);
+        weeks_of_id[r.holder] += wk;
+        held[r.holder].insert(r.title);
+        if (wk > longest)
+          longest = wk, longest_id = r.holder, longest_title = r.title;
+      }
+      // wins and the longest winning streak ("res <id> <won> <day>", in order)
+      std::map<u32, u32> wins, streak, best_streak;
+      {
+        std::ifstream f(StatsFile());
+        std::string line;
+        u32 id = 0, won = 0, d = 0;
+        while (std::getline(f, line))
+          if (std::sscanf(line.c_str(), "res %u %u %u", &id, &won, &d) == 3 && d <= now) {
+            wins[id] += won ? 1 : 0;
+            streak[id] = won ? streak[id] + 1 : 0;
+            best_streak[id] = std::max(best_streak[id], streak[id]);
+          }
+      }
+      const auto best = [](const std::map<u32, u32> &m) {
+        std::pair<u32, u32> b{512, 0};
+        for (const auto &[id, v] : m)
+          if (v > b.second)
+            b = {id, v};
+        return b;
+      };
+      const auto row = [&](const char *label, std::pair<u32, u32> b) {
+        t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
+                     b.second ? num(b.second) : "--"});
+      };
+      t.push_back({h.records, "", true});
+      row(h.most_reigns, best(reigns_of));
+      t.push_back({std::string(h.longest_reign) + ":  " +
+                       (longest ? NameOf(in, base, longest_id) + " (" + short_title(longest_title) + ")"
+                                : std::string("--")),
+                   longest ? num(longest) : "--"});
+      row(h.most_weeks, best(weeks_of_id));
+      row(h.most_wins, best(wins));
+      row(h.longest_streak, best(best_streak));
+      // Triple Crown: a major, a minor and a tag title; Grand Slam: that and every minor title of the shows
+      std::vector<std::string> crown, slam;
+      for (const auto &[id, ts] : held) {
+        const auto any = [&](const std::set<u32> &kind) {
+          for (const u32 x : kind)
+            if (ts.count(x))
+              return true;
+          return false;
+        };
+        if (!any(majors) || !any(minors) || !any(tags))
+          continue;
+        crown.push_back(NameOf(in, base, id));
+        bool all_minors = !minors.empty();
+        for (const u32 x : minors)
+          all_minors = all_minors && ts.count(x);
+        if (all_minors)
+          slam.push_back(NameOf(in, base, id));
+      }
+      t.push_back({h.triple_crown, num(u32(crown.size())), true});
+      for (const auto &n : crown)
+        t.push_back({n, ""});
+      if (crown.empty())
+        t.push_back({g.nobody, ""});
+      t.push_back({h.grand_slam, num(u32(slam.size())), true});
+      for (const auto &n : slam)
+        t.push_back({n, ""});
+      if (slam.empty())
+        t.push_back({g.nobody, ""});
+    }
+    break;
+  }
+  case 6: {  // (2.0, as WWE '13) TITLE RANKINGS: a title's top 10 by times won, then (next page) by weeks held
+    const History13Words &h = H13Words();
+    g_pages.subtitle = h.rankings;
+    for (const u32 title : titles) {
+      std::map<u32, u32> count, held;
+      for (const Reign &r : reigns)
+        if (r.title == title) {
+          ++count[r.holder];
+          held[r.holder] += weeks_of(r);
+        }
+      for (int which = 0; which < 2; ++which) {
+        const auto &m = which ? held : count;
+        std::vector<std::pair<u32, u32>> top(m.begin(), m.end());  // {id, value}
+        std::sort(top.begin(), top.end(),
+                  [](const auto &a, const auto &b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+        new_page(title);
+        t.push_back({which ? h.weeks_ranking : h.times_ranking, "", true});
+        u32 shown = 0;
+        for (const auto &[id, v] : top) {
+          if (shown >= 10 || t.size() % kTableRows == 0)
+            break;
+          t.push_back({std::to_string(shown + 1) + ".  " + NameOf(in, base, id), num(v)});
+          ++shown;
+        }
+        if (!shown)
+          t.push_back({g.nobody, ""});
+      }
+    }
+    break;
+  }
+  case 7: {  // (2.0, as WWE '13) SHOWS: the week (Monday - Saturday nights), then the PPVs in the calendar's order
+    const History13Words &h = H13Words();
+    const CalendarWords &cw = CWords();
+    g_pages.subtitle = h.shows;
+    t.push_back({h.shows, "", true});
+    // (the right column is drawn squeezed when long - user's test of 2026-12-01: names and dates on the left)
+    for (u32 d = 0; d < 6; ++d) {
+      const u8 show = u ? bd::mem::load<u8>(u + kWeekTable + d) : kNoShow;
+      t.push_back({std::string(cw.days[d]) + ":  " + (show == kNoShow ? std::string("--") : ShowName(u, show)), ""});
+    }
+    t.push_back({h.ppvs, "", true});
+    for (u32 slot = 0; slot < 48 && u; ++slot) {
+      const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot);
+      if (ppv >= 10 && ppv <= 22)
+        t.push_back({ShowName(u, ppv) + "  -  " + MonthName(in, base, slot / 4) + " " + cw.week + " " +
+                         num(slot % 4 + 1),
+                     ""});
+    }
+    break;
+  }
+  case 8: {  // (2.0, as WWE '13) HISTORIC STATS: the record holders (Royal Rumble, WrestleMania, Money in the Bank)
+    const History13Words &h = H13Words();
+    g_pages.subtitle = h.historic;
+    std::map<u32, u32> rr_wins, rr_entries, wm_wins, wm_main, wm_matches, mitb_wins, cash_wins;
+    for (const Event &e : events) {
+      if (e.kind == "rumble") {
+        ++rr_entries[e.id];
+        rr_wins[e.id] += e.a ? 1 : 0;
+      } else if (e.kind == "mania") {
+        ++wm_matches[e.id];
+        wm_main[e.id] += e.a ? 1 : 0;
+        wm_wins[e.id] += e.b ? 1 : 0;
+      } else if (e.kind == "mitb") {
+        ++mitb_wins[e.id];
+      } else if (e.kind == "cashin") {
+        cash_wins[e.id] += e.a ? 1 : 0;
+      }
+    }
+    const auto best = [](const std::map<u32, u32> &m) {
+      std::pair<u32, u32> b{512, 0};
+      for (const auto &[id, v] : m)
+        if (v > b.second)
+          b = {id, v};
+      return b;
+    };
+    const auto row = [&](const char *label, const std::map<u32, u32> &m) {
+      const auto b = best(m);
+      t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
+                   b.second ? num(b.second) : "--"});
+    };
+    t.push_back({w.rumble, "", true});
+    row(w.wins, rr_wins);
+    row(w.entries, rr_entries);
+    t.push_back({w.mania, "", true});
+    row(w.wins, wm_wins);
+    row(w.main_events, wm_main);
+    row(w.matches, wm_matches);
+    t.push_back({w.mitb, "", true});
+    row(w.wins, mitb_wins);
+    row("CASH-IN", cash_wins);
+    break;
+  }
   default: {  // ROYAL RUMBLE: the winners and their next WrestleMania match
     g_pages.subtitle = w.rumble;
     u32 wm = 0, wm_wins = 0;
@@ -3607,6 +4317,8 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     break;
   }
   }
+  // (2.0, as WWE '13's page marks) the page's place among the sections
+  g_pages.subtitle += "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " + std::to_string(kGlobalPages) + ")";
 }
 
 u32 TableText(u32 slot, const std::string &text) {  // guest strings of ours, 64 bytes each
@@ -3960,7 +4672,8 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
     g_pages.global = false;
     BD_INFO("[univers] statistics: closed");
   } else if (pressed & (kLB | kRB)) {
-    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : 3)) % 4;
+    // (2.0: 6 sections - TITLES, CHAMPIONS, MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS)
+    g_pages.section = (g_pages.section + (pressed & kRB ? 1 : kGlobalPages - 1)) % kGlobalPages;
     BuildGlobal(in, base);
     ShowTablePage(in, base, r, 1);
   } else {
@@ -4007,7 +4720,9 @@ bool ScheduleButtons(const PPCContext &in, u8 *base, u32 screen);  // Y on SCHED
 bool ShowEditButtons(const PPCContext &in, u8 *base, u32 screen);  // Y on SHOW EDIT: its matches
 }
 
+void Wwe12MouseProbeTick(int kind, const PPCContext &ctx, u8 *base);  // wwe12_mouse_probe.cpp (dev)
 extern "C" REX_FUNC(sub_824D20A0) {
+  Wwe12MouseProbeTick(2, ctx, base);
   const u32 screen = ctx.r3.u32;
   ChoiceColumns(screen);
   FlushNews(ctx, base);
@@ -6048,6 +6763,42 @@ void EndSave(const PPCContext &in, u8 *base) {
   g_saver = 0;
 }
 
+// ---- RESET UNIVERSE: the start month (2.0, as WWE 2K's "start in which month") ----------------------
+//
+// After the confirmation, a box asks the month the new Universe starts in (B: no reset). The reset is
+// the same; then the Universe's day counter (U + kUniverseDay, 0 after the reset = Monday of week 1 of
+// January) becomes month * 28: the first Monday of that month (sub_826D2890: month = day / 28 % 12).
+// Only a reset Universe; the year stays 0 (day / 336). The first cards of the start data stay as they
+// are (they were made for week 1; the next ones are booked for the new date).
+void AskStartMonth(const PPCContext &in, u8 *base) {
+  static const char *const kQuestion[5] = {
+      "RESET UNIVERSE\nStart in which month?", "R\xC3\x89INITIALISER L'UNIVERS\nCommencer en quel mois ?",
+      "WELT ZUR\xC3\x9C" "CKSETZEN\nIn welchem Monat beginnen?",
+      "REINICIAR UNIVERSO\n\xC2\xBF" "En qu\xC3\xA9 mes empezar?", "AZZERA UNIVERSE\nIn quale mese iniziare?"};
+  std::vector<std::string> months;
+  for (u32 m = 0; m < 12; ++m)
+    months.push_back(MonthName(in, base, m));
+  Choose(in, base, kQuestion[CurrentLang()], months, [](const PPCContext &in, u8 *base, size_t month) {
+    if (!BackupSave() || !ResetUniverse(in, base))
+      return;
+    const u32 u = UniverseBlock(in, base);
+    if (u && month > 0 && month < 12) {
+      bd::mem::store<u32>(u + kUniverseDay, u32(month) * 28);
+      g_mitb_dirty = true;
+      BD_INFO("[univers] reset: starts in month {} (day {}, month read back {})", month, month * 28,
+              Call(in, base, __imp__sub_826D2890, u32(month) * 28) % 12);
+    }
+    // Saved to disk at once when the game can save; otherwise at its next save, as before.
+    g_saver = StartSave(in, base);
+    if (g_saver) {
+      g_step = Step::kSaving;
+    } else {
+      g_step = Step::kDone;
+      Call(in, base, __imp__sub_8254E680, kDoneText);
+    }
+  });
+}
+
 }  // namespace
 
 // Every layout menu screen's per-frame update: drives the dialogue while it is open (the screen
@@ -6055,6 +6806,7 @@ void EndSave(const PPCContext &in, u8 *base) {
 REX_EXTERN(__imp__sub_824D3458);
 REX_EXTERN(__imp__sub_8254E7D0);  // message box: idle (none open)?
 extern "C" REX_FUNC(sub_824D3458) {
+  Wwe12MouseProbeTick(1, ctx, base);
   if (REXCVAR_GET(wwe12_universe_probe) && bd::mem::try_load<u32>(ctx.r3.u32) == kSuperstarPageVtbl)
     DumpPageLayout(ctx, base);
   if (g_pages.page && ctx.r3.u32 == g_pages.screen) {
@@ -6159,18 +6911,9 @@ extern "C" REX_FUNC(sub_824D3458) {
         }
         break;
       case Step::kConfirm:
-        if (yes && BackupSave() && ResetUniverse(ctx, base)) {
-          // Saved to disk at once when the game can save; otherwise at its next save, as before.
-          g_saver = StartSave(ctx, base);
-          if (g_saver) {
-            g_step = Step::kSaving;
-          } else {
-            g_step = Step::kDone;
-            Call(ctx, base, __imp__sub_8254E680, kDoneText);
-          }
-        } else {
-          g_step = Step::kIdle;
-        }
+        g_step = Step::kIdle;
+        if (yes)
+          AskStartMonth(ctx, base);  // then the reset itself (B there: nothing is done)
         break;
       default:
         g_step = Step::kIdle;
@@ -6474,11 +7217,39 @@ extern "C" REX_FUNC(sub_826F1CF0) {
 }
 REX_EXTERN(__imp__sub_826EB218);
 REX_EXTERN(__imp__sub_826D0840);
+// The view's current show (the one being booked): inside the booker factory, for a created show, its base's number,
+// so the factory builds its base's kind of booker (sub_826EB218 reads it once, right after opening its view).
+extern "C" REX_FUNC(sub_826D0840) {
+  __imp__sub_826D0840(ctx, base);
+  if (t_factory_show >= 0)
+    ctx.r3.u64 = u32(t_factory_show);
+}
 thread_local bool t_making_nxt = false;  // sub_826EB218 is making NXT's booker
 extern "C" REX_FUNC(sub_826EB218) {
+  // (2.0) a created show (4-9): its base's booker - sub_826D0840, read by the factory, answers the base meanwhile
+  t_factory_show = -1;
+  if (Enabled()) {
+    const u32 uu = Call(ctx, base, __imp__sub_82683A30, 0);
+    bool any = false;
+    for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow && !any; ++k)
+      any = CreatedShow(uu, k);
+    if (any) {
+      PPCContext y = ctx;
+      y.r1.u32 = (y.r1.u32 - 0x1000) & ~0xFu;
+      const u32 view = y.r1.u32 + 0x800;
+      Call(y, base, __imp__sub_826CDC48, view);
+      const u32 show = Call(y, base, __imp__sub_826D0840, view);
+      Call(y, base, __imp__sub_826CE098, view);
+      if (CreatedShow(uu, show)) {
+        t_factory_show = int(CreatedBase(uu, show));
+        BD_INFO("[univers] created show {}: booked by show {}'s booker", show, t_factory_show);
+      }
+    }
+  }
   if (!NxtOn()) {
     g_nxt_booker = 0;
     __imp__sub_826EB218(ctx, base);
+    t_factory_show = -1;
     return;
   }
   PPCContext x = ctx;
@@ -6491,6 +7262,7 @@ extern "C" REX_FUNC(sub_826EB218) {
   t_making_nxt = show == 3;
   __imp__sub_826EB218(ctx, base);
   t_making_nxt = false;
+  t_factory_show = -1;
   const u32 booker = ctx.r3.u32;
   if (g_nxt_booker == booker)
     g_nxt_booker = 0;  // (the same address is reused by the next show's booker)
@@ -8177,6 +8949,19 @@ REXCVAR_DEFINE_INT32(wwe12_universe_show3_day, 0, "WWE12",
                      "Dev: put the weekly show 3 on this weekday (1 Monday .. 6 Saturday, 0 = off) to see what the game "
                      "does with a 4th show.");
 void Show3Experiment(u32 u) {
+  // (2.0, PPV themes to come: once per session, the 23 show records' match templates - table +900, group +902 - and
+  // flags +928, bit 0x40 = the booker reads +900 / +902 (sub_826F1F00, sub_826CBE50), else the month's default)
+  static bool s_records_logged = false;
+  if (u && !s_records_logged) {
+    s_records_logged = true;
+    std::string line;
+    for (u32 k = 0; k < 23; ++k) {
+      const u32 r = u + kShowRecords + k * kShowRecordSize;
+      line += fmt::format(" {}:{}/{:04X}/{:02X}", k, bd::mem::load<u16>(r + 900), bd::mem::load<u16>(r + 902),
+                          bd::mem::load<u8>(r + 928));
+    }
+    BD_INFO("[univers] show records (show:table/group/flags):{}", line);
+  }
   const int32_t d = REXCVAR_GET(wwe12_universe_show3_day);
   if (!u || d < 1 || d > 6)
     return;
@@ -8764,6 +9549,324 @@ extern "C" REX_FUNC(sub_826CA4E8) {
     ctx.r3.u64 = u64(std::clamp(p * x / 100, 1, 99));
 }
 
+// ---- stories of one brand (1.6, issue #89 "pointless rivalries") ----------------------------------
+//
+// A story's roles (CastA-F) are filled by sub_826E86D0(this, role, conditions, cast), a search over each role's
+// list of candidates (this + role * 1496, up to 374 ids, count at +1492): for each one, sub_826E7808(this, id,
+// conditions + role * 8, cast) (its relation conditions), sub_826E7310 (already cast?), sub_826E7370 (put him),
+// then the next role; up to 128 casts kept (this + 12048), one drawn by sub_826E9338. Nothing there reads a
+// brand, so a story may join RAW and SmackDown Superstars, hence rivals of two brands. With
+// wwe12_universe_same_brand_stories, a candidate of RAW or SmackDown is refused when a role already cast (cast: 6
+// slots of 4 bytes, u16 id, 512 = empty; the roles after the current one are emptied on the way back,
+// sub_826D52E8) is of the other one. Superstars of no brand (or another one) stay allowed. At worst fewer stories
+// start ("StoryTemplate,None").
+REX_EXTERN(__imp__sub_826E7808);
+extern "C" REX_FUNC(sub_826E7808) {
+  const u32 id = ctx.r4.u32, cast = ctx.r6.u32;
+  __imp__sub_826E7808(ctx, base);
+  if (!ctx.r3.u32 || !cast || !Enabled() || !REXCVAR_GET(wwe12_universe_same_brand_stories))
+    return;
+  const PPCContext x = ctx;
+  const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
+  if (brand > 1)
+    return;
+  for (u32 k = 0; k < 6; ++k) {
+    const u32 other = bd::mem::load<u16>(cast + k * 4);
+    if (other >= 512 || other == id)
+      continue;
+    const u32 b = Call(x, base, __imp__sub_826D2B50, other);
+    if (b <= 1 && b != brand) {
+      static std::atomic<u32> s_logged{0};
+      if (s_logged.fetch_add(1, std::memory_order_relaxed) < 20)
+        BD_INFO("[univers] same-brand stories: {} (brand {}) not cast with {} (brand {})", id, brand, other, b);
+      ctx.r3.u64 = 0;
+      return;
+    }
+  }
+}
+
+// ---- Royal Rumble mystery entrants (2.0) -------------------------------------------------------------------------
+//
+// With wwe12_universe_rumble_mystery = n (1-30), n entrants of the Royal Rumble still to play show as "???" on the
+// Universe's screens until the match: picked among the card's own entrants (the line-up is the game's, nothing
+// replaced; user's design of 2026-11-29), those of no weekly show first (the game keeps them 7 places), then the others
+// in an order fixed by the card (a hash of id and the year, so the same ones from one visit to the next).
+// Where the game reads them:
+//  - The card's Rumble entry (104 bytes): +0 type, +2 places, +3 state (1 = to play), the entrants as 40 u16 at
+//    +16 + 2 p, read by the place getter sub_826D4958 (no hidden flag for a Rumble: its +6 is always 0 there; we set it
+//    for the mysteries).
+//  - The screens' list goes through sub_826BE900 (ids only, no flag; user's test of 2026-11-29: no "???" with the flag
+//    alone): the names are the game's sub_82A32618(id), answered "???" for a mystery when the caller is the Universe
+//    menus' screen code (0x82550000-0x82560000) - each caller asking a mystery's name is logged once, to see which one
+//    the list uses.
+// 0 = the game's.
+
+// A Superstar's brand is ticked on a weekly show (RAW, SmackDown, Superstars, NXT when on)
+bool OnAWeeklyShow(PPCContext &x, u8 *base, u32 u, u32 id) {
+  const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
+  if (brand >= 13)
+    return false;
+  for (const u32 s : WeeklyShowList(u))
+    if (bd::mem::load<u8>(u + kShowRecords + s * kShowRecordSize + 929 + brand) == 1)
+      return true;
+  return false;
+}
+
+std::mutex g_mystery_lock;
+std::set<u32> g_mystery;   // (g_mystery_lock) the Rumble to play's mystery entrants
+u64 g_mystery_key = 0;     // (g_mystery_lock) the card entry and its entrants they were picked from
+std::set<u32> g_mystery_select;  // (g_mystery_lock) the same, picked again from the select's line-up (see below)
+std::atomic<bool> g_mystery_any{false};  // g_mystery not empty (the record getters' probe: a fast way out)
+REX_EXTERN(__imp__sub_82A32618);  // a Superstar's name (the game's own, not our hook)
+
+// The mystery entrants of a Rumble card entry (to play), cached by its entrants.
+// The mysteries among a Rumble's entrants: `want` of them - those in `first` (still there), then those of no weekly show,
+// then the others, in an order fixed by the year (a hash of the id).
+std::set<u32> PickMysteries(PPCContext &x, u8 *base, const std::vector<u32> &ids, int want, const std::set<u32> &first) {
+  std::set<u32> chosen;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return chosen;
+  const u32 year = bd::mem::load<u32>(u + kUniverseDay) / 336;
+  struct Pick {
+    u32 kept, order, hash, id;
+  };
+  std::vector<Pick> picks;
+  for (const u32 id : ids)
+    if (id < 512)
+      picks.push_back({first.count(id) ? 0u : 1u, OnAWeeklyShow(x, base, u, id) ? 1u : 0u,
+                       (id * 2654435761u) ^ (year * 40503u + 0x9E37u), id});
+  std::sort(picks.begin(), picks.end(), [](const Pick &a, const Pick &b) {
+    return a.kept != b.kept ? a.kept < b.kept : a.order != b.order ? a.order < b.order : a.hash < b.hash;
+  });
+  for (const Pick &p : picks)
+    if (int(chosen.size()) < want)
+      chosen.insert(p.id);
+  return chosen;
+}
+
+std::string IdList(const std::set<u32> &ids) {
+  std::string list;
+  for (const u32 id : ids)
+    list += " " + std::to_string(id);
+  return list.empty() ? " none" : list;
+}
+
+void RumbleMystery(PPCContext &x, u8 *base, u32 rec) {
+  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 0, 30);
+  const u32 n = std::min<u32>(bd::mem::load<u8>(rec + 2), 40);
+  u64 key = (u64(rec) << 32) ^ u64(want) ^ (u64(n) << 8);
+  std::vector<u32> ids;
+  for (u32 p = 0; p < n; ++p) {
+    ids.push_back(bd::mem::load<u16>(rec + 16 + 2 * p));
+    key = key * 1099511628211ull + ids.back();
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (key == g_mystery_key)
+      return;
+  }
+  const std::set<u32> chosen = PickMysteries(x, base, ids, want, {});
+  std::lock_guard<std::mutex> lock(g_mystery_lock);
+  g_mystery = chosen;
+  g_mystery_select.clear();  // (a new card: the select's own picks are made again when it loads)
+  g_mystery_any = !chosen.empty();
+  g_mystery_key = key;
+  BD_INFO("[univers] rumble mystery: {} of {} entrants hidden:{}", chosen.size(), n, IdList(chosen));
+}
+
+// The Royal Rumble still to play on the card (show 10): its mysteries picked now (the setting saved, a new day).
+void RumbleMysteryOnCard(const PPCContext &in, u8 *base) {
+  if (bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const u32 entry = Call(x, base, __imp__sub_826CCC38, view, 10);
+  const u32 list = entry ? bd::mem::load<u32>(entry + 4) : 0;
+  bool found = false;
+  for (u32 k = 0; list && k < 8 && !found; ++k) {
+    const u32 rec = list + k * 104;
+    const u32 n = bd::mem::load<u8>(rec + 2);
+    if (n < 10 || n > 40 || bd::mem::load<u8>(rec + 3) != 1 ||
+        Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
+      continue;
+    RumbleMystery(x, base, rec);
+    found = true;
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  if (!found) {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    g_mystery.clear();
+    g_mystery_select.clear();
+    g_mystery_any = false;
+    g_mystery_key = 0;
+  }
+}
+
+REX_EXTERN(__imp__sub_826D4958);
+extern "C" REX_FUNC(sub_826D4958) {
+  const u32 rec = ctx.r3.u32, out = ctx.r4.u32;
+  __imp__sub_826D4958(ctx, base);
+  if (!ctx.r3.u32 || !rec || !out || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 ||
+      bd::mem::load<u32>(0x8324E51C) != 1 || bd::mem::load<u8>(rec + 3) != 1)
+    return;
+  const u32 id = bd::mem::load<u16>(out);
+  if (id >= 512)
+    return;
+  PPCContext x = ctx;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  if (Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(rec)) != 1)
+    return;
+  RumbleMystery(x, base, rec);
+  std::lock_guard<std::mutex> lock(g_mystery_lock);
+  if (g_mystery.count(id))
+    bd::mem::store<u8>(out + 6, 1);
+}
+
+// A Superstar's name (the game's): "???" for a Rumble mystery, asked by the Universe menus' screen code
+REX_EXTERN(__imp__sub_82A32618);
+extern "C" REX_FUNC(sub_82A32618) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82A32618(ctx, base);
+  if (id >= 512 || !Enabled() || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 ||
+      bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    if (!g_mystery.count(id))
+      return;
+  }
+  const bool screens = from >= 0x82550000u && from < 0x82560000u;
+  static std::mutex s_lock;
+  static std::set<u32> s_callers;
+  {
+    std::lock_guard<std::mutex> lock(s_lock);
+    if (s_callers.size() < 60 && s_callers.insert(from).second)
+      BD_INFO("[univers] rumble mystery: name of {} asked by {:08X}{}", id, from, screens ? ": \"???\"" : "");
+  }
+  if (!screens)
+    return;
+  static u32 s_text = 0;
+  if (!s_text) {
+    s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(16, 0x10);
+    if (s_text)
+      std::memcpy(bd::mem::at<char>(s_text), "???", 4);
+  }
+  if (s_text)
+    ctx.r3.u64 = s_text;
+}
+
+// The ROYAL RUMBLE list (CHANGE PARTICIPANTS / ACCEPT, 2 columns of 15, screen made by sub_825A9140: entrants at
+// screen + 388 + 12 k, count at +868): each line's name comes from sub_82697120(id, kind) (0 full name sub_82A32618, 1
+// menu name sub_82A32758, 2 sub_82A32898), called by the screen's methods sub_825A81A8 (lr 825A81F4) and sub_825A9468
+// (lr 825A9894). For a mystery entrant, from those two calls only: "???".
+REX_EXTERN(__imp__sub_82697120);
+extern "C" REX_FUNC(sub_82697120) {
+  const u32 id = ctx.r3.u32, from = u32(ctx.lr);
+  __imp__sub_82697120(ctx, base);
+  if ((from != 0x825A81F4u && from != 0x825A9894u) || id >= 512 || !g_mystery_any.load() || !Enabled() ||
+      REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 || bd::mem::load<u32>(0x8324E51C) != 1)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    // (30, the most: every line, whoever it is - a participant changed on this screen too)
+    if (REXCVAR_GET(wwe12_universe_rumble_mystery) < 30 &&
+        !(g_mystery_select.empty() ? g_mystery : g_mystery_select).count(id))
+      return;
+  }
+  static u32 s_text = 0;
+  if (!s_text) {
+    s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(16, 0x10);
+    if (s_text)
+      std::memcpy(bd::mem::at<char>(s_text), "???", 4);
+  }
+  if (s_text)
+    ctx.r3.u64 = s_text;
+  static std::atomic<u32> s_logged{0};
+  if (s_logged.fetch_add(1) < 40)
+    BD_INFO("[univers] rumble mystery: list line of {} shown as ??? (from {:08X})", id, from);
+}
+
+// The Royal Rumble's 30 renders (the match select's screen of the Rumble, drawn by sub_82574358 render by render): their
+// requests are built by sub_825721D0, one per entrant - 20 bytes {id, 2, 10 (or 10 + attire), 0, 0} - and loaded by
+// sub_828B0BF0(loader, count, requests) (the Rumble's call: lr 825723EC; its other call, lr 825722A8, is the 6 places of
+// another match). A mystery's request becomes {373, 2, 1, 0, 0}: what sub_82555A38 writes for the
+// game's own mystery places (the "?" silhouette). The entrants' list itself (setup +15984) is not touched.
+REX_EXTERN(__imp__sub_828B0BF0);
+extern "C" REX_FUNC(sub_828B0BF0) {
+  const u32 from = u32(ctx.lr), count = ctx.r4.u32, req = ctx.r5.u32;
+  if (from == 0x825723ECu && req && count >= 10 && count <= 40 && g_mystery_any.load() &&
+      Enabled() && REXCVAR_GET(wwe12_universe_rumble_mystery) > 0 && bd::mem::load<u32>(0x8324E51C) == 1) {
+    // The game changes part of the line-up after the card is loaded (user's test of 2026-11-29: 19 of 30 entrants
+    // replaced between the card and this screen, only 11 hidden): the mysteries are picked again from this line-up -
+    // the card's still there first - and the list (built from the same line-up) uses them too.
+    std::vector<u32> ids;
+    for (u32 k = 0; k < count; ++k)
+      ids.push_back(bd::mem::load<u32>(req + 20 * k));
+    std::set<u32> card;
+    {
+      std::lock_guard<std::mutex> lock(g_mystery_lock);
+      card = g_mystery;
+    }
+    PPCContext x = ctx;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    const std::set<u32> picked =
+        PickMysteries(x, base, ids, std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 0, 30), card);
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    g_mystery_select = picked;
+    BD_INFO("[univers] rumble mystery: the select's line-up, {} hidden:{}", picked.size(), IdList(picked));
+    u32 hidden = 0;
+    for (u32 k = 0; k < count; ++k) {
+      const u32 r = req + 20 * k, id = bd::mem::load<u32>(r);
+      if (id < 512 && g_mystery_select.count(id)) {
+        bd::mem::store<u32>(r, 373);
+        bd::mem::store<u32>(r + 8, 1);
+        ++hidden;
+      }
+    }
+    BD_INFO("[univers] rumble mystery: {} of {} renders as the mystery silhouette", hidden, count);
+  }
+  __imp__sub_828B0BF0(ctx, base);
+}
+
+// The match select loaded with the Royal Rumble (sub_826BE900, after it): the game gives a Rumble's select its 30
+// entrants as ids only (setup +16144 count, +15984 + 4 k), while an ordinary match's places go one by one through
+// sub_828A9E50(setup, place, id) and sub_828AAFC8(setup, place, known) - known = 0 for its mystery opponents (card place
+// +6), which the VS screen and the select draw as "???". Here: the select's 6 places (setup + [setup + 15960] * 1596 +
+// 124 + 244 p, id & 0x7FFFFFFF) holding a mystery entrant get known = 0 the same way; everything logged (test).
+REX_EXTERN(__imp__sub_828AAFC8);  // match select: a place's Superstar known (setup, place, known)
+void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m) {
+  if (!m || REXCVAR_GET(wwe12_universe_rumble_mystery) <= 0 || bd::mem::load<u32>(0x8324E51C) != 1 ||
+      !g_mystery_any.load())
+    return;
+  const u32 count = bd::mem::load<u32>(m + 16144);
+  if (count < 10 || count > 40)
+    return;  // (not a Rumble)
+  std::set<u32> mystery;
+  {
+    std::lock_guard<std::mutex> lock(g_mystery_lock);
+    mystery = g_mystery;
+  }
+  std::string list;
+  for (u32 k = 0; k < count; ++k) {
+    const u32 id = bd::mem::load<u32>(m + 15984 + 4 * k);
+    list += " " + std::to_string(id) + (mystery.count(id) ? "?" : "");
+  }
+  BD_INFO("[univers] rumble mystery: the select's Rumble list ({}):{}", count, list);
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 places = m + bd::mem::load<u32>(m + 15960) * 1596 + 124;
+  for (u32 i = 0; i < 6; ++i) {
+    const u32 raw = bd::mem::load<u32>(places + i * 244), id = raw & 0x7FFFFFFF;
+    const bool hide = id < 512 && mystery.count(id);
+    BD_INFO("[univers] rumble mystery: select place {}: {:08X}{}", i, raw, hide ? " -> not known (\"???\")" : "");
+    if (hide)
+      Call(x, base, __imp__sub_828AAFC8, m, i, 0);
+  }
+}
+
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
 // flag, +16 places, +28 story, places at +40 + 32 k: +0 id, +28 = 1 "???")
 void ChaosMystery(u32 rec) {
@@ -8973,8 +10076,134 @@ void UltimateReturnPlayed(u32 id) {
 }
 
 // Once a day (WeeklyNews, at the Universe menu or after a result): returns from injury, and the week's rivalry news
+// ---- tag teams: new ones when a brand runs short (2.0) ----------------------------------------------------------
+//
+// The game keeps its teams in a global table (EDIT TEAM's): sub_82A3CA40(n) = team n's record (70 x 296 bytes:
+// u16 members at +0, then up to 5 u16 Superstars at +2), sub_82A3CF90(id, 512, 512) = a Superstar's team (0: none).
+// Only the stories make or break teams (sub_826E8CC0's effects: 6 = sub_826E7AD0(view, a, b) form, 7 =
+// sub_826E7B88(view, a, b) break), and more stories break than form: the teams only went down (user, 2026-11-29).
+// With wwe12_universe_min_teams = N (1-6), once a week, a brand (RAW, SmackDown) with fewer than N teams of its own
+// (2+ members, all of the brand) gets one: two men of the brand without a team, in use, not injured, not a singles
+// champion - allies first (relation +2 or more), else two at random -, formed by the game's own sub_826E7AD0. One team
+// per brand and week. 0 = the game's.
+REX_EXTERN(__imp__sub_82A3CA40);  // team n's record (n < 70), 0 if none
+REX_EXTERN(__imp__sub_82A3CF90);  // a Superstar's team record (id, 512, 512), 0 if none
+REX_EXTERN(__imp__sub_826E7AD0);  // stories' effect 6: form a team (view, a, b)
+REX_EXTERN(__imp__sub_826CBCE8);  // relations: a's value of b (-5..+5) (view + 8, a, b)
+
+void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
+  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 0, 6);
+  static u32 s_week = ~0u;
+  if (s_week == day / 7)
+    return;
+  s_week = day / 7;
+  const auto brand_of = [&](u32 id) { return Call(x, base, __imp__sub_826D2B50, id); };
+  const auto injured = [&](u32 id) {
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
+  };
+  std::set<u32> champions;
+  for (u32 t = 0; t < kTitleCount; ++t)
+    champions.insert(bd::mem::load<u16>(kUniverseTitles + t * 4));
+  for (u32 brand = 0; brand < 2; ++brand) {
+    u32 teams = 0;
+    for (u32 n = 0; n < 70; ++n) {
+      const u32 rec = Call(x, base, __imp__sub_82A3CA40, n);
+      const u32 count = rec ? bd::mem::load<u16>(rec) : 0;
+      if (count < 2 || count > 5)
+        continue;
+      bool ours = true;
+      for (u32 k = 0; k < count && ours; ++k) {
+        const u32 id = bd::mem::load<u16>(rec + 2 + 2 * k);
+        ours = id < 373 && brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1);
+      }
+      teams += ours ? 1 : 0;
+    }
+    BD_INFO("[univers] teams: {} has {} team(s) (minimum {})", brand ? "SmackDown" : "RAW", teams, want);
+    if (want <= 0 || int(teams) >= want)
+      continue;
+    std::vector<u32> free;
+    for (u32 id = 0; id < 373; ++id)
+      if (brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1) && !Call(x, base, __imp__sub_82A32DB8, id) &&
+          !Call(x, base, __imp__sub_82A3CF90, id, 512, 512) && !injured(id) && !champions.count(id))
+        free.push_back(id);
+    if (free.size() < 2) {
+      BD_INFO("[univers] teams: {}: fewer than 2 men without a team, none formed", brand ? "SmackDown" : "RAW");
+      continue;
+    }
+    const u32 view = x.r1.u32 + 0x400;
+    Call(x, base, __imp__sub_826CDC48, view);
+    u32 a = 512, b = 512;
+    int best = 3;  // (allies: both ways +2 or more, the strongest pair)
+    for (size_t i = 0; i < free.size(); ++i)
+      for (size_t j = i + 1; j < free.size(); ++j) {
+        const int ab = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, free[i], free[j]));
+        const int ba = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, free[j], free[i]));
+        if (ab >= 2 && ba >= 2 && ab + ba > best) {
+          best = ab + ba;
+          a = free[i], b = free[j];
+        }
+      }
+    const bool allies = a < 512;
+    if (!allies) {
+      const u32 i = ChaosRand(u32(free.size()));
+      u32 j = ChaosRand(u32(free.size() - 1));
+      if (j >= i)
+        ++j;
+      a = free[i], b = free[j];
+    }
+    Call(x, base, __imp__sub_826E7AD0, view, a, b);
+    // Partners who like each other: after each match the game takes out of a team every member with no teammate at +1
+    // or more (sub_826E4170: relation sub_826CBCE8(view + 8, member, mate) < 1), so a pair at 0 was dissolved after its
+    // first match (user's test of 2026-11-29). Both ways at +3 at least.
+    for (int k = 0; k < 2; ++k) {
+      const u32 p = k ? b : a, q = k ? a : b;
+      const int r = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, p, q));
+      if (r < 3)
+        Call(x, base, __imp__sub_826CD7F0, view + 8, p, q, 3u);
+    }
+    Call(x, base, __imp__sub_826CE098, view);
+    const bool made = Call(x, base, __imp__sub_82A3CF90, a, 512, 512) != 0;
+    BD_INFO("[univers] teams: {}: new team {} & {} ({}){}", brand ? "SmackDown" : "RAW", a, b,
+            allies ? "allies" : "at random", made ? "" : " - NOT made");
+    if (made)
+      AppendStats({fmt::format("team {} {} {}", a, b, day)});
+  }
+}
+
+// (journal: who forms, breaks or clears teams - the stories' effects 6 / 7; sub_82A3C8D0(record, n) clears a team
+// record: from 826CED2C = a new team's record being made (sub_826CECE0), from 826E4320 = a team dissolved after a match
+// (sub_826E4170: its members without a teammate at +1 or more taken out))
+extern "C" REX_FUNC(sub_826E7AD0) {
+  const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
+  __imp__sub_826E7AD0(ctx, base);
+  BD_INFO("[univers] teams: a story forms a team: {} & {} (from {:08X})", a, b, from);
+}
+REX_EXTERN(__imp__sub_826E7B88);
+extern "C" REX_FUNC(sub_826E7B88) {
+  const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
+  __imp__sub_826E7B88(ctx, base);
+  BD_INFO("[univers] teams: a story breaks a team: {} leaves {}'s (from {:08X})", b, a, from);
+}
+REX_EXTERN(__imp__sub_82A3C8D0);
+extern "C" REX_FUNC(sub_82A3C8D0) {
+  const u32 n = ctx.r4.u32, from = u32(ctx.lr);
+  static std::atomic<u32> s_logged{0};
+  if (from != 0x826CED2Cu && s_logged.fetch_add(1, std::memory_order_relaxed) < 200)
+    BD_INFO("[univers] teams: team {} dissolved (from {:08X}{})", n, from,
+            from == 0x826E4320u ? ": after a match, its members not at +1 with each other" : "");
+  __imp__sub_82A3C8D0(ctx, base);
+}
+
 void UltimateDaily(const PPCContext &x0, u8 *base, u32 u, u32 day, bool first) {
   PPCContext x = x0;
+  if (!first) {  // (tag teams: a brand short of them gets one, once a week)
+    PPCContext t = x0;
+    t.r1.u32 = (t.r1.u32 - 0x800) & ~0xFu;
+    TeamsWeekly(t, base, u, day);
+  }
+  if (REXCVAR_GET(wwe12_universe_rumble_mystery) > 0)  // (the Royal Rumble to play: its mystery entrants)
+    RumbleMysteryOnCard(x0, base);
   // another save loaded (the day back, or more than a week on): what was seen belongs to the other save
   static u32 s_last_day = ~0u;
   static u32 s_week = ~0u;

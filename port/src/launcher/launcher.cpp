@@ -156,6 +156,49 @@ fs::path DocumentsDir() {
   return out;
 }
 
+// The game's newest log (Documents\wwe12\logs or the logs folder next to the exe): when it says "graphics device lost on
+// '<card>'", the graphics driver stopped last time. Returns the card ("?" if unnamed), or "" when there is no such line.
+// Read once when the launcher starts: a later run without the crash writes a newer log, so the banner goes away.
+std::string LastGraphicsCrash() {
+  static bool done = false;
+  static std::string card;
+  if (done)
+    return card;
+  done = true;
+  try {
+    std::error_code ec;
+    fs::path newest;
+    fs::file_time_type when{};
+    for (const fs::path &dir : {DocumentsDir() / "wwe12" / "logs", ExeDir() / "logs"})
+      for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != L".log")
+          continue;
+        const auto t = it->last_write_time(ec);
+        if (!ec && (newest.empty() || t > when)) {
+          newest = it->path();
+          when = t;
+        }
+      }
+    if (newest.empty())
+      return card;
+    std::ifstream f(newest, std::ios::binary | std::ios::ate);
+    if (!f)
+      return card;
+    const std::streamoff size = f.tellg(), want = std::min<std::streamoff>(size, 16 << 20);  // the last 16 MB
+    f.seekg(size - want);
+    std::string text(size_t(want), '\0');
+    f.read(text.data(), want);
+    const std::string key = "graphics device lost on '";
+    const size_t at = text.rfind(key);
+    if (at != std::string::npos) {
+      const size_t from = at + key.size(), to = text.find('\'', from);
+      card = to == std::string::npos || to == from ? "?" : text.substr(from, std::min<size_t>(to - from, 80));
+    }
+  } catch (...) {
+  }
+  return card;
+}
+
 void OpenFolder(const fs::path &p) {
   std::error_code ec;
   fs::create_directories(p, ec);
@@ -540,6 +583,10 @@ struct Settings {
   bool exit_entry = true;
   bool console_picture = false;  // wwe12_console_picture (Xbox 360 TV correction; false = PC picture)
   bool discord = false;  // wwe12_discord (Discord Rich Presence, opt-in)
+  int match_camera = 0;           // wwe12_match_camera: 0 normal, 1 ramp view
+  bool live_screen = false;       // wwe12_live_screen: the match's "mirror" on the big screen (off = the show's logo)
+  bool titantron_logo = true;     // wwe12_titantron_logo: the show's logo on the big screen during matches
+  bool skip_replay = false;       // wwe12_skip_replay: skip the instant replay after matches
   bool keyboard = true;
   int keyboard_player = 1;  // 1..4: the player the keyboard plays as (2 = separate from pad 1)
   char binds[std::size(kBinds)][64] = {};
@@ -588,6 +635,10 @@ void LoadSettings() {
   g_s.exit_entry = g_toml.GetBool("wwe12_quit_entry", true);
   g_s.discord = g_toml.GetBool("wwe12_discord", false);
   g_s.console_picture = g_toml.GetBool("wwe12_console_picture", false);
+  g_s.match_camera = std::clamp(g_toml.GetInt("wwe12_match_camera", 0), 0, 1);
+  g_s.live_screen = g_toml.GetBool("wwe12_live_screen", false);
+  g_s.titantron_logo = g_toml.GetBool("wwe12_titantron_logo", true);
+  g_s.skip_replay = g_toml.GetBool("wwe12_skip_replay", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
   g_s.keyboard_player = std::clamp(g_toml.GetInt("mnk_player", 1), 1, 4);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -624,6 +675,10 @@ void SaveSettings() {
   g_toml.SetBool("wwe12_quit_entry", g_s.exit_entry);
   g_toml.SetBool("wwe12_discord", g_s.discord);
   g_toml.SetBool("wwe12_console_picture", g_s.console_picture);
+  g_toml.SetInt("wwe12_match_camera", g_s.match_camera);
+  g_toml.SetBool("wwe12_live_screen", g_s.live_screen);
+  g_toml.SetBool("wwe12_titantron_logo", g_s.titantron_logo);
+  g_toml.SetBool("wwe12_skip_replay", g_s.skip_replay);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
   g_toml.SetInt("mnk_player", g_s.keyboard_player);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -708,6 +763,19 @@ void PagePlay() {
                             : "The chosen API (DirectX) is not installed: the game will start with Vulkan. Change it in SETTINGS.");
     else
       ImGui::TextDisabled(fr ? "API graphique : %s" : "Graphics API: %s", api);
+  }
+  if (const std::string crashed = LastGraphicsCrash(); !crashed.empty()) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f),
+                       fr ? "La dernière fois, le pilote graphique s'est arrêté (%s). Essayez : mettre à jour le pilote, une autre API "
+                            "graphique, une résolution interne plus basse ; sur un portable, le brancher et choisir la carte dédiée. "
+                            "Le bouton « Copier les infos de diagnostic » (À PROPOS) aide pour un rapport."
+                          : "Last time, the graphics driver stopped (%s). Try: update the driver, another GRAPHICS API, a lower "
+                            "INTERNAL RESOLUTION; on a laptop, plug it in and pick the dedicated card. \"Copy diagnostic "
+                            "info\" (ABOUT) helps for a report.",
+                       crashed.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 4));
   }
   switch (g_vulkan.GetState()) {
   case VulkanCheck::State::Ok:
@@ -885,6 +953,33 @@ void UndoLowEndPreset() {
   SaveSettings();
 }
 
+// The small-PC / Steam Deck profile for this machine (machine_profile.h), looked at once the graphics check has
+// answered. kind None = a normal PC (nothing to suggest). Used by the start-up offer and by the SETTINGS line.
+const machine::Profile *SuggestedProfile() {
+  static int state = 0;  // 0 not looked at yet, 1 done
+  static machine::Profile prof;
+  if (state == 0) {
+    if (g_vulkan.GetState() == VulkanCheck::State::Checking)
+      return nullptr;
+    state = 1;
+    const auto used = g_vulkan.UsedDevice(g_s.gpu);
+    prof = machine::Choose(machine::Detect(), used.name, used.kind);
+  }
+  return &prof;
+}
+
+Preset PresetOf(const machine::Profile &prof) {
+  Preset p;
+  p.scale = prof.scale;
+  p.crowd = prof.crowd;
+  p.shadows = prof.shadows;
+  p.dof = prof.dof;
+  p.set_widescreen = true;
+  p.widescreen = prof.widescreen;
+  p.api = prof.api;
+  return p;
+}
+
 // "Apply the advised settings" after the performance test (benchmark_run.h): only on the player's click. The values from
 // before go to benchmark_advice_backup.txt (next to the launcher), the button "Undo" puts them back. cpu = 30 fps in
 // matches (experimental) + no crowd; gpu = a lower resolution. On the Steam Deck / small-PC profile the 30 fps is never
@@ -995,6 +1090,24 @@ void PageSettings() {
   ImGui::TextDisabled("%s", t.lowend_hint);
   if (LowEndBackupExists())
     ImGui::TextDisabled("%s", t.lowend_undo_hint);
+  // "Your PC looks limited": the same profile as the start-up offer, shown here for good (the offer can be dismissed).
+  if (const machine::Profile *sp = SuggestedProfile(); sp && sp->kind != machine::Kind::None && !LowEndBackupExists()) {
+    const bool fr_ = g_s.language == 4;
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+                       fr_ ? (sp->kind == machine::Kind::Deck ? "Votre appareil ressemble à un Steam Deck : appliquer le profil recommandé ?"
+                                                              : "Votre PC semble limité : appliquer le profil « petit PC » ?")
+                           : (sp->kind == machine::Kind::Deck ? "Your device looks like a Steam Deck: apply the recommended profile?"
+                                                              : "Your PC looks limited: apply the small-PC profile?"));
+    if (ImGui::Button(fr_ ? "Appliquer le profil recommandé" : "Apply the recommended profile")) {
+      ApplyPreset(PresetOf(*sp));
+      changed = true;
+    }
+    ImGui::TextDisabled("%s", fr_ ? "720p au plus, sans foule, ombres ni flou. « Annuler le préréglage » remet tout comme avant. "
+                                    "Le 30 images/s en match reste un choix à part (ADVANCED)."
+                                  : "720p at most, no crowd, shadows or depth of field. \"Undo the preset\" puts everything back. "
+                                    "30 fps in matches stays a separate choice (ADVANCED).");
+  }
   ImGui::PopTextWrapPos();
   ImGui::Dummy(ImVec2(0, 4));
 
@@ -1164,6 +1277,24 @@ void PageSettings() {
         ImGui::TextDisabled("%s", fr_ ? "Applique la correction TV de la Xbox 360 (image plus sombre et plus contrastée). Défaut : image PC."
                                       : "Applies the Xbox 360's TV correction (darker, more contrasted picture). Default: PC picture.");
       }
+      {
+        const bool fr_ = g_s.language == 4;
+        ImGui::Dummy(ImVec2(0, 6));
+        const char *cams[] = {fr_ ? "Normale" : "Normal", fr_ ? "Rampe (façon Royal Rumble)" : "Ramp (Royal Rumble style)"};
+        ImGui::SetNextItemWidth(320);
+        changed |= ImGui::Combo(fr_ ? "Caméra de match" : "Match camera", &g_s.match_camera, cams, 2);
+        changed |= ImGui::Checkbox(fr_ ? "Logo de l'émission sur le grand écran pendant les matchs"
+                                       : "Show's logo on the big screen during matches",
+                                   &g_s.titantron_logo);
+        changed |= ImGui::Checkbox(fr_ ? "Image en direct sur le grand écran" : "Live picture on the big screen",
+                                   &g_s.live_screen);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Image en direct : le « miroir » du match du jeu ; décoché, le grand écran montre le logo de l'émission."
+                                      : "Live picture: the game's \"mirror\" of the match; off = the show's logo.");
+        ImGui::TextDisabled("%s", fr_ ? "En match : F5 caméra de match, F6 caméra libre (F6 encore : la garder là et jouer), F7 cacher l'interface, F8 pause."
+                                      : "In a match: F5 match camera, F6 free camera (F6 again: keep it there and play), F7 hide HUD, F8 pause.");
+        ImGui::PopTextWrapPos();
+      }
       ImGui::Dummy(ImVec2(0, 8));
       ImGui::TextDisabled("%s", t.more_graphics);
       ImGui::EndTabItem();
@@ -1231,6 +1362,14 @@ void PageSettings() {
         changed |= ImGui::Checkbox(t.mc_unlock, &g_s.mc_unlock);
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", t.mc_unlock_hint);
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        const bool fr_ = g_s.language == 4;
+        changed |= ImGui::Checkbox(fr_ ? "Sauter le replay après les matchs" : "Skip the instant replay after matches",
+                                   &g_s.skip_replay);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Le replay qui suit un match n'est pas montré : on passe directement à la suite."
+                                      : "The replay shown after a match is skipped: the game goes straight on.");
         ImGui::PopTextWrapPos();
       }
       ImGui::EndTabItem();
@@ -1819,15 +1958,7 @@ void DrawProfileOffer() {
   ImGui::PopTextWrapPos();
   ImGui::Dummy(ImVec2(0, 6));
   if (ImGui::Button(t.prof_apply)) {
-    Preset p;
-    p.scale = prof.scale;
-    p.crowd = prof.crowd;
-    p.shadows = prof.shadows;
-    p.dof = prof.dof;
-    p.set_widescreen = true;
-    p.widescreen = prof.widescreen;
-    p.api = prof.api;
-    ApplyPreset(p);
+    ApplyPreset(PresetOf(prof));
     WriteProfileOfferMarker();
     state = 1;
     ImGui::CloseCurrentPopup();

@@ -1524,3 +1524,60 @@ prétendants. Reste : un tournoi abandonné (42 jours) sans 4 libres laisse enco
 test garde son World Heavyweight vacant du 2026-11-17 : le redonner dans EDIT TITLES.
 Vu le 2026-11-20 (copie de test) : World Heavyweight redonné dans EDIT TITLES (512 → 103) → SmackDown « 4 of 4 valid »
 dès la semaine suivante (avant : 0 à 2 sur 4). Cause confirmée.
+
+## Histoires d'une seule marque (1.6, issue #89, 2026-11-22, écrit, pas compilé)
+
+Demande d'un joueur : plus de rivalités entre RAW et SmackDown. Une rivalité vient d'une histoire (STYT) et des
+relations. Les rôles d'une histoire (CastA-F) sont donnés par `sub_826E86D0(this, rôle, conditions, cast)` : liste de
+candidats par rôle (this + rôle × 1496, 374 au plus, nombre à +1492), pour chacun `sub_826E7808(this, id, conditions +
+rôle × 8, cast)` (conditions de relation), `sub_826E7310` (déjà pris ?), `sub_826E7370` (placé), puis rôle suivant ;
+128 distributions gardées au plus (this + 12048, 24 octets), une tirée par `sub_826E9338`. Rien ne lit la marque.
+Réglage `wwe12_universe_same_brand_stories` (false par défaut) + 6e ligne de UNIVERSE OPTIONS (HISTOIRES D'UNE SEULE
+MARQUE) : le crochet de `sub_826E7808` refuse un candidat RAW / SmackDown si un rôle déjà placé (cast : 6 × 4 octets,
+u16, 512 = vide) est de l'autre marque ; les catcheurs sans marque restent permis. Journal : « same-brand stories: ».
+À voir en jeu : la boîte à 6 lignes (deux colonnes de 3 ; les lignes longues en anglais peuvent se chevaucher), des
+histoires qui démarrent encore. Plus tard (option séparée) : mélanger les listes de candidats (probable : les 128
+premières distributions reprennent toujours les premiers de chaque liste, d'où « toujours les mêmes »).
+
+Note #85 (sans priorité, la Main a vu que le mode d'images est juste à chaque match sur Android) : pistes gardées. (a)
+une promo d'avant-match au 30 du jeu puis l'entrée sans « retour à 60 » entre les deux : `t_scene_script` n'est remis
+qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y est déjà. (b) une scène pendant le match
+(moment 2) qui reviendrait par SetFrameRate(60) seul (pas +36 laissé à l'ancienne valeur).
+
+## 2.0 : participants mystères du Royal Rumble, équipes minimum, options en groupes (2026-11-29)
+
+- **PARTICIPANTS MYSTÈRES DU ROYAL RUMBLE** (`wwe12_universe_rumble_mystery`, 0-30, **0 = jeu d'origine**) :
+  UNIVERSE OPTIONS > SUPERSTARS ET ROYAL RUMBLE. N entrants du Rumble encore à jouer s'affichent « ??? » (nom) et en
+  silhouette « ? » (render) jusqu'au match. La composition est celle du jeu ; **rien n'est écrit dans les fiches ni dans
+  la sauvegarde**. Validé en jeu (option à 30 : 30 silhouettes, « nickel »).
+  - Choix : d'abord ceux d'aucun show, puis ordre fixe par année. Le choix est refait à l'écran du Rumble, car le jeu
+    remplace une partie des entrants entre la carte et cet écran (19 sur 30 au test).
+  - Renders : requêtes de sub_825721D0 → sub_828B0BF0 (appel 825723EC), {id, 2, 10} devient {373, 2, 1}, comme le jeu
+    pour ses places mystère (sub_82555A38).
+  - Liste CHANGE PARTICIPANTS (écran sub_825A9140) : noms par sub_82697120 (appels 825A81F4 / 825A9894) → « ??? » ; à 30,
+    toutes les lignes.
+  - Sélection : les 6 places de la sélection tenant un mystère reçoivent sub_828AAFC8(setup, place, 0) (silhouettes vues).
+  - Rumble joué validé (2026-11-29, « ça marche nickel », entrants 1 et 2 vus, aucun souci).
+  - Pas encore vérifié : liste CHANGE PARTICIPANTS dans le dernier build, Rumble simulé, sauvegarde après le Rumble.
+  - Remplace l'essai « Légendes du Rumble » (abandonné le même jour : la composition ne change plus).
+- **ÉQUIPES MINIMUM** (`wwe12_universe_min_teams`, 0-6, 0 = jeu d'origine) : voir `docs/etude_equipes_univers_2_0.md`.
+  Les nouvelles équipes démarrent alliées (+3), sinon le jeu les dissout après un match (sub_826E4170). Validé au
+  journal.
+- **UNIVERSE OPTIONS en 3 groupes** (MATCHS ET TITRES / SUPERSTARS ET ROYAL RUMBLE / HISTOIRES) : une boîte de 7 lignes
+  se chevauchait.
+- **Mois de départ** au RESET UNIVERSE : validé (« marche nickel »).
+- **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
+  sauvegarde / rechargement pas encore confirmés) :
+  - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;
+  - nom dans une liste (ECW, WCW NITRO, MAIN EVENT, HEAT, VELOCITY, SATURDAY NIGHT'S MAIN EVENT, THUNDER, SUPERSTARS
+    EXTRA), catcheurs de RAW / SmackDown / les deux, jour du lundi au samedi ;
+  - la fiche de RAW, SmackDown ou Superstars est copiée entière (marques, titres, modèles +900/+902, logo +896,
+    drapeaux +928), puis +927 = son numéro et +832 = son nom ;
+  - booker : la fabrique `sub_826EB218` lit le show par `sub_826D0840(vue)` (0 et 3-9 RAW, 1 SmackDown, 2 Superstars,
+    PPV si `sub_826D2830`) ; pendant cet appel, notre crochet de `sub_826D0840` répond le show de base ;
+  - supprimer : retiré de la semaine type, fiche remise vide (+927 = 255, nom, marques, +928) ;
+  - limites : le nombre de matchs et le logo sont ceux du show de base.
+- **Thème des PPV (à faire)** : le booker des PPV (`sub_826F1F00`) ne prend les modèles de la fiche (+900 table,
+  +902 groupe, `sub_826EA960` → `sub_826D6800` / `sub_826DC6E8`) que si +928 a le bit 0x40 (`sub_826CBE50`, posé par
+  `sub_826CBE70`, « modifié par SHOW EDIT ») ; sinon ceux du mois. Un journal relève une fois par session les +900 /
+  +902 / +928 des 23 fiches (« show records … »), pour choisir les bonnes valeurs avant de coder.
