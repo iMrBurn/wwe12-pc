@@ -376,3 +376,49 @@ des stats, fiche du catcheur, boîtes de choix, en-têtes de MATCH CARDS).
    titre (TITLE MANAGEMENT > VACATE) avec 8 prétendants libres : tournoi à 8.
 
 À regarder dans le log en cas de souci : les lignes `[univers] tournament`, `[univers] King of the Ring`.
+
+## 8. Étude : King of the Ring « tout en un show » (2026-12-05, lecture du code, rien de codé)
+
+But : 8 participants, quarts (4 matchs), demies (2) et finale (1) sur la même carte, soit 7 matchs. À faire seulement
+après un premier test réussi du mode « un tour par semaine » (§7).
+
+### Ce que le code du jeu montre déjà (lecture du code traduit)
+
+- **Simuler un match** (`sub_826C9050(owner, match, mode, …)`) charge le match **au moment de le simuler** :
+  `sub_826BFE18(contexte, match)` → la fiche de la carte de l'émission du jour (`sub_826CCD90(vue) + 4`,
+  `sub_826CB8B0(liste, match)`, fiche de 104 octets), puis ses places une par une (`sub_826D4958`). Ensuite le résultat
+  (`sub_826C8690(owner, match, 1)`, où notre crochet de résultat `sub_826CEF28` est appelé).
+- **Simuler toute l'émission** (menu Univers, boucle en `0x82546928`) : pour chaque match pas encore joué
+  (`sub_826D21D8(vue, k) == 1`), `sub_826C9050(owner, k, 0, -1, -1)`. Donc un match à la fois, et le chargement du
+  match suivant a lieu **après** le résultat du précédent.
+- **Jouer un match** : `sub_826C9128` appelle aussi `sub_826BFE18` (même chargement depuis la fiche).
+- Conclusion : si notre crochet de résultat réécrit les places des demies et de la finale dans les fiches de la carte,
+  le match suivant les lit. Ce point, le plus risqué de l'étude du 2026-11-30, est **prouvé par la lecture**.
+
+### Comment le coder
+
+1. **Fabrication de la carte** (au jour du show hôte, crochet `sub_826EAEB0` déjà utilisé) : les 7 fiches de
+   l'émission hôte deviennent des simples (seulement des fiches à 2 places, sans histoire ni titre). Les quarts sont en
+   matchs 1-4, les demies en 5-6, la finale en 7 (en-tête MAIN EVENT). S'il manque des fiches à 2 places, on garde le
+   mode « un tour par semaine ».
+2. **Places pas encore connues** : un catcheur du tournoi en « place réservée » (par exemple le premier de chaque
+   quart), avec le drapeau « ??? » (+6 = 1, comme les adversaires mystère, déjà vu en jeu).
+3. **Après chaque quart / demie** (notre crochet de résultat) : on écrit le vainqueur dans sa place de demie ou de
+   finale, dans la fiche de la carte (`sub_826CCC38(vue, show) + 4`, place à +16 + 12 p : u16 catcheur, +6 remis à
+   0). Si l'écran MATCH CARDS est ouvert, on met aussi à jour sa copie (C+3248 + ligne × 104).
+4. **Garde-fous** :
+   - X SIMULATE (notre crochet de `sub_826C9050`) et PLAY refusés sur une demie ou la finale tant que ses places ne
+     sont pas connues (message dans la boîte du jeu).
+   - Un nul en quart : le match est rejoué en simulation forcée (vainqueur au hasard), comme notre X à vainqueur
+     imposé (`sub_826C4358`).
+5. Option dans le menu TOURNOIS : « TOUT EN UN SHOW » (8 participants seulement : 16 = 15 matchs, impossible sur une
+   carte).
+
+### Ce qu'il reste à prouver (en jeu, pendant le premier test de ce mode, pas avant)
+
+- Que la règle du jeu « un catcheur, un match par carte » ne refuse pas la carte avec une place réservée (le même
+  catcheur sur deux fiches avant le résultat). Sinon : une place réservée hors tournoi, cachée.
+- Que l'écran d'entrée et la sélection montrent bien le vrai catcheur une fois le drapeau « ??? » retiré.
+- Que la sauvegarde garde les places réécrites (elles sont dans la carte, donc dans le bloc Univers : très probable).
+
+Effort : 1 à 2 séances. Risque : moyen, surtout la règle d'un match par carte.
