@@ -526,6 +526,8 @@ bool IQuitText(u32 id) {
 }
 thread_local bool g_iquit_text = false;   // the text being completed is an I QUIT one
 thread_local bool g_iquit_check = false;  // (any text, in an I Quit match: "SUBMISSION" becomes "I QUIT")
+const char *Wwe12TornadoText(uint32_t id);  // wwe12_tornado.cpp: our rows' labels (nullptr: not ours)
+thread_local const char *g_tornado_text = nullptr;
 
 std::string Wwe12DamagePageText(uint32_t id);  // wwe12_damage_page.cpp: BALANCING > DAMAGE's labels
 thread_local std::string g_damage_text;      // the label being served
@@ -555,6 +557,10 @@ u32 Wwe12MatchModesGameText(u32 id) {
   }
   if (IQuitText(id)) {
     g_iquit_text = true;
+    return id;
+  }
+  if (const char *t = Wwe12TornadoText(id)) {  // (the tornado rows' labels of ours)
+    g_tornado_text = t;
     return id;
   }
   // An I Quit match chosen: every text of the game reading "SUBMISSION" (the match card, the result's "BY WAY OF"
@@ -602,6 +608,18 @@ u32 Wwe12MatchModesText(u32 game) {
     std::memcpy(bd::mem::at<char>(slot), g_damage_text.data(), std::min<size_t>(g_damage_text.size(), 63));
     g_damage_text.clear();
     return slot;
+  }
+  if (g_tornado_text) {
+    const char *t = g_tornado_text;
+    g_tornado_text = nullptr;
+    static u32 s_tornado[2] = {};  // (one buffer per label, 43910 / 43911)
+    u32 &buf = s_tornado[t[0] == 'E' ? 0 : 1];
+    if (!buf) {
+      buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(32, 0x10);
+      if (buf)
+        std::memcpy(bd::mem::at<char>(buf), t, std::strlen(t) + 1);
+    }
+    return buf ? buf : game;
   }
   if (g_iquit_check) {
     g_iquit_check = false;
@@ -933,12 +951,15 @@ std::atomic<int> g_iquit_row{-1};   // the I QUIT row's index in its menu, once 
 int g_submission_row = -1;          // SUBMISSION's index among the ONE ON ONE rows
 }  // namespace
 
-void Wwe12SrefMenu(PPCContext &ctx);  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
+void Wwe12SrefMenu(PPCContext &ctx);
+void Wwe12TornadoMenu(PPCContext &ctx);                              // wwe12_tornado.cpp
+void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_tornado.cpp  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
 bool Wwe12SrefDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_sref.cpp: a row of it chosen?
 bool Wwe12SrefOn();                   // wwe12_sref.cpp: the mode is on (cvar wwe12_sref)
 
 extern "C" REX_FUNC(sub_82DE92F8) {
   Wwe12SrefMenu(ctx);
+  Wwe12TornadoMenu(ctx);  // wwe12_tornado.cpp: 6-MAN / HANDICAP's tornado rows
   const u32 table = ctx.r4.u32, size = ctx.r5.u32;
   const u32 total = table ? bd::mem::try_load<u32>(table + 4) : 0, shown = table ? bd::mem::try_load<u32>(table + 8) : 0;
   if (REXCVAR_GET(wwe12_iquit))
@@ -1056,6 +1077,7 @@ bool Wwe12IQuitMatch() { return g_iquit.load() && bd::mem::try_load<u8>(0x8317C8
 // The menus' "decide" (wwe12_quit.cpp, sub_8253C3F0): the chosen entry's id, parent and label. A choice among PLAY's
 // match lists (ONE ON ONE = parent 8, the others 9-14) says whether the match set up is an I Quit.
 void Wwe12MatchDecide(uint32_t id, uint32_t parent, uint32_t label) {
+  Wwe12TornadoDecide(id, parent, label);  // wwe12_tornado.cpp: one of its rows or another match
   if (Wwe12SrefDecide(id, parent, label)) {  // (a refereed match: not an I Quit one, whatever was chosen before)
     g_iquit = false;
     return;
