@@ -1,0 +1,56 @@
+# Types de match et fonctions de match de la liste 2.0 : étude (lecture seule)
+
+Demande d'iMrBurn (liste du 21/11, `docs/feuille_de_route_2_0.md` et `docs/suggestions_joueurs.md`), relayée par la
+Main le 2026-12-05. Rien de codé ni de compilé. Taille : **S** = 1 séance, **M** = 2-4, **L** = 5-10, **XL** = plus /
+sans garantie. « 6 places » = la limite du match à 6 catcheurs (`docs/etude_plus_de_6_catcheurs.md`, en pause).
+
+## Ce qui sert de base (déjà prouvé)
+
+- **Table des règles RUL** (`misc.pac`, 119 fiches de 108 octets, lecteur `sub_82A30590(id)`) : +0 nombre de
+  personnes, +2..+19 six places {numéro, équipe, genre}. **Table OPT** (une fiche de 64 octets par règle, bit 7 =
+  verrouillé) : 1 tombé, 2 K.O., 4 sans DQ, 6 par-dessus la 3e corde, 7 abandon, 8 minutes, 12 chutes de l'Iron Man,
+  20 Hell in a Cell, 26 Last Man Standing, **32 interférence** (forcée à 0 hors ligne), **34 nombre de personnes**,
+  **36 tornado**, **37 élimination**, 40 first blood, 56 extreme rules, 58 tag, 59 inferno (notes de Kaiko pour
+  SvR 2011, même moteur, même table : `work/kaiko-svr2011/docs/MATCH_TYPES_RESEARCH.md`).
+- **Ajouter une ligne de menu qui joue une autre règle** : crochet sur `sub_82449898(menu, ligne, &a, &b)` (la façon
+  dont I QUIT et SPECIAL GUEST REFEREE sont arrivés en 1.4, `wwe12_match_modes.cpp`), sans toucher à `menu.pac`.
+- **Juge des chutes / fin de match** et objet de fin (+68 type de fin, match+336 raison) : déjà crochetés pour I Quit.
+- **Match Creator étendu** (`wwe12_mc_unlock`, 1.0) : time limit partout, KO / LMS en cage et HIAC, OTR et élimination
+  à 3+.
+- **Kaiko l'a déjà fait sur SvR 2011** (même moteur) : Slobber Knocker, Three Stages of Hell (et ses « sets »),
+  Gauntlet Eliminator (5-6 personnes), Falls Count Anywhere Tornado. Ses notes disent comment ; **lui redemander
+  l'accord** avant de s'inspirer de son code pour ces nouveaux sujets (règle de `credits-and-permissions`), et le
+  créditer.
+
+## Classement (le plus rentable d'abord)
+
+| # | Demande | Faisable dans l'existant ? | Taille | 6 places / 512 Mo ? |
+|---|---|---|---|---|
+| 1 | **Tornado Tag à 6** (3 contre 3, tout le monde dans le ring) + **Elimination** | Oui : une fiche RUL à 6 (copie du 6-man tag) avec OPT 36 tornado = 1 (+ 37 élimination), servie par une ligne de menu (`sub_82449898`). Le 4-man tornado existe déjà, le moteur sait faire. | **S-M** | Non (6 = la limite, pas au-delà) |
+| 2 | **2 contre 3 Tornado** | Oui, même recette sur la fiche handicap TWO ON THREE (5 personnes). | **S** (après le 1) | Non |
+| 3 | **2 contre 2 Tornado Table / Extreme Rules**, **Hardcore Triple Threat Tornado** | Oui : tornado + les octets OPT des règles existantes (table = condition FLAMING TABLE / TABLE, 56 extreme rules). Le Hardcore Triple Threat Tornado (3 équipes de 2) dépend du 4. | **S** chacun (après le 1) | Non |
+| 4 | **2 contre 2 contre 2** (SvR 2008 : 3 équipes, un seul de chaque équipe dans le ring) | Incertain : WWE '12 n'a que des tags à 2 équipes. Il faut que les relais (tags), l'attente sur le tablier et le juge sachent 3 équipes. À vérifier dans la fiche RUL (+2..+19 : l'équipe par place) avant de promettre. | **M-L** | Non (6 personnes) |
+| 5 | **Chronomètre visible dans tous les types** | Le jeu a déjà un chrono à l'écran quand il y a une limite de temps. Piste : l'afficher sans limite (temps qui monte), en réutilisant son élément de l'interface du match ; sinon un petit affichage à nous (dernier recours). | **S-M** | Non |
+| 6 | **Liberté totale des règles** (ex. 2 sur 3 Last Man Standing en HIAC / Inferno) + **option du launcher** « configs non restreintes » | En partie fait (`wwe12_mc_unlock`). Ouvrir les combinaisons restantes = lever des verrous OPT (bit 7) et les « allowed » de `/MRME/MRPD`. Risque : certaines combinaisons n'existent pas dans le moteur (plantage ou match sans fin) : à ouvrir une par une, derrière l'option du launcher, coupée par défaut. | **M** (+ essais) | Non |
+| 7 | **Slobber Knocker** (le joueur contre une file d'adversaires pendant un temps) | Oui (Kaiko : règle gauntlet 0x52 remodelée, compteur « BEATEN: n », juge des chutes). Le Gauntlet de WWE '12 existe (HANDICAP > GAUNTLET). | **M** | La file passe par les 6 places (au plus 5 adversaires chargés à la fois) |
+| 8 | **Gauntlet Turmoil** + sous-menu du nombre d'adversaires | Oui jusqu'à 5-6 personnes (Kaiko : Gauntlet Eliminator à 6, entrées toutes les minutes). Le sous-menu : une page de menu du jeu à nous (comme GRAPHICS / JUKEBOX). Au-delà de 6 : bloqué. | **M** | **Oui au-delà de 5 adversaires** |
+| 9 | **3 Stages of Hell** | Oui (Kaiko : juge des chutes + changement de règle entre les manches ; ses « sets » table / échelle / TLC). Plus délicat : changer la règle en plein match (objets, cage). | **M-L** | Non |
+| 10 | **Beat the Clock Sprint** (gagner plus vite que le temps fixé, enchaînement) | Un match 1 contre 1 avec un temps cible : chrono (5) + juge (fin si le temps est dépassé). La version « série de matchs » demande d'enchaîner des matchs : plus long. | **M** (1 match), **L** (série) | Non |
+| 11 | **Afficher les touches de chaque catcheur à l'écran** | Lecture des manettes faite par nous ; l'affichage serait à nous (pas d'élément du jeu pour ça). Les icônes de boutons (dont PS3) existent déjà. | **M** | Non |
+| 12 | **King of the Ring** | Un tournoi : tableau, enchaînement des matchs, couronnement. Rien dans le jeu (pas de trace, comme dans SvR 2011). Le tableau d'un tournoi existe peut-être dans l'Univers (titres vacants : à regarder). | **L** | Non |
+| 13 | **Interférence au bouton** | Le jeu a l'interférence (Univers, octet OPT 32, coupé hors Univers). Il faut un personnage de plus qui entre en plein match : il prend une place. En exhibition à 6, plus de place. | **L** | **Oui** (une place libre ; à 6, bloqué) |
+| 14 | **Spectateurs qui donnent des armes** | Rien de tel : animations du public, objet passé au catcheur, collisions. | **XL** | Non |
+| 15 | **Monter sur la table des commentateurs** | Rien de tel : la table n'est pas un décor où marcher ; collisions, animations de montée / prises dessus. | **XL** | Non (mais la table dépend des commentateurs, gardés) |
+
+## Recommandation
+
+1. **Paquet « Tornado »** (1, 2, 3) : une seule mécanique (fiches RUL / OPT + lignes de menu), 5 types de match pour
+   environ 2-4 séances. Le plus rentable.
+2. **Chronomètre partout** (5) et **option launcher des règles libres** (6) : petits, utiles à tous.
+3. **Slobber Knocker, Gauntlet Turmoil, 3 Stages of Hell** (7-9) : après l'accord de Kaiko, en reprenant ses idées
+   (crédit).
+4. Plus tard : 2v2v2 (après vérification), Beat the Clock, touches à l'écran, King of the Ring.
+5. À mettre de côté : interférence au bouton (bloquée à 6 places), spectateurs et table des commentateurs (XL).
+
+Clés toml : aucune créée sans l'accord d'iMrBurn. Les nouveaux types arrivent comme des lignes de menu du jeu (règle :
+menus du jeu d'abord, ImGui en dernier recours).
