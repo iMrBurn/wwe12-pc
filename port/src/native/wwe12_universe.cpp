@@ -3678,9 +3678,9 @@ struct HistoryWords {
       *longest_streak, *triple_crown, *grand_slam, *matches, *wins_losses, *win_rate;
 };
 // (2.0, as WWE '13) the pages' order: logical kinds 0 TITLES, 6 RANKINGS, 7 SHOWS, 1 FORMER CHAMPIONS, 8 HISTORIC
-// STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS
-constexpr u32 kGlobalOrder[] = {0, 6, 7, 1, 8, 2, 3, 4, 5};
-constexpr u32 kGlobalPages = 9;
+// STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS; 9 LAST MATCHES (match history) after SHOWS
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 1, 8, 2, 3, 4, 5};
+constexpr u32 kGlobalPages = 10;
 struct History13Words {
   const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
 };
@@ -3744,6 +3744,8 @@ const StatWords &Words() {
        {"MAGGIORE", "MINORE", "TAG", "DIVA"}}};
   return kWords[CurrentLang()];
 }
+
+void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now);  // (defined after the match history's loader)
 
 // The Superstar's lines, from universe_stats.txt.
 void BuildTable(const PPCContext &in, u8 *base) {
@@ -3823,6 +3825,7 @@ void BuildTable(const PPCContext &in, u8 *base) {
   t.push_back({w.mitb, w.total, true});
   t.push_back({w.wins, num(m.mitb_wins)});
   t.push_back({w.cash_rate, rate(m.cash_in_wins, m.cash_ins)});
+  AppendLastMatches(in, base, now);  // (2.0) on their own pages: LAST MATCHES, HEAD TO HEAD
   g_pages.top = g_pages.name;
   g_pages.subtitle = w.page;
 }
@@ -3899,6 +3902,134 @@ std::vector<Event> LoadEvents() {
       events.push_back({k, v[0], v[1], 0, v[2]});
   }
   return events;
+}
+
+// (2.0, match history) the "match" lines (written after each Universe match since 2.0), oldest first
+struct MatchRecord {
+  u32 day = 0, show = 0, n = 0, type = 0, title = 255, winner = 255;  // winner: the winning side, 255 a draw
+  std::vector<std::pair<u32, u32>> who;  // {id, side}; a Royal Rumble: its winner alone
+  bool rumble() const { return who.size() == 1; }
+};
+std::vector<MatchRecord> LoadMatches(u32 now) {
+  std::vector<MatchRecord> matches;
+  std::ifstream f(StatsFile());
+  std::string line;
+  while (std::getline(f, line)) {
+    if (line.rfind("match ", 0) != 0)
+      continue;
+    std::istringstream s(line.substr(6));
+    MatchRecord m;
+    if (!(s >> m.day >> m.show >> m.n >> m.type >> m.title >> m.winner) || m.day > now)
+      continue;
+    std::string pair;
+    while (s >> pair) {
+      u32 id = 0, side = 0;
+      if (std::sscanf(pair.c_str(), "%u:%u", &id, &side) == 2 && id < 512)
+        m.who.push_back({id, side});
+    }
+    if (!m.who.empty())
+      matches.push_back(std::move(m));
+  }
+  return matches;
+}
+
+struct MatchWords {
+  const char *last_matches, *def, *won, *lost, *draw, *title, *head_to_head, *none;
+};
+const MatchWords &MWords() {
+  static const MatchWords kWords[5] = {
+      {"LAST MATCHES", "DEF.", "W", "L", "DRAW", "TITLE", "HEAD TO HEAD", "NO MATCH YET"},
+      {"DERNIERS MATCHS", "D\xC3\x89" "F.", "V", "D", "NUL", "TITRE", "FACE \xC3\x80 FACE", "AUCUN MATCH POUR L'INSTANT"},
+      {"LETZTE MATCHES", "BESIEGT", "S", "N", "UNENT.", "TITEL", "DIREKTER VERGLEICH", "NOCH KEIN MATCH"},
+      {"\xC3\x9ALTIMOS COMBATES", "VENCE A", "V", "D", "EMPATE", "T\xC3\x8DTULO", "CARA A CARA",
+       "NING\xC3\x9AN COMBATE A\xC3\x9AN"},
+      {"ULTIMI INCONTRI", "BATTE", "V", "S", "PARI", "TITOLO", "TESTA A TESTA", "NESSUN INCONTRO ANCORA"}};
+  return kWords[CurrentLang()];
+}
+
+// A side's names ("A & B"); kept short when the row would be squeezed: the first name and "+n".
+std::string SideNames(const PPCContext &in, u8 *base, const std::vector<u32> &ids, bool short_form) {
+  std::string s;
+  if (short_form && ids.size() > 1)
+    return NameOf(in, base, ids[0]) + " +" + std::to_string(ids.size() - 1);
+  for (const u32 id : ids)
+    s += (s.empty() ? "" : " & ") + NameOf(in, base, id);
+  return s;
+}
+
+// The show and its date: "RAW - MAY WEEK 3" (and the year when it is not this one).
+std::string MatchDate(const PPCContext &in, u8 *base, u32 u, u32 day, u32 show, u32 now) {
+  std::string s = ShowName(u, show) + "  -  " + MonthName(in, base, day / 28 % 12) + " " + CWords().week + " " +
+                  std::to_string(day / 7 % 4 + 1);
+  if (day / 336 != now / 336)
+    s += "  -  " + Format(HWords().year, std::to_string(day / 336 + 1));
+  return s;
+}
+
+// The Superstar's card, STATISTICS: a new page with his last 12 matches (his opponents and the show on the left;
+// W / L / DRAW and TITLE on the right), then HEAD TO HEAD: the 5 opponents he met most, wins - losses (- draws).
+void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now) {
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+  const MatchWords &mw = MWords();
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  const u32 me = g_pages.id;
+  auto &t = g_pages.table;
+  const auto new_page = [&] {
+    while (t.size() % kTableRows)
+      t.push_back({"", ""});
+  };
+  struct Versus {
+    u32 met = 0, won = 0, lost = 0, drawn = 0, last = 0;
+  };
+  std::map<u32, Versus> versus;
+  std::vector<SuperstarPages::Row> rows;
+  const std::vector<MatchRecord> matches = LoadMatches(now);
+  for (auto m = matches.rbegin(); m != matches.rend(); ++m) {
+    const auto mine = std::find_if(m->who.begin(), m->who.end(), [&](const auto &p) { return p.first == me; });
+    if (mine == m->who.end())
+      continue;
+    const bool draw = m->winner == 255 && !m->rumble(), won = !draw && mine->second == m->winner;
+    std::vector<u32> opponents;
+    for (const auto &[id, side] : m->who)
+      if (side != mine->second) {
+        opponents.push_back(id);
+        Versus &v = versus[id];
+        ++v.met;
+        (draw ? v.drawn : won ? v.won : v.lost) += 1;
+        v.last = std::max(v.last, m->day);
+      }
+    if (rows.size() >= kTableRows - 1)
+      continue;
+    const std::string show = ShowName(u, m->show);
+    std::string label = m->rumble() ? std::string(Words().rumble) : SideNames(in, base, opponents, false);
+    if (label.size() + show.size() > 40)
+      label = SideNames(in, base, opponents, true);
+    label = (label.empty() ? std::string("--") : label) + "  (" + show + ")";
+    std::string value = draw ? mw.draw : won ? mw.won : mw.lost;
+    if (m->title < 23 && !draw)  // (the right column stays short: no "DRAW TITLE")
+      value += std::string(" ") + mw.title;
+    rows.push_back({label, value});
+  }
+  new_page();
+  t.push_back({mw.last_matches, "", true});
+  if (rows.empty())
+    t.push_back({mw.none, ""});
+  t.insert(t.end(), rows.begin(), rows.end());
+  new_page();
+  t.push_back({mw.head_to_head, std::string(mw.won) + "-" + mw.lost, true});
+  std::vector<std::pair<u32, Versus>> top(versus.begin(), versus.end());
+  std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) {
+    return a.second.met != b.second.met ? a.second.met > b.second.met : a.second.last > b.second.last;
+  });
+  if (top.empty())
+    t.push_back({mw.none, ""});
+  for (size_t i = 0; i < top.size() && i < 5; ++i) {
+    const Versus &v = top[i].second;
+    t.push_back({NameOf(in, base, top[i].first),
+                 std::to_string(v.won) + "-" + std::to_string(v.lost) +
+                     (v.drawn ? "-" + std::to_string(v.drawn) : std::string())});
+  }
 }
 
 void BuildGlobal(const PPCContext &ctx, u8 *base) {
@@ -4289,6 +4420,44 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     t.push_back({w.mitb, "", true});
     row(w.wins, mitb_wins);
     row("CASH-IN", cash_wins);
+    break;
+  }
+  case 9: {  // (2.0) LAST MATCHES: newest first, the show and its date in red above its matches; one row a match
+    const MatchWords &mw = MWords();
+    g_pages.subtitle = mw.last_matches;
+    const std::vector<MatchRecord> matches = LoadMatches(now);
+    if (matches.empty())
+      t.push_back({mw.none, ""});
+    u32 shown = 0, last_day = ~0u, last_show = ~0u;
+    for (auto m = matches.rbegin(); m != matches.rend() && shown < 100; ++m, ++shown) {
+      if (m->day != last_day || m->show != last_show) {
+        if (t.size() % kTableRows == kTableRows - 1)  // (no show's name alone at a page's foot)
+          t.push_back({"", ""});
+        t.push_back({MatchDate(in, base, u, m->day, m->show, now), "", true});
+        last_day = m->day;
+        last_show = m->show;
+      }
+      std::string label;
+      if (m->rumble()) {
+        label = std::string(w.rumble) + ":  " + NameOf(in, base, m->who[0].first);
+      } else {
+        // the winners, then the others by side (a draw: every side, " - " between them)
+        std::map<u32, std::vector<u32>> by_side;
+        for (const auto &[id, side] : m->who)
+          by_side[side].push_back(id);
+        for (bool short_form : {false, true}) {
+          std::string winners, others;
+          for (const auto &[side, ids] : by_side) {
+            std::string &into = side == m->winner ? winners : others;
+            into += (into.empty() ? "" : m->winner == 255 ? " - " : ", ") + SideNames(in, base, ids, short_form);
+          }
+          label = m->winner == 255 ? others : winners + "  " + mw.def + "  " + others;
+          if (label.size() <= 44)
+            break;
+        }
+      }
+      t.push_back({label, m->winner == 255 && !m->rumble() ? mw.draw : m->title < 23 ? mw.title : ""});
+    }
     break;
   }
   default: {  // ROYAL RUMBLE: the winners and their next WrestleMania match
@@ -6499,11 +6668,13 @@ extern "C" REX_FUNC(sub_826CEF28) {
       g_qual_today = day;
       // this match's Superstars (a cash-in is known when the briefcase is cleared)
       g_last_result.clear();
+      std::string sides;  // (2.0, match history) " <id>:<side>" for each Superstar
       for (u32 p = 0; !rumble && p < places; ++p) {
         if (!Call(x, base, __imp__sub_826D4958, record, out, p) || bd::mem::load<u16>(out) >= 512)
           continue;
         const u32 id = bd::mem::load<u16>(out);
         const bool won = winner < 6 && bd::mem::load<u8>(out + 3) == winner_side;
+        sides += fmt::format(" {}:{}", id, u32(bd::mem::load<u8>(out + 3)));
         g_last_result.push_back({id, won});
         if (id == g_cashed_holder) {  // the briefcase was cleared before this match
           lines.push_back(fmt::format("cashin {} {} {}", id, won ? 1 : 0, day));
@@ -6526,6 +6697,16 @@ extern "C" REX_FUNC(sub_826CEF28) {
         else
           lines.push_back(fmt::format("mania {} {} {} {}", id, match + 1 == count ? 1 : 0,
                                       won ? 1 : 0, day));
+      }
+      // (2.0, match history) "match <day> <show> <n> <type> <title> <winner's side> <id>:<side>...": the title
+      // 255 when none is on the line, the side 255 for a draw; a Royal Rumble: its winner alone (side 0)
+      {
+        const u32 title = Call(x, base, __imp__sub_826D4DC8, record) ? bd::mem::load<u8>(record + 1) : 255;
+        if (rumble && winner < 40 && winner_id < 512)
+          sides = fmt::format(" {}:0", winner_id);
+        if (!sides.empty())
+          lines.push_back(fmt::format("match {} {} {} {} {} {}{}", day, show, match + 1, u32(bd::mem::load<u8>(record)),
+                                      title < 23 ? title : 255, rumble ? 0 : winner < 6 ? winner_side : 255, sides));
       }
       DefenseNews(x, base, record, day);  // (before the game's result: the champion is still the old one)
       if (!rumble && winner < 6)

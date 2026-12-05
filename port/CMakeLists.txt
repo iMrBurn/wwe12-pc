@@ -14,7 +14,13 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" WWE12_VERSION LIMIT_COUNT 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
 add_compile_definitions(WWE12_VERSION="${WWE12_VERSION}")
 
-include(generated/rexglue.cmake)
+# Android: code traduit à part (ancien réglage, avant la 2.0), voir docs/android_generated_separe_2_0.md.
+if(ANDROID AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated_android/rexglue.cmake")
+    message(STATUS "Android : code généré = generated_android (ancien réglage)")
+    include(generated_android/rexglue.cmake)
+else()
+    include(generated/rexglue.cmake)
+endif()
 
 # Sources
 set(WWE12_SOURCES
