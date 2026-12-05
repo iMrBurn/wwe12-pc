@@ -448,3 +448,18 @@ Android/iOS restent sur l'ancien réglage jusqu'à un test sur téléphone. Le b
 Passe 1 lancée à 10:32 (journal `Documents\WWE12-PC\weak_fusion_1.log`), laissée finir seule ; boucle des passes 2-4 arrêtée. À la reprise : lire les chiffres de la passe 1 si elle est allée au bout (lignes « Entrances: » / « Match: »), sinon la refaire, puis `bench_fusion.bat 2`, `3`, `4` l'une après l'autre (machine seule), et comparer à weak_p2bc_1..4 (match : 59 fps, ~17,0 ms par image, CPU jeu 17,0-17,5 ms ; entrées : CPU jeu 22,3-23,1 ms).
 
 Réponse à Android (à envoyer) : les crochets adaptés (wwe12_regen_check.h, universe, jukebox) marchent aussi avec l'ancien code généré : les enregistreurs gardent la valeur eux-mêmes, et sur l'ancien code ctx est juste, donc Wwe12RegenCheck écrit seulement « [regen] … ok ». Aucun #if nécessaire.
+
+### Benchmark 2 cœurs, exe fusion (2026-12-05, mesures Main + Régénération)
+
+- **weak_fusion_1 écartée** : la fenêtre a été réduite (« no window » 6560). Le jeu n'a pas gelé : [bankfix] s'est déclenché et le match a été atteint (mark MATCH 13:58:48).
+- **Match, 3 passes chacune, aucun « no window »** :
+
+  | Passes | sample_min | 1 % pire (ms) | images > 20 ms | CPU jeu (ms) | Géométrie hachée par image |
+  |---|---|---|---|---|---|
+  | 5-7 | 32768 (défaut actuel) | 25,4 / 27,9 / 26,7 | 81 / 69 / 88 | 17,8 / 18,2 / 18,0 | ~2,1 MB |
+  | g1-g3 | 4096 (avant e823994) | 26,3 / 22,0 / 20,1 | 73 / 56 / 19 | 17,5 / 19,4 / 17,6 | ~0,9 MB |
+  | weak_p2bc (22/11, sample_min 4096) | 4096 | 21,1-21,8 | 21-29 | 17,0-17,5 | — |
+
+  Les mesures sont bruitées : g1 ressemble aux passes 5-7, g3 à p2bc.
+- **Lecture** : 58-59 fps partout. Une partie de l'écart de régularité vient de sample_min 32768 (#78, sang). Le CPU du jeu ne bouge pas au-delà du bruit. Aucun signe d'une régression due à la 2.0.
+- **wwe12_init.h** est identique dans l'ancien et le nouveau code généré : la note d'Android (main.cpp l'inclut) ne pose pas de problème.
