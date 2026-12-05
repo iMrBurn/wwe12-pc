@@ -463,3 +463,19 @@ Réponse à Android (à envoyer) : les crochets adaptés (wwe12_regen_check.h, u
   Les mesures sont bruitées : g1 ressemble aux passes 5-7, g3 à p2bc.
 - **Lecture** : 58-59 fps partout. Une partie de l'écart de régularité vient de sample_min 32768 (#78, sang). Le CPU du jeu ne bouge pas au-delà du bruit. Aucun signe d'une régression due à la 2.0.
 - **wwe12_init.h** est identique dans l'ancien et le nouveau code généré : la note d'Android (main.cpp l'inclut) ne pose pas de problème.
+
+## Fusion dans main (2026-12-05, go de l'utilisateur relayé par la Main)
+
+- **Fusion** : merge 8cceb63 (2.0-natif, avec main jusqu'à 753ec77 + a788612). Les nouveaux crochets d'Univers (historique des matchs) appellent le jeu avec leurs propres arguments (Call), sans lire de registre de l'appelant.
+- **Code généré** :
+  - l'ancien port/generated est sauvegardé dans Documents\WWE12-PC\sauvegarde_generated_avant_fusion_2_0 ;
+  - celui du worktree a été copié, et codegen.d corrigé vers le dossier partagé ;
+  - la compile a quand même relancé le codegen dans le partagé (règle de dépendance de CMake). Le résultat est identique au worktree (diff -r, seul codegen.stamp diffère) ;
+  - port/generated_android n'a pas été touché.
+- **Compile release** : OK. rexruntime.dll contient physical_alloc_any_range (×2).
+- **Test automatique** (benchmark, gros PC, une passe, test_fusion_main_2_0.log) :
+  - menus, puis entrées, puis match atteint, puis fin, sans plantage ;
+  - « no window » 0, 446 refus d'allocation comme d'habitude ;
+  - entrées 31 fps (1 % pire 35,3 ms) ;
+  - match 60 fps (1 % pire 18,2 ms, CPU jeu 10,9 ms).
+- **Pas poussé.**
