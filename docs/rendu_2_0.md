@@ -427,3 +427,18 @@ Rien pour l'instant (doc seul sur la branche). Plus tard : `port/src/native/wwe1
 ## Exe de test « fusion » (2026-12-05)
 
 Le palier 2b (non_argument_as_local) avec main fusionnée jusqu'à 53e7880 (essai sang des catcheuses : crochet sub_82210DB0 coupé par défaut, il lit et écrit seulement r3, sans danger avec les locaux). Contrôles du C++ : ctx.lr identique au palier 4, 41 339 REX_LOOP_FENCE et 334 REX_FENCE. rexruntime.dll contient toujours physical_alloc_any_range. Les exe sont dans Documents\WWE12-PC\exes_2_0_fusion.
+
+## Plan de fusion dans main (accord de la Main, 2026-12-05, en attente du go de l'utilisateur)
+
+Exe « fusion » validé par l'utilisateur (environ 14 min de jeu, sans gel ; les 2-3 points non regardés sont considérés validés).
+
+Avant la fusion : passe 2 cœurs + benchmark. Lanceur `Documents\WWE12-PC\bench_fusion.bat <n>` : mêmes réglages que weak_p2bc_1..4, journal weak_fusion_<n>.log.
+
+Fusion :
+1. Refusionner main dans 2.0-natif et relire les nouveaux crochets.
+2. Dans le dossier partagé : `git merge --no-ff 2.0-natif`.
+3. Sauvegarder l'ancien port/generated, puis y copier celui du worktree (même config, même xex, même générateur).
+4. Compiler une fois et vérifier physical_alloc_any_range dans rexruntime.dll.
+5. Pousser seulement sur le go de l'utilisateur.
+
+Android/iOS restent sur l'ancien réglage jusqu'à un test sur téléphone. Le build Android compile le même port/generated, il lui faut donc avant la fusion son propre code généré : une copie de la config sans les lignes de la 2.0 et un dossier generated séparé, à voir avec la session Android.

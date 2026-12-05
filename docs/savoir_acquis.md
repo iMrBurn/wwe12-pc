@@ -7,6 +7,26 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
 
 - Hooks : `extern "C" REX_FUNC(sub_X)` + `REX_EXTERN(__imp__sub_X)`. Cvars : REXCVAR_DEFINE_*.
   En ligne de commande les booléens s'écrivent `--nom=false`.
+- **Crochets et code régénéré 2.0** (`docs/rendu_2_0.md`, réglages dans `port/wwe12_config.toml`) :
+  depuis la 2.0, ces registres sont des variables locales de chaque fonction générée, ils ne sont plus dans `ctx` :
+  - r14-r31, f14-f31, v14-v31, v64-v127 (`non_volatile_as_local`) ;
+  - r0, r2, r11, r12, f0, v32-v63 (`non_argument_as_local`) ;
+  - CR, CTR, XER et la réservation lwarx/stwcx.
+
+  Ce qu'un crochet peut lire dans `ctx` :
+  - **toujours bon** : ses arguments r3-r10, f1-f13, v1-v13, r1 (pile) et lr ;
+  - **faux sans plantage** : la valeur d'un des registres ci-dessus laissée par son appelant. Pour une telle valeur, il
+    faut un petit crochet « enregistreur » (`wwe12_regen_check.h`, exemples dans `wwe12_universe.cpp`,
+    `wwe12_jukebox.cpp`).
+
+  Fonction du jeu qui reçoit une valeur hors des règles d'appel (comme `__chkstk` avec r12) : la déclarer
+  `{ non_argument_in_ctx = true }` dans `[functions]`. Les funclets SEH sont gérés tout seuls.
+
+  Le générateur installé doit contenir `port/patches/rexglue-sdk-regen-2-0.patch` (`plain_memory`,
+  `non_argument_in_ctx`) : à réappliquer après tout reset ou toute réinstallation du SDK.
+
+  Mémoire du jeu sans `volatile` (`plain_memory`) : une barrière du compilateur est placée avant chaque saut en
+  arrière et à chaque sync/lwsync/eieio. Android/iOS gardent l'ancien réglage jusqu'à un test sur téléphone.
 - **Turbo (vblank invité à 1 kHz) et peu de cœurs = gel** (2026-11-10 pour le démarrage rapide sur 4 fils,
   2026-11-20 pour l'écran de chargement sur 2 cœurs). Signature dans les piles (`dump_stacks_now.txt`) :
   - le fil principal (`sub_821AD2B8`), la déformation (`sub_82827698`) et `sub_8281A2C8` attendent à la barrière
