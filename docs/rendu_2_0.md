@@ -442,3 +442,9 @@ Fusion :
 5. Pousser seulement sur le go de l'utilisateur.
 
 Android/iOS restent sur l'ancien réglage jusqu'à un test sur téléphone. Le build Android compile le même port/generated, il lui faut donc avant la fusion son propre code généré : une copie de la config sans les lignes de la 2.0 et un dossier generated séparé, à voir avec la session Android.
+
+### Benchmark 2 cœurs de l'exe fusion : en pause (2026-12-05 10:34, PC éteint par l'utilisateur)
+
+Passe 1 lancée à 10:32 (journal `Documents\WWE12-PC\weak_fusion_1.log`), laissée finir seule ; boucle des passes 2-4 arrêtée. À la reprise : lire les chiffres de la passe 1 si elle est allée au bout (lignes « Entrances: » / « Match: »), sinon la refaire, puis `bench_fusion.bat 2`, `3`, `4` l'une après l'autre (machine seule), et comparer à weak_p2bc_1..4 (match : 59 fps, ~17,0 ms par image, CPU jeu 17,0-17,5 ms ; entrées : CPU jeu 22,3-23,1 ms).
+
+Réponse à Android (à envoyer) : les crochets adaptés (wwe12_regen_check.h, universe, jukebox) marchent aussi avec l'ancien code généré : les enregistreurs gardent la valeur eux-mêmes, et sur l'ancien code ctx est juste, donc Wwe12RegenCheck écrit seulement « [regen] … ok ». Aucun #if nécessaire.
