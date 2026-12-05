@@ -479,3 +479,11 @@ Réponse à Android (à envoyer) : les crochets adaptés (wwe12_regen_check.h, u
   - entrées 31 fps (1 % pire 35,3 ms) ;
   - match 60 fps (1 % pire 18,2 ms, CPU jeu 10,9 ms).
 - **Pas poussé.**
+
+## Plan en attente : sample_min plus fin (#78, Rendu, 2026-12-05)
+
+- **Aujourd'hui** : `svr_geometry_sample_min` vaut 32768 (e823994). Avec 4096, le contrôle par échantillon peut manquer la réécriture sur place du petit tampon de sommets qui sert à peindre le sang une seule fois dans la texture de peau : pas de sang. Validé sur PC (match Extreme Rules d'iMrBurn). Pas encore confirmé sur le téléphone du joueur du #78.
+- **Coût mesuré** : gros PC, aucune perte. Petit PC 2 cœurs (Régénération), 1 % pire environ 26,7 ms contre 22,8 ms, dans le bruit.
+- **Plan (non codé)** : dans `SvrBindDrawGeometry` (`svr_geometry.cpp`), lire la cible de dessin en cours (`state().render_target`). Pour un dessin hors écran (cible pas en 16:9 : texture de peau, bakes 512x512), utiliser 32768. Pour la scène, 4096 comme en 1.2. Environ 10 lignes, aucune nouvelle clé.
+- **Limite** : un petit tampon dessiné d'abord dans la scène puis dans la peau, dans la même image, reprend le contrôle du 1er dessin.
+- **Conditions pour le coder** (décision de la Main) : le joueur du #78 confirme le sang, ET un petit PC montre un vrai gain avec au moins 6 passes par réglage. Validation ensuite : un match FIRST BLOOD d'iMrBurn et le banc 2 cœurs.
