@@ -120,3 +120,19 @@ En réflexion : un menu de réglages complet dans le jeu (touche F1, comme les p
 
 ### Liste courte du 1.x (rappel)
 Lecture manette synchrone (#81), profil « petit PC », saignement des catcheuses, idées Univers (challengers, Légendes du Rumble, mois de départ : fait).
+
+## État au 2026-12-05 (soir) — liste de l'utilisateur confirmée
+
+Liste validée par l'utilisateur le 2026-12-05 (inchangée). États :
+- **Jeu full natif (Régénération)** : fait côté code. Fusionné dans main (8cceb63), compilé, 6 passes sur 7 identiques au 22/11 (la 7e était une fenêtre réduite, pas un gel). **Pas encore poussé** (go de l'utilisateur à demander). Android/iOS restent sur l'ancien code généré (`port/generated_android`, hors dépôt) jusqu'à un test sur téléphone.
+- **Tournois et statistiques de l'Univers (en cours)** : palier 1 (SHOWS, fiche, thème PPV) à valider par l'utilisateur ; palier 2 (DERNIERS MATCHS, FACE À FACE) codé et compilé, **pas encore vu** par l'utilisateur (a788612) ; palier 3 (moteur de tournoi 8/16, King of the Ring sur un show entier) lancé.
+- **Entrées avec mallette** : étude faite ; choix A (mallette WWE '12) / B (animations 2K19) à trancher.
+- **Cinés de 13 / 2K14 (Create a Story)** : reprise janvier 2027, étape A.
+- **Import d'images (Mod Maker)** : codé, test de l'utilisateur en attente.
+- **Saignement des catcheuses** : essai 1 codé (option dev coupée par défaut, 53e7880) ; l'utilisateur ne s'en occupe pas pour le moment.
+- **Limite de 512 Mo / plus de 6 catcheurs** : débloqué par la fin de la Régénération ; étude de faisabilité lancée (docs/etude_limite_512mo_2_0.md).
+- **Types de match et fonctions de match** : étude de coût lancée (docs/etude_types_de_match_2_0.md).
+- **GM Mode** : non décidé. **SvR 2011 Weapons physics** : rien d'étudié. **100/200 slots CAW** : dépend du format de sauvegarde ; on ne sait pas si un logo suit le CAW dans l'export (#94).
+- **Communauté (#94)** : étape 1 acceptée (archive CAWchive de Python840, vide pour l'instant) ; navigateur dans le Mod Maker = 2.0.
+- **Sang Android (#78)** : correctif `svr_geometry_sample_min = 32768` poussé (a40f0d5), non confirmé sur téléphone. Option fine (échantillon sauf textures de peau) notée dans docs/rendu_2_0.md, reprise si le sang est confirmé et si un petit PC montre un gain (≥ 6 passes par réglage).
+- **Manettes USB Android (#87)** : étapes 1 et 2 codées (base SDL, journal des joysticks sans mapping) ; l'écran de mappage reste à faire.
