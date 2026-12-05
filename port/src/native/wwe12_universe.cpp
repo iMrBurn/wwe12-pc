@@ -90,6 +90,7 @@
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 #include "wwe12_graphics_menu.h"
+#include "wwe12_regen_check.h"
 #include "wwe12_preset_names.h"
 
 REXCVAR_DECLARE(uint32_t, user_language);
@@ -5369,18 +5370,72 @@ extern "C" REX_FUNC(sub_826CCA90) {
   __imp__sub_826CCA90(ctx, base);
 }
 
+// 2.0 regeneration: the Superstar asked about sits in a non-volatile register of the caller (r28-r31), which
+// non_volatile_as_local keeps out of ctx. Recorded where the caller gets it (docs/rendu_2_0.md, palier 3):
+//   sub_826C0910  r29 = sub_82A35618's result (call 0x826C0B48)
+//   sub_82DEA688  r30 = its own r3 at entry
+//   sub_826DB518  r28 = sub_826BA5F0's result (call 0x826DB574), the Superstar at +8
+//   sub_826E6238  r31 = sub_82A31FD0's result (call 0x826E625C)
+//   sub_826D7A40  r31 = sub_826BA5F0's result (call 0x826D7A78), the Superstar at +8
+thread_local u32 t_holder_ask_826C0910 = 0, t_holder_ask_82DEA688 = 0, t_holder_ask_826DB518 = 0,
+                 t_holder_ask_826E6238 = 0, t_holder_ask_826D7A40 = 0;
+REX_EXTERN(__imp__sub_82A35618);
+extern "C" REX_FUNC(sub_82A35618) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_82A35618(ctx, base);
+  if (from == 0x826C0B48)
+    t_holder_ask_826C0910 = ctx.r3.u32;
+}
+REX_EXTERN(__imp__sub_82DEA688);
+extern "C" REX_FUNC(sub_82DEA688) {
+  t_holder_ask_82DEA688 = ctx.r3.u32;
+  __imp__sub_82DEA688(ctx, base);
+}
+REX_EXTERN(__imp__sub_826BA5F0);
+extern "C" REX_FUNC(sub_826BA5F0) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_826BA5F0(ctx, base);
+  if (from == 0x826DB574)
+    t_holder_ask_826DB518 = ctx.r3.u32;
+  else if (from == 0x826D7A78)
+    t_holder_ask_826D7A40 = ctx.r3.u32;
+}
+REX_EXTERN(__imp__sub_82A31FD0);
+extern "C" REX_FUNC(sub_82A31FD0) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_82A31FD0(ctx, base);
+  if (from == 0x826E625C)
+    t_holder_ask_826E6238 = ctx.r3.u32;
+}
+
 // sub_826CC718(view): the game's holder. For its "is he the holder?" callers, the Superstar asked about is answered
 // when he holds either briefcase.
 extern "C" REX_FUNC(sub_826CC718) {
   const u32 from = u32(ctx.lr);
   u32 asked = 512;
   if (TwoBriefcases()) {
+    static std::atomic<bool> s_seen[5];
     switch (from) {
-    case 0x826C0BE8: asked = ctx.r29.u32; break;                          // sub_826C0910 (entrance)
-    case 0x82DEA6B4: asked = ctx.r30.u32; break;                          // sub_82DEA688 (in the match)
-    case 0x826DB618: asked = bd::mem::load<u32>(ctx.r28.u32 + 8); break;  // sub_826DB518 (a story's role 20)
-    case 0x826E6278: asked = ctx.r31.u32; break;                          // sub_826E6238
-    case 0x826D7A94: asked = bd::mem::load<u32>(ctx.r31.u32 + 8); break;  // sub_826D7A40
+    case 0x826C0BE8:  // sub_826C0910 (entrance)
+      asked = t_holder_ask_826C0910;
+      Wwe12RegenCheck(s_seen[0], "MITB ask sub_826C0910 r29", asked, ctx.r29.u32);
+      break;
+    case 0x82DEA6B4:  // sub_82DEA688 (in the match)
+      asked = t_holder_ask_82DEA688;
+      Wwe12RegenCheck(s_seen[1], "MITB ask sub_82DEA688 r30", asked, ctx.r30.u32);
+      break;
+    case 0x826DB618:  // sub_826DB518 (a story's role 20)
+      Wwe12RegenCheck(s_seen[2], "MITB ask sub_826DB518 r28", t_holder_ask_826DB518, ctx.r28.u32);
+      asked = bd::mem::load<u32>(t_holder_ask_826DB518 + 8);
+      break;
+    case 0x826E6278:  // sub_826E6238
+      asked = t_holder_ask_826E6238;
+      Wwe12RegenCheck(s_seen[3], "MITB ask sub_826E6238 r31", asked, ctx.r31.u32);
+      break;
+    case 0x826D7A94:  // sub_826D7A40
+      Wwe12RegenCheck(s_seen[4], "MITB ask sub_826D7A40 r31", t_holder_ask_826D7A40, ctx.r31.u32);
+      asked = bd::mem::load<u32>(t_holder_ask_826D7A40 + 8);
+      break;
     default: break;
     }
   }
@@ -8122,10 +8177,22 @@ extern "C" REX_FUNC(sub_826CBE70) {
 // A Universe match's stage (sub_826BBE30: the show's record holder in r31): the show's added arena put on its base's stage,
 // or the game's arena (an added one chosen before, in an exhibition or another show, no longer plays there).
 u32 g_universe_stage = 1;  // the stage of the Universe match being set up (the scene experiment's aux)
+// 2.0 regeneration: sub_826BBE30's r31 is what sub_826CCD90 gave back at 0x826BBE58 (r31 = r3 just after). With
+// non_volatile_as_local r31 is a local of that function, no longer in ctx: recorded here instead.
+thread_local u32 t_show_holder = 0;
+REX_EXTERN(__imp__sub_826CCD90);
+extern "C" REX_FUNC(sub_826CCD90) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_826CCD90(ctx, base);
+  if (from == 0x826BBE58)
+    t_show_holder = ctx.r3.u32;
+}
 extern "C" REX_FUNC(sub_828AC150) {
   if (ctx.lr == 0x826BBE88 && REXCVAR_GET(wwe12_universe_added_arenas)) {
-    // (r31: what sub_826CCD90 gives, a holder whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
-    const u32 stage = ctx.r4.u32, holder = ctx.r31.u32;
+    // (the holder from sub_826CCD90, whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
+    const u32 stage = ctx.r4.u32, holder = t_show_holder;
+    static std::atomic<bool> s_seen{false};
+    Wwe12RegenCheck(s_seen, "show holder (sub_826BBE30 r31)", holder, ctx.r31.u32);
     const u32 record = holder ? bd::mem::try_load<u32>(holder) : 0;
     int n = -1;
     std::string id;
