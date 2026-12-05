@@ -321,3 +321,58 @@ Ce qu'on garde, ce qu'on ajoute (comparé à notre tableau natif) :
 6. Palier 5 : Hall of Fame et meilleurs matchs (2 séances, plus la recherche).
 7. En plus : options scénaristiques façon '13 (1 séance pour équipes + blessures ; le reste après recherche), et la
    recherche Rumble éliminations / temps.
+
+## 7. Fait : paliers 2 à 4 (2026-12-05 / 06), et ce qu'iMrBurn doit tester
+
+Rien de tout ceci n'a encore été vu en jeu. Aucune clé toml nouvelle. Tout passe par de vrais menus du jeu (tableau
+des stats, fiche du catcheur, boîtes de choix, en-têtes de MATCH CARDS).
+
+### Palier 2 : historique des matchs (commit a788612)
+
+- Après chaque match de l'Univers (joué ou simulé), une ligne « match » dans `universe_stats.txt`.
+- Stats générales (RANKINGS, Y), section **DERNIERS MATCHS** (4 / 11) : une seule liste, la plus récente d'abord,
+  100 matchs au plus ; l'émission et sa date en rouge au-dessus de ses matchs ; « A DÉF. B », TITRE ou NUL à droite.
+- Fiche du catcheur, STATISTIQUES (descendre) : page **DERNIERS MATCHS** (11 derniers, adversaire et émission à
+  gauche, V / D / NUL et TITRE à droite), puis page **FACE À FACE** (les 5 adversaires les plus rencontrés, V-D).
+- L'historique commence avec ce build : les matchs d'avant n'y sont pas.
+
+### Paliers 3 et 4 : tournois en arbre (4 / 8 / 16) et King of the Ring
+
+- **Moteur** : un tour par carte. Les matchs d'un tour vont, en simple sans titre ni histoire, sur les cartes
+  hebdomadaires de l'émission hôte ; le tour suivant attend les résultats. Un blessé déclare forfait quand son match
+  arrive (sauf en finale : elle attend). Un tournoi se ferme après 16 semaines au plus.
+- **Titre vacant** (réglage existant `wwe12_universe_tournaments`) : le tournoi passe à **8** quand 8 prétendants
+  sont libres, sinon 4 comme avant ; la finale est le match de titre. News « TOURNOI ANNONCÉ » adaptée.
+- **King of the Ring** : EDIT UNIVERSE > **TOURNOIS** > CRÉER UN KING OF THE RING :
+  1. 8 ou 16 Superstars ;
+  2. les mieux classées (classements des titres majeurs, champions majeurs exclus), ou au hasard ; hommes en
+     activité, non blessés, toutes marques ;
+  3. l'émission des tours (RAW, SmackDown ou Superstars, si elle est au calendrier) ;
+  4. la finale : dans cette émission, ou à un PPV du calendrier assez loin pour les tours d'avant. Si les finalistes
+     ne sont pas connus à temps pour ce PPV, la finale va à la carte suivante de l'émission.
+- **Prix** : news « VIVE LE ROI », « KING OF THE RING » sur la fiche (palmarès), et un match pour le titre majeur de
+  sa marque (sinon l'autre) : au PPV suivant, il prend la place du challenger du match de ce titre ; sinon, au bout de
+  5 semaines, un match contre le champion sur une carte hebdomadaire. Pas de couronne visible : le jeu n'en a pas.
+- **ANNULER UN TOURNOI** dans le même menu.
+- **Bracket visible** : stats générales, section **TOURNOIS** (5 / 11) : les Kings of the Ring par année, puis
+  chaque tournoi sur sa page (émission, finale, vainqueur ou EN COURS, puis chaque tour : « A DÉF. B », « A VS
+  B », « ??? » pour une place pas encore connue). Sur MATCH CARDS, l'en-tête du match dit « KING OF THE RING : QUART
+  DE FINALE », « TOURNOI : DEMI-FINALE »…
+- Pas encore fait : le mode « tout en un show » (quarts, demies et finale sur la même carte). Il reste risqué (la
+  carte est faite avant le show) ; à faire après un premier test réussi du mode « un tour par semaine ».
+
+### Tests à faire par iMrBurn (un seul passage, dans l'ordre)
+
+1. **Derniers matchs** : jouer un match et simuler le reste d'une émission. RANKINGS, Y, LB / RB jusqu'à DERNIERS
+   MATCHS (4 / 11) : les matchs sont là, sous le nom de l'émission. Fiche d'un catcheur qui a combattu, STATISTIQUES,
+   descendre : DERNIERS MATCHS, puis FACE À FACE.
+2. **Créer un King of the Ring** : EDIT UNIVERSE > TOURNOIS > CRÉER, 8 Superstars, les mieux classées, RAW, finale
+   « DANS RAW ». La boîte de fin résume le tournoi ; la news « KING OF THE RING » arrive.
+3. Semaine suivante : MATCH CARDS de RAW, des matchs ont l'en-tête « KING OF THE RING : QUART DE FINALE ». Les simuler
+   ou les jouer. Section TOURNOIS (5 / 11) : les vainqueurs passent au tour suivant.
+4. Continuer jusqu'à la finale (3 semaines) : news de finale, puis « VIVE LE ROI ». Section TOURNOIS : VAINQUEUR. Sa
+   fiche : KING OF THE RING 1. Au PPV suivant : il est le challenger du titre majeur de sa marque.
+5. Bonus si le temps le permet : un 2e King of the Ring à 16 avec la finale à un PPV ; ANNULER UN TOURNOI ; libérer un
+   titre (TITLE MANAGEMENT > VACATE) avec 8 prétendants libres : tournoi à 8.
+
+À regarder dans le log en cas de souci : les lignes `[univers] tournament`, `[univers] King of the Ring`.

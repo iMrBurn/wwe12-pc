@@ -106,6 +106,11 @@ bool UltimateVacantTitle(const PPCContext &x, uint8_t *base, uint32_t title);
 bool UltimateTourneyPossible(const PPCContext &in, uint8_t *base, uint32_t title);
 // back on the Universe menu after TITLE MANAGEMENT: a vacated show title's question (tournament or vacant)
 void UltimateAskVacant(const PPCContext &in, uint8_t *base);
+// (2.0 tournaments: brackets of 4 / 8 / 16, the King of the Ring, at the end of the file)
+void BracketResult(const PPCContext &in, uint8_t *base, uint32_t a, uint32_t b, uint32_t winner, uint32_t day);
+std::string BracketHeader(const PPCContext &in, uint8_t *base, uint32_t a, uint32_t b, uint32_t day);
+void TourneyMenu(const PPCContext &in, uint8_t *base);  // EDIT UNIVERSE > TOURNAMENTS
+const char *TourneyMenuName();                          // ("TOURNAMENTS", in the game's language)
 // (the interference's type chosen by the player: the box's question while it asks ours, at the end of the file)
 uint32_t InterferenceQuestionText(uint32_t id);
 bool InterferenceChoice(const PPCContext &ctx, uint8_t *base, uint32_t card);
@@ -677,6 +682,102 @@ MatchStats LoadMatchStats(u32 id) {
     }
   }
   return m;
+}
+
+// (2.0) A tournament's bracket of 4, 8 or 16 (a vacant title's, kind 0; the King of the Ring, kind 1), one round a
+// card (see "tournaments 2.0" at the end of the file). Lines of universe_stats.txt:
+// "bracket <day> <kind> <title> <host> <final> <n> <seed 1> ... <seed n>" (seeds in the bracket's order: pairs 1-2,
+// 3-4...; title 255 for none; host the weekly show of its rounds, 255 = the title's shows; final a PPV 10-22, 255 =
+// the host), "bwin <day> <kind> <winner>" (a match of it won: a Superstar's wins in it say how far he went),
+// "bend <day> <kind>" (cancelled or given up), "kotr <winner> <day>" (a King of the Ring crowned).
+struct Bracket {
+  u32 day = 0, kind = 0, title = 255, host = 255, final_ppv = 255;
+  std::vector<u32> seeds;
+  std::map<u32, u32> wins;
+  bool ended = false;
+  u32 Rounds() const {
+    u32 r = 0;
+    while ((size_t(1) << r) < seeds.size())
+      ++r;
+    return r;
+  }
+  u32 WinsOf(u32 id) const {
+    const auto it = wins.find(id);
+    return it == wins.end() ? 0 : it->second;
+  }
+  // round r's places (512: not known yet)
+  std::vector<u32> Round(u32 r) const {
+    std::vector<u32> p = seeds;
+    for (u32 k = 0; k < r && p.size() > 1; ++k) {
+      std::vector<u32> next;
+      for (size_t i = 0; i + 1 < p.size(); i += 2) {
+        u32 w = 512;
+        for (const u32 x : {p[i], p[i + 1]})
+          if (x < 512 && WinsOf(x) >= k + 1)
+            w = x;
+        next.push_back(w);
+      }
+      p = std::move(next);
+    }
+    return p;
+  }
+  u32 Winner() const {
+    const std::vector<u32> f = Round(Rounds());
+    return f.size() == 1 ? f[0] : 512;
+  }
+  // the next matches to play: the lowest round's undecided pairs whose two Superstars are known ({a, b, round})
+  std::vector<std::array<u32, 3>> Pending() const {
+    for (u32 r = 0; r < Rounds(); ++r) {
+      const std::vector<u32> p = Round(r);
+      std::vector<std::array<u32, 3>> out;
+      bool open = false;
+      for (size_t i = 0; i + 1 < p.size(); i += 2) {
+        const u32 a = p[i], b = p[i + 1];
+        if ((a < 512 && WinsOf(a) > r) || (b < 512 && WinsOf(b) > r))
+          continue;  // (decided)
+        open = true;
+        if (a < 512 && b < 512)
+          out.push_back({a, b, r});
+      }
+      if (open)
+        return out;
+    }
+    return {};
+  }
+};
+
+std::vector<Bracket> LoadBrackets() {
+  std::vector<Bracket> all;
+  std::ifstream f(StatsFile());
+  std::string line;
+  while (std::getline(f, line)) {
+    std::istringstream s(line);
+    std::string key;
+    s >> key;
+    u32 day = 0, kind = 0;
+    if (key == "bracket") {
+      Bracket b;
+      u32 n = 0;
+      if (!(s >> b.day >> b.kind >> b.title >> b.host >> b.final_ppv >> n) || (n != 4 && n != 8 && n != 16))
+        continue;
+      for (u32 k = 0, id = 0; k < n && s >> id; ++k)
+        b.seeds.push_back(id);
+      if (b.seeds.size() == n)
+        all.push_back(std::move(b));
+    } else if (key == "bwin" || key == "bend") {
+      u32 winner = 512;
+      if (!(s >> day >> kind) || (key == "bwin" && !(s >> winner)))
+        continue;
+      for (Bracket &b : all)
+        if (b.day == day && b.kind == kind) {
+          if (key == "bend")
+            b.ended = true;
+          else if (winner < 512)
+            ++b.wins[winner];
+        }
+    }
+  }
+  return all;
 }
 
 void StatsReset() {
@@ -2653,7 +2754,7 @@ void OpenUniverseMenu(const PPCContext &in, u8 *base) {
   const CalendarWords &w = CWords();
   Choose(in, base, Text(kAskText),
          {Text(kChoiceText + kEditSuperstars), Text(kChoiceText + kEditTitles), w.calendar,
-          w.matches, OWords().options, Text(kChoiceText + kResetUniverse)},
+          w.matches, OWords().options, TourneyMenuName(), Text(kChoiceText + kResetUniverse)},
          [](const PPCContext &in, u8 *base, size_t i) {
            BD_INFO("[univers] EDIT UNIVERSE: choice {}", i);
            if (i == 0) {
@@ -2667,6 +2768,8 @@ void OpenUniverseMenu(const PPCContext &in, u8 *base) {
              EditMatches(in, base);
            } else if (i == 4) {
              UniverseOptions(in, base);
+           } else if (i == 5) {
+             TourneyMenu(in, base);  // (2.0: King of the Ring, cancel a tournament)
            } else {
              g_step = Step::kConfirm;
              Call(in, base, __imp__sub_8254E7E8, kConfirmText);
@@ -3679,8 +3782,9 @@ struct HistoryWords {
 };
 // (2.0, as WWE '13) the pages' order: logical kinds 0 TITLES, 6 RANKINGS, 7 SHOWS, 1 FORMER CHAMPIONS, 8 HISTORIC
 // STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS; 9 LAST MATCHES (match history) after SHOWS
-constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 1, 8, 2, 3, 4, 5};
-constexpr u32 kGlobalPages = 10;
+// (2.0) and 10 TOURNAMENTS (the brackets, the Kings of the Ring) after it
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 10, 1, 8, 2, 3, 4, 5};
+constexpr u32 kGlobalPages = 11;
 struct History13Words {
   const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
 };
@@ -3825,6 +3929,16 @@ void BuildTable(const PPCContext &in, u8 *base) {
   t.push_back({w.mitb, w.total, true});
   t.push_back({w.wins, num(m.mitb_wins)});
   t.push_back({w.cash_rate, rate(m.cash_in_wins, m.cash_ins)});
+  {  // (2.0) King of the Ring: his crowns ("kotr <id> <day>")
+    u32 crowns = 0, id = 0, d = 0;
+    std::ifstream f(StatsFile());
+    std::string line;
+    while (std::getline(f, line))
+      if (std::sscanf(line.c_str(), "kotr %u %u", &id, &d) == 2 && id == g_pages.id && d <= now)
+        ++crowns;
+    t.push_back({"KING OF THE RING", w.total, true});
+    t.push_back({w.wins, num(crowns)});
+  }
   AppendLastMatches(in, base, now);  // (2.0) on their own pages: LAST MATCHES, HEAD TO HEAD
   g_pages.top = g_pages.name;
   g_pages.subtitle = w.page;
@@ -4457,6 +4571,80 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         }
       }
       t.push_back({label, m->winner == 255 && !m->rumble() ? mw.draw : m->title < 23 ? mw.title : ""});
+    }
+    break;
+  }
+  case 10: {  // (2.0) TOURNAMENTS: the Kings of the Ring, then each bracket (newest first) as text, round by round
+    struct Words10 {
+      const char *section, *kings, *winner, *cancelled, *under_way, *final, *none, *tourney;
+    };
+    static const Words10 kWords10[5] = {
+        {"TOURNAMENTS", "KINGS OF THE RING", "WINNER", "CANCELLED", "UNDER WAY", "FINAL", "NO TOURNAMENT YET",
+         "TOURNAMENT"},
+        {"TOURNOIS", "KINGS OF THE RING", "VAINQUEUR", "ANNUL\xC3\x89", "EN COURS", "FINALE",
+         "AUCUN TOURNOI POUR L'INSTANT", "TOURNOI"},
+        {"TURNIERE", "KINGS OF THE RING", "SIEGER", "ABGESAGT", "L\xC3\x84UFT", "FINALE", "NOCH KEIN TURNIER",
+         "TURNIER"},
+        {"TORNEOS", "KINGS OF THE RING", "GANADOR", "CANCELADO", "EN CURSO", "FINAL", "NING\xC3\x9AN TORNEO A\xC3\x9AN",
+         "TORNEO"},
+        {"TORNEI", "KINGS OF THE RING", "VINCITORE", "ANNULLATO", "IN CORSO", "FINALE", "NESSUN TORNEO ANCORA",
+         "TORNEO"}};
+    static const char *const kRound[4][5] = {
+        {"FINAL", "FINALE", "FINALE", "FINAL", "FINALE"},
+        {"SEMI-FINALS", "DEMI-FINALES", "HALBFINALE", "SEMIFINALES", "SEMIFINALI"},
+        {"QUARTER-FINALS", "QUARTS DE FINALE", "VIERTELFINALE", "CUARTOS DE FINAL", "QUARTI DI FINALE"},
+        {"FIRST ROUND", "1ER TOUR", "ERSTE RUNDE", "PRIMERA RONDA", "PRIMO TURNO"}};
+    const Words10 &w10 = kWords10[CurrentLang()];
+    const MatchWords &mw = MWords();
+    g_pages.subtitle = w10.section;
+    // the Kings of the Ring ("kotr <id> <day>")
+    {
+      std::vector<std::pair<u32, u32>> kings;
+      std::ifstream f(StatsFile());
+      std::string line;
+      u32 id = 0, d = 0;
+      while (std::getline(f, line))
+        if (std::sscanf(line.c_str(), "kotr %u %u", &id, &d) == 2 && d <= now)
+          kings.push_back({id, d});
+      if (!kings.empty()) {
+        t.push_back({w10.kings, "", true});
+        for (auto k = kings.rbegin(); k != kings.rend(); ++k)
+          t.push_back({Format(HWords().year, num(k->second / 336 + 1)) + ":  " + NameOf(in, base, k->first), ""});
+      }
+    }
+    const std::vector<Bracket> brackets = LoadBrackets();
+    if (brackets.empty() && t.empty())
+      t.push_back({w10.none, ""});
+    const auto name = [&](u32 id) { return id < 512 ? NameOf(in, base, id) : std::string("???"); };
+    for (auto b = brackets.rbegin(); b != brackets.rend(); ++b) {
+      if (b->day > now)
+        continue;
+      while (t.size() % kTableRows)  // (each bracket on its own page)
+        t.push_back({"", ""});
+      const u32 winner = b->Winner();
+      t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, num(b->day / 336 + 1))
+                                : std::string(w10.tourney) + ":  " + (b->title < 23 ? TitleName(in, base, b->title) : "?"),
+                   "", true});
+      std::string where = b->host < 3 ? ShowName(u, b->host) : std::string();
+      if (b->final_ppv >= 10 && b->final_ppv <= 22)
+        where += (where.empty() ? "" : "  -  ") + std::string(w10.final) + ":  " + ShowName(u, b->final_ppv);
+      if (!where.empty())
+        t.push_back({where, ""});
+      t.push_back({winner < 512 ? std::string(w10.winner) + ":  " + NameOf(in, base, winner)
+                                : b->ended ? std::string(w10.cancelled) : std::string(w10.under_way),
+                   ""});
+      for (u32 r = 0; r < b->Rounds(); ++r) {
+        const std::vector<u32> p = b->Round(r);
+        t.push_back({kRound[std::min<u32>(b->Rounds() - 1 - r, 3)][CurrentLang()], "", true});
+        for (size_t i = 0; i + 1 < p.size(); i += 2) {
+          const u32 a = p[i], c = p[i + 1];
+          const bool a_won = a < 512 && b->WinsOf(a) > r, c_won = c < 512 && b->WinsOf(c) > r;
+          if (a_won || c_won)
+            t.push_back({name(a_won ? a : c) + "  " + mw.def + "  " + name(a_won ? c : a), ""});
+          else
+            t.push_back({name(a) + "  VS  " + name(c), ""});
+        }
+      }
     }
     break;
   }
@@ -5692,6 +5880,7 @@ enum MoreKind : u32 {
   kPastGlory, kHistoricReign, kWrestleManiaRep, kTeamsFinalized,
   kRivalFeud, kRivalDominant, kRivalPayback, kRematch, kSurpriseReturn,  // ("ultimate" Universe, 2026-11-13)
   kTourneyStart, kTourneyFinal,
+  kTourneyStart8, kKotrStart, kKotrFinal, kKotrWinner, kKotrCrowned,  // (2.0 tournaments: 8 / 16, King of the Ring)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -6591,7 +6780,42 @@ u32 MoreNewsText(u32 id) {
         "%s et {B} sont en finale : le {T} vacant est en jeu !",
         "%s und {B} stehen im Finale: Der vakante {T} steht auf dem Spiel!",
         "\xC2\xA1%s y {B} llegan a la final: el {T} vacante est\xC3\xA1 en juego!",
-        "%s e {B} sono in finale: il {T} vacante \xC3\xA8 in palio!"}}};
+        "%s e {B} sono in finale: il {T} vacante \xC3\xA8 in palio!"}},
+      // (2.0) an 8-man tournament for a vacant title, and the King of the Ring
+      {{"TOURNAMENT ANNOUNCED", "TOURNOI ANNONC\xC3\x89", "TURNIER ANGEK\xC3\x9CNDIGT", "TORNEO ANUNCIADO",
+        "TORNEO ANNUNCIATO"},
+       {"The {T} is vacant! %s, {B}, {C} and {N} more contenders enter a tournament to crown a new champion.",
+        "Le {T} est vacant ! %s, {B}, {C} et {N} autres pr\xC3\xA9tendants entrent dans un tournoi pour couronner "
+        "un nouveau champion.",
+        "Der {T} ist vakant! %s, {B}, {C} und {N} weitere Herausforderer k\xC3\xA4mpfen in einem Turnier um "
+        "den Titel.",
+        "\xC2\xA1" "El {T} est\xC3\xA1 vacante! %s, {B}, {C} y {N} aspirantes m\xC3\xA1s disputan un torneo por el "
+        "t\xC3\xADtulo.",
+        "Il {T} \xC3\xA8 vacante! %s, {B}, {C} e altri {N} sfidanti si contendono il titolo in un torneo."}},
+      {{"KING OF THE RING", "KING OF THE RING", "KING OF THE RING", "KING OF THE RING", "KING OF THE RING"},
+       {"The King of the Ring tournament begins! %s, {B}, {C} and {N} more Superstars will fight for the crown.",
+        "Le tournoi King of the Ring commence ! %s, {B}, {C} et {N} autres Superstars se battront pour la "
+        "couronne.",
+        "Das King-of-the-Ring-Turnier beginnt! %s, {B}, {C} und {N} weitere Superstars k\xC3\xA4mpfen um die Krone.",
+        "\xC2\xA1" "Comienza el torneo King of the Ring! %s, {B}, {C} y {N} Superstars m\xC3\xA1s luchar\xC3\xA1n por "
+        "la corona.",
+        "Inizia il torneo King of the Ring! %s, {B}, {C} e altre {N} Superstar si contenderanno la corona."}},
+      {{"KING OF THE RING FINAL", "FINALE DU KING OF THE RING", "KING-OF-THE-RING-FINALE", "FINAL DEL KING OF THE RING",
+        "FINALE DEL KING OF THE RING"},
+       {"%s and {B} have reached the King of the Ring final: one of them will be crowned!",
+        "%s et {B} sont en finale du King of the Ring : l'un d'eux sera couronn\xC3\xA9 !",
+        "%s und {B} stehen im Finale des King of the Ring: Einer von ihnen wird gekr\xC3\xB6nt!",
+        "\xC2\xA1%s y {B} llegan a la final del King of the Ring: uno de ellos ser\xC3\xA1 coronado!",
+        "%s e {B} sono in finale del King of the Ring: uno di loro sar\xC3\xA0 incoronato!"}},
+      {{"LONG LIVE THE KING", "VIVE LE ROI", "LANG LEBE DER K\xC3\x96NIG", "LARGA VIDA AL REY", "LUNGA VITA AL RE"},
+       {"%s is the new King of the Ring! His prize: a match for the {T}.",
+        "%s est le nouveau King of the Ring ! Sa r\xC3\xA9" "compense : un match pour le {T}.",
+        "%s ist der neue King of the Ring! Sein Preis: ein Match um den {T}.",
+        "\xC2\xA1%s es el nuevo King of the Ring! Su premio: un combate por el {T}.",
+        "%s \xC3\xA8 il nuovo King of the Ring! Il suo premio: un incontro per il {T}."}},
+      {{"LONG LIVE THE KING", "VIVE LE ROI", "LANG LEBE DER K\xC3\x96NIG", "LARGA VIDA AL REY", "LUNGA VITA AL RE"},
+       {"%s is the new King of the Ring!", "%s est le nouveau King of the Ring !", "%s ist der neue King of the Ring!",
+        "\xC2\xA1%s es el nuevo King of the Ring!", "%s \xC3\xA8 il nuovo King of the Ring!"}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
@@ -6727,9 +6951,11 @@ extern "C" REX_FUNC(sub_826CEF28) {
         StreakNews(g_last_result, day);
         // ("ultimate" Universe) a singles match's two Superstars and its winner: "vs <a> <b> <winner> <day>" (the
         // rivalry news), and a surprise return's news
-        if (g_last_result.size() == 2)  // a tournament's semi-final?
-          UltimateTournamentResult(g_last_result[0].first, g_last_result[1].first,
-                                   g_last_result[0].second ? g_last_result[0].first : g_last_result[1].first);
+        if (g_last_result.size() == 2) {  // a tournament's match?
+          const u32 w = g_last_result[0].second ? g_last_result[0].first : g_last_result[1].first;
+          UltimateTournamentResult(g_last_result[0].first, g_last_result[1].first, w);
+          BracketResult(x, base, g_last_result[0].first, g_last_result[1].first, w, day);  // (2.0: 4 / 8 / 16)
+        }
         if (g_last_result.size() == 2 && UltimateWantsVs())  // (nothing written while it is off)
           lines.push_back(fmt::format("vs {} {} {} {}", g_last_result[0].first, g_last_result[1].first,
                                       g_last_result[0].second ? g_last_result[0].first : g_last_result[1].first, day));
@@ -8705,13 +8931,41 @@ extern "C" REX_FUNC(sub_82554B68) {
   const u32 copy = c + 3248 + row * 104;
   // a header text of ours left from another row (the game writes it only when the cursor moves):
   // the game's own back (the match type's name, 27400 + type)
-  static u32 s_ours[2 + kEvents + 1] = {};
+  static u32 s_ours[2 + kEvents + 2] = {};  // (the last one: a tournament's header)
   if (const u32 layout0 = bd::mem::load<u32>(c + 292)) {
     const u32 header0 = Call(x, base, __imp__sub_824C5458, layout0, 30);
     const u32 shown = header0 ? bd::mem::load<u32>(header0 + 200) : 0;
     if (shown && std::find(std::begin(s_ours), std::end(s_ours), shown) != std::end(s_ours))
       if (const u32 game = GameText(x, base, 27400 + bd::mem::load<u8>(copy)))
         bd::mem::store<u32>(header0 + 200, game);
+  }
+  // (2.0) a tournament's match (a bracket's: King of the Ring, a vacant title's): "KING OF THE RING: SEMI-FINAL"...
+  if (bd::mem::load<u8>(copy + 6) >= 1 && bd::mem::load<u8>(copy + 6) <= 9 &&
+      bd::mem::load<u8>(copy + 16 + 6) != 1 && bd::mem::load<u8>(copy + 16 + 12 + 6) != 1 &&
+      !Call(x, base, __imp__sub_826D4DC8, copy) && Call(x, base, __imp__sub_826D4F90, copy) == 2) {
+    const u32 out = x.r1.u32 + 0x100;
+    Call(x, base, __imp__sub_826D4958, copy, out, 0);
+    const u32 a = bd::mem::load<u16>(out);
+    Call(x, base, __imp__sub_826D4958, copy, out, 1);
+    const u32 b = bd::mem::load<u16>(out);
+    const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+    const u32 layout = bd::mem::load<u32>(c + 292);
+    const std::string h = u && a < 512 && b < 512 ? BracketHeader(x, base, a, b, bd::mem::load<u32>(u + kUniverseDay))
+                                                  : std::string();
+    if (!h.empty() && layout)
+      if (const u32 header = Call(x, base, __imp__sub_824C5458, layout, 30)) {
+        static u32 s_text = 0;
+        if (!s_text)
+          s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(96, 0x10);
+        if (s_text) {
+          std::memset(bd::mem::at<char>(s_text), 0, 96);
+          std::memcpy(bd::mem::at<char>(s_text), h.data(), std::min<size_t>(h.size(), 95));
+          bd::mem::store<u32>(header + 200, s_text);
+          s_ours[2 + kEvents + 1] = s_text;
+          bd::mem::store<u32>(header + 228, bd::mem::load<u32>(header + 228) & ~0x10u);
+          return;
+        }
+      }
   }
   // ("ultimate" Universe) a singles match between rivals: "RIVALRY MATCH" (as WWE 2K14's header)
   // (not over another header than MATCH #n / MAIN EVENT, entry +6 1-9; not when a place is a hidden "???", entry
@@ -10582,7 +10836,7 @@ std::vector<u32> TourneySeeds(const PPCContext &x, u8 *base, u32 u, u32 title) {
   const u32 n = std::min<u32>(Call(x, base, __imp__sub_826D2508, view, title, s_rank, 180), 180);
   Call(x, base, __imp__sub_826CE098, view);
   std::vector<u32> seeds;
-  for (u32 k = 0; k < n && seeds.size() < 5; ++k) {  // (5: one may be the champion who loses it)
+  for (u32 k = 0; k < n && seeds.size() < 9; ++k) {  // (9: 8 for a bracket, one may be the champion who loses it)
     const u32 id = bd::mem::load<u32>(s_rank + k * 32);
     if (id >= 512 || !Call(x, base, __imp__sub_826D3218, id, 1))
       continue;
@@ -10639,7 +10893,7 @@ bool UltimateBeforeVacate(const PPCContext &in, u8 *base, u32 title) {
     BD_INFO("[univers] tournament: title {} not vacated, only {} free contenders", title, seeds.size());
     return false;
   }
-  seeds.resize(4);
+  seeds.resize(seeds.size() >= 8 ? 8 : 4);  // (2.0: 8 when 8 are free)
   t_seed_title = title;  // (the player's vacate: its tournament announced back on the Universe menu)
   t_seeds = std::move(seeds);
   return true;
@@ -10653,10 +10907,20 @@ struct VacantAsk {
 std::mutex g_vacant_lock;
 std::vector<VacantAsk> g_vacant_ask;  // show titles the player vacated, for the question
 
-void StartTourney(u32 title, u32 day, const std::vector<u32> &seeds) {
-  AppendStats({fmt::format("tourney {} {} {} {} {} {}", title, day, seeds[0], seeds[1], seeds[2], seeds[3])});
-  QueueNews3(kMoreEvent + kTourneyStart, seeds[0], seeds[1], seeds[2], title);
-  BD_INFO("[univers] tournament: title {} vacant, seeds {} {} {} {}", title, seeds[0], seeds[1], seeds[2], seeds[3]);
+std::vector<u32> SeedOrder(const std::vector<u32> &ranked);  // (2.0 brackets, below)
+
+// (2.0) a bracket of 8 when 8 are free, else 4 (kind 0: the title's; rounds on the shows that have the title)
+void StartTourney(u32 title, u32 day, const std::vector<u32> &free) {
+  const std::vector<u32> ranked(free.begin(), free.begin() + (free.size() >= 8 ? 8 : 4));
+  std::string line = fmt::format("bracket {} 0 {} 255 255 {}", day, title, ranked.size());
+  for (const u32 id : SeedOrder(ranked))
+    line += fmt::format(" {}", id);
+  AppendStats({line});
+  if (ranked.size() == 8)
+    QueueNews3(kMoreEvent + kTourneyStart8, ranked[0], ranked[1], ranked[2], title | (5u << 8));
+  else
+    QueueNews3(kMoreEvent + kTourneyStart, ranked[0], ranked[1], ranked[2], title);
+  BD_INFO("[univers] tournament: title {} vacant, {}", title, line);
 }
 }  // namespace
 
@@ -10704,11 +10968,11 @@ void UltimateAskVacant(const PPCContext &in, u8 *base) {
     g_vacant_ask.erase(g_vacant_ask.begin());
   }
   static const char *const kTourneyNow[5] = {
-      "The %s is vacant.\nA 4-man tournament will crown the next champion.",
-      "Le %s est vacant.\nUn tournoi \xC3\xA0 4 d\xC3\xA9signera le prochain champion.",
-      "Der %s ist vakant.\nEin Turnier mit 4 bestimmt den n\xC3\xA4" "chsten Champion.",
-      "El %s est\xC3\xA1 vacante.\nUn torneo de 4 decidir\xC3\xA1 el pr\xC3\xB3ximo campe\xC3\xB3n.",
-      "Il %s \xC3\xA8 vacante.\nUn torneo a 4 decider\xC3\xA0 il prossimo campione."};
+      "The %s is vacant.\nA %u-man tournament will crown the next champion.",
+      "Le %s est vacant.\nUn tournoi \xC3\xA0 %u d\xC3\xA9signera le prochain champion.",
+      "Der %s ist vakant.\nEin Turnier mit %u bestimmt den n\xC3\xA4" "chsten Champion.",
+      "El %s est\xC3\xA1 vacante.\nUn torneo de %u decidir\xC3\xA1 el pr\xC3\xB3ximo campe\xC3\xB3n.",
+      "Il %s \xC3\xA8 vacante.\nUn torneo a %u decider\xC3\xA0 il prossimo campione."};
   static const char *const kFew[5] = {"The %s stays vacant (fewer than 4 free contenders for a tournament).",
                                       "Le %s reste vacant (moins de 4 pr\xC3\xA9tendants libres pour un tournoi).",
                                       "Der %s bleibt vakant (weniger als 4 freie Herausforderer f\xC3\xBCr ein Turnier).",
@@ -10725,7 +10989,7 @@ void UltimateAskVacant(const PPCContext &in, u8 *base) {
   // (LEAVE IT VACANT removed, user 2026-11-20: a vacant show title empties its ranking and the show's cards)
   if (const u32 u = Call(in, base, __imp__sub_82683A30, 0))
     StartTourney(v.title, bd::mem::load<u32>(u + kUniverseDay), v.seeds);
-  std::snprintf(text, sizeof(text), kTourneyNow[lang], name.c_str());
+  std::snprintf(text, sizeof(text), kTourneyNow[lang], name.c_str(), v.seeds.size() >= 8 ? 8u : 4u);
   Inform(in, base, text);
 }
 
@@ -10821,6 +11085,540 @@ bool UltimateVacantTitle(const PPCContext &x, u8 *base, u32 title) {
   return UltimateTournamentsOn() && title < 23 && (Call(x, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF) == kNobody;
 }
 
+// ---- tournaments 2.0: brackets of 4 / 8 / 16 (a vacant title's, the King of the Ring) ------------------------------
+// (Bracket, LoadBrackets: with the stats' loaders.) One round a card: the lowest round's matches whose two Superstars
+// are known go, as singles matches without title nor story (as the 4-man tournament's semi-finals), on the host's
+// weekly cards (a vacant title's: a show that has the title); the final on the PPV chosen, when that PPV's card is
+// made (else, once that PPV is over, on the host's next card). The results come from the match results hook (a
+// singles match between an open bracket's due pair: "bwin"). An injured Superstar forfeits his match when it is due
+// (not the final: it waits). Open: not ended, no winner yet, 16 weeks at most, and a vacant title's while the title
+// is vacant (the final is the title's match: its winner takes it). The King of the Ring's winner: a "kotr" line, a
+// news and a match for a major title ("kotrshot <id> <title> <day>"): on the next PPV whose card has that title's
+// match he takes the challenger's place, else (or after 5 weeks, on a weekly card of a show that has the title) a
+// singles match against the champion made the title's match; then "kotrshotdone <id> <title> <day of the shot>".
+namespace {
+constexpr u32 kBracketVacant = 0, kBracketKotr = 1;
+
+std::vector<Bracket> OpenBrackets(const PPCContext &x, u8 *base, u32 today) {
+  std::vector<Bracket> open;
+  for (Bracket &b : LoadBrackets()) {
+    if (b.ended || b.day > today || today > b.day + 112 || b.Winner() < 512)
+      continue;
+    if (b.kind == kBracketVacant &&
+        (b.title >= 23 || (Call(x, base, __imp__sub_82A39FC8, b.title, 0, 1) & 0xFFFF) != kNobody))
+      continue;
+    open.push_back(std::move(b));
+  }
+  return open;
+}
+
+// the day of a PPV's show at or after `from` (~0u: not on the calendar)
+u32 PpvDayFrom(u32 u, u32 ppv, u32 from) {
+  const u32 slot = PpvSlot(u, ppv);
+  if (slot >= 48)
+    return ~0u;
+  u32 d = from / 336 * 336 + slot * 7 + 6;
+  if (d < from)
+    d += 336;
+  return d;
+}
+
+// the PPV whose card is being made: this week's, else next week's (as PpvCardNews)
+u32 BookedPpv(u32 u, u32 day) {
+  const u32 now = (day / 28) % 12 * 4 + (day / 7) % 4;
+  const u8 here = bd::mem::load<u8>(u + kPpvTable + now);
+  return here >= 10 && here <= 22 ? here : bd::mem::load<u8>(u + kPpvTable + (now + 1) % 48);
+}
+
+// the bracket's order of seeds ranked 1..n: 1 v n, ... (the best two meet in the final at the latest)
+std::vector<u32> SeedOrder(const std::vector<u32> &ranked) {
+  static const u32 k4[] = {0, 3, 1, 2}, k8[] = {0, 7, 3, 4, 1, 6, 2, 5},
+                   k16[] = {0, 15, 7, 8, 3, 12, 4, 11, 1, 14, 6, 9, 2, 13, 5, 10};
+  const u32 *order = ranked.size() == 16 ? k16 : ranked.size() == 8 ? k8 : k4;
+  std::vector<u32> out;
+  for (size_t i = 0; i < ranked.size(); ++i)
+    out.push_back(ranked[order[i]]);
+  return out;
+}
+
+struct KotrShot {
+  u32 id, title, day;
+};
+std::vector<KotrShot> PendingShots(u32 today) {
+  std::vector<KotrShot> shots;
+  std::ifstream f(StatsFile());
+  std::string line;
+  u32 id = 0, title = 0, day = 0;
+  while (std::getline(f, line)) {
+    if (std::sscanf(line.c_str(), "kotrshot %u %u %u", &id, &title, &day) == 3 && day <= today && today <= day + 84)
+      shots.push_back({id, title, day});
+    else if (std::sscanf(line.c_str(), "kotrshotdone %u %u %u", &id, &title, &day) == 3)
+      shots.erase(std::remove_if(shots.begin(), shots.end(),
+                                 [&](const KotrShot &s) { return s.id == id && s.title == title && s.day == day; }),
+                  shots.end());
+  }
+  return shots;
+}
+
+// any tournament work for the cards (a bracket that may be open, a King of the Ring's title shot)
+bool TourneyWork(u32 today) {
+  for (const Bracket &b : LoadBrackets())
+    if (!b.ended && b.day <= today && today <= b.day + 112 && b.Winner() >= 512)
+      return true;
+  return !PendingShots(today).empty();
+}
+
+// a show (0-2) that has this title
+bool BookerHasTitle(u32 booker, u32 title) {
+  for (u32 t = 0; t < 4; ++t)
+    if (bd::mem::load<u32>(booker + 4 + 4 * t) == title)
+      return true;
+  return false;
+}
+
+// Before a card's record i is written: a bracket's due match (show: 0-2 a weekly show's booker, -1 the PPV booker).
+bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, u32 rec, u32 day,
+                    const std::function<bool(u32)> &on_card, const std::function<bool(u32)> &injured) {
+  for (Bracket b : OpenBrackets(x, base, day)) {
+    // forfeits (an injured Superstar whose match is due, not in the final; both injured: it waits)
+    for (bool again = true; again;) {
+      again = false;
+      for (const auto &m : b.Pending())
+        if (m[2] + 1 < b.Rounds() && injured(m[0]) != injured(m[1])) {
+          const u32 w = injured(m[0]) ? m[1] : m[0];
+          AppendStats({fmt::format("bwin {} {} {}", b.day, b.kind, w)});
+          ++b.wins[w];
+          again = true;
+          BD_INFO("[univers] tournament {}/{}: {} goes through, {} is injured", b.day, b.kind, w,
+                  injured(m[0]) ? m[0] : m[1]);
+          break;
+        }
+    }
+    const auto due = b.Pending();
+    if (due.empty())
+      continue;
+    const bool final = due[0][2] + 1 == b.Rounds();
+    if (show < 0) {  // the PPV's card: only its final, on the PPV chosen
+      if (!final || b.final_ppv < 10 || b.final_ppv > 22 || BookedPpv(u, day) != b.final_ppv)
+        continue;
+    } else {
+      if (b.host < 3 ? u32(show) != b.host : !BookerHasTitle(booker, b.title))
+        continue;
+      if (final && b.final_ppv >= 10 && b.final_ppv <= 22) {
+        const u32 d = PpvDayFrom(u, b.final_ppv, b.day);
+        if (d != ~0u && day <= d)
+          continue;  // (the PPV's, not yet over)
+      }
+    }
+    for (const auto &m : due) {
+      const u32 a = m[0], c = m[1];
+      if (on_card(a) || on_card(c) || injured(a) || injured(c))
+        continue;
+      bd::mem::store<u32>(rec + 40, a);
+      bd::mem::store<u32>(rec + 40 + 32, c);
+      bd::mem::store<u32>(rec + 40 + 28, 0);
+      bd::mem::store<u32>(rec + 40 + 32 + 28, 0);
+      t_tourney_match = final ? 2 : 1;
+      if (final && b.kind == kBracketVacant)
+        t_rematch_title = b.title;  // (the final: the title's match)
+      if (final) {
+        const std::string key = fmt::format("news bracketfinal {} {}", b.day, b.kind);
+        if (!NewsDone(key)) {
+          AppendStats({key});
+          if (b.kind == kBracketKotr)
+            QueueNews3(kMoreEvent + kKotrFinal, a, c, 512, 0xFF);
+          else
+            QueueNews3(kMoreEvent + kTourneyFinal, a, c, 512, b.title);
+        }
+      }
+      BD_INFO("[univers] tournament {}/{}: round {} of {}: {} v {}{}", b.day, b.kind, m[2] + 1, b.Rounds(), a, c,
+              show < 0 ? " (PPV)" : "");
+      return true;
+    }
+  }
+  return false;
+}
+
+// Before a card's record i is written: a King of the Ring's title shot (see above).
+bool KotrShotBooking(const PPCContext &x, u8 *base, u32 booker, int show, u32 rec, u32 i, u32 day,
+                     const std::function<bool(u32)> &on_card, const std::function<bool(u32)> &injured) {
+  for (const KotrShot &s : PendingShots(day)) {
+    const u32 champ = Call(x, base, __imp__sub_82A39FC8, s.title, 0, 1) & 0xFFFF;
+    if (champ >= 512 || champ == s.id) {  // (vacant, or he became champion: nothing more to give)
+      AppendStats({fmt::format("kotrshotdone {} {} {}", s.id, s.title, s.day)});
+      continue;
+    }
+    if (day <= s.day || injured(s.id) || injured(champ))
+      continue;
+    // the PPV's card: the title's match there (at its first record's writing, the card is all planned) gets him as
+    // the challenger (swapped with his place elsewhere on the card)
+    if (show < 0 && i == 0) {
+      for (u32 j = 0; j < 8; ++j) {
+        const u32 r = booker + 20 + j * 1320;
+        if (bd::mem::load<u32>(r + 8) != 1 || bd::mem::load<u32>(r + 16) != 2 || bd::mem::load<u32>(r + 4) != s.title)
+          continue;
+        const u32 p0 = bd::mem::load<u32>(r + 40), p1 = bd::mem::load<u32>(r + 72);
+        if (p0 != champ && p1 != champ)
+          continue;
+        const u32 at = r + (p0 == champ ? 72 : 40), old = bd::mem::load<u32>(at);
+        if (old == s.id)
+          break;  // (already his)
+        for (u32 k = 0; k < 8; ++k) {  // his place elsewhere: the old challenger takes it
+          const u32 o = booker + 20 + k * 1320;
+          for (u32 q = 0; o != r && q < std::min<u32>(bd::mem::load<u32>(o + 16), 8); ++q)
+            if (bd::mem::load<u32>(o + 40 + q * 32) == s.id)
+              bd::mem::store<u32>(o + 40 + q * 32, old);
+        }
+        bd::mem::store<u32>(at, s.id);
+        bd::mem::store<u32>(at + 28, 0);
+        AppendStats({fmt::format("kotrshotdone {} {} {}", s.id, s.title, s.day)});
+        BD_INFO("[univers] King of the Ring: {} takes {}'s place against champion {} (title {}, PPV match {})", s.id,
+                old, champ, s.title, j);
+        return false;  // (record i itself is left as it is)
+      }
+    }
+    if (bd::mem::load<u32>(rec + 16) != 2 || bd::mem::load<u32>(rec + 12) || bd::mem::load<u32>(rec + 28) ||
+        bd::mem::load<u32>(rec + 24) || on_card(s.id) || on_card(champ))
+      continue;
+    if (show >= 0 && (day < s.day + 35 || !BookerHasTitle(booker, s.title)))
+      continue;
+    bd::mem::store<u32>(rec + 40, champ);
+    bd::mem::store<u32>(rec + 72, s.id);
+    bd::mem::store<u32>(rec + 40 + 28, 0);
+    bd::mem::store<u32>(rec + 72 + 28, 0);
+    t_rematch_title = s.title;  // (made the title's match after)
+    AppendStats({fmt::format("kotrshotdone {} {} {}", s.id, s.title, s.day)});
+    BD_INFO("[univers] King of the Ring: {}'s title shot against {} (title {}, match {})", s.id, champ, s.title, i);
+    return true;
+  }
+  return false;
+}
+
+// the King of the Ring is crowned: his line, a news, his title shot (his show's major title, else the other's)
+void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800, out = view + 0x200;
+  std::vector<u32> majors;  // the shows' major titles, his show's first
+  Call(x, base, __imp__sub_826CDC48, view);
+  for (u32 k = 0; k < 2; ++k) {
+    const u32 show = Call(x, base, __imp__sub_826CCB88, view, k);
+    if (!show || !bd::mem::load<u32>(show))
+      continue;
+    for (u32 t = 0; t < 4; ++t)
+      bd::mem::store<u32>(out + t * 4, 23);
+    Call(x, base, __imp__sub_826CC180, show, out);
+    const u32 major = bd::mem::load<u32>(out);
+    if (major < 23 && std::find(majors.begin(), majors.end(), major) == majors.end()) {
+      if (Call(x, base, __imp__sub_826CC0B8, show, id))
+        majors.insert(majors.begin(), major);
+      else
+        majors.push_back(major);
+    }
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  u32 title = 0xFF;
+  for (const u32 t : majors) {
+    const u32 champ = Call(x, base, __imp__sub_82A39FC8, t, 0, 1) & 0xFFFF;
+    if (champ < 512 && champ != id && Call(x, base, __imp__sub_82A39EF8, id, t, 1)) {
+      title = t;
+      break;
+    }
+  }
+  std::vector<std::string> lines{fmt::format("kotr {} {}", id, day)};
+  if (title < 23)
+    lines.push_back(fmt::format("kotrshot {} {} {}", id, title, day));
+  AppendStats(lines);
+  QueueNews3(kMoreEvent + (title < 23 ? kKotrWinner : kKotrCrowned), id, 512, 512, title < 23 ? title : 0xFF);
+  BD_INFO("[univers] King of the Ring: {} is crowned (title shot: {})", id, title);
+}
+}  // namespace
+
+// a singles result (a draw: nothing): an open bracket's due match won
+void BracketResult(const PPCContext &in, u8 *base, u32 a, u32 b, u32 winner, u32 day) {
+  if (winner >= 512)
+    return;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  for (Bracket &n : OpenBrackets(x, base, day))
+    for (const auto &m : n.Pending())
+      if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
+        AppendStats({fmt::format("bwin {} {} {}", n.day, n.kind, winner)});
+        ++n.wins[winner];
+        BD_INFO("[univers] tournament {}/{}: {} wins his round {} match", n.day, n.kind, winner, m[2] + 1);
+        if (n.kind == kBracketKotr && n.Winner() < 512)
+          KotrCrowned(x, base, n.Winner(), day);
+        break;
+      }
+}
+
+// MATCH CARDS' header of an open bracket's due match ("" when it is none): "KING OF THE RING: SEMI-FINAL"...
+std::string BracketHeader(const PPCContext &in, u8 *base, u32 a, u32 b, u32 day) {
+  static const char *const kRound[4][5] = {
+      {"FINAL", "FINALE", "FINALE", "FINAL", "FINALE"},
+      {"SEMI-FINAL", "DEMI-FINALE", "HALBFINALE", "SEMIFINAL", "SEMIFINALE"},
+      {"QUARTER-FINAL", "QUART DE FINALE", "VIERTELFINALE", "CUARTOS DE FINAL", "QUARTI DI FINALE"},
+      {"FIRST ROUND", "1ER TOUR", "ERSTE RUNDE", "PRIMERA RONDA", "PRIMO TURNO"}};
+  static const char *const kTourney[5] = {"TOURNAMENT", "TOURNOI", "TURNIER", "TORNEO", "TORNEO"};
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  for (const Bracket &n : OpenBrackets(x, base, day))
+    for (const auto &m : n.Pending())
+      if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
+        const u32 left = std::min<u32>(n.Rounds() - 1 - m[2], 3);
+        return std::string(n.kind == kBracketKotr ? "KING OF THE RING" : kTourney[CurrentLang()]) + ": " +
+               kRound[left][CurrentLang()];
+      }
+  return {};
+}
+
+// a vacant title decided by an open bracket (its game's title matches are not title matches)
+bool BracketTitleOpen(const PPCContext &x, u8 *base, u32 title, u32 day) {
+  for (const Bracket &n : OpenBrackets(x, base, day))
+    if (n.kind == kBracketVacant && n.title == title)
+      return true;
+  return false;
+}
+
+// ---- EDIT UNIVERSE > TOURNAMENTS: create a King of the Ring, cancel a tournament (the game's choice boxes) ----------
+namespace {
+struct TourneyWords {
+  const char *menu, *create, *cancel, *size, *superstars, *who, *best, *random, *host, *final, *on_host, *at_ppv,
+      *already, *few, *none, *created, *cancelled, *no_show;
+};
+const TourneyWords &TWords() {
+  static const TourneyWords kWords[5] = {
+      {"TOURNAMENTS", "CREATE A KING OF THE RING", "CANCEL A TOURNAMENT", "HOW MANY SUPERSTARS?", "SUPERSTARS",
+       "WHICH SUPERSTARS?", "THE BEST RANKED", "AT RANDOM", "ROUNDS ON WHICH SHOW?", "WHERE IS THE FINAL?", "ON %s",
+       "AT %s", "A King of the Ring is already under way.",
+       "Not enough free Superstars (men, not injured) for this tournament.", "No tournament under way.",
+       "KING OF THE RING: %u Superstars, one round a week on %s, final %s.\n"
+       "The bracket: RANKINGS, then Y, section TOURNAMENTS.",
+       "Tournament cancelled: %s.", "No weekly show on the calendar."},
+      {"TOURNOIS", "CR\xC3\x89" "ER UN KING OF THE RING", "ANNULER UN TOURNOI", "COMBIEN DE SUPERSTARS ?", "SUPERSTARS",
+       "QUELLES SUPERSTARS ?", "LES MIEUX CLASS\xC3\x89" "ES", "AU HASARD", "LES TOURS DANS QUELLE \xC3\x89MISSION ?",
+       "O\xC3\x99 A LIEU LA FINALE ?", "DANS %s", "\xC3\x80 %s", "Un King of the Ring est d\xC3\xA9j\xC3\xA0 en cours.",
+       "Pas assez de Superstars libres (hommes, non bless\xC3\xA9s) pour ce tournoi.", "Aucun tournoi en cours.",
+       "KING OF THE RING : %u Superstars, un tour par semaine dans %s, finale %s.\n"
+       "L'arbre : RANKINGS, puis Y, section TOURNOIS.",
+       "Tournoi annul\xC3\xA9 : %s.", "Aucune \xC3\xA9mission hebdomadaire au calendrier."},
+      {"TURNIERE", "KING OF THE RING ERSTELLEN", "TURNIER ABSAGEN", "WIE VIELE SUPERSTARS?", "SUPERSTARS",
+       "WELCHE SUPERSTARS?", "DIE BESTPLATZIERTEN", "ZUF\xC3\x84LLIG", "RUNDEN IN WELCHER SHOW?", "WO IST DAS FINALE?",
+       "IN %s", "BEI %s", "Ein King of the Ring l\xC3\xA4uft bereits.",
+       "Nicht genug freie Superstars (M\xC3\xA4nner, unverletzt) f\xC3\xBCr dieses Turnier.", "Kein Turnier im Gange.",
+       "KING OF THE RING: %u Superstars, eine Runde pro Woche in %s, Finale %s.\n"
+       "Der Turnierbaum: RANKINGS, dann Y, Bereich TURNIERE.",
+       "Turnier abgesagt: %s.", "Keine w\xC3\xB6" "chentliche Show im Kalender."},
+      {"TORNEOS", "CREAR UN KING OF THE RING", "CANCELAR UN TORNEO", "\xC2\xBF" "CU\xC3\x81NTAS SUPERSTARS?",
+       "SUPERSTARS", "\xC2\xBFQU\xC3\x89 SUPERSTARS?", "LAS MEJOR CLASIFICADAS", "AL AZAR",
+       "\xC2\xBFRONDAS EN QU\xC3\x89 SHOW?", "\xC2\xBF" "D\xC3\x93NDE ES LA FINAL?", "EN %s", "EN %s",
+       "Ya hay un King of the Ring en curso.",
+       "No hay suficientes Superstars libres (hombres, sin lesiones) para este torneo.",
+       "No hay ning\xC3\xBAn torneo en curso.",
+       "KING OF THE RING: %u Superstars, una ronda por semana en %s, final %s.\n"
+       "El cuadro: RANKINGS, luego Y, secci\xC3\xB3n TORNEOS.",
+       "Torneo cancelado: %s.", "No hay ning\xC3\xBAn show semanal en el calendario."},
+      {"TORNEI", "CREA UN KING OF THE RING", "ANNULLA UN TORNEO", "QUANTE SUPERSTAR?", "SUPERSTAR", "QUALI SUPERSTAR?",
+       "LE MEGLIO CLASSIFICATE", "A CASO", "TURNI IN QUALE SHOW?", "DOVE SI SVOLGE LA FINALE?", "A %s", "A %s",
+       "Un King of the Ring \xC3\xA8 gi\xC3\xA0 in corso.",
+       "Non ci sono abbastanza Superstar libere (uomini, non infortunati) per questo torneo.",
+       "Nessun torneo in corso.",
+       "KING OF THE RING: %u Superstar, un turno a settimana a %s, finale %s.\n"
+       "Il tabellone: RANKINGS, poi Y, sezione TORNEI.",
+       "Torneo annullato: %s.", "Nessuno show settimanale nel calendario."}};
+  return kWords[CurrentLang()];
+}
+
+std::string Printf(const char *format, const std::string &a) {
+  char text[512];
+  std::snprintf(text, sizeof(text), format, a.c_str());
+  return text;
+}
+
+// a bracket's name: "KING OF THE RING - YEAR 2", "TOURNAMENT: <title>"
+std::string BracketName(const PPCContext &in, u8 *base, const Bracket &b) {
+  static const char *const kTourney[5] = {"TOURNAMENT", "TOURNOI", "TURNIER", "TORNEO", "TORNEO"};
+  if (b.kind == kBracketKotr)
+    return "KING OF THE RING  -  " + Format(HWords().year, std::to_string(b.day / 336 + 1));
+  return std::string(kTourney[CurrentLang()]) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
+}
+
+// a King of the Ring's Superstars: men in use, not injured, not a major title's champion; the best ranked first
+// (the shows' major titles' rankings, one each in turn), the others at random
+std::vector<u32> KotrEntrants(const PPCContext &in, u8 *base, u32 n, bool best) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  static u32 s_rank = 0;
+  if (!s_rank)
+    s_rank = REX_KERNEL_MEMORY()->SystemHeapAlloc(180 * 32, 0x10);
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (!u || !s_rank)
+    return {};
+  const u32 view = x.r1.u32 + 0x800, out = view + 0x200;
+  std::vector<u32> majors;
+  Call(x, base, __imp__sub_826CDC48, view);
+  for (u32 k = 0; k < 2; ++k) {
+    const u32 show = Call(x, base, __imp__sub_826CCB88, view, k);
+    if (!show || !bd::mem::load<u32>(show))
+      continue;
+    for (u32 t = 0; t < 4; ++t)
+      bd::mem::store<u32>(out + t * 4, 23);
+    Call(x, base, __imp__sub_826CC180, show, out);
+    if (const u32 major = bd::mem::load<u32>(out); major < 23)
+      majors.push_back(major);
+  }
+  std::vector<std::vector<u32>> ranked(majors.size());
+  for (size_t m = 0; best && m < majors.size(); ++m) {
+    const u32 count = std::min<u32>(Call(x, base, __imp__sub_826D2508, view, majors[m], s_rank, 180), 180);
+    for (u32 k = 0; k < count; ++k)
+      ranked[m].push_back(bd::mem::load<u32>(s_rank + k * 32));
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  std::set<u32> champions;
+  for (const u32 t : majors)
+    champions.insert(Call(x, base, __imp__sub_82A39FC8, t, 0, 1) & 0xFFFF);
+  const auto ok = [&](u32 id) {
+    if (id >= 373 || champions.count(id) || !Call(x, base, __imp__sub_826D3218, id, 1) ||
+        Call(x, base, __imp__sub_82A32DB8, id))
+      return false;
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    return index >= 0 && !(bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u);
+  };
+  std::vector<u32> picked;
+  const auto take = [&](u32 id) {
+    if (picked.size() < n && ok(id) && std::find(picked.begin(), picked.end(), id) == picked.end())
+      picked.push_back(id);
+  };
+  for (size_t k = 0; best && picked.size() < n && k < 180; ++k)
+    for (const auto &list : ranked)
+      if (k < list.size())
+        take(list[k]);
+  std::vector<u32> others;
+  for (u32 id = 0; id < 373; ++id)
+    others.push_back(id);
+  static std::mt19937 s_random{std::random_device{}()};
+  std::shuffle(others.begin(), others.end(), s_random);
+  for (const u32 id : others)
+    take(id);
+  return picked;
+}
+
+void CreateKotr(const PPCContext &in, u8 *base, u32 n, bool best, u32 host, u32 final_ppv) {
+  const TourneyWords &w = TWords();
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  std::vector<u32> entrants = KotrEntrants(in, base, n, best);
+  if (entrants.size() < n) {
+    Inform(in, base, w.few);
+    return;
+  }
+  if (!best) {  // (at random: no seeds)
+    static std::mt19937 s_random{std::random_device{}()};
+    std::shuffle(entrants.begin(), entrants.end(), s_random);
+  }
+  std::string line = fmt::format("bracket {} {} 255 {} {} {}", day, kBracketKotr, host, final_ppv, n);
+  for (const u32 id : best ? SeedOrder(entrants) : entrants)
+    line += fmt::format(" {}", id);
+  AppendStats({line});
+  QueueNews3(kMoreEvent + kKotrStart, entrants[0], entrants[1], entrants[2], 0xFF | ((n - 3) << 8));
+  BD_INFO("[univers] King of the Ring created: {}", line);
+  const std::string where = final_ppv <= 22 ? Printf(w.at_ppv, ShowName(u, final_ppv) + "  (" +
+                                                                     PpvWhen(in, base, u, final_ppv) + ")")
+                                            : Printf(w.on_host, ShowName(u, host));
+  char text[512];
+  std::snprintf(text, sizeof(text), w.created, n, ShowName(u, host).c_str(), where.c_str());
+  Inform(in, base, text);
+}
+}  // namespace
+
+const char *TourneyMenuName() { return TWords().menu; }
+
+void TourneyMenu(const PPCContext &in, u8 *base) {
+  const TourneyWords &w = TWords();
+  Choose(in, base, w.menu, {w.create, w.cancel}, [](const PPCContext &in, u8 *base, size_t pick) {
+    const TourneyWords &w = TWords();
+    const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+    if (!u)
+      return;
+    const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+    PPCContext x = in;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    const std::vector<Bracket> open = OpenBrackets(x, base, day);
+    if (pick == 1) {  // cancel one
+      if (open.empty()) {
+        Inform(in, base, w.none);
+        return;
+      }
+      std::vector<std::string> names;
+      for (const Bracket &b : open)
+        names.push_back(BracketName(in, base, b));
+      Choose(in, base, w.cancel, names, [open, names](const PPCContext &in, u8 *base, size_t k) {
+        AppendStats({fmt::format("bend {} {}", open[k].day, open[k].kind)});
+        BD_INFO("[univers] tournament {}/{} cancelled", open[k].day, open[k].kind);
+        Inform(in, base, Printf(TWords().cancelled, names[k]));
+      });
+      return;
+    }
+    for (const Bracket &b : open)
+      if (b.kind == kBracketKotr) {
+        Inform(in, base, w.already);
+        return;
+      }
+    Choose(in, base, w.size, {std::string("8 ") + w.superstars, std::string("16 ") + w.superstars},
+           [](const PPCContext &in, u8 *base, size_t s) {
+             const u32 n = s ? 16 : 8;
+             const TourneyWords &w = TWords();
+             Choose(in, base, w.who, {w.best, w.random}, [n](const PPCContext &in, u8 *base, size_t who) {
+               const TourneyWords &w = TWords();
+               const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+               if (!u)
+                 return;
+               std::vector<u32> shows;  // the weekly shows 0-2 on the calendar
+               for (u32 k = 0; k < 3; ++k)
+                 for (u32 d = 0; d < 6; ++d)
+                   if (bd::mem::load<u8>(u + kWeekTable + d) == k) {
+                     shows.push_back(k);
+                     break;
+                   }
+               if (shows.empty()) {
+                 Inform(in, base, w.no_show);
+                 return;
+               }
+               std::vector<std::string> names;
+               for (const u32 k : shows)
+                 names.push_back(ShowName(u, k));
+               Choose(in, base, w.host, names, [n, who, shows](const PPCContext &in, u8 *base, size_t h) {
+                 const TourneyWords &w = TWords();
+                 const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+                 if (!u)
+                   return;
+                 const u32 host = shows[h], day = bd::mem::load<u32>(u + kUniverseDay);
+                 const u32 rounds = n == 16 ? 4 : 3;
+                 // the final: on the host, or a PPV of the calendar late enough for the rounds before it (one
+                 // week each, and one more)
+                 std::vector<u32> finals{255};
+                 std::vector<std::string> labels{Printf(w.on_host, ShowName(u, host))};
+                 const u32 now = (day / 28) % 12 * 4 + (day / 7) % 4;
+                 for (u32 step = 0; step < 48 && finals.size() < 7; ++step) {
+                   const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (now + step) % 48);
+                   const u32 d = ppv >= 10 && ppv <= 22 ? PpvDayFrom(u, ppv, day) : ~0u;
+                   if (d == ~0u || d < day + 7 * (rounds + 1) ||
+                       std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
+                     continue;
+                   finals.push_back(ppv);
+                   labels.push_back(Printf(w.at_ppv, ShowName(u, ppv) + "  (" + PpvWhen(in, base, u, ppv) + ")"));
+                 }
+                 Choose(in, base, w.final, labels, [n, who, host, finals](const PPCContext &in, u8 *base, size_t f) {
+                   CreateKotr(in, base, n, who == 0, host, finals[f]);
+                 });
+               });
+             });
+           });
+  });
+}
+
 namespace {
 std::map<int, std::set<std::pair<u32, u32>>> g_last_pairs, g_this_pairs;  // a show's singles pairs: last card, this one
 
@@ -10901,12 +11699,13 @@ bool UltimateBooking(const PPCContext &in, u8 *base, u32 booker, u32 i) {
   t_rematch_title = 0xFF;
   const u32 vtbl = bd::mem::try_load<u32>(booker);
   const int show = vtbl == kBookerRaw ? 0 : vtbl == kBookerSmackDown ? 1 : vtbl == kBookerSuperstars ? 2 : -1;
-  if (show < 0)
+  const bool ppv = show < 0 && vtbl == kBookerPpv;  // (2.0: a tournament's final, a King of the Ring's title shot)
+  if (show < 0 && !ppv)
     return false;
   const bool rematches = UltimateOn(REXCVAR_GET(wwe12_universe_rematches)),
              returns = UltimateOn(REXCVAR_GET(wwe12_universe_surprise_returns));
   // (a show's card starts: last card's singles pairs kept, for "not the same match two weeks running")
-  {
+  if (!ppv) {
     // (a new card's day: rotate; the same day booked again: kept; an earlier day: another save, forgotten)
     static std::map<int, u32> s_card_day;
     const u32 uu = i == 0 ? Call(in, base, __imp__sub_82683A30, 0) : 0;
@@ -10925,19 +11724,21 @@ bool UltimateBooking(const PPCContext &in, u8 *base, u32 booker, u32 i) {
       s_card_day[show] = today;
     }
   }
-  if (!rematches && !returns && !UltimateTournamentsOn() && ChaosPct(kChaosRivals) <= 0 &&
-      REXCVAR_GET(wwe12_universe_chaos) <= 0)
-    return false;
-  const u32 rec = booker + 20 + i * 1320;
-  if (bd::mem::load<u32>(rec + 16) != 2 || bd::mem::load<u32>(rec + 12) || bd::mem::load<u32>(rec + 28) ||
-      bd::mem::load<u32>(rec + 24))
-    return false;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   if (!u)
     return false;
   const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  const bool tourneys = TourneyWork(day);  // (2.0 brackets, title shots: whatever the settings, the player's)
+  if (!tourneys && (ppv || (!rematches && !returns && !UltimateTournamentsOn() && ChaosPct(kChaosRivals) <= 0 &&
+                            REXCVAR_GET(wwe12_universe_chaos) <= 0)))
+    return false;
+  const u32 rec = booker + 20 + i * 1320;
+  const bool singles = bd::mem::load<u32>(rec + 16) == 2 && !bd::mem::load<u32>(rec + 12) &&
+                       !bd::mem::load<u32>(rec + 28) && !bd::mem::load<u32>(rec + 24);
+  if (!singles && !ppv)
+    return false;
   const auto on_card = [&](u32 id) {
     for (u32 j = 0; j < 8; ++j) {
       const u32 r = booker + 20 + j * 1320;
@@ -10952,8 +11753,14 @@ bool UltimateBooking(const PPCContext &in, u8 *base, u32 booker, u32 i) {
     const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
     return index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) != 0;
   };
-  // a vacant title's tournament first
+  if (ppv)  // (2.0) the PPV's card: a King of the Ring's title shot, a bracket's final
+    return KotrShotBooking(x, base, booker, -1, rec, i, day, on_card, injured) ||
+           (singles && BracketBooking(x, base, u, booker, -1, rec, day, on_card, injured));
+  // a vacant title's tournament first (an older 4-man one, then a bracket), a King of the Ring's title shot
   if (TourneyBooking(x, base, booker, rec, day, on_card, injured))
+    return true;
+  if (tourneys && (BracketBooking(x, base, u, booker, show, rec, day, on_card, injured) ||
+                   KotrShotBooking(x, base, booker, show, rec, i, day, on_card, injured)))
     return true;
   // a rematch: this show's title (booker +4 .. +16), the former champion and the new one both free
   if (rematches) {
@@ -11017,9 +11824,11 @@ void UltimateBookingAfter(const PPCContext &in, u8 *base, u32 booker, u32 entry,
     const u32 tt = bd::mem::load<u8>(entry + 1);
     const u32 uu = Call(y, base, __imp__sub_82683A30, 0);
     bool open = false;  // (only during its tournament: a vacant title without one is won in its title match, as 2K)
-    if (uu && Call(y, base, __imp__sub_826D4DC8, entry) && UltimateVacantTitle(y, base, tt))
+    if (uu && Call(y, base, __imp__sub_826D4DC8, entry) && UltimateVacantTitle(y, base, tt)) {
       for (const Tourney &n : OpenTourneys(y, base, bd::mem::load<u32>(uu + kUniverseDay)))
         open = open || n.title == tt;
+      open = open || BracketTitleOpen(y, base, tt, bd::mem::load<u32>(uu + kUniverseDay));  // (2.0: 4 / 8)
+    }
     if (open) {
       Call(y, base, __imp__sub_826D4DD8, entry, 0);
       BD_INFO("[univers] tournament: match {} is no more title {}'s match (vacant, a tournament decides)", i,
