@@ -48,7 +48,9 @@ REXCVAR_DEFINE_INT32(wwe12_few_cores_max_threads, 4, "WWE12",
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <atomic>
 #include <mutex>
+#include <thread>
 
 // Guest threads all start in sub_821B3F58 (r3 = the thread's function, r4 = its argument; it calls r3, then
 // ExitThread). Recording the function per host thread names each thread by what it runs, which stays the same from
@@ -180,7 +182,8 @@ extern "C" REX_FUNC(sub_821B3F58) {
   __imp__sub_821B3F58(ctx, base);
 }
 
-void Wwe12ThreadCpuReport(double frames) {
+namespace {
+void ThreadCpuReportNow(double frames) {
   static std::unordered_map<DWORD, unsigned long long> s_last;  // tid -> kernel + user, 100 ns
   ApplyFewCoresPriorities();
   if (frames <= 0)
@@ -263,6 +266,21 @@ void Wwe12ThreadCpuReport(double frames) {
   }
   BD_INFO("[perf] cpu per frame by thread (ms): {} | unnamed ({}) {:.1f} | all threads {:.1f}", line, unnamed,
           unnamed_ms, total_ms);
+}
+}  // namespace
+
+// 2026-12-05: on a worker thread. The two thread snapshots above list EVERY thread of the PC (Toolhelp has no
+// per-process thread list): with a browser and Discord open, 65-75 ms, and they ran on the render thread every
+// 10 s (one stutter every 10 s in menus and matches on iMrBurn's PC). The report is only a log line: it can be
+// late. One at a time; a call while the previous one still runs is dropped.
+void Wwe12ThreadCpuReport(double frames) {
+  static std::atomic<bool> s_busy{false};
+  if (s_busy.exchange(true, std::memory_order_acq_rel))
+    return;
+  std::thread([frames] {
+    ThreadCpuReportNow(frames);
+    s_busy.store(false, std::memory_order_release);
+  }).detach();
 }
 
 #else
