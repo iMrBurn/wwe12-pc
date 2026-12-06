@@ -587,6 +587,7 @@ struct Settings {
   bool live_screen = false;       // wwe12_live_screen: the match's "mirror" on the big screen (off = the show's logo)
   bool titantron_logo = true;     // wwe12_titantron_logo: the show's logo on the big screen during matches
   bool skip_replay = false;       // wwe12_skip_replay: skip the instant replay after matches
+  bool mc_unrestricted = false;   // wwe12_mc_unrestricted: Match Creator without restrictions
   bool keyboard = true;
   int keyboard_player = 1;  // 1..4: the player the keyboard plays as (2 = separate from pad 1)
   char binds[std::size(kBinds)][64] = {};
@@ -639,6 +640,7 @@ void LoadSettings() {
   g_s.live_screen = g_toml.GetBool("wwe12_live_screen", false);
   g_s.titantron_logo = g_toml.GetBool("wwe12_titantron_logo", true);
   g_s.skip_replay = g_toml.GetBool("wwe12_skip_replay", false);
+  g_s.mc_unrestricted = g_toml.GetBool("wwe12_mc_unrestricted", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
   g_s.keyboard_player = std::clamp(g_toml.GetInt("mnk_player", 1), 1, 4);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -679,6 +681,7 @@ void SaveSettings() {
   g_toml.SetBool("wwe12_live_screen", g_s.live_screen);
   g_toml.SetBool("wwe12_titantron_logo", g_s.titantron_logo);
   g_toml.SetBool("wwe12_skip_replay", g_s.skip_replay);
+  g_toml.SetBool("wwe12_mc_unrestricted", g_s.mc_unrestricted);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
   g_toml.SetInt("mnk_player", g_s.keyboard_player);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -1370,6 +1373,16 @@ void PageSettings() {
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", fr_ ? "Le replay qui suit un match n'est pas montré : on passe directement à la suite."
                                       : "The replay shown after a match is skipped: the game goes straight on.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        changed |= ImGui::Checkbox(fr_ ? "Match Creator sans restrictions" : "Match Creator without restrictions",
+                                   &g_s.mc_unrestricted);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
+                           fr_ ? "Toutes les règles de tous les types de match peuvent être choisies. ATTENTION : des combinaisons "
+                                 "pour lesquelles le jeu n'a pas été conçu peuvent figer ou faire planter le match."
+                               : "Every rule of every match type can be chosen. WARNING: combinations the game was not made "
+                                 "for may freeze or crash the match.");
         ImGui::PopTextWrapPos();
       }
       ImGui::EndTabItem();
