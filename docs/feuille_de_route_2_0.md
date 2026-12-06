@@ -136,3 +136,28 @@ Liste validée par l'utilisateur le 2026-12-05 (inchangée). États :
 - **Communauté (#94)** : étape 1 acceptée (archive CAWchive de Python840, vide pour l'instant) ; navigateur dans le Mod Maker = 2.0.
 - **Sang Android (#78)** : correctif `svr_geometry_sample_min = 32768` poussé (a40f0d5), non confirmé sur téléphone. Option fine (échantillon sauf textures de peau) notée dans docs/rendu_2_0.md, reprise si le sang est confirmé et si un petit PC montre un gain (≥ 6 passes par réglage).
 - **Manettes USB Android (#87)** : étapes 1 et 2 codées (base SDL, journal des joysticks sans mapping) ; l'écran de mappage reste à faire.
+
+## État au 2026-12-06 — liste de l'utilisateur (copie du bloc-notes Discord)
+
+**Fait (coché par l'utilisateur)** : choix du bon GPU sur portable ; option « manettes = joueur 1 » (reste à tester) ; priorités des fils et copie de textures plus économe ; retirer volatile ; palier 2 (66 fonctions contrôlées) ; choix de caméra de match ; régénération du code (natif) ; souris dans les menus ; LOWM dans le Mod Maker (codé, test en jeu à faire) ; jukebox liste ; profil « petit PC » du launcher (codé, non vérifié sur un vrai petit PC) ; option pour désactiver le replay d'après match ; chrono qui monte (option du launcher `wwe12_match_timer`, coupée par défaut) ; Match Creator sans restriction (option du launcher `wwe12_mc_unrestricted`, coupée par défaut ; « 2 sur 3 » et « Last Man Standing » ne se combinent pas, ce sont deux conditions de victoire de la même ligne) ; Univers : mois de départ, apparitions surprises au Royal Rumble, rivalités par marque, meilleur calendrier, tournois (King of the Ring, choix des participants) et statistiques (DERNIERS MATCHS, FACE À FACE) ; match types : 6-Man Tornado Tag, 6-Man Elimination Tornado Tag, 2 vs 2 Elimination Table Tornado Tag, 2 vs 2 Extreme Rules Tornado Tag, 2 vs 3 Tornado Tag (actifs par défaut, `wwe12_tornado`).
+Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à l'écran ; l'écriture dans le fichier de config n'est pas vérifiée.
+
+**Reste à faire pour la 2.0**
+- 100 / 200 slots CAW et logos (dépend du format de sauvegarde ; on ne sait pas si un logo suit le CAW dans l'export, voir #94).
+- Jeu en full natif : fait côté code (fusionné et poussé le 2026-12-06), à valider sur plus de parties ; Android/iOS restent sur l'ancien code généré (`port/generated_android`).
+- Ajouter plus d'arènes.
+- Cinés de WWE '13 et 2K14 sur WWE '12 (Create a Story) : reprise en janvier 2027.
+- Changer de personnage en plein match (touche dédiée, sans pause).
+- Créations de la communauté (partage en ligne) : étape 1 = archive CAWchive de Python840 (#94) ; navigateur dans le Mod Maker = 2.0.
+- Outils d'arènes personnalisées (plus de scènes, tailles, calques, extérieur).
+- Ceintures personnalisées (éditeur de titres / Create a Championship).
+- Grandes émissions / PPV personnalisés dans l'Univers : shows créés et thème PPV faits ; à cocher après vérification.
+- Importer des images dans le Mod Maker (codé ; test en attente).
+- Saignement des catcheuses (essai 1 codé, option dev coupée).
+- Plus de 6 superstars sur le ring : remplace « enlever la limite de 512 Mo » (étude du 2026-12-05 : dépasser 512 Mo de mémoire physique n'est pas faisable raisonnablement, et ce n'est pas le mur ; le blocage est l'objet du match et les tables à 6 places).
+
+**Match types restants** : 6-Man Hardcore Triple Threat Tornado Tag ; 2 vs 2 vs 2 (de SvR 2008) ; King of the Ring comme type de match (le tournoi de l'Univers existe, y compris « tout en un show » à étudier) ; Beat the Clock Sprint ; Slobber Knocker ; 3 Stages of Hell ; Gauntlet Turmoil (sous-menu du nombre d'adversaires, limité à 5 par les 6 places). Slobber Knocker, Gauntlet et 3 Stages of Hell sont inspirés du travail de Kaiko sur SvR 2011 : redemander son accord et le créditer.
+**Fonctions de match restantes** : interférence au bouton ; spectateurs qui donnent des armes ; monter sur les tables des commentateurs ; touches de chaque catcheur affichées à l'écran.
+
+**Plus tard peut-être** : GM Mode.
+**Retiré** : entrées avec mallettes (étude archivée dans docs/etude_entrees_mallette_2_0.md). « Weapons physics de SvR 2011 » n'est plus sur la liste.
