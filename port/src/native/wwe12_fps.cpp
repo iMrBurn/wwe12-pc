@@ -282,7 +282,10 @@ void Wwe12FpsLoadScreenClosed() {
 }
 
 // wwe12_load_turbo.cpp: a scene script "/GMEV/%04d" is asked for (game thread).
+void Wwe12MatchTimerEnd(bool victory_scene);  // wwe12_match_timer.cpp
 void Wwe12FpsSceneScript(u32 number) {
+  if (number >= 6000 && number < 7000)
+    Wwe12MatchTimerEnd(true);  // (the victory scene: the counting-up timer stops)
   t_scene_script = number;
   g_scene_since_match.store(true, std::memory_order_relaxed);
   static std::atomic<u32> s_logged{0};

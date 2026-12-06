@@ -11,6 +11,12 @@
 // - Back to 0:00 at each match start (sub_822B51A0, called from its hook in wwe12_fps.cpp).
 // - Hidden when no tick came for 250 ms (the pause menu, loadings) or the phase isn't 1; the dialog closes itself 5 s
 //   after the last tick.
+// - Stopped and hidden at the match's end (user's test of 2026-12-06: no stop seen): the game's end of a match for a
+//   superstar, sub_82261320(victim, reason, winner) (its hook in wwe12_iquit.cpp), ends it - except in the matches
+//   where it is only an elimination (the rule G + 0 with the elimination option, OPT + 37, on - elimination tag,
+//   gauntlet, chamber - or a Royal Rumble / battle royal / Elimination Chamber, 20-24, 34-37, 39), where the victory
+//   scene's script (6000 + winner, sub_825B85B8 via wwe12_fps.cpp) ends it.
+// - Drawn at the bottom right, across from the show's logo at the bottom left (the user's wish of 2026-12-06).
 
 #include <rex/cvar.h>
 
@@ -44,6 +50,17 @@ std::atomic<int64_t> g_tick_ms{0};    // the last match frame
 std::atomic<int64_t> g_elapsed_ms{0};  // the match's time
 std::atomic<bool> g_counting{false};   // the phase was 1 at the last tick
 std::atomic<bool> g_shown{false};      // the dialog exists
+std::atomic<bool> g_ended{false};      // the match is over: stopped and hidden
+constexpr u32 kMatchInfo = 0x8317C850, kRulesPtr = 0x8324E238;
+
+// The match's rule ends with eliminations (one superstar's end isn't the match's).
+bool Eliminations() {
+  const u32 rule = bd::mem::try_load<u8>(kMatchInfo);
+  if ((rule >= 20 && rule <= 24) || (rule >= 34 && rule <= 37) || rule == 39)
+    return true;
+  const u32 rules = bd::mem::try_load<u32>(kRulesPtr);
+  return rules && rule < 119 && (bd::mem::try_load<u8>(rules + 12852 + rule * 64 + 37) & 1);
+}
 
 class TimerOverlay final : public rex::ui::ImGuiDialog {
  public:
@@ -57,7 +74,7 @@ class TimerOverlay final : public rex::ui::ImGuiDialog {
       Close();  // (no match: the drawer stops drawing ImGui every frame)
       return;
     }
-    if (idle > 250 || !g_counting.load())
+    if (idle > 250 || !g_counting.load() || g_ended.load())
       return;  // (the pause menu, a loading, the entrances: nothing over them)
     const int64_t s = g_elapsed_ms.load() / 1000;
     char text[16];
@@ -68,7 +85,8 @@ class TimerOverlay final : public rex::ui::ImGuiDialog {
     const float size = 26.f * k;
     const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
     const float pad = 8.f * k;
-    const float x = io.DisplaySize.x * 0.5f - sz.x * 0.5f, y = io.DisplaySize.y * 0.025f;
+    // (bottom right, across from the show's logo at the bottom left; the screen's own size, so 16:9 and 16:10 alike)
+    const float x = io.DisplaySize.x * 0.955f - sz.x, y = io.DisplaySize.y * 0.905f - sz.y * 0.5f;
     dl->AddRectFilled(ImVec2(x - pad, y - pad * 0.5f), ImVec2(x + sz.x + pad, y + sz.y + pad * 0.5f), IM_COL32(0, 0, 0, 120),
                       6.f * k);
     dl->AddText(font, size, ImVec2(x + 1.5f * k, y + 1.5f * k), IM_COL32(0, 0, 0, 200), text);
@@ -81,6 +99,19 @@ class TimerOverlay final : public rex::ui::ImGuiDialog {
 void Wwe12MatchTimerStart() {
   g_elapsed_ms = 0;
   g_tick_ms = 0;
+  g_ended = false;
+}
+
+// The end of a match for a superstar (wwe12_iquit.cpp, sub_82261320, before the game's own) or the victory scene's
+// script asked (wwe12_fps.cpp, 6000 + winner): the timer stops and hides.
+void Wwe12MatchTimerEnd(bool victory_scene) {
+  if (!REXCVAR_GET(wwe12_match_timer) || g_ended.load())
+    return;
+  if (!victory_scene && Eliminations())
+    return;  // (one man eliminated: the match goes on)
+  g_ended = true;
+  BD_INFO("[chrono] arrete a {}:{:02} ({})", g_elapsed_ms.load() / 60000, g_elapsed_ms.load() / 1000 % 60,
+          victory_scene ? "scene de victoire" : "fin du match");
 }
 
 // Once per match frame (wwe12_iquit.cpp, Wwe12IQuitTick; game thread).
@@ -92,7 +123,7 @@ void Wwe12MatchTimerTick() {
   if (counting != g_counting.exchange(counting))
     BD_INFO("[chrono] {} a {}:{:02}", counting ? "compte" : "arrete", g_elapsed_ms.load() / 60000,
             g_elapsed_ms.load() / 1000 % 60);
-  if (counting && last > 0)
+  if (counting && last > 0 && !g_ended.load())
     g_elapsed_ms += std::clamp<int64_t>(now - last, 0, 100);
   if (!g_shown.load() && Wwe12OverlayDrawer() && !g_shown.exchange(true))
     Wwe12OverlayPost([] {
