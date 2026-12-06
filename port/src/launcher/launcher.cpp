@@ -588,6 +588,7 @@ struct Settings {
   bool titantron_logo = true;     // wwe12_titantron_logo: the show's logo on the big screen during matches
   bool skip_replay = false;       // wwe12_skip_replay: skip the instant replay after matches
   bool mc_unrestricted = false;   // wwe12_mc_unrestricted: Match Creator without restrictions
+  bool match_timer = false;       // wwe12_match_timer: m:ss timer at the top of the screen in matches
   bool keyboard = true;
   int keyboard_player = 1;  // 1..4: the player the keyboard plays as (2 = separate from pad 1)
   char binds[std::size(kBinds)][64] = {};
@@ -641,6 +642,7 @@ void LoadSettings() {
   g_s.titantron_logo = g_toml.GetBool("wwe12_titantron_logo", true);
   g_s.skip_replay = g_toml.GetBool("wwe12_skip_replay", false);
   g_s.mc_unrestricted = g_toml.GetBool("wwe12_mc_unrestricted", false);
+  g_s.match_timer = g_toml.GetBool("wwe12_match_timer", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
   g_s.keyboard_player = std::clamp(g_toml.GetInt("mnk_player", 1), 1, 4);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -682,6 +684,7 @@ void SaveSettings() {
   g_toml.SetBool("wwe12_titantron_logo", g_s.titantron_logo);
   g_toml.SetBool("wwe12_skip_replay", g_s.skip_replay);
   g_toml.SetBool("wwe12_mc_unrestricted", g_s.mc_unrestricted);
+  g_toml.SetBool("wwe12_match_timer", g_s.match_timer);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
   g_toml.SetInt("mnk_player", g_s.keyboard_player);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -1383,6 +1386,13 @@ void PageSettings() {
                                  "pour lesquelles le jeu n'a pas été conçu peuvent figer ou faire planter le match."
                                : "Every rule of every match type can be chosen. WARNING: combinations the game was not made "
                                  "for may freeze or crash the match.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        changed |= ImGui::Checkbox(fr_ ? "Afficher un chronomètre de match (croissant)" : "Show a match timer (counts up)",
+                                   &g_s.match_timer);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Un petit chronomètre m:ss en haut de l'écran dans chaque match."
+                                      : "A small m:ss timer at the top of the screen in every match.");
         ImGui::PopTextWrapPos();
       }
       ImGui::EndTabItem();
