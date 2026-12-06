@@ -694,7 +694,12 @@ struct Bracket {
   u32 day = 0, kind = 0, title = 255, host = 255, final_ppv = 255;
   std::vector<u32> seeds;
   std::map<u32, u32> wins;
+  std::map<std::pair<u32, u32>, u32> due_since;  // a pair's match: the first card it could go on ("bdue")
   bool ended = false;
+  u32 DueSince(u32 a, u32 b) const {
+    const auto it = due_since.find({std::min(a, b), std::max(a, b)});
+    return it == due_since.end() ? ~0u : it->second;
+  }
   u32 Rounds() const {
     u32 r = 0;
     while ((size_t(1) << r) < seeds.size())
@@ -775,6 +780,13 @@ std::vector<Bracket> LoadBrackets() {
           else if (winner < 512)
             ++b.wins[winner];
         }
+    } else if (key == "bdue") {  // "bdue <day> <kind> <a> <b> <since>"
+      u32 a = 512, c = 512, since = 0;
+      if (!(s >> day >> kind >> a >> c >> since))
+        continue;
+      for (Bracket &b : all)
+        if (b.day == day && b.kind == kind)
+          b.due_since.emplace(std::make_pair(std::min(a, c), std::max(a, c)), since);
     }
   }
   return all;
@@ -11098,6 +11110,8 @@ bool UltimateVacantTitle(const PPCContext &x, u8 *base, u32 title) {
 // singles match against the champion made the title's match; then "kotrshotdone <id> <title> <day of the shot>".
 namespace {
 constexpr u32 kBracketVacant = 0, kBracketKotr = 1;
+constexpr u32 kBracketGrace = 21;  // days a due match may wait before its winner is declared
+void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day);
 
 std::vector<Bracket> OpenBrackets(const PPCContext &x, u8 *base, u32 today) {
   std::vector<Bracket> open;
@@ -11194,10 +11208,10 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
           break;
         }
     }
-    const auto due = b.Pending();
+    auto due = b.Pending();
     if (due.empty())
       continue;
-    const bool final = due[0][2] + 1 == b.Rounds();
+    bool final = due[0][2] + 1 == b.Rounds();
     if (show < 0) {  // the PPV's card: only its final, on the PPV chosen
       if (!final || b.final_ppv < 10 || b.final_ppv > 22 || BookedPpv(u, day) != b.final_ppv)
         continue;
@@ -11210,10 +11224,61 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
           continue;  // (the PPV's, not yet over)
       }
     }
+    // (a pair's first card that could have it: "bdue"; still not played kBracketGrace days later, its winner is
+    // declared: a coin toss (not a vacant title's final: its winner takes the title in the match))
+    bool declared = false;
+    for (const auto &m : due) {
+      const u32 since = b.DueSince(m[0], m[1]);
+      if (since == ~0u) {
+        AppendStats({fmt::format("bdue {} {} {} {} {}", b.day, b.kind, m[0], m[1], day)});
+        b.due_since.emplace(std::make_pair(std::min(m[0], m[1]), std::max(m[0], m[1])), day);
+      } else if (day >= since + kBracketGrace && !(final && b.kind == kBracketVacant)) {
+        static std::mt19937 s_coin{std::random_device{}()};
+        const u32 w = s_coin() & 1 ? m[0] : m[1];
+        AppendStats({fmt::format("bwin {} {} {}", b.day, b.kind, w)});
+        ++b.wins[w];
+        declared = true;
+        BD_INFO("[univers] tournament {}/{}: {} declared winner of his round {} match against {} (due since day {})",
+                b.day, b.kind, w, m[2] + 1, w == m[0] ? m[1] : m[0], since);
+        if (b.kind == kBracketKotr && b.Winner() < 512)
+          KotrCrowned(x, base, b.Winner(), day);
+      }
+    }
+    if (declared) {
+      due = b.Pending();
+      if (due.empty() || (due[0][2] + 1 == b.Rounds()) != final)
+        continue;  // (a new round: from the next card on)
+    }
+    // where a Superstar of the pair is on this card: 0 nowhere (or in this match), 1 in a match already written (not
+    // this week), else his place in a match not written yet (who he replaces here takes it, as PlaceQualified)
+    const u32 i = (rec - booker - 20) / 1320;
+    const auto where = [&](u32 id) -> u32 {
+      for (u32 k = 0; k < 8; ++k) {
+        const u32 r = booker + 20 + k * 1320;
+        if (r == rec || bd::mem::load<u32>(r + 8) != 1)
+          continue;
+        for (u32 q = 0; q < std::min<u32>(bd::mem::load<u32>(r + 16), 8); ++q)
+          if (bd::mem::load<u32>(r + 40 + q * 32) == id)
+            return k < i ? 1 : r + 40 + q * 32;
+      }
+      return 0;
+    };
     for (const auto &m : due) {
       const u32 a = m[0], c = m[1];
-      if (on_card(a) || on_card(c) || injured(a) || injured(c))
+      const u32 wa = where(a), wc = where(c);
+      if (wa == 1 || wc == 1 || injured(a) || injured(c))
         continue;
+      std::vector<u32> freed;  // (this match's Superstars not in the pair)
+      for (const u32 o : {bd::mem::load<u32>(rec + 40), bd::mem::load<u32>(rec + 40 + 32)})
+        if (o != a && o != c)
+          freed.push_back(o);
+      size_t f = 0;
+      for (const u32 slot : {wa, wc})
+        if (slot && f < freed.size()) {
+          BD_INFO("[univers] tournament {}/{}: {} takes {}'s place in another match", b.day, b.kind, freed[f],
+                  bd::mem::load<u32>(slot));
+          bd::mem::store<u32>(slot, freed[f++]);
+        }
       bd::mem::store<u32>(rec + 40, a);
       bd::mem::store<u32>(rec + 40 + 32, c);
       bd::mem::store<u32>(rec + 40 + 28, 0);
@@ -11384,7 +11449,7 @@ bool BracketTitleOpen(const PPCContext &x, u8 *base, u32 title, u32 day) {
 namespace {
 struct TourneyWords {
   const char *menu, *create, *cancel, *size, *superstars, *who, *best, *random, *host, *final, *on_host, *at_ppv,
-      *already, *few, *none, *created, *cancelled, *no_show;
+      *already, *few, *none, *created, *cancelled, *no_show, *mine, *pick, *rest;
 };
 const TourneyWords &TWords() {
   static const TourneyWords kWords[5] = {
@@ -11394,21 +11459,24 @@ const TourneyWords &TWords() {
        "Not enough free Superstars (men, not injured) for this tournament.", "No tournament under way.",
        "KING OF THE RING: %u Superstars, one round a week on %s, final %s.\n"
        "The bracket: RANKINGS, then Y, section TOURNAMENTS.",
-       "Tournament cancelled: %s.", "No weekly show on the calendar."},
+       "Tournament cancelled: %s.", "No weekly show on the calendar.", "MY CHOICE", "SUPERSTAR %u OF %u?",
+       "THE REST AT RANDOM"},
       {"TOURNOIS", "CR\xC3\x89" "ER UN KING OF THE RING", "ANNULER UN TOURNOI", "COMBIEN DE SUPERSTARS ?", "SUPERSTARS",
        "QUELLES SUPERSTARS ?", "LES MIEUX CLASS\xC3\x89" "ES", "AU HASARD", "LES TOURS DANS QUELLE \xC3\x89MISSION ?",
        "O\xC3\x99 A LIEU LA FINALE ?", "DANS %s", "\xC3\x80 %s", "Un King of the Ring est d\xC3\xA9j\xC3\xA0 en cours.",
        "Pas assez de Superstars libres (hommes, non bless\xC3\xA9s) pour ce tournoi.", "Aucun tournoi en cours.",
        "KING OF THE RING : %u Superstars, un tour par semaine dans %s, finale %s.\n"
        "L'arbre : RANKINGS, puis Y, section TOURNOIS.",
-       "Tournoi annul\xC3\xA9 : %s.", "Aucune \xC3\xA9mission hebdomadaire au calendrier."},
+       "Tournoi annul\xC3\xA9 : %s.", "Aucune \xC3\xA9mission hebdomadaire au calendrier.", "MON CHOIX",
+       "SUPERSTAR %u SUR %u ?", "LE RESTE AU HASARD"},
       {"TURNIERE", "KING OF THE RING ERSTELLEN", "TURNIER ABSAGEN", "WIE VIELE SUPERSTARS?", "SUPERSTARS",
        "WELCHE SUPERSTARS?", "DIE BESTPLATZIERTEN", "ZUF\xC3\x84LLIG", "RUNDEN IN WELCHER SHOW?", "WO IST DAS FINALE?",
        "IN %s", "BEI %s", "Ein King of the Ring l\xC3\xA4uft bereits.",
        "Nicht genug freie Superstars (M\xC3\xA4nner, unverletzt) f\xC3\xBCr dieses Turnier.", "Kein Turnier im Gange.",
        "KING OF THE RING: %u Superstars, eine Runde pro Woche in %s, Finale %s.\n"
        "Der Turnierbaum: RANKINGS, dann Y, Bereich TURNIERE.",
-       "Turnier abgesagt: %s.", "Keine w\xC3\xB6" "chentliche Show im Kalender."},
+       "Turnier abgesagt: %s.", "Keine w\xC3\xB6" "chentliche Show im Kalender.", "MEINE WAHL",
+       "SUPERSTAR %u VON %u?", "DER REST ZUF\xC3\x84LLIG"},
       {"TORNEOS", "CREAR UN KING OF THE RING", "CANCELAR UN TORNEO", "\xC2\xBF" "CU\xC3\x81NTAS SUPERSTARS?",
        "SUPERSTARS", "\xC2\xBFQU\xC3\x89 SUPERSTARS?", "LAS MEJOR CLASIFICADAS", "AL AZAR",
        "\xC2\xBFRONDAS EN QU\xC3\x89 SHOW?", "\xC2\xBF" "D\xC3\x93NDE ES LA FINAL?", "EN %s", "EN %s",
@@ -11417,7 +11485,8 @@ const TourneyWords &TWords() {
        "No hay ning\xC3\xBAn torneo en curso.",
        "KING OF THE RING: %u Superstars, una ronda por semana en %s, final %s.\n"
        "El cuadro: RANKINGS, luego Y, secci\xC3\xB3n TORNEOS.",
-       "Torneo cancelado: %s.", "No hay ning\xC3\xBAn show semanal en el calendario."},
+       "Torneo cancelado: %s.", "No hay ning\xC3\xBAn show semanal en el calendario.", "MI ELECCI\xC3\x93N",
+       "\xC2\xBFSUPERSTAR %u DE %u?", "EL RESTO AL AZAR"},
       {"TORNEI", "CREA UN KING OF THE RING", "ANNULLA UN TORNEO", "QUANTE SUPERSTAR?", "SUPERSTAR", "QUALI SUPERSTAR?",
        "LE MEGLIO CLASSIFICATE", "A CASO", "TURNI IN QUALE SHOW?", "DOVE SI SVOLGE LA FINALE?", "A %s", "A %s",
        "Un King of the Ring \xC3\xA8 gi\xC3\xA0 in corso.",
@@ -11425,7 +11494,8 @@ const TourneyWords &TWords() {
        "Nessun torneo in corso.",
        "KING OF THE RING: %u Superstar, un turno a settimana a %s, finale %s.\n"
        "Il tabellone: RANKINGS, poi Y, sezione TORNEI.",
-       "Torneo annullato: %s.", "Nessuno show settimanale nel calendario."}};
+       "Torneo annullato: %s.", "Nessuno show settimanale nel calendario.", "A MIA SCELTA",
+       "SUPERSTAR %u DI %u?", "IL RESTO A CASO"}};
   return kWords[CurrentLang()];
 }
 
@@ -11503,18 +11573,22 @@ std::vector<u32> KotrEntrants(const PPCContext &in, u8 *base, u32 n, bool best) 
   return picked;
 }
 
-void CreateKotr(const PPCContext &in, u8 *base, u32 n, bool best, u32 host, u32 final_ppv) {
+// (entrants: the player's choice, in his order (1st v 2nd, 3rd v 4th...); empty: the best ranked or at random)
+void CreateKotr(const PPCContext &in, u8 *base, u32 n, bool best, u32 host, u32 final_ppv,
+                std::vector<u32> entrants = {}) {
   const TourneyWords &w = TWords();
   const u32 u = Call(in, base, __imp__sub_82683A30, 0);
   if (!u)
     return;
   const u32 day = bd::mem::load<u32>(u + kUniverseDay);
-  std::vector<u32> entrants = KotrEntrants(in, base, n, best);
+  const bool chosen = !entrants.empty();
+  if (!chosen)
+    entrants = KotrEntrants(in, base, n, best);
   if (entrants.size() < n) {
     Inform(in, base, w.few);
     return;
   }
-  if (!best) {  // (at random: no seeds)
+  if (!best && !chosen) {  // (at random: no seeds)
     static std::mt19937 s_random{std::random_device{}()};
     std::shuffle(entrants.begin(), entrants.end(), s_random);
   }
@@ -11530,6 +11604,57 @@ void CreateKotr(const PPCContext &in, u8 *base, u32 n, bool best, u32 host, u32 
   char text[512];
   std::snprintf(text, sizeof(text), w.created, n, ShowName(u, host).c_str(), where.c_str());
   Inform(in, base, text);
+}
+
+// MY CHOICE: the Superstars one by one (a choice box of the free ones, RAW's then SmackDown's then the others, by
+// name; its first line fills the rest at random), then the King of the Ring is created
+void PickKotr(const PPCContext &in, u8 *base, u32 n, u32 host, u32 final_ppv, std::vector<u32> picked, size_t first) {
+  const TourneyWords &w = TWords();
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  struct Entry {
+    u32 brand;
+    std::string name;
+    u32 id;
+  };
+  std::vector<Entry> list;
+  for (const u32 id : KotrEntrants(in, base, 373, false))
+    if (std::find(picked.begin(), picked.end(), id) == picked.end())
+      list.push_back({std::min<u32>(Call(in, base, __imp__sub_826D2B50, id), 2), NameOf(in, base, id), id});
+  if (list.size() + picked.size() < n) {
+    Inform(in, base, w.few);
+    return;
+  }
+  std::sort(list.begin(), list.end(),
+            [](const Entry &a, const Entry &b) { return std::tie(a.brand, a.name) < std::tie(b.brand, b.name); });
+  std::vector<std::string> options{w.rest};
+  std::vector<u32> pool;
+  for (const Entry &e : list) {
+    options.push_back(e.brand < 2 ? e.name + "  (" + ShowName(u, e.brand) + ")" : e.name);
+    pool.push_back(e.id);
+  }
+  char question[128];
+  std::snprintf(question, sizeof(question), w.pick, u32(picked.size() + 1), n);
+  Choose(
+      in, base, question, options,
+      [n, host, final_ppv, picked, pool](const PPCContext &in, u8 *base, size_t k) mutable {
+        if (k == 0) {  // the rest at random
+          static std::mt19937 s_random{std::random_device{}()};
+          std::shuffle(pool.begin(), pool.end(), s_random);
+          for (size_t q = 0; q < pool.size() && picked.size() < n; ++q)
+            picked.push_back(pool[q]);
+        } else if (k - 1 < pool.size()) {
+          picked.push_back(pool[k - 1]);
+        }
+        if (picked.size() >= n) {
+          BD_INFO("[univers] King of the Ring: the player's {} Superstars chosen", n);
+          CreateKotr(in, base, n, false, host, final_ppv, picked);
+          return;
+        }
+        PickKotr(in, base, n, host, final_ppv, picked, k - k % (kMaxLines - 1));  // (the same page)
+      },
+      first);
 }
 }  // namespace
 
@@ -11570,7 +11695,7 @@ void TourneyMenu(const PPCContext &in, u8 *base) {
            [](const PPCContext &in, u8 *base, size_t s) {
              const u32 n = s ? 16 : 8;
              const TourneyWords &w = TWords();
-             Choose(in, base, w.who, {w.best, w.random}, [n](const PPCContext &in, u8 *base, size_t who) {
+             Choose(in, base, w.who, {w.best, w.random, w.mine}, [n](const PPCContext &in, u8 *base, size_t who) {
                const TourneyWords &w = TWords();
                const u32 u = Call(in, base, __imp__sub_82683A30, 0);
                if (!u)
@@ -11611,7 +11736,10 @@ void TourneyMenu(const PPCContext &in, u8 *base) {
                    labels.push_back(Printf(w.at_ppv, ShowName(u, ppv) + "  (" + PpvWhen(in, base, u, ppv) + ")"));
                  }
                  Choose(in, base, w.final, labels, [n, who, host, finals](const PPCContext &in, u8 *base, size_t f) {
-                   CreateKotr(in, base, n, who == 0, host, finals[f]);
+                   if (who == 2)
+                     PickKotr(in, base, n, host, finals[f], {}, 0);
+                   else
+                     CreateKotr(in, base, n, who == 0, host, finals[f]);
                  });
                });
              });
