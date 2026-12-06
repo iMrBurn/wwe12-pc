@@ -56,12 +56,16 @@ l'instant (question à l'utilisateur).
         "id": "scorpion-python840",
         "type": "caw",
         "name": "Scorpion",
-        "creator": "Python840",
+        "author": "Python840",
         "original_creator": "",
+        "tags": ["mortal kombat", "masked"],
+        "date": "2026-12-06",
         "port_version": "1.5.0",
-        "file": "caws/scorpion.wwe12caw",
+        "url": "caws/scorpion.wwe12caw",
         "size": 1410000,
         "sha256": "…",
+        "preview": "caws/scorpion_thumb.jpg",
+        "preview_size": 24000,
         "picture": "caws/scorpion.png",
         "notes": "custom logo untested"
       }
@@ -69,7 +73,11 @@ l'instant (question à l'utilisateur).
   }
   ```
 
-  L'index est la seule chose lue au départ ; le fichier et l'image se lisent quand le joueur ouvre une fiche.
+  Champs : `name`, `author`, `type` (caw, logo, arena...), `tags`, `date` (AAAA-MM-JJ), `preview` (petite vignette,
+  au plus 256 × 256 et 64 Ko : refusée au-delà), `size`, `sha256`, `url` (chemin dans le dépôt ou lien
+  `raw.githubusercontent.com` du même dépôt, rien d'autre), plus `port_version`, `original_creator`, `picture` (grande
+  image de la page détail, 2 Mo au plus), `notes`. L'index est lu au départ, les vignettes de la page affichée ensuite
+  (gardées en cache), le fichier seulement au clic sur Installer.
 - **Liste des dépôts** : écrite dans le code du Mod Maker (pour commencer, CAWchive seul ; d'autres après accord de
   l'utilisateur). Pas de clé toml (pas sans l'accord de l'utilisateur), pas d'URL tapée par le joueur au début : on
   évite qu'un lien piégé passe pour officiel.
@@ -82,6 +90,30 @@ l'instant (question à l'utilisateur).
   dans le dossier du Mod Maker (fichier à lui, pas de clé toml).
 - **Hors ligne, GitHub en panne, limite de requêtes** : un message clair, rien ne change ; le reste du Mod Maker marche
   comme avant. L'index lu est gardé en cache (avec sa date), pour ne pas relire GitHub à chaque ouverture.
+
+## 2 bis. Maquette du palier 1 (souhait de l'utilisateur, 2026-12-06)
+
+Sur le modèle de la page Mods > Discovery du launcher de Kaiko (SvR 2011 PC), dans le Mod Maker :
+
+- **Deux onglets : INSTALLÉS / DÉCOUVRIR.** INSTALLÉS = ce que le joueur a déjà (ses CAW de la sauvegarde, les
+  créations importées depuis l'archive, avec leur auteur et leur version). DÉCOUVRIR = l'archive. Le premier clic sur
+  DÉCOUVRIR montre le consentement du § 2 ; rien n'est lu avant.
+- **Barre du haut** : recherche (nom, auteur, tag), filtre par type (Tous, CAW, puis Logos, Arènes... quand ils
+  existent), tri (Plus récents, Nom A-Z, Auteur), et « N trouvés. Cliquez sur une création pour sa page. »
+- **Grille de vignettes** : pour chaque création, son aperçu (la vignette `preview` de l'index, téléchargée en petit),
+  son nom, son auteur et sa date ; une petite marque si elle est déjà installée ou si sa version du port est plus
+  récente que celle du joueur. Vignette absente ou refusée : un cadre gris avec le type.
+- **Pagination** : 24 par page, « Page 1 sur N », boutons Précédente / Suivante. Seules les vignettes de la page
+  affichée sont lues.
+- **Page détail au clic** : la grande image, le nom, l'auteur et le créateur d'origine, les tags, la date, la version
+  du port, la taille, les notes (par exemple « logo perso non testé »), un lien vers sa page dans le dépôt (pour
+  signaler ou demander un retrait), et **INSTALLER** : confirmation (nom, auteur, taille), téléchargement, vérifications
+  du § 3, copie de la sauvegarde, puis l'import qui existe déjà (première place de CAW libre). Résultat en clair.
+- **Partager** (onglet INSTALLÉS, sur un de ses CAW) : pas d'envoi direct, on n'a pas de serveur. Le bouton prépare
+  dans un dossier choisi le `.wwe12caw`, une vignette (256 × 256 JPG faite depuis l'image du CAW), la grande image, et
+  une fiche texte avec les champs de l'index à remplir (nom, auteur, tags, version du port déjà mise). Puis il ouvre la
+  page d'envoi de l'archive (son formulaire d'issue) avec les instructions. Le joueur dépose lui-même ses fichiers.
+- **Recherche, filtre et tri** se font sur l'index déjà lu, sans relire GitHub.
 
 ## 3. Règles
 
@@ -112,7 +144,7 @@ l'instant (question à l'utilisateur).
 | Palier | Quoi | Effort | Quand |
 |---|---|---|---|
 | 0 | Lien vers CAWchive dans le README et l'aide de la page CAW, dès qu'il y a un premier lot (déjà promis dans #94) | 1 h | dès que Python840 le dit |
-| 1 | **Navigateur CAW en lecture seule** dans la page CAW : consentement, index, vignettes, fiche (nom, créateur, version, notes), « Importer » avec toutes les vérifications du § 3, puis l'import qui existe déjà | 2 à 3 jours, risque faible (l'import existe) | **avant la 2.0** |
+| 1 | **Navigateur CAW en lecture seule** (maquette du § 2 bis) : onglets INSTALLÉS / DÉCOUVRIR, consentement, index, recherche / filtre / tri, grille paginée de vignettes, page détail, INSTALLER avec toutes les vérifications du § 3 puis l'import qui existe déjà ; PARTAGER prépare les fichiers à déposer | 3 à 4 jours, risque faible (l'import existe) | **avant la 2.0** |
 | 2 | **Logos Paint Tool** : lire `NNPaintTool.pt` sur une sauvegarde avec un logo ; dire si un logo suit son CAW ; export / import `.wwe12logo` ; puis l'archive | 2 jours d'étude + 2 jours | 2.0 si l'utilisateur donne une sauvegarde avec un logo |
 | 3 | **Arènes créées** : `NNCreateARing.car`, même méthode (ses logos dépendent du palier 2) | 3 à 4 jours | après la 2.0 si possible |
 | 4 | **Entrées et finishers créés** : trouver leur place dans `SaveData.dat`, export / import | 3 à 5 jours | après la 2.0 |
@@ -120,15 +152,15 @@ l'instant (question à l'utilisateur).
 | — | Match Creator : vérifier d'abord qu'il y a des réglages à partager | 2 h | quand on y passe |
 | — | Plus de 50 places de CAW (2.0, `docs/limit_breaking.md`) : change le format de sauvegarde → revoir l'import des `.wwe12caw` à ce moment-là | — | 2.0 |
 
-Envoi depuis le Mod Maker (bouton « Partager ») : **pas prévu**. Il demanderait un compte GitHub ou un serveur ; les
-formulaires de l'archive suffisent.
+Envoi direct depuis le Mod Maker : **pas prévu** (il demanderait un compte GitHub ou un serveur). Le bouton PARTAGER
+prépare seulement les fichiers et la fiche, puis ouvre le formulaire de l'archive (§ 2 bis).
 
 ## 5. Questions pour l'utilisateur
 
 1. Palier 1 (navigateur CAW en lecture seule) **avant la 2.0** : oui ?
 2. Quels dépôts le Mod Maker a-t-il le droit de lire ? CAWchive seul pour commencer, d'autres seulement après ton
    accord ?
-3. Où mettre le navigateur : un onglet COMMUNAUTÉ dans la page CAW (conseillé), ou une page à part ?
+3. Où mettre le navigateur (INSTALLÉS / DÉCOUVRIR) : une page COMMUNAUTÉ à part dans le Mod Maker (conseillé, elle accueillera logos et arènes ensuite), ou dans la page CAW ?
 4. Les logos (palier 2) : peux-tu faire, dans le dossier de test, un CAW avec un logo Paint Tool à toi, pour qu'on lise
    le format (et qu'on réponde à #94) ?
 5. Les `.svrmod` faits uniquement avec des images du joueur : dans l'archive, ou on garde l'archive aux créations du
