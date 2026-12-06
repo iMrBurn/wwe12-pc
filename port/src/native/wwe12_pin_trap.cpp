@@ -82,10 +82,12 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS *ep) {
   const int slot = (hit & 1) ? 0 : (hit & 2) ? 1 : 2;
   const u64 h = g_host[slot].load();
   const u64 rip = c->Rip - g_exe;
-  const u32 value = h ? _byteswap_ulong(*reinterpret_cast<volatile u32 *>(h)) : 0;
+  const bool reads = slot == 2 && REXCVAR_GET(wwe12_watch_reads);
+  // (never read the watched byte here in the reads mode: the read stops again on the same thread, without end - the
+  // game's main thread used its 16 MB of stack and crashed, user's test of 2026-12-06, crash dump wwe12.exe.18776)
+  const u32 value = h && !reads ? _byteswap_ulong(*reinterpret_cast<volatile u32 *>(h)) : 0;
   bool seen = false;
   const int n = std::min(g_n.load(), kMax);
-  const bool reads = slot == 2 && REXCVAR_GET(wwe12_watch_reads);
   for (int i = 0; i < n && !seen; ++i) {
     // (DR2: every write, in order; in the reads mode each reader once, counted)
     seen = reads ? (g_slot[i] == 2 && g_rip[i] == rip) : (slot != 2 && g_rip[i] == rip && g_value[i] == value);
