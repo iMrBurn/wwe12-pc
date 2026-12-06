@@ -13,7 +13,7 @@
 // - Rules: [0x8324E238] + rule x 108 (sub_82A30590), options (OPT) at the same base + 12852 + rule x 64
 //   (sub_82A30688; one block of 20468 bytes, sub_82A30500). RUL: +0 people (u16), +2 six places {number, team, kind},
 //   +20 the match's form (u32; 2 on 2: 7 tag / 6 tornado; 3 on 3: 12 tag / 11 tornado, as rules 40 and 108; 2 on 3: 15
-//   for both, rules 19 and 111), +56 the match's name (text). OPT: bit 7 = locked, bits 0-6 the value; 36 tornado,
+//   for both, rules 19 and 111), +56 the match's name on the card (text 406NN). OPT: bit 7 = locked, bits 0-6 the value; 36 tornado,
 //   58 tag; a tag rule turned tornado by the game itself (3 -> 4, 9 -> 10) also changes 5, 11, 14 and 49.
 // - The game's own 3-on-3 and 2-on-3 tornado rules exist (108, 111: story matches, KO only, no menu row): the engine
 //   plays them in a ring. Here the exhibition rules 8 / 11 / 19 are made tornado ones while our row is the chosen one:
@@ -51,11 +51,14 @@ struct Kind {
   u32 name_from, name_to;  // its name's text
 };
 // 41090 "TORNADO TAG" (the game's own text, HANDICAP's sub-menus); 43910 / 43911 texts of ours (below).
-// Names: 21204 "TORNADO TAG", 21282 "ELIMINATION TAG TORNADO" (the game's texts); 21269 / 21273 / 21279 the rules' own.
+// Names (RUL +56, the match card's; user's test of 2026-12-06: 40695 / 40698 / 40709 read there): the rules' own
+// 40695 "6-MAN TAG TEAM", 40698 "ELIMINATION 6-MAN TAG", 40709 "HANDICAP TWO ON THREE TAG"; ours the game's own
+// 40691 "TORNADO TAG TEAM" and 40697 "ELIMINATION TORNADO TAG". (+60 holds another name, 21269 / 21273 / 21279:
+// left as it is.)
 constexpr Kind kKinds[] = {
-    {12, 41084, 41090, 8, 6, 12, 11, 21269, 21204},
-    {12, 41085, 43910, 11, 6, 12, 11, 21273, 21282},
-    {13, 41094, 43911, 19, 5, 0, 0, 21279, 21204},
+    {12, 41084, 41090, 8, 6, 12, 11, 40695, 40691},
+    {12, 41085, 43910, 11, 6, 12, 11, 40698, 40697},
+    {13, 41094, 43911, 19, 5, 0, 0, 40709, 40691},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
