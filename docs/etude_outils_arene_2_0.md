@@ -1,0 +1,110 @@
+# Étude : outils d'arène personnalisée (2.0)
+
+Demande de l'utilisateur relayée par la Main le 2026-12-06 : « des outils d'arène personnalisée mis à jour : plus de
+stages, tailles de salle, calques (layers), options extérieur, personnalisation complète ». La formule vient d'une
+liste (source inconnue) ; elle n'est pas dans les notes de version de Kaiko. **Étude en lecture seule** : rien de codé,
+de compilé ni de lancé. Fichiers du jeu lus sur place (`port/assets`, rien de copié), docs de Kaiko lues sur GitHub
+(`KaikoClanworth1/wwe-svr2011-pc`, rien de téléchargé).
+
+## 0. En bref
+
+- **Le Create-an-Arena de WWE '12 ne change que des images** : 15 parties, et pour chacune une liste d'images à
+  choisir, posées sur un **décor fixe** (`bg200` / `bg201`). Pas de choix de forme, de taille, d'éclairage ni
+  d'extérieur dans les fichiers.
+- **Nos arènes du Mod Maker vont déjà bien plus loin** : retouche des images, couleurs du ring, éditeur 3D (déplacer,
+  copier, cacher, ajouter un objet OBJ / FBX), arènes portées de 11 autres jeux, jusqu'à 35 arènes ajoutées. Tout ça sans code
+  du jeu.
+- **Le plus rentable :** (1) **calques** dans l'éditeur 3D (le jeu a déjà « entrée seulement / match seulement ») ;
+  (2) **images des choix du Create-an-Arena** remplaçables (page REGARDER, déjà faite pour le reste) ; (3) **aller-retour
+  Blender** de toute l'arène (comme Kaiko). Ensuite : plus de choix dans le Create-an-Arena (code du jeu), extérieur
+  (modèle d'arène). **Non :** ring à 6 côtés ou ring plus grand (Kaiko : impossible sans des mois de travail).
+
+## 1. Le Create-an-Arena de WWE '12 aujourd'hui
+
+Ce qu'on voit dans les fichiers (lus le 2026-12-06 avec le lecteur d'archives du Mod Maker) :
+
+| Fichier | Contenu |
+|---|---|
+| `pac/car/car00.pac` … `car14.pac` | **15 parties** (groupes `CR00` à `CR14`). Chaque entrée `Tnnn` est **un choix** : un petit paquet d'images (DDS) aux numéros 1000-1044 (`CR00` : 1000-1001, `CR01` : 1002-1004, ... `CR08` : 1043-1044), ou des listes d'images (`CR09`-`CR14` : 30 images par choix, sans doute des écrans / logos / animations). |
+| nombre de choix par partie | `CR00` 42, `CR01` 43, `CR02` 1, `CR03` 18, `CR04` 18, `CR05` 1, `CR06` 25, `CR07` 31, `CR08` 13, `CR09` 3, `CR10` 6, `CR11` 2, `CR12` 7, `CR13` 3, `CR14` 3 |
+| `pac/car/carThumb.pac` | les vignettes du menu (`CART/0000`… : 13 listes, une par partie qui a plus d'un choix) |
+| `pac/car/car.pac` | `CART/TEXP` (72 Ko, sans doute la table des parties / images) et `CART/CAME` (caméras du menu « Create a Ring », `docs/camera.md`) |
+| `pac/bg/bg200.pac`, `bg201.pac` | **les décors** des arènes créées (un seul `STG`, comme une arène normale ; 9,1 et 7,2 Mo). Deux décors : sans doute deux formes de salle (à vérifier dans le menu) |
+| sauvegarde `NNCreateARing.car` | une arène créée = sans doute les numéros des choix, son nom et ses logos (Paint Tool) ; **format non lu** |
+| Univers | scènes 200-249 = arènes créées (`Uni_arena_CAR`, `docs/univers.md`) : **50 places** au plus |
+
+Donc :
+- **Choisi par le joueur :** une image par partie, parmi une liste fixe (les noms des parties dans le menu restent à
+  relier aux groupes `CR00`-`CR14` : rampe, écrans, tablier, barrières, tapis, poteaux... à vérifier en jeu).
+- **Codé en dur / fixe :** les modèles 3D (décor `bg200` / `bg201`), la taille de la salle, le ring, la foule,
+  l'éclairage (jeux de lumières de l'arène de base), le nombre de choix (dans les fichiers ; on ne sait pas encore si le
+  code le lit dans l'archive ou dans une table), 50 arènes créées.
+- **Pas d'option extérieur** ni de calques.
+
+## 2. Ce qu'on sait déjà faire (Mod Maker, sans code du jeu sauf les pages d'arènes)
+
+D'après `docs/mod_maker.md` § 7 :
+- **Retoucher une arène du jeu** : toutes ses images (export PNG, remplacer), **couleurs du ring** (cordes, coins,
+  poteaux ; vu en jeu). Le fichier garde sa taille (`Arena::Fit` réduit les plus grosses images).
+- **Éditeur 3D** (`arena_edit.h`) : déplacer, tourner, cacher, dupliquer un objet ; **ajouter un objet 3D (OBJ, FBX)**
+  (pas encore vu en jeu) ; exporter un objet en OBJ. Vu en jeu : barrière soulevée, copiée.
+- **Vue 3D** (`arena_view.h`) avec les drapeaux de la table 50001 : `e` (entrée seulement), `g` (match seulement),
+  `r` (miroir), `a` (additif), `m(n)` (bougé par une animation).
+- **Nouvelles arènes** sans remplacer : jusqu'à **35**, pages LB / RB dans le choix d'arène (vu en jeu), place de
+  **12,5 Mo** par arène (limite du tas du jeu).
+- **Arènes portées** de SvR 2007-2011, Legends of WrestleMania, WWE '13 et 2K14-2K17 (assistant « Nouvelle arène »).
+- **Images des menus** : bannière, écran VS, photo d'Univers.
+
+Pas fait : collisions refaites (un objet déplacé loin garde sa collision d'origine), foule modifiable, éclairage
+modifiable, aller-retour complet avec Blender.
+
+## 3. Ce que Kaiko a (SvR 2011 PC) et ce qui passe dans WWE '12
+
+Lu dans ses docs (`ARENA_MOD_MAKER_PLAN.md`, `ARENA_PORT_RESULTS.md`, `ARENA_SIX_SIDES_REPORT.md`,
+`STAGE_SPOTLIGHTS_RESEARCH.md`, `ARENA_ROPE_GAMEPLAY.md`, `MOD_MAKER_MANUAL.md`, `BACKSTAGE_MODS.md`) :
+
+| Chez Kaiko | État chez lui | Chez nous | Transposable ? |
+|---|---|---|---|
+| Éditeur 3D (choisir, déplacer, tourner, **mettre à l'échelle**, aimant, annuler, dupliquer, cacher, supprimer, changer une image, ajouter boîte / OBJ / FBX) | vu en jeu | presque tout ; **pas** l'échelle, l'aimant, l'annulation | **oui**, Mod Maker seul, ~2 j |
+| **Aller-retour Blender** (`svrmod export` → FBX de Blender → `svrmod import`, modèles non touchés gardés à l'octet près) | vu en jeu (cube, image, cordes rouges) | export d'un objet en OBJ seulement | **oui**, Mod Maker, ~4-6 j (avec crédit) |
+| Ring Kit : couleur / image par corde, coins et protections on / off, hauteur et écart des cordes | vu en jeu | couleurs seulement | images par corde : oui (Mod Maker) ; hauteur des cordes : code du jeu, à étudier |
+| Ring sans cordes (rebond coupé) | vu en jeu d'après son plan | non | code du jeu (`sub_823091A0`... chez SvR 2011 ; adresses à retrouver dans WWE '12) ; hors demande |
+| Bibliothèque : prendre un modèle de n'importe quelle arène ; « arène vide » (ring, sol, bords du ring) | vu en jeu | Dupliquer dans une même arène ; portage d'arènes entières | **oui**, Mod Maker, ~2 j |
+| Foule : cacher, garder N rangées, teinte | dans son code | non | **oui**, Mod Maker, ~1-2 j |
+| Projecteurs (taches de couleur au sol) : une « carte des taches » 512 × 512 vue de dessus, jusqu'à 10 sprites, positions et couleurs du jeu de lumières 20 | étude seulement | non | à étudier dans WWE '12 (sans doute le même moteur) |
+| Salles des coulisses (bg78 : refaire une salle ou en ajouter) | vu en jeu, puis **coupé** chez lui (29 oct.) | non | pas prioritaire |
+| Ring à 6 côtés | **NO-GO** (~396 fonctions supposent 4 côtés, cordes Havok à 4 côtés, animations de coin) | — | **non** |
+| Ring plus grand | **NO-GO** (tailles 30 / 32 / 55,3 en dur) | — | **non** |
+| Arène plus grosse en mémoire | échec (tas de 20 Mo, même en l'agrandissant) | 12,5 Mo par arène ajoutée | non sans étude du tas |
+
+## 4. La demande, point par point (classé par valeur / effort)
+
+| # | Demande | Faisable ? | Où | Effort | Note |
+|---|---|---|---|---|---|
+| 1 | **Calques (layers)** : grouper les objets d'une arène, montrer / cacher un groupe, « entrée seulement » / « match seulement » | **oui** | Mod Maker (drapeaux `e` / `g` de la table 50001 déjà lus) | **1-2 j** | Le plus rentable : le jeu le gère déjà |
+| 2 | **Images des choix du Create-an-Arena** remplacées par celles du joueur | **oui** | Mod Maker : ajouter les parties `CR00`-`CR14` à REGARDER (packs de textures) | **½-1 j** | Change le choix pour toutes les arènes créées qui l'utilisent ; à vérifier en jeu |
+| 3 | **Personnalisation complète** : aller-retour Blender de toute l'arène, échelle, annulation, bibliothèque de modèles, arène vide | **oui** | Mod Maker | **6-10 j** (en plusieurs fois) | Collisions non refaites : un objet déplacé de plus de ~50 cm garde l'ancienne |
+| 4 | **Plus de stages** (plus de choix dans le Create-an-Arena) | **probable** | **code du jeu** + Mod Maker (ajouter des entrées `Tnnn` à `carNN.pac` et des vignettes à `carThumb.pac`) | **3-5 j** dont 1-2 j d'étude | Il faut trouver où le jeu prend le nombre de choix ; une arène créée avec un choix ajouté ne marche pas chez un joueur qui ne l'a pas |
+| 5 | **Extérieur** (ciel, sans toit) | **en partie** | Mod Maker : une arène modèle avec un ciel (objet importé), toit caché | **3-5 j** | Pas de météo ni de jour / nuit ; éclairage = celui de l'arène de base ; à mesurer pour les fps |
+| 6 | **Tailles de salle** | **en partie** | Mod Maker : choisir une base de la bonne taille (petite salle, stade), déplacer / mettre à l'échelle le décor | inclus dans 3 | Le **ring** ne change pas de taille (NO-GO chez Kaiko) ; la caméra et la foule suivent la base ; limite 12,5 Mo |
+| 7 | Projecteurs / éclairage de la scène | à étudier | code du jeu ou images (carte des taches) | 2-3 j d'étude | Recherche de Kaiko comme point de départ |
+| — | Ring à 6 côtés, ring plus grand | **non** | — | — | Mois de travail, risque élevé (Kaiko) |
+
+**Ordre conseillé :** 1 → 2 → 3 (avant la 2.0 si l'utilisateur le veut) ; 4 et 5 après une étude courte ; 7 plus tard.
+
+## 5. Lien avec les créations de la communauté
+
+Palier « arènes créées » de `docs/etude_creations_communaute_2_0.md` (fichier `NNCreateARing.car`) :
+- Une arène créée n'est sans doute qu'une **liste de numéros de choix** (plus nom et logos) : l'exporter / importer
+  serait petit, une fois le format lu (même méthode que les CAW, ~3-4 j). Ses logos dépendent du palier « logos Paint
+  Tool ».
+- Si on ajoute des choix (point 4), une arène créée qui les utilise **ne marche que chez un joueur qui a le même mod** :
+  l'index de l'archive devra le dire (champ « nécessite »), et l'import refuser ou prévenir.
+- Idée en plus : **transformer une arène créée en arène du Mod Maker** (décor `bg200` / `bg201` + ses images choisies
+  → un `.svrmod` complet), pour la retoucher ensuite dans l'éditeur 3D. Demande le format du `.car` (~2 j de plus).
+
+## 6. Questions pour l'utilisateur
+
+1. Par quoi commencer : calques (1), images du Create-an-Arena (2), ou aller-retour Blender (3) ?
+2. « Plus de stages » : tu veux dire plus de choix dans le Create-an-Arena du jeu, ou plus d'arènes ajoutées (déjà 35) ?
+3. Peux-tu créer, dans le dossier de test, une arène dans Create-an-Arena, pour qu'on lise le fichier `.car` ?
