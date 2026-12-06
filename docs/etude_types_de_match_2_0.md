@@ -85,3 +85,26 @@ menus du jeu d'abord, ImGui en dernier recours).
    par une, en vérifiant par la lecture du code que le moteur les sait (ex. 2 sur 3 Last Man Standing en HIAC /
    Inferno) ; celles qui n'existent pas dans le moteur restent fermées.
 3. Puis Slobber Knocker / Gauntlet Turmoil / 3 Stages of Hell, après l'accord de Kaiko.
+
+## Étude : chronomètre visible dans tous les types (2026-12-06, lecture seule)
+
+Ce qui est prouvé (fichiers et code) :
+- **La limite de temps est l'option 8** des règles (OPT, minutes : IRON MAN 54 = 15 ; LAST MAN STANDING 59 et INFERNO
+  81 = 0x80, verrouillée à 0 ; toutes les autres 0). En match, les options sont copiées en G+12 (`sub_82A39AC0` →
+  `sub_82A3E090`) : **les minutes sont en G+20**, lues par une centaine de fonctions (juge, fin par TIME OUT, HUD…).
+  L'option 21 (G+33, « chronométré ») n'a que deux lecteurs (`sub_821B4F70`, `sub_8227EEC0`).
+- Le chrono du jeu n'existe à l'écran que dans un match à limite de temps (compte à rebours). Depuis la 1.0,
+  `wwe12_mc_unlock` permet déjà de régler TIME LIMIT dans tous les types via le MATCH CREATOR.
+- Textes du jeu : 2934 « TIME », 41534 / 3366 « TIME LIMIT », 2944 « TIME OUT ».
+
+Deux voies :
+- **A (S, données seules)** : un réglage qui donne une limite de temps à tout match qui n'en a pas (ex. 60 minutes,
+  option 8 non verrouillée réglée au lancement) : le chrono du jeu s'affiche partout, **en compte à rebours**, et le
+  match finit en TIME OUT (nul) au bout de la limite. Simple, sûr, mais change un peu la règle.
+- **B (M)** : un vrai chrono qui monte, sans limite : il faut trouver l'élément du HUD qui dessine le temps et la
+  condition qui le cache sans limite. La lecture seule ne suffit pas à le désigner parmi la centaine de lecteurs de
+  G+20 : une sonde en un essai (journal des lecteurs de G+20 appelés à chaque image dans un match avec TIME LIMIT,
+  puis dans un match sans) le donnerait, puis le crochet (montrer l'élément, afficher le temps écoulé).
+
+Recommandation : **A d'abord** si iMrBurn accepte un compte à rebours long (rapide, sans risque) ; **B** s'il veut un
+chrono qui monte (une sonde, puis le code).
