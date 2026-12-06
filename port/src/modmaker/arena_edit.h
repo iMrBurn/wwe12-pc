@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -108,6 +109,9 @@ class Arena {
     copies_.clear();
     added_pictures_.clear();
     flags_text_.clear();
+    shown_.clear();
+    groups_.clear();
+    groups_read_ = groups_changed_ = false;
     moves_changed_ = false;
     materials_.clear();
     materials_changed_ = false;
@@ -211,6 +215,107 @@ class Arena {
     moves_[id] = m;
     moves_changed_ = true;
   }
+  // When an object is drawn (the flag table 50001: "e" = during the entrances only, "g" = in the match only), after the
+  // layers of an arena editor (2026-11-06 user's list, docs/etude_outils_arene_2_0.md): 0 always, 1 entrance, 2 match.
+  enum Shown { kAlways = 0, kEntrance = 1, kMatch = 2 };
+  int ShownOf(uint32_t id) {
+    const auto it = shown_.find(id);
+    if (it != shown_.end())
+      return it->second;
+    const auto c = copies_.find(id);  // (a copy has its source's line)
+    const uint32_t line_id = c != copies_.end() ? c->second : id;
+    const Bytes t = FlagTable();
+    const std::string text(t.begin(), t.end()), key = std::to_string(line_id);
+    size_t at = 0;
+    while (at < text.size()) {
+      size_t e = text.find('\n', at);
+      if (e == std::string::npos)
+        e = text.size();
+      const std::vector<std::string> w = Words(text.substr(at, e - at));
+      if (!w.empty() && w[0] == key) {
+        for (size_t i = 1; i < w.size(); ++i)
+          if (w[i] == "e" || w[i] == "g")
+            return w[i] == "e" ? kEntrance : kMatch;
+        return kAlways;
+      }
+      at = e + 1;
+    }
+    return kAlways;
+  }
+  void SetShown(uint32_t id, int shown) {
+    if (ShownOf(id) == shown || archive_.root.kids.size() <= section_)
+      return;
+    shown_[id] = shown;
+    moves_changed_ = true;  // (the flag table is written again with the moves)
+  }
+  size_t ShownChanged() const { return shown_.size(); }
+
+  // The editor's layers: named groups of objects, to show / hide / pick them together in the 3D editor. Kept in the
+  // arena itself, as comment lines at the end of the flag table ("//@layer <name>|<id> <id>..."), after Yuke's own
+  // explanation lines ("//..."), so a .svrmod or an arena file opened again has them. The game doesn't draw by them.
+  struct Group {
+    std::string name;
+    std::vector<uint32_t> ids;
+  };
+  const std::vector<Group> &Groups() {
+    if (!groups_read_) {
+      groups_read_ = true;
+      groups_.clear();
+      const Bytes t = FlagTable();
+      const std::string text(t.begin(), t.end());
+      size_t at = 0;
+      while (at < text.size()) {
+        size_t e = text.find('\n', at);
+        if (e == std::string::npos)
+          e = text.size();
+        std::string line = text.substr(at, e - at);
+        at = e + 1;
+        if (!line.empty() && line.back() == '\r')
+          line.pop_back();
+        if (line.rfind(kLayerTag, 0) != 0)
+          continue;
+        const size_t bar = line.find('|');
+        if (bar == std::string::npos)
+          continue;
+        Group g;
+        g.name = line.substr(strlen(kLayerTag), bar - strlen(kLayerTag));
+        for (const auto &w : Words(line.substr(bar + 1)))
+          if (!w.empty() && std::all_of(w.begin(), w.end(), ::isdigit))
+            g.ids.push_back(uint32_t(strtoul(w.c_str(), nullptr, 10)));
+        if (!g.name.empty())
+          groups_.push_back(std::move(g));
+      }
+    }
+    return groups_;
+  }
+  // A layer's name as kept: printable ASCII without "|", 40 characters at most.
+  static std::string LayerName(const std::string &in) {
+    std::string n;
+    for (unsigned char c : in)
+      if (c >= 32 && c < 127 && c != '|' && n.size() < 40)
+        n += char(c);
+    while (!n.empty() && n.back() == ' ')
+      n.pop_back();
+    while (!n.empty() && n.front() == ' ')
+      n.erase(n.begin());
+    return n;
+  }
+  void SetGroups(std::vector<Group> groups) {
+    Groups();
+    std::vector<Group> clean;
+    for (auto &g : groups) {
+      g.name = LayerName(g.name);
+      if (g.name.empty())
+        continue;
+      std::sort(g.ids.begin(), g.ids.end());
+      g.ids.erase(std::unique(g.ids.begin(), g.ids.end()), g.ids.end());
+      clean.push_back(std::move(g));
+    }
+    groups_ = std::move(clean);
+    groups_changed_ = true;
+    moves_changed_ = true;  // (the flag table is written again with the moves)
+  }
+
   size_t Moved() const {
     size_t n = copies_.size();
     for (const auto &[id, m] : moves_)
@@ -534,6 +639,9 @@ class Arena {
             at = e + 1;
           }
         }
+        ApplyShown(t);
+        if (groups_changed_)
+          ApplyGroups(t);
         svrfmt::ArchiveReplace(k, Bytes(t.begin(), t.end()));
       }
       Repoint();
@@ -679,6 +787,95 @@ class Arena {
   }
 
  private:
+  static std::vector<std::string> Words(const std::string &line) {
+    std::vector<std::string> w;
+    size_t i = 0;
+    while (i < line.size()) {
+      while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r'))
+        ++i;
+      size_t j = i;
+      while (j < line.size() && line[j] != ' ' && line[j] != '\t' && line[j] != '\r')
+        ++j;
+      if (j > i)
+        w.push_back(line.substr(i, j - i));
+      i = j;
+    }
+    return w;
+  }
+  // The flag table as shipped (kept the first time).
+  Bytes FlagTable() {
+    if (flags_text_.empty() && archive_.root.kids.size() > section_)
+      for (auto &k : archive_.root.kids[section_].kids)
+        if (k.id == 50001)
+          flags_text_ = svrfmt::ArchiveData(k);
+    return flags_text_;
+  }
+  // The "e" / "g" words of the objects whose layer changed: taken off their line, the new one put at its end (a line
+  // made for an object that has none, before the table's explanation "//..."). Other words ("pe", "xg"...) stay.
+  void ApplyShown(std::string &t) const {
+    for (const auto &[id, shown] : shown_) {
+      const std::string key = std::to_string(id), word = shown == kEntrance ? "e" : shown == kMatch ? "g" : "";
+      bool found = false;
+      size_t at = 0;
+      while (at < t.size()) {
+        size_t e = t.find('\n', at);
+        if (e == std::string::npos)
+          e = t.size();
+        std::string line = t.substr(at, e - at);
+        const bool cr = !line.empty() && line.back() == '\r';
+        const std::vector<std::string> w = Words(line);
+        if (!w.empty() && w[0] == key) {
+          std::string out = w[0];
+          for (size_t i = 1; i < w.size(); ++i)
+            if (w[i] != "e" && w[i] != "g")
+              out += " " + w[i];
+          if (!word.empty())
+            out += " " + word;
+          if (cr)
+            out += "\r";
+          t.replace(at, e - at, out);
+          found = true;
+          break;
+        }
+        at = e + 1;
+      }
+      if (found || word.empty())
+        continue;
+      const bool crlf = t.find("\r\n") != std::string::npos;
+      const std::string add = key + " " + word + (crlf ? "\r\n" : "\n");
+      const size_t put = t.rfind("//", 0) == 0 ? 0 : t.find("\n//") == std::string::npos ? std::string::npos : t.find("\n//") + 1;
+      if (put == std::string::npos) {
+        if (!t.empty() && t.back() != '\n')
+          t += crlf ? "\r\n" : "\n";
+        t += add;
+      } else {
+        t.insert(put, add);
+      }
+    }
+  }
+  static constexpr const char *kLayerTag = "//@layer ";
+  // The layer lines: the old ones out, the current ones at the end of the table.
+  void ApplyGroups(std::string &t) const {
+    const bool crlf = t.find("\r\n") != std::string::npos;
+    std::string out;
+    size_t at = 0;
+    while (at < t.size()) {
+      size_t e = t.find('\n', at);
+      const size_t end = e == std::string::npos ? t.size() : e + 1;
+      if (t.compare(at, strlen(kLayerTag), kLayerTag) != 0)
+        out.append(t, at, end - at);
+      at = end;
+    }
+    if (!out.empty() && out.back() != '\n')
+      out += crlf ? "\r\n" : "\n";
+    for (const auto &g : groups_) {
+      out += kLayerTag + g.name + "|";
+      for (size_t i = 0; i < g.ids.size(); ++i)
+        out += (i ? " " : "") + std::to_string(g.ids[i]);
+      out += crlf ? "\r\n" : "\n";
+    }
+    t = std::move(out);
+  }
   // The texture packages' nodes again (an object added or removed moves the list's children).
   void Repoint() {
     if (archive_.root.kids.size() <= section_)
@@ -693,6 +890,9 @@ class Arena {
   Bytes flags_text_;                     // the flag table (50001) as shipped
   std::map<uint32_t, Bytes> originals_;  // the moved models as shipped
   std::map<uint32_t, Move> moves_;
+  std::map<uint32_t, int> shown_;  // objects whose layer changed (Shown)
+  std::vector<Group> groups_;      // the editor's layers (Groups)
+  bool groups_read_ = false, groups_changed_ = false;
   bool moves_changed_ = false;
   std::map<std::string, Material> materials_;  // by group (MaterialGroups)
   bool materials_changed_ = false;

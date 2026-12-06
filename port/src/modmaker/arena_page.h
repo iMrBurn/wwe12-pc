@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -877,8 +878,14 @@ class Page {
     ImGui::InputTextWithHint("##ed_filter", fr ? "Rechercher un objet" : "Search an object", ed_filter_, sizeof(ed_filter_));
     if (ed_models_.empty())
       ed_models_ = arena_.Models();
+    DrawLayers(fr);
+    const auto &groups = arena_.Groups();
     for (const auto &[id, name] : ed_models_) {
       if (id >= 950 && id < 1000)  // (the ring's pieces, 951-980: the game puts them in place itself; moved, they stay)
+        continue;
+      if (ed_layer_ >= 0 && (ed_layer_ >= int(groups.size()) ||
+                             std::find(groups[size_t(ed_layer_)].ids.begin(), groups[size_t(ed_layer_)].ids.end(), id) ==
+                                 groups[size_t(ed_layer_)].ids.end()))
         continue;
       std::string a = name, b = ed_filter_;
       for (auto *x : {&a, &b})
@@ -886,8 +893,12 @@ class Page {
       if (!b.empty() && a.find(b) == std::string::npos)
         continue;
       const bool moved = !arena_.MoveOf(id).None();
-      char label[96];
-      snprintf(label, sizeof(label), "%s%s%s##%u", name.c_str(), arena_.IsCopy(id) ? (fr ? " (copie)" : " (copy)") : "",
+      const int shown = arena_.ShownOf(id);
+      char label[112];
+      snprintf(label, sizeof(label), "%s%s%s%s##%u", name.c_str(), arena_.IsCopy(id) ? (fr ? " (copie)" : " (copy)") : "",
+               shown == arena_edit::Arena::kEntrance ? (fr ? "  [entrée]" : "  [entrance]")
+               : shown == arena_edit::Arena::kMatch  ? "  [match]"
+                                                     : "",
                moved ? "  *" : "", id);
       if (ImGui::Selectable(label, ed_pick_ == int(id))) {
         ed_pick_ = int(id);
@@ -914,6 +925,7 @@ class Page {
         arena_.SetMove(uint32_t(ed_pick_), ed_move_);
         view_stale_ = true;
       }
+      DrawObjectLayer(fr, uint32_t(ed_pick_));
       // Another one of it (a second barricade, screen, ladder...), placed beside it; a copy can be taken away again.
       if (ImGui::Button(fr ? "Dupliquer" : "Duplicate")) {
         if (const uint32_t id = arena_.AddCopy(uint32_t(ed_pick_))) {
@@ -973,6 +985,123 @@ class Page {
     }
     Draw3D(fr);
     ImGui::EndChild();
+  }
+
+  // ---- Layers (docs/etude_outils_arene_2_0.md, 2026-12-06): the editor's named groups of objects (shown / hidden in
+  // the view, the list filtered to one), and when the game shows an object (always, entrances only, match only: the
+  // flag table's "e" / "g", arena_edit::Arena::SetShown).
+  void DrawLayers(bool fr) {
+    if (!ImGui::CollapsingHeader(fr ? "Calques###ed_layers" : "Layers###ed_layers", ImGuiTreeNodeFlags_DefaultOpen))
+      return;
+    std::vector<arena_edit::Arena::Group> groups = arena_.Groups();
+    if (ImGui::Selectable(fr ? "Tous les objets" : "All objects", ed_layer_ < 0))
+      ed_layer_ = -1;
+    for (int g = 0; g < int(groups.size()); ++g) {
+      ImGui::PushID(g);
+      bool visible = !ed_hidden_layers_.count(groups[size_t(g)].name);
+      if (ImGui::Checkbox("##vis", &visible)) {
+        if (visible)
+          ed_hidden_layers_.erase(groups[size_t(g)].name);
+        else
+          ed_hidden_layers_.insert(groups[size_t(g)].name);
+        UpdateHiddenLayers();
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", fr ? "Montrer / cacher ce calque dans la vue 3D (le jeu, lui, le montre toujours)."
+                                   : "Show / hide this layer in the 3D view (the game still shows it).");
+      ImGui::SameLine();
+      char label[80];
+      snprintf(label, sizeof(label), "%s (%zu)", groups[size_t(g)].name.c_str(), groups[size_t(g)].ids.size());
+      if (ImGui::Selectable(label, ed_layer_ == g))
+        ed_layer_ = g;
+      ImGui::PopID();
+    }
+    ImGui::SetNextItemWidth(160);
+    ImGui::InputTextWithHint("##ed_new_layer", fr ? "Nouveau calque" : "New layer", ed_new_layer_, sizeof(ed_new_layer_));
+    ImGui::SameLine();
+    const std::string name = arena_edit::Arena::LayerName(ed_new_layer_);
+    const bool exists = std::any_of(groups.begin(), groups.end(), [&](const auto &g) { return g.name == name; });
+    ImGui::BeginDisabled(name.empty() || exists);
+    if (ImGui::SmallButton(fr ? "Créer" : "Make")) {
+      groups.push_back({name, {}});
+      if (ed_pick_ >= 0)  // (the object picked goes in at once)
+        groups.back().ids.push_back(uint32_t(ed_pick_));
+      arena_.SetGroups(groups);
+      ed_layer_ = int(arena_.Groups().size()) - 1;
+      ed_new_layer_[0] = 0;
+      UpdateHiddenLayers();
+    }
+    ImGui::EndDisabled();
+    if (ed_layer_ >= 0 && ed_layer_ < int(groups.size())) {
+      if (ImGui::SmallButton(fr ? "Supprimer ce calque (pas ses objets)" : "Remove this layer (not its objects)")) {
+        ed_hidden_layers_.erase(groups[size_t(ed_layer_)].name);
+        groups.erase(groups.begin() + ed_layer_);
+        arena_.SetGroups(groups);
+        ed_layer_ = -1;
+        UpdateHiddenLayers();
+      }
+      ImGui::TextDisabled("%s", fr ? "Pour tout le calque :" : "For the whole layer:");
+      DrawShownChoice(fr, groups[size_t(ed_layer_)].ids, "##layer_shown");
+    }
+    ImGui::Separator();
+  }
+  // Always / entrances only / match only, for these objects (one object, or a layer's).
+  void DrawShownChoice(bool fr, const std::vector<uint32_t> &ids, const char *id) {
+    if (ids.empty())
+      return;
+    ImGui::PushID(id);
+    const int now = arena_.ShownOf(ids[0]);
+    bool same = true;
+    for (uint32_t i : ids)
+      same = same && arena_.ShownOf(i) == now;
+    const char *fr_k[] = {"Toujours", "Entrée seulement", "Match seulement"},
+               *en_k[] = {"Always", "Entrance only", "Match only"};
+    for (int k = 0; k < 3; ++k) {
+      if (k)
+        ImGui::SameLine();
+      if (ImGui::RadioButton(fr ? fr_k[k] : en_k[k], same && now == k)) {
+        for (uint32_t i : ids)
+          arena_.SetShown(i, k);
+        view_stale_ = true;
+      }
+    }
+    ImGui::PopID();
+  }
+  // The picked object: when the game shows it, its layers.
+  void DrawObjectLayer(bool fr, uint32_t id) {
+    ImGui::TextDisabled("%s", fr ? "Le jeu le montre :" : "The game shows it:");
+    ImGui::SameLine();
+    DrawShownChoice(fr, {id}, "##obj_shown");
+    std::vector<arena_edit::Arena::Group> groups = arena_.Groups();
+    std::string in;
+    for (const auto &g : groups)
+      if (std::find(g.ids.begin(), g.ids.end(), id) != g.ids.end())
+        in += (in.empty() ? "" : ", ") + g.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo(fr ? "Calques de l'objet" : "Object's layers", in.empty() ? (fr ? "aucun" : "none") : in.c_str())) {
+      if (groups.empty())
+        ImGui::TextDisabled("%s", fr ? "Créez un calque à gauche." : "Make a layer on the left.");
+      for (auto &g : groups) {
+        const auto at = std::find(g.ids.begin(), g.ids.end(), id);
+        bool member = at != g.ids.end();
+        if (ImGui::Checkbox(g.name.c_str(), &member)) {
+          if (member)
+            g.ids.push_back(id);
+          else
+            g.ids.erase(at);
+          arena_.SetGroups(groups);
+          UpdateHiddenLayers();
+          break;
+        }
+      }
+      ImGui::EndCombo();
+    }
+  }
+  void UpdateHiddenLayers() {
+    view_.hidden_models.clear();
+    for (const auto &g : arena_.Groups())
+      if (ed_hidden_layers_.count(g.name))
+        view_.hidden_models.insert(g.ids.begin(), g.ids.end());
   }
 
   void AddObjectFromFile(bool fr) {
@@ -1099,6 +1228,9 @@ class Page {
   void OpenSlot(bool fr, const disc::GameDisc &disc) {
     ed_models_.clear();
     ed_pick_ = -1;
+    ed_layer_ = -1;
+    ed_hidden_layers_.clear();
+    view_.hidden_models.clear();
     error_.clear();
     message_.clear();
     reduced_note_.clear();
@@ -1327,7 +1459,8 @@ class Page {
       ImGui::TextColored(kRed, "%s", view_error_.c_str());
       return;
     }
-    if (ImGui::Checkbox(fr ? "Objets des entrées (scène, rampe)" : "Entrance objects (stage, ramp)",
+    if (ImGui::Checkbox(fr ? "Voir comme pendant l'entrée (objets « entrée seulement »)"
+                           : "Look as during the entrance (\"entrance only\" objects)",
                         &view_.show_entrance))
       ;
     ImGui::SameLine();
@@ -3064,6 +3197,9 @@ class Page {
   float ed_focus_[4] = {};      // the object the 3D view is kept on (x, y, z, distance)
   bool ed_focus_on_ = false;
   char ed_filter_[64] = {};
+  int ed_layer_ = -1;                      // the layer the list shows (-1: all objects)
+  std::set<std::string> ed_hidden_layers_;  // layers hidden in the view
+  char ed_new_layer_[48] = {};
   float card_w_ = 250;
   Thumb wiz_apron_;  // the source arena's apron (step 1)  // (the start step's three choices share the width)
   int wiz_src_ = -1;  // 0 SvR 2011 (My game discs), 1 WWE '13 (My game discs), 2 one SvR 2011 arena file

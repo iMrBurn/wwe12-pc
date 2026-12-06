@@ -33,6 +33,18 @@ Ce qu'on voit dans les fichiers (lus le 2026-12-06 avec le lecteur d'archives du
 | sauvegarde `NNCreateARing.car` | une arène créée = sans doute les numéros des choix, son nom et ses logos (Paint Tool) ; **format non lu** |
 | Univers | scènes 200-249 = arènes créées (`Uni_arena_CAR`, `docs/univers.md`) : **50 places** au plus |
 
+**Relevé du 2026-12-06 (en codant) :**
+- Les images des choix ne sont **pas des DDS** : chaque image est un format à palette de Yuke's (en-tête de 18 octets :
+  `00 01 01 00`, profondeur de la palette à +7 = 0x20 RGBA ou 0x18 RGB, largeur et hauteur en u16 gros-boutiste à +12 /
+  +14, puis 256 couleurs, puis un octet par pixel). Exemple : `CR00/T000/1000` = 1024 × 256. Les vignettes de
+  `carThumb.pac` sont des DDS ordinaires (812, 256 × 128 DXT1).
+- **Le nombre de choix est une donnée** : `car.pac` `CART/TEXP` a une liste par partie (enfants 0-14 et 1000-1014) qui
+  commence par ce nombre (42, 43, 1, 18, 18, 1, 25, 31, 13, 78, 167, 44, 209, 62, 62). « Plus de choix » pourrait donc se
+  faire **sans code du jeu** (allonger ces listes, ajouter des `Tnnn` et des vignettes), à vérifier.
+- Remplacer ces images par une image du joueur : la voie « pack de textures » dépend de la forme que le jeu donne à
+  l'image en mémoire (inconnue) ; la voie sûre est de réécrire le `carNN.pac` à sa place (même taille : on remet une
+  palette de 256 couleurs), mais le mod contient alors tout le fichier du jeu (à garder pour soi, pas à partager).
+
 Donc :
 - **Choisi par le joueur :** une image par partie, parmi une liste fixe (les noms des parties dans le menu restent à
   relier aux groupes `CR00`-`CR14` : rampe, écrans, tablier, barrières, tapis, poteaux... à vérifier en jeu).

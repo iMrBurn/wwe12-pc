@@ -149,6 +149,11 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   sphères qui bougent), Dupliquer (`AddCopy`, numéros libres 39-99 puis 300-799 ; 950-999 = ring, pièces 951-980 retirées
   de la liste), « Ajouter un objet 3D (OBJ, FBX)... » (`mesh_import.h`, retiré si l'arène dépasse sa place ; pas encore
   vu en jeu), « Exporter en OBJ ». Vu en jeu : barrière soulevée, copiée.
+- **Calques** (2026-12-06, pas encore vu en jeu) : pour chaque objet ou tout un calque, « Toujours / Entrée seulement /
+  Match seulement » = mots `e` / `g` de la table 50001 (`Arena::SetShown`, les autres mots comme `pe`, `xg` restent).
+  Calques nommés de l'éditeur (montrer / cacher dans la vue, liste filtrée) gardés dans l'arène en lignes de
+  commentaire à la fin de 50001 : `//@layer <nom>|<n°> <n°>...` (après l'explication de Yuke ; le jeu ne s'en sert
+  pas). Vérifié hors du jeu sur bg11 (écrit, relu, défait).
 - **Vue 3D** (`arena_view.h`, D3D11) : maillages WWE '12 de 0xB8 octets ; table 50001 (`r` miroir, `a` additif, `m(n)`
   écarté, `e` / `g`) ; brumes (`z` sans `a`) non dessinées.
 
