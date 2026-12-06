@@ -54,3 +54,34 @@ sans garantie. « 6 places » = la limite du match à 6 catcheurs (`docs/etude_p
 
 Clés toml : aucune créée sans l'accord d'iMrBurn. Les nouveaux types arrivent comme des lignes de menu du jeu (règle :
 menus du jeu d'abord, ImGui en dernier recours).
+
+## Fait : paquet Tornado (2026-12-06, validé par iMrBurn : « pour moi c'est ok »)
+
+- **Déjà dans le jeu** (rien à faire) : 2 contre 2 Table / Extreme Rules tornado = TWO ON TWO > TORNADO TAG > TABLE /
+  EXTREME RULES ; 2 contre 2 Elimination Table Tornado = TWO ON TWO > ELIMINATION TAG > TABLE TORNADO.
+- **Ajoutés** (`port/src/native/wwe12_tornado.cpp`, réglage `wwe12_tornado`, coupé par défaut en attendant la décision
+  d'iMrBurn ; lanceur `tools/dev/lancer_test_tornado.bat`) : PLAY > 6-MAN > TORNADO TAG et ELIMINATION TORNADO,
+  PLAY > HANDICAP > TWO ON THREE TORNADO. Vrais lignes des menus du jeu (copies de NORMAL TAG / ELIMINATION TAG /
+  TWO ON THREE TAG, comme le Special Guest Referee).
+- **Comment** : la ligne joue la règle écrite dans sa fiche (+0x5C) : la règle tornado du jeu, 4 TORNADO TAG TEAM ou
+  10 ELIMINATION TORNADO TAG, agrandie le temps du match à 6 ou 5 personnes (personnes, places, table des manettes
+  +24 et écran de choix +52 de la règle 8 ou 19). Places de Yuke's : règle 94 (3 contre 3 : forme 6, places
+  0,1,2,3,1,2) et règle 111 (2 contre 3 : forme 15, places 0-4). Remis au prochain écran de choix.
+- **Leçons** (essais 1-2 ratés) : transformer une règle tag en tornado par ses options ne marche pas. Les options du
+  match sont copiées en G+12 (`sub_82A39AC0` → `sub_82A3E090`), mais l'option tag (G+70) n'est jamais lue et
+  l'option tornado (G+48) n'a qu'un lecteur : le départ sur le tablier vient de la règle elle-même. La forme (RUL
+  +20) choisit le gabarit des places de départ (`sub_82632AD0`, table 0x82032708 ; formes 11 / 12 = gabarit 13 de
+  la Chambre).
+- À décider par iMrBurn : `wwe12_tornado` activé par défaut (comme I Quit / Special Guest Referee en 1.4) et une clé
+  dans `wwe12.toml` / le launcher.
+
+## Suite proposée (dans l'ordre du classement)
+
+1. **Chronomètre visible dans tous les types (S-M)** : le jeu affiche déjà le temps quand une limite est réglée.
+   Piste : trouver l'élément de l'interface du match qui le dessine et le montrer sans limite (temps qui monte), via
+   l'option du jeu plutôt qu'un dessin à nous. Première étape en lecture seule : qui crée / cache ce chrono.
+2. **Règles libres + option du launcher (M)** : prolonger `wwe12_mc_unlock` (Match Creator) : ouvrir, derrière une
+   option coupée par défaut, les combinaisons encore verrouillées (bit 7 des OPT, « allowed » de `/MRME/MRPD`), une
+   par une, en vérifiant par la lecture du code que le moteur les sait (ex. 2 sur 3 Last Man Standing en HIAC /
+   Inferno) ; celles qui n'existent pas dans le moteur restent fermées.
+3. Puis Slobber Knocker / Gauntlet Turmoil / 3 Stages of Hell, après l'accord de Kaiko.
