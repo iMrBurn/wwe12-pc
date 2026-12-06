@@ -14,6 +14,9 @@ REXCVAR_DEFINE_BOOL(wwe12_pin_trap, false, "WWE12",
                     "Dev: log the code that writes a pin's count (hardware breakpoints on two words).");
 REXCVAR_DEFINE_INT32(wwe12_watch_addr, 0, "WWE12",
                      "Dev: a guest address (as a decimal number) whose 4-byte writes are logged with their code (DR2).");
+REXCVAR_DEFINE_BOOL(wwe12_watch_reads, false, "WWE12",
+                    "Dev: DR2 (wwe12_watch_addr) also stops on reads, one byte; each reader logged once, then their "
+                    "counts every 10 s (2.0 match timer study: who reads the time limit, G + 20).");
 REXCVAR_DEFINE_BOOL(wwe12_watch_select, false, "WWE12",
                     "Dev: DR2 on the character select's place 0 state ([S+268], 2 = attire panel): who writes it.");
 uint32_t Wwe12SelectScene(int place);  // wwe12_match_modes.cpp
@@ -49,6 +52,7 @@ std::atomic<int> g_n{0};
 u64 g_rip[kMax];
 u32 g_value[kMax];
 int g_slot[kMax];
+std::atomic<u32> g_hits[kMax];  // (wwe12_watch_reads: how many times each DR2 reader was seen)
 u64 g_chain[kMax][8];
 
 void Chain(const CONTEXT *in, u64 *out) {
@@ -81,14 +85,20 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS *ep) {
   const u32 value = h ? _byteswap_ulong(*reinterpret_cast<volatile u32 *>(h)) : 0;
   bool seen = false;
   const int n = std::min(g_n.load(), kMax);
-  for (int i = 0; i < n && !seen; ++i)
-    seen = slot != 2 && g_rip[i] == rip && g_value[i] == value;  // (DR2: every write, in order)
+  const bool reads = slot == 2 && REXCVAR_GET(wwe12_watch_reads);
+  for (int i = 0; i < n && !seen; ++i) {
+    // (DR2: every write, in order; in the reads mode each reader once, counted)
+    seen = reads ? (g_slot[i] == 2 && g_rip[i] == rip) : (slot != 2 && g_rip[i] == rip && g_value[i] == value);
+    if (seen && reads)
+      g_hits[i].fetch_add(1);
+  }
   if (!seen) {
     const int i = g_n.fetch_add(1);
     if (i < kMax) {
       g_rip[i] = rip;
       g_value[i] = value;
       g_slot[i] = slot;
+      g_hits[i] = 1;
       Chain(c, g_chain[i]);
     }
   }
@@ -122,7 +132,9 @@ void SetAll(u64 a0, u64 a1, u64 a2) {
           dr7 |= 1 | (u64(0b01) << 16) | (u64(0b11) << 18);  // L0, write, 4 bytes
         if (a1)
           dr7 |= 4 | (u64(0b01) << 20) | (u64(0b11) << 22);  // L1, write, 4 bytes
-        if (a2)
+        if (a2 && REXCVAR_GET(wwe12_watch_reads))
+          dr7 |= 16 | (u64(0b11) << 24) | (u64(0b00) << 26);  // L2, read or write, 1 byte
+        else if (a2)
           dr7 |= 16 | (u64(0b01) << 24) | (u64(0b11) << 26);  // L2, write, 4 bytes
         c.Dr7 = dr7;
         SetThreadContext(t, &c);
@@ -146,9 +158,21 @@ void Poll() {
       for (u64 o : g_chain[flushed])
         if (o)
           chain += fmt::format(" {:X}", o);
-      BD_INFO("[compte] {} : valeur {} ecrite par wwe12.exe+{:X} pile:{}",
+      BD_INFO("[compte] {} : valeur {} {} par wwe12.exe+{:X} pile:{}",
               g_slot[flushed] == 2 ? std::string("adresse surveillee") : fmt::format("compte du catcheur {}", g_slot[flushed]),
-              g_value[flushed], g_rip[flushed], chain);
+              g_value[flushed], g_slot[flushed] == 2 && REXCVAR_GET(wwe12_watch_reads) ? "lue ou ecrite" : "ecrite",
+              g_rip[flushed], chain);
+    }
+    // (reads mode: each reader's count every 10 s - the ones read once a frame are about 600 more each time)
+    static auto s_counts = std::chrono::steady_clock::now();
+    if (REXCVAR_GET(wwe12_watch_reads) && std::chrono::steady_clock::now() - s_counts > std::chrono::seconds(10)) {
+      s_counts = std::chrono::steady_clock::now();
+      std::string counts;
+      for (int i = 0; i < n; ++i)
+        if (g_slot[i] == 2)
+          counts += fmt::format(" {:X}:{}", g_rip[i], g_hits[i].load());
+      if (!counts.empty())
+        BD_INFO("[compte] lectures de l'adresse surveillee (wwe12.exe+X:nombre):{}", counts);
     }
     u64 want[3] = {};
     for (u32 i = 0; i < 2; ++i) {
