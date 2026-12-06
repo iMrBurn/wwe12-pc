@@ -15,6 +15,13 @@
 //   +20 the match's form (u32; 2 on 2: 7 tag / 6 tornado; 3 on 3: 12 tag / 11 tornado, as rules 40 and 108; 2 on 3: 15
 //   for both, rules 19 and 111), +56 the match's name on the card (text 406NN). OPT: bit 7 = locked, bits 0-6 the value; 36 tornado,
 //   58 tag; a tag rule turned tornado by the game itself (3 -> 4, 9 -> 10) also changes 5, 11, 14 and 49.
+// - The form picks where everyone starts (sub_82632AD0: form - 1 -> a layout, table at 0x82032708): 2 on 2 tag (7) and
+//   tornado (6) both give layout 7, so there the places' numbers (0,1,0,1 / 0,1,2,3) make the difference; but 3 on 3
+//   tag (12) and the Elimination Chamber's 3 on 3 tornado (11) both give layout 13, whose places 2-5 are the
+//   Chamber's pods: with numbers 0..5 our men started out of the ring (user's test of 2026-12-06). Every rule of the
+//   game where 5 or 6 people all start in the ring has the form 21 (layout 15): 6-MAN BATTLE ROYAL 35 / 37,
+//   ARMAGEDDON HELL IN A CELL 53, MONEY IN THE BANK 76, and 93 (five men). So ours take the form 21; the teams stay
+//   the places' own (0,1,0,1,0,1 / 0,1,0,1,1).
 // - The game's own 3-on-3 and 2-on-3 tornado rules exist (108, 111: story matches, KO only, no menu row): the engine
 //   plays them in a ring. Here the exhibition rules 8 / 11 / 19 are made tornado ones while our row is the chosen one:
 //   the places' numbers 0..n-1 (everyone in the ring at the bell), the form, the name, and the options locked to the
@@ -56,9 +63,9 @@ struct Kind {
 // 40691 "TORNADO TAG TEAM" and 40697 "ELIMINATION TORNADO TAG". (+60 holds another name, 21269 / 21273 / 21279:
 // left as it is.)
 constexpr Kind kKinds[] = {
-    {12, 41084, 41090, 8, 6, 12, 11, 40695, 40691},
-    {12, 41085, 43910, 11, 6, 12, 11, 40698, 40697},
-    {13, 41094, 43911, 19, 5, 0, 0, 40709, 40691},
+    {12, 41084, 41090, 8, 6, 12, 21, 40695, 40691},
+    {12, 41085, 43910, 11, 6, 12, 21, 40698, 40697},
+    {13, 41094, 43911, 19, 5, 15, 21, 40709, 40691},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
