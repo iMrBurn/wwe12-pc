@@ -116,6 +116,10 @@ wwe12_universe_qualifiers = false
 # Last Man Standing in Cage/Hell in a Cell, Over the Top Rope and Elimination with 3+ Superstars).
 wwe12_mc_unlock = true
 
+# Match Creator without restrictions: every rule of every match type can be chosen (ring type, entrance, win
+# conditions, pinfalls in any match...). WARNING: combinations the game was not made for may freeze or crash the match.
+wwe12_mc_unrestricted = false
+
 # ---------------------------------------------------------------------------------------------
 # Controls
 # ---------------------------------------------------------------------------------------------
