@@ -30,7 +30,7 @@
 
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_tornado, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_tornado, true, "WWE12",
                     "Tornado matches: 6-MAN > TORNADO TAG and ELIMINATION TORNADO, HANDICAP > TWO ON THREE TORNADO.");
 
 #include <atomic>
