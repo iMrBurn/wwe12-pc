@@ -41,6 +41,27 @@ Ce qu'on voit dans les fichiers (lus le 2026-12-06 avec le lecteur d'archives du
 - **Le nombre de choix est une donnée** : `car.pac` `CART/TEXP` a une liste par partie (enfants 0-14 et 1000-1014) qui
   commence par ce nombre (42, 43, 1, 18, 18, 1, 25, 31, 13, 78, 167, 44, 209, 62, 62). « Plus de choix » pourrait donc se
   faire **sans code du jeu** (allonger ces listes, ajouter des `Tnnn` et des vignettes), à vérifier.
+- **Vérification du « plus de choix » (lecture du code, 2026-12-06, rien lancé) :**
+  - Chargeur de `CART/TEXP` : objet construit par `sub_82651D90`, rempli par `sub_82653DA8` (table virtuelle à
+    0x82034628). Il prend **66 places de partie** (enfants 0-65 → tableau de 66 × 16 octets à +56 ; enfants 1000-1065,
+    base 1000 lue à 0x83072318 → tableau de 66 × 8 octets à +1112). Seules 15 sont utilisées : 66 est une limite de
+    **parties**, pas de choix.
+  - Par partie, `sub_82653D10` lit six u16 petit-boutistes (le nombre de choix en tête), puis parcourt **autant de
+    fiches de 60 octets que le nombre lu** (`sub_82653820` pour chacune) : **pas de tableau fixe par choix** dans le
+    chargeur, le nombre est un u16. Les enfants 1000+ : u16 nombre + u16, puis des fiches de 28 octets (couleurs par
+    défaut de chaque choix : `5f 8f bf ff`...).
+  - Les images d'un choix sont cherchées par nom `/CR%d/` + `T%03x` (chaînes à 0x82034608) : le numéro est en
+    **hexadécimal sur 3 chiffres**, donc jusqu'à 4095 choix possibles par ce nom (les noms actuels T000-T02A sont déjà
+    de l'hexadécimal). Les vignettes : `/CART/%04X` (`sub_8265F108`), même idée.
+  - **Pas encore vérifié** : la liste du menu (sa taille maximum à l'écran ou en mémoire), la largeur du numéro de
+    choix dans la sauvegarde `.car` (un octet limiterait à 256 ; `CR12` en a déjà 209), et la mémoire du jeu si on
+    ajoute de grosses images. Ces trois points demandent soit de suivre le code du menu (1-2 j), soit un essai en jeu :
+    une partie avec **un seul choix ajouté** (copie d'un choix existant, nombre + 1 dans `TEXP`, `T0xx` et vignette en
+    plus), sans rien d'autre.
+  - **Conclusion :** rien dans le chargeur n'empêche d'ajouter des choix ; c'est très probablement faisable sans code
+    du jeu, mais les fichiers modifiés (`car.pac`, `carNN.pac`, `carThumb.pac`) sont des fichiers du jeu : usage
+    personnel seulement (comme le point précédent), sauf si on les sert depuis le code au démarrage à partir des seules
+    images du joueur (voie des arènes ajoutées, `wwe12_arena_pages.cpp` : plus de travail, mais partageable).
 - Remplacer ces images par une image du joueur : la voie « pack de textures » dépend de la forme que le jeu donne à
   l'image en mémoire (inconnue) ; la voie sûre est de réécrire le `carNN.pac` à sa place (même taille : on remet une
   palette de 256 couleurs), mais le mod contient alors tout le fichier du jeu (à garder pour soi, pas à partager).
