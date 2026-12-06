@@ -44,7 +44,7 @@ REXCVAR_DEFINE_BOOL(wwe12_tornado, false, "WWE12",
 #include "core/memory_helpers.h"
 
 namespace {
-constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108, kOptAt = 12852, kOptSize = 64;
+constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108;
 constexpr u32 kRec = 0x74, kHead = 0x28;
 constexpr u32 kLabel = 0x00, kId = 0x1C, kParent = 0x38, kKind = 0x3C, kLink = 0x54, kRowRule = 0x5C;
 
@@ -52,26 +52,31 @@ struct Kind {
   u32 parent;        // the page's parent row (12 6-MAN, 13 HANDICAP)
   u32 source_label;  // the game's row copied
   u32 label;         // our row's text
-  u32 rule;          // the rule it plays (the source row's)
-  u32 people;        // that rule's people
-  u32 form_from, form_to;  // the match's form (0: kept)
-  u32 name_from, name_to;  // its name's text
+  u32 source_rule;   // that row's rule (checked)
+  u32 rule;          // the rule our row plays: the game's own tornado rule, given more people
+  u32 name;          // its name (checked: RUL +56)
+  u32 size_from;     // a game's rule of that many people: its pads' table (+24) and select layout (+52)
+  u32 people, form;
+  u8 num[6], team[6];
 };
-// 41090 "TORNADO TAG" (the game's own text, HANDICAP's sub-menus); 43910 / 43911 texts of ours (below).
-// Names (RUL +56, the match card's; user's test of 2026-12-06: 40695 / 40698 / 40709 read there): the rules' own
-// 40695 "6-MAN TAG TEAM", 40698 "ELIMINATION 6-MAN TAG", 40709 "HANDICAP TWO ON THREE TAG"; ours the game's own
-// 40691 "TORNADO TAG TEAM" and 40697 "ELIMINATION TORNADO TAG". (+60 holds another name, 21269 / 21273 / 21279:
-// left as it is.)
+// Try 3 (2026-12-06). Tries 1-2 turned the tag rules 8 / 11 / 19 into tornado ones by their record and options: the
+// partners still started on the apron (user's tests), and the match never reads the live tornado / tag options
+// (G + 12 + 36 / 58: one reader of 36, sub_8224A0E8, none of 58), so the tag start comes from the rule itself. Now
+// our rows play the game's own tornado rules, 4 TORNADO TAG TEAM and 10 ELIMINATION TORNADO TAG (all in the ring at
+// the bell, the user's capture of a 2 on 2), given more people as the Special Guest Referee's rows do (wwe12_sref.cpp:
+// the people, the places, the pads' table + 24 and the select's layout + 52 of a rule of that size). The places are
+// Yuke's own: rule 94 (a 3 on 3 tornado: form 6, numbers 0,1,2,3,1,2, teams 0,1,0,1,0,1) and rule 111 (a 2 on 3
+// tornado: form 15, numbers 0..4, teams 0,1,0,1,1). Their options stay the tornado rule's own.
 constexpr Kind kKinds[] = {
-    {12, 41084, 41090, 8, 6, 12, 21, 40695, 40691},
-    {12, 41085, 43910, 11, 6, 12, 21, 40698, 40697},
-    {13, 41094, 43911, 19, 5, 15, 21, 40709, 40691},
+    {12, 41084, 41090, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}},
+    {12, 41085, 43910, 11, 10, 40697, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}},
+    {13, 41094, 43911, 19, 4, 40691, 19, 5, 15, {0, 1, 2, 3, 4, 0}, {0, 1, 0, 1, 1, 0}},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
 std::atomic<int> g_chosen{-1};  // our row chosen in the menu (-1: another match)
-u32 g_patched = 0xFFFFFFFF;     // the rule made tornado now
-u8 g_saved_rule[kRuleSize] = {}, g_saved_opt[kOptSize] = {};
+u32 g_patched = 0xFFFFFFFF;     // the rule given more people now
+u8 g_saved_rule[kRuleSize] = {};
 
 bool On() { return REXCVAR_GET(wwe12_tornado) && bd::mem::ready(); }
 
@@ -80,7 +85,6 @@ void Restore() {
   if (g_patched == 0xFFFFFFFF || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + g_patched * kRuleSize), g_saved_rule, kRuleSize);
-  std::memcpy(bd::mem::at<u8>(rules + kOptAt + g_patched * kOptSize), g_saved_opt, kOptSize);
   BD_INFO("[tornado] regle {} remise comme avant", g_patched);
   g_patched = 0xFFFFFFFF;
 }
@@ -89,32 +93,28 @@ bool Patch(const Kind &k) {
   const u32 rules = bd::mem::try_load<u32>(kRulesPtr);
   if (!rules)
     return false;
-  const u32 rec = rules + k.rule * kRuleSize, opt = rules + kOptAt + k.rule * kOptSize;
-  // (the record checked against what the game's file says, so a wrong layout changes nothing)
+  const u32 rec = rules + k.rule * kRuleSize, size = rules + k.size_from * kRuleSize;
+  // (the records checked against the game's file - rule 4 / 10: 4 people, form 6, their names; the size's rule: its
+  // people - so a wrong layout changes nothing)
   const u32 people = bd::mem::load<u16>(rec), form = bd::mem::load<u32>(rec + 20), name = bd::mem::load<u32>(rec + 56);
-  if (people != k.people || (k.form_from && form != k.form_from) || name != k.name_from ||
-      (bd::mem::load<u8>(opt + 36) & 0x7F) != 0 || (bd::mem::load<u8>(opt + 58) & 0x7F) != 1) {
-    BD_WARN("[tornado] regle {} inattendue (personnes {}, forme {}, nom {}, options 36 {:02X} 58 {:02X}) : rien change",
-            k.rule, people, form, name, bd::mem::load<u8>(opt + 36), bd::mem::load<u8>(opt + 58));
+  if (people != 4 || form != 6 || name != k.name || bd::mem::load<u16>(size) != k.people) {
+    BD_WARN("[tornado] regle {} inattendue (personnes {}, forme {}, nom {} ; regle {} : {} personnes) : rien change", k.rule,
+            people, form, name, k.size_from, bd::mem::load<u16>(size));
     return false;
   }
   std::memcpy(g_saved_rule, bd::mem::at<u8>(rec), kRuleSize);
-  std::memcpy(g_saved_opt, bd::mem::at<u8>(opt), kOptSize);
   g_patched = k.rule;
-  for (u32 p = 0; p < k.people; ++p)
-    bd::mem::store<u8>(rec + 2 + 3 * p, u8(p));  // (everyone in the ring: places 0..n-1, as rules 40 / 108 / 111)
-  if (k.form_to)
-    bd::mem::store<u32>(rec + 20, k.form_to);
-  bd::mem::store<u32>(rec + 56, k.name_to);
-  // the tornado options, locked (as the game's own tornado rules, 4 / 10, but locked)
-  bd::mem::store<u8>(opt + 5, 0x80);   // no count-out
-  bd::mem::store<u8>(opt + 11, 0x81);
-  bd::mem::store<u8>(opt + 14, 0x80);
-  bd::mem::store<u8>(opt + 36, 0x81);  // tornado
-  bd::mem::store<u8>(opt + 49, 0x80);
-  bd::mem::store<u8>(opt + 58, 0x80);  // no tags
-  BD_INFO("[tornado] regle {} en tornado : {} personnes dans le ring, forme {} -> {}, nom {} -> {}", k.rule, k.people, form,
-          k.form_to ? k.form_to : form, name, k.name_to);
+  bd::mem::store<u16>(rec, u16(k.people));
+  for (u32 p = 0; p < k.people; ++p) {
+    bd::mem::store<u8>(rec + 2 + 3 * p, k.num[p]);
+    bd::mem::store<u8>(rec + 3 + 3 * p, k.team[p]);
+    bd::mem::store<u8>(rec + 4 + 3 * p, 0);
+  }
+  bd::mem::store<u32>(rec + 24, bd::mem::load<u32>(size + 24));  // the pads' moves between the places
+  bd::mem::store<u32>(rec + 52, bd::mem::load<u32>(size + 52));  // the character select's layout
+  bd::mem::store<u32>(rec + 20, k.form);
+  BD_INFO("[tornado] regle {} a {} : forme {}, manettes {} et ecran de choix {} de la regle {}", k.rule, k.people, k.form,
+          bd::mem::load<u32>(rec + 24), bd::mem::load<u32>(rec + 52), k.size_from);
   return true;
 }
 }  // namespace
@@ -163,7 +163,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       for (u32 i = 0; i < shown; ++i)
         if (bd::mem::try_load<u32>(rec(i) + kParent) == parent && bd::mem::try_load<u32>(rec(i) + kLabel) == kKinds[k].source_label)
           src = int(i);
-      if (src < 0 || bd::mem::try_load<u32>(rec(u32(src)) + kRowRule) != kKinds[k].rule) {
+      if (src < 0 || bd::mem::try_load<u32>(rec(u32(src)) + kRowRule) != kKinds[k].source_rule) {
         BD_INFO("[tornado] ligne {} de la page {} introuvable (ou autre regle) : {} pas ajoutee", kKinds[k].source_label, parent,
                 kKinds[k].label);
         continue;
@@ -191,6 +191,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       const Kind &k = kKinds[a.kind];
       std::memcpy(bd::mem::at<u8>(out), bd::mem::at<u8>(rec(a.source)), kRec);
       bd::mem::store<u32>(out + kLabel, k.label);
+      bd::mem::store<u32>(out + kRowRule, k.rule);  // (it plays the game's own tornado rule, given more people)
       bd::mem::store<u32>(out + kId, bd::mem::load<u32>(rec(i) + kId));  // (the page's last row's id)
       bd::mem::store<u32>(out + kKind, 5);
       BD_INFO("[tornado] ligne {} ajoutee a la page {} (copie de la ligne {}, regle {}, id {})", k.label, k.parent,
