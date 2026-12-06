@@ -120,6 +120,9 @@ wwe12_mc_unlock = true
 # conditions, pinfalls in any match...). WARNING: combinations the game was not made for may freeze or crash the match.
 wwe12_mc_unrestricted = false
 
+# A small match timer that counts up (m:ss, top of the screen) in every match. Off by default.
+wwe12_match_timer = false
+
 # ---------------------------------------------------------------------------------------------
 # Controls
 # ---------------------------------------------------------------------------------------------

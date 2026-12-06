@@ -244,8 +244,10 @@ std::atomic<bool> g_match_seen{false};  // a match started since launch (wwe12_c
 }  // namespace
 bool Wwe12MatchSeen() { return g_match_seen.load(std::memory_order_relaxed); }
 REX_EXTERN(__imp__sub_822B51A0);
+void Wwe12MatchTimerStart();  // wwe12_match_timer.cpp: the counting-up match timer back to 0:00
 extern "C" REX_FUNC(sub_822B51A0) {
   g_match_seen.store(true, std::memory_order_relaxed);
+  Wwe12MatchTimerStart();
   if (Mode() == FrameMode::k30) {
     g_match_pending.store(true, std::memory_order_relaxed);
     BD_INFO("[fps] match starting: drop to 30 when its loading screen closes (30 fps mode)");

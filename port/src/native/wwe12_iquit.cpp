@@ -744,7 +744,9 @@ void Wwe12IQuitRules() {
 
 // Once per game frame during a match (wwe12_match_modes.cpp, from the gauge hook of the first superstar).
 void Wwe12SrefTick(const PPCContext &ctx, u8 *base);  // wwe12_sref.cpp
+void Wwe12MatchTimerTick();  // wwe12_match_timer.cpp: the counting-up match timer (option, off by default)
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base) {
+  Wwe12MatchTimerTick();
   Wwe12SrefTick(ctx, base);
   if (!REXCVAR_GET(wwe12_iquit_ask) || !Wwe12IQuitMatch()) {
     g_phase = kIdle;
