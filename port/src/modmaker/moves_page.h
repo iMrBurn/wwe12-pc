@@ -620,7 +620,9 @@ class Page {
     // (a simple list with each game's icon from the player's disc, the user's wish, 2026-11-09: a grid of cards before)
     game_icons::DrawList(
         fr, device_, discs_, icons_, game_,
-        [](const game_discs::Known &k) { return k.title != 0x54510890 && k.superstars != game_discs::Can::kNo; },
+        [](const game_discs::Known &k) {
+          return k.title != 0x54510890 && !k.ps2 && k.superstars != game_discs::Can::kNo;  // (PS2: 2.0 lots 1-3)
+        },
         [](uint32_t t) { return star_port::GameName(t); },
         [fr](uint32_t) { return fr ? "prises, entrée, victoire, musique" : "moves, entrance, victory, theme"; },
         [this](uint32_t t) { ChooseGame(t); }, [this]() { want_discs_ = true; });

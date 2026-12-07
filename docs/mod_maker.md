@@ -92,6 +92,7 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   `docs/plan_svr_anciens.md`) ; « Chercher mes disques » (3 niveaux) ; « Dossier des DLC... » (`dlc.h`, `stfs.h` :
   paquets « LIVE » / « CON » ou extraits ; DLC lus comme le disque, `Read` le disque d'abord, `ReadAll` toutes les
   copies). Rien n'est copié.
+  **PS2 (2.0, d'après Kaiko, MIT)** : bloc « PlayStation 2 » (10 jeux, de Just Bring It à SvR 2011 PS2), ISO 9660 ou dossier, reconnus par le numéro de série de `SYSTEM.CNF` (identifiants à nous `5032000N`) ; « non réglé » / « Choisir... » par ligne ; recherche en arrière-plan avec barre. Ce qui vient d'un disque PS2 reste à usage perso, jamais partagé. Ce qu'on peut en tirer : voir `docs/etude_sources_ps2_mod_maker_2_0.md`.
 - **FICHIERS DU JEU** : arbre EPAC / PACH, aperçu, export ; « Remplacer... » puis mod `type=files` ou « Enregistrer
   l'archive sous... ». **Écriture en place** (`pac_page::Browser::InPlace`) : chaque entrée de premier niveau garde son
   début et sa taille (le jeu trouve les entrées par `plist360.arc`) ; une entrée plus grosse est refusée ; BPE

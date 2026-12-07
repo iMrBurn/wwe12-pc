@@ -5,6 +5,11 @@
 // directory entries {left u16, right u16, sector u32, size u32, attributes u8, name length u8, name}, 4-byte
 // aligned, 0xFF padding to the end of a sector.
 // Also the Yuke's BPE blocks of the .pac files (tools/yukes_bpe.py) and the superstars' names (chEtc.pac).
+// The Mod Maker also opens a PS2 disc image (OpenPath only): ISO 9660, the primary volume descriptor at sector 16
+// ("\1CD001", the root's directory record at +156), records {length u8, extended u8, sector u32 LE + BE, size u32
+// LE + BE, date 7, flags u8 (2 = folder), unit 2, sequence 4, name length u8, name}, a record never crosses a
+// sector (length 0: the rest of the sector is empty); names "NAME.EXT;1" (the ";1" and a lone final "." dropped).
+// After Kaiko's tools/discfs.py (SvR 2011 PC port, MIT, KaikoClanworth1 and contributors), rewritten in C++.
 #pragma once
 
 #define WIN32_LEAN_AND_MEAN
@@ -70,18 +75,19 @@ class GameDisc {
   bool OpenPath(const fs::path &p) {
     folder_.clear();
     iso_.clear();
+    iso9660_ = false;
     layers_.clear();
     std::error_code ec;
     bool ok = false;
     if (fs::is_directory(p, ec)) {
       for (const auto &d : {p, p.parent_path()})
-        if (fs::exists(d / "default.xex", ec) || fs::exists(d / "pac", ec)) {
+        if (fs::exists(d / "default.xex", ec) || fs::exists(d / "pac", ec) || fs::exists(d / "SYSTEM.CNF", ec)) {
           folder_ = d;
           ok = true;
           break;
         }
     } else {
-      ok = OpenIso(p);
+      ok = OpenIso(p) || OpenIso9660(p);
     }
     if (ok && on_open)
       on_open(*this, p);
@@ -89,6 +95,8 @@ class GameDisc {
   }
 
   bool Found() const { return !folder_.empty() || !iso_.empty(); }
+  // A PS2 disc image (ISO 9660) is open.
+  bool Ps2Image() const { return iso9660_; }
 
   // A file by its disc path ("pac/ch/chEtc.pac").
   bool Read(const std::string &path, std::vector<uint8_t> &out) const {
@@ -230,7 +238,26 @@ class GameDisc {
     return bool(f);
   }
 
+  // A PS2 disc image (OpenPath only: the launcher's Open never takes one for WWE '12).
+  bool OpenIso9660(const fs::path &iso) {
+    std::ifstream f(iso, std::ios::binary);
+    uint8_t vd[2048];
+    f.seekg(16 * 2048);
+    if (!f.read(reinterpret_cast<char *>(vd), sizeof(vd)) || vd[0] != 1 || memcmp(vd + 1, "CD001", 5) != 0)
+      return false;
+    const uint8_t *r = vd + 156;  // (the root's directory record)
+    iso_ = iso;
+    partition_ = 0;
+    iso9660_ = true;
+    root_ = Item();
+    memcpy(&root_.sector, r + 2, 4);
+    memcpy(&root_.size, r + 10, 4);
+    root_.dir = true;
+    return true;
+  }
+
   bool OpenIso(const fs::path &iso) {
+    iso9660_ = false;
     std::ifstream f(iso, std::ios::binary);
     for (uint64_t part : {0ull, 0x2080000ull, 0xFD90000ull, 0x18300000ull}) {
       char vd[28] = {};
@@ -253,6 +280,32 @@ class GameDisc {
     std::vector<uint8_t> b;
     if (d.size > (64u << 20) || !ReadAt(uint64_t(d.sector) * 2048, d.size, b))
       return items;
+    if (iso9660_) {
+      for (size_t o = 0; o < b.size();) {
+        const uint8_t len = b[o];
+        if (len == 0) {  // (the rest of this sector is empty)
+          o = (o / 2048 + 1) * 2048;
+          continue;
+        }
+        if (len < 34 || o + len > b.size())
+          break;
+        const uint8_t nlen = b[o + 32];
+        if (33 + size_t(nlen) <= len && !(nlen == 1 && b[o + 33] <= 1)) {  // (not "." or "..")
+          Item it;
+          memcpy(&it.sector, &b[o + 2], 4);
+          memcpy(&it.size, &b[o + 10], 4);
+          it.dir = (b[o + 25] & 2) != 0;
+          it.name.assign(reinterpret_cast<const char *>(&b[o + 33]), nlen);
+          if (const size_t semi = it.name.find(';'); semi != std::string::npos)
+            it.name.resize(semi);
+          if (!it.name.empty() && it.name.back() == '.')
+            it.name.pop_back();
+          items.push_back(it);
+        }
+        o += len;
+      }
+      return items;
+    }
     size_t o = 0;
     while (o + 14 <= b.size()) {
       if (b[o] == 0xFF && b[o + 1] == 0xFF) {  // padding: the rest of this sector is empty
@@ -309,6 +362,7 @@ class GameDisc {
   fs::path folder_, iso_;
   std::vector<std::shared_ptr<const Layer>> layers_;
   uint64_t partition_ = 0;
+  bool iso9660_ = false;
   Item root_;
 };
 
