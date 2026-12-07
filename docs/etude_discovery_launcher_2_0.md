@@ -34,7 +34,13 @@ Demande de l'utilisateur relayée par la Main (modèle : Mods > Discovery du lau
   **CAW** (`.wwe12caw`, import dans la sauvegarde, qui exige ses vérifications propres) et plus tard logos / arènes créées. Un
   champ `type` de l'index répartit : `svrmod` → Launcher ; `caw` (et plus tard `logo`, ...) → Mod Maker. Chacun **cache** les types
   qu'il n'installe pas (ou les montre avec « s'installe depuis le Mod Maker »).
-- À caler avec la session Mod Maker avant de coder : **nom et emplacement de l'en-tête**, **format exact de l'index** (champs du
+- **Accord de la session Mod Maker (2026-12-07)** : aucun code réseau chez elle ; en-tête commun accepté. **Format de l'index = celui
+  du § 2 de `etude_creations_communaute_2_0.md`, tel quel** (`"format": 1`, `entries` : id, type, name, author, original_creator,
+  tags, date, port_version, url, size, sha256, preview, preview_size, picture, notes) : pas de 2e format ; seule valeur nouvelle :
+  `type = "svrmod"`. **Contrainte dans l'en-tête** : un mod dont le manifest a `private=1` (fait depuis le disque du joueur : PS2,
+  ports d'autres jeux) n'est **jamais proposé au partage ni envoyé** (le code de partage refuse). Le Mod Maker ne code rien sans le go de
+  l'utilisateur et sera prévenu quand l'en-tête existera.
+- Reste à caler avant de coder : **nom et emplacement de l'en-tête**, **format exact de l'index** (champs du
   § 2 de l'étude communautés + `type = svrmod` + `files` ?), et **un seul fichier de consentement** commun.
 
 ## 3. Dépôts et règles
