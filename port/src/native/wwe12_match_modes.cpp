@@ -67,6 +67,7 @@ void Wwe12PinTrapStart();          // wwe12_pin_trap.cpp (dev)
 u32 Wwe12SelectScene(int place);
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base);  // wwe12_iquit.cpp
 void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base);  // wwe12_tag_switch.cpp
+void Wwe12GauntletTick(const PPCContext &ctx, u8 *base);   // wwe12_gauntlet_turmoil.cpp
 
 REX_EXTERN(__imp__sub_82684910);  // a superstar's record (roster id)
 REX_EXTERN(__imp__sub_82A339B0);  // a record's overall
@@ -325,6 +326,7 @@ extern "C" REX_FUNC(sub_82246DE0) {
     if (i == 0) {
       Wwe12IQuitTick(ctx, base);  // (the I QUIT mini-game, once per frame)
       Wwe12TagSwitchTick(ctx, base);  // (BACK: the next teammate, wwe12_tag_switch.cpp)
+      Wwe12GauntletTick(ctx, base);   // (Gauntlet Turmoil's entries, wwe12_gauntlet_turmoil.cpp)
     }
     if (Probe())
       std::call_once(g_probe_started, [] {
@@ -530,6 +532,7 @@ bool IQuitText(u32 id) {
 thread_local bool g_iquit_text = false;   // the text being completed is an I QUIT one
 thread_local bool g_iquit_check = false;  // (any text, in an I Quit match: "SUBMISSION" becomes "I QUIT")
 const char *Wwe12TornadoText(uint32_t id);  // wwe12_tornado.cpp: our rows' labels (nullptr: not ours)
+const char *Wwe12GauntletText(uint32_t id);  // wwe12_gauntlet_turmoil.cpp: the same for GAUNTLET TURMOIL's rows
 thread_local const char *g_tornado_text = nullptr;
 
 std::string Wwe12DamagePageText(uint32_t id);  // wwe12_damage_page.cpp: BALANCING > DAMAGE's labels
@@ -562,7 +565,7 @@ u32 Wwe12MatchModesGameText(u32 id) {
     g_iquit_text = true;
     return id;
   }
-  if (const char *t = Wwe12TornadoText(id)) {  // (the tornado rows' labels of ours)
+  if (const char *t = Wwe12TornadoText(id); t || (t = Wwe12GauntletText(id))) {  // (the tornado / gauntlet rows' labels of ours)
     g_tornado_text = t;
     return id;
   }
@@ -958,6 +961,8 @@ int g_submission_row = -1;          // SUBMISSION's index among the ONE ON ONE r
 
 void Wwe12SrefMenu(PPCContext &ctx);
 void Wwe12TornadoMenu(PPCContext &ctx);                              // wwe12_tornado.cpp
+void Wwe12GauntletMenu(PPCContext &ctx);                             // wwe12_gauntlet_turmoil.cpp
+void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_gauntlet_turmoil.cpp
 void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_tornado.cpp  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
 bool Wwe12SrefDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_sref.cpp: a row of it chosen?
 bool Wwe12SrefOn();                   // wwe12_sref.cpp: the mode is on (cvar wwe12_sref)
@@ -965,6 +970,7 @@ bool Wwe12SrefOn();                   // wwe12_sref.cpp: the mode is on (cvar ww
 extern "C" REX_FUNC(sub_82DE92F8) {
   Wwe12SrefMenu(ctx);
   Wwe12TornadoMenu(ctx);  // wwe12_tornado.cpp: 6-MAN / HANDICAP's tornado rows
+  Wwe12GauntletMenu(ctx);  // wwe12_gauntlet_turmoil.cpp: HANDICAP > GAUNTLET TURMOIL > 4 / 5 / 6 SUPERSTARS
   const u32 table = ctx.r4.u32, size = ctx.r5.u32;
   const u32 total = table ? bd::mem::try_load<u32>(table + 4) : 0, shown = table ? bd::mem::try_load<u32>(table + 8) : 0;
   if (REXCVAR_GET(wwe12_iquit))
@@ -1083,6 +1089,7 @@ bool Wwe12IQuitMatch() { return g_iquit.load() && bd::mem::try_load<u8>(0x8317C8
 // match lists (ONE ON ONE = parent 8, the others 9-14) says whether the match set up is an I Quit.
 void Wwe12MatchDecide(uint32_t id, uint32_t parent, uint32_t label) {
   Wwe12TornadoDecide(id, parent, label);  // wwe12_tornado.cpp: one of its rows or another match
+  Wwe12GauntletDecide(id, parent, label);  // wwe12_gauntlet_turmoil.cpp: the same
   if (Wwe12SrefDecide(id, parent, label)) {  // (a refereed match: not an I Quit one, whatever was chosen before)
     g_iquit = false;
     return;

@@ -435,9 +435,11 @@ bool Patch(const Row &row) {
 // (sub_828AD3A0 -> sub_82A39AC0) once everyone is chosen. So the rule is made a refereed one here, before the
 // places are made (user's tests of 2026-11-15: changed later, the places were the fighters' only).
 void Wwe12TornadoSelect(uint32_t rule);  // wwe12_tornado.cpp: its rule made tornado, or the last one put back
+void Wwe12GauntletSelect(uint32_t rule);  // wwe12_gauntlet_turmoil.cpp: the rule 82 made Gauntlet Turmoil, or put back
 extern "C" REX_FUNC(sub_828AE798) {
   const u32 select = ctx.r3.u32, rule = ctx.r4.u32;
   Wwe12TornadoSelect(rule);
+  Wwe12GauntletSelect(rule);
   if (!On()) {
     __imp__sub_828AE798(ctx, base);
     return;
