@@ -147,7 +147,7 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 - Jeu en full natif : fait côté code (fusionné et poussé le 2026-12-06), à valider sur plus de parties ; Android/iOS restent sur l'ancien code généré (`port/generated_android`).
 - Ajouter plus d'arènes.
 - Cinés de WWE '13 et 2K14 sur WWE '12 (Create a Story) : reprise en janvier 2027.
-- Changer de personnage en plein match (touche dédiée, sans pause).
+- Changer de personnage en plein match (touche dédiée, sans pause) : **fait et validé le 2026-12-07** (BACK / Tab, `wwe12_tag_switch`, activé par défaut ; docs/etude_changer_de_catcheur_2_0.md).
 - Créations de la communauté (partage en ligne) : étape 1 = archive CAWchive de Python840 (#94) ; navigateur dans le Mod Maker = 2.0.
 - Outils d'arènes personnalisées (plus de scènes, tailles, calques, extérieur).
 - Ceintures personnalisées (éditeur de titres / Create a Championship).
@@ -159,9 +159,13 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 **Tests avant 2.0 (en jeu, par l'utilisateur)**
 - Calques de l'éditeur 3D du Mod Maker (entrée seulement / match seulement, groupes nommés) : codés (b296e64), vérifiés hors jeu seulement, dans aucune version.
 - Import d'images et glisser-déposer du Mod Maker (8144762) : test en attente.
+- Changer de catcheur (BACK / Tab) avec 2 manettes humaines : on ne doit jamais prendre le catcheur de l'autre joueur, et chaque repère P1 / P2 doit suivre le bon catcheur.
 
 **Match types restants** : 6-Man Hardcore Triple Threat Tornado Tag ; 2 vs 2 vs 2 (de SvR 2008) ; King of the Ring comme type de match (le tournoi de l'Univers existe, y compris « tout en un show » à étudier) ; Beat the Clock Sprint ; Slobber Knocker ; 3 Stages of Hell ; Gauntlet Turmoil (sous-menu du nombre d'adversaires, limité à 5 par les 6 places). Slobber Knocker, Gauntlet et 3 Stages of Hell sont inspirés du travail de Kaiko sur SvR 2011 : redemander son accord et le créditer.
 **Fonctions de match restantes** : interférence au bouton ; spectateurs qui donnent des armes ; monter sur les tables des commentateurs ; touches de chaque catcheur affichées à l'écran.
 
 **Plus tard peut-être** : GM Mode.
 **Retiré** : entrées avec mallettes (étude archivée dans docs/etude_entrees_mallette_2_0.md). « Weapons physics de SvR 2011 » n'est plus sur la liste.
+
+## Phrases prêtes pour les notes de version 2.0 (anglais)
+- Switch the wrestler you control mid-match with BACK / Tab, any wrestler in the ring, or nobody; a small P1 marker shows who you control.

@@ -168,3 +168,44 @@ au relais. À 2 joueurs humains, on ne prend jamais le catcheur de l'autre manet
 - Vérifications HUD / caméra / 1 contre 1 : 1 jour.
 - Choix au stick : 1-2 jours de plus.
 - Total : 2-3 jours sans le stick, 4-5 avec.
+
+## État final (2026-12-07) : validé, activé par défaut
+
+**Validé par l'utilisateur** au fil de 12 essais (Tornado Tag 2 contre 2, 1 contre 1, matchs à 4).
+`wwe12_tag_switch` est **activée par défaut** (décision du 2026-12-07). On peut la couper avec
+`--wwe12_tag_switch=false` ; il n'y a pas de clé toml. Le code est dans `wwe12_tag_switch.cpp`, avec des branchements
+dans `wwe12_match_modes.cpp`, `wwe12_iquit.cpp` (sub_82261320) et `wwe12_match_timer.cpp`.
+
+**Ce que ça fait :**
+- **Le cycle de la touche.** BACK / Tab passe au catcheur suivant dans le ring, adversaires compris, dans tous les
+  matchs, puis à « personne » (l'ordinateur joue tout le monde), puis de nouveau au premier : A → B → … → personne → A.
+- **L'échange.** Il copie ce que fait le relais du jeu (sub_8232BF20) :
+  - le n° de manette (+1760) ;
+  - « joué par l'ordinateur » (méthodes +92 / +88) ;
+  - +2548 ;
+  - le mot de manette vidé.
+
+  Chaque catcheur garde son camp, ses barres et les règles de victoire.
+- **Les catcheurs sautés :** l'autre manette humaine, les éliminés et les hommes du tablier (+998 ≠ 0).
+- **Pendant un coup ou une prise.** On le repère quand les deux catcheurs ont le même n° de motion ≥ 1000. L'appui
+  est alors gardé 1,5 s et l'échange se fait dès que c'est fini.
+- **Quand la touche ne marche pas :** hors du match, en pause, pendant les entrées, après la fin du match et pendant
+  la scène de victoire.
+- **La direction du stick.** Elle était fausse après un échange, parce que l'angle caméra des infos d'IA
+  ([[+3384]+76] +160/+162) n'était plus tenu à jour. La correction remet cet angle à jour à chaque image sur le
+  catcheur pris, avec la formule de sub_82978F38.
+- **Le repère « P1 ».** C'est un triangle avec « P1 » à « P4 » aux couleurs des joueurs, dessiné en ImGui (le jeu
+  n'en a pas), juste au-dessus de la tête :
+  - toujours affiché à 3 catcheurs ou plus ;
+  - en 1 contre 1, seulement 2 s après un échange ;
+  - caché en pause, pendant les entrées et la scène de victoire, et en mode « personne ».
+- **Pendant l'échange, BACK est caché au jeu.** Rien ne s'en est servi en 12 essais.
+
+**Limites connues :**
+- Une prise longue (plus de 1,5 s) fait oublier l'appui : il faut rappuyer.
+- Le jeu n'a pas de champ « en prise » connu. Le garde-fou repose sur la motion partagée, qui couvre les coups et
+  prises à deux, mais pas forcément les prises sur un catcheur au sol qui ne partagent pas la motion.
+- Royal Rumble et battle royal ne sont pas testés : les éliminés sont sautés via sub_82261320, mais les entrées de
+  la Rumble ne sont pas vues.
+- Plus de 6 catcheurs (étude 8 catcheurs, en pause) : le code ne parcourt que les 6 places.
+- Le test à 2 manettes humaines reste à faire ; il est dans « Tests avant 2.0 » de la feuille de route.
