@@ -178,13 +178,15 @@ void Study(int place, const char *who) {
   g_snapped[place] = true;
 }
 
-void Switch(const PPCContext &ctx, u8 *base, u32 user) {
+// Returns true when the press should wait (a strike or a hold going on: tried again next frame, for 1.5 s); logs only
+// at the first try (first) of a press.
+bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
   if (g_over.load()) {
     BD_INFO("[relais] manette {} : match fini, rien", user);
-    return;
+    return false;
   }
   // (each press: the six places as they stand)
-  for (int i = 0; i < 6; ++i)
+  for (int i = 0; i < 6 && first; ++i)
     if (const u32 a = Actor(i))
       BD_INFO("[relais] place {} : equipe {}, legal {}, motion {} (+2302 {}), manette {}, ordinateur {}, elimine {}", i,
               PlaceTeam(i), bd::mem::try_load<u8>(a + 998), Anim(a), bd::mem::try_load<u8>(a + 2302),
@@ -197,31 +199,43 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
   }
   if (me < 0) {
     BD_INFO("[relais] manette {} : aucun catcheur a elle, rien", user);
-    return;
+    return false;
   }
   const u32 mine = Actor(me);
-  Study(me, "moi");
+  if (first)
+    Study(me, "moi");
   if (!Free(mine)) {
-    BD_INFO("[relais] manette {} : catcheur {} pas libre (+2302), rien", user, me);
-    return;
+    if (first)
+      BD_INFO("[relais] manette {} : catcheur {} pas libre (+2302), on attend", user, me);
+    return true;
   }
   if (InMove(me)) {
-    BD_INFO("[relais] manette {} : catcheur {} dans un coup ou une prise (motion {}), rien", user, me, Anim(mine));
-    return;
+    if (first)
+      BD_INFO("[relais] manette {} : catcheur {} dans un coup ou une prise (motion {}), on attend", user, me, Anim(mine));
+    return true;
   }
+  bool wait = false;  // a superstar to take is busy for now
   for (int k = 1; k < 6; ++k) {
     const int i = (me + k) % 6;
     const u32 a = Actor(i);
     if (!a)
       continue;
     if (InMove(i)) {
-      BD_INFO("[relais] manette {} : catcheur {} saute (dans un coup ou une prise, motion {})", user, i, Anim(a));
-      continue;
+      if (first)
+        BD_INFO("[relais] manette {} : catcheur {} occupe (dans un coup ou une prise, motion {}), on attend", user, i,
+                Anim(a));
+      wait = true;
+      break;  // (the next one in turn: wait for him rather than skip to another)
     }
     const u8 legal = bd::mem::try_load<u8>(a + 998);
     const u32 cpu = Method(ctx, base, a, 92);
+    if (legal == 0 && cpu != 0 && cpu != 0xFFFFFFFF && !g_out[i].load() && !Free(a)) {
+      wait = true;
+      break;
+    }
     if (legal != 0 || cpu == 0 || cpu == 0xFFFFFFFF || !Free(a) || g_out[i].load()) {
-      BD_INFO("[relais] manette {} : catcheur {} saute (legal {}, ordinateur {}, libre {}, elimine {})", user, i, legal, cpu,
+      if (first)
+        BD_INFO("[relais] manette {} : catcheur {} saute (legal {}, ordinateur {}, libre {}, elimine {})", user, i, legal, cpu,
               Free(a), g_out[i].load());
       continue;
     }
@@ -242,9 +256,11 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
             "ordinateur {} / {})",
             user, me, i, PlaceTeam(me), PlaceTeam(i), user, pad_a, bd::mem::try_load<u32>(mine + 1760),
             bd::mem::try_load<u32>(a + 1760), Method(ctx, base, mine, 92), Method(ctx, base, a, 92));
-    return;
+    return false;
   }
-  BD_INFO("[relais] manette {} : aucun autre catcheur libre, rien", user);
+  if (!wait)
+    BD_INFO("[relais] manette {} : aucun autre catcheur libre, rien", user);
+  return wait;
 }
 }  // namespace
 
@@ -292,9 +308,23 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     BD_INFO("[relais] angles : camera {}{}", cam, line);
   }
   for (u32 p = 0; p < 4; ++p) {
+    // (a press is kept 1.5 s: the switch is made at the first frame it is allowed - user's test of 2026-12-07, "tab almost
+    // when I want": refused during strikes and holds, it now waits for their end)
+    static int64_t s_pending[4] = {};
     const int64_t at = g_asked_ms[p].exchange(0);
-    if (at && match && NowMs() - at <= 250)
-      Switch(ctx, base, p);
+    const bool first = at != 0;
+    if (first)
+      s_pending[p] = at;
+    if (!s_pending[p])
+      continue;
+    if (!match || NowMs() - s_pending[p] > 1500) {
+      if (match)
+        BD_INFO("[relais] manette {} : 1,5 s sans moment permis, appui oublie", p);
+      s_pending[p] = 0;
+      continue;
+    }
+    if (!Switch(ctx, base, p, first))
+      s_pending[p] = 0;
   }
 }
 
