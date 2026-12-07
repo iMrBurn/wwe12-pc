@@ -12,7 +12,7 @@
 //
 // Skipped: superstars played by another pad (a second player), the eliminated (a superstar's end of the match,
 // sub_82261320), the men on the apron in a normal tag match (not legal: + 998 != 0 - the game's own tag asks + 998 == 0
-// and + 2302 == 0). Only when: the option is on (wwe12_tag_switch, off by default until a "in a hold" guard is proven),
+// and + 2302 == 0). Only when: the option is on (wwe12_tag_switch, on by default since 2026-12-07, the user's decision),
 // a match is running (its frame's tick within 250 ms: not in the pause menu, not in a loading; phase word 1: not in the
 // entrances), and the match isn't over (its end for a superstar outside elimination matches, or the victory scene).
 //
@@ -22,7 +22,7 @@
 
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_tag_switch, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
                     "BACK (keyboard Tab) in a match: control the next superstar in the ring (opponents too), the computer "
                     "takes the one you leave.");
 
