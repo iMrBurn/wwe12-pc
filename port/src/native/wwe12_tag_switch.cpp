@@ -72,7 +72,11 @@ std::atomic<bool> g_taken[6];       // a pad took him by our switch (his AI's ca
 std::atomic<float> g_mark[4][2];
 std::atomic<bool> g_marks_on{false};  // a match frame where markers may show (not paused, not the entrances, not over)
 std::atomic<bool> g_shown{false};      // the overlay exists
-int64_t g_switched_ms = 0;             // the last switch made (a 1 on 1 shows the markers 2 s after it)
+int64_t g_switched_ms = 0;
+// The pads that gave their superstar to the computer by the cycle's "nobody" step (A -> B -> ... -> nobody -> A; the
+// user's wish of 2026-12-07: let the computer play everyone, to watch). The game itself plays matches with no human
+// (CPU against CPU exhibitions); the pause menu is the pads' own, not a superstar's.
+std::atomic<bool> g_nobody[4];             // the last switch made (a 1 on 1 shows the markers 2 s after it)
 
 bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
@@ -256,8 +260,33 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
     if (a && bd::mem::try_load<u32>(a + 1760) == user && Method(ctx, base, a, 92) == 0)
       me = i;
   }
-  if (me < 0) {
+  if (me < 0 && !g_nobody[user].load()) {
     BD_INFO("[relais] manette {} : aucun catcheur a elle, rien", user);
+    return false;
+  }
+  if (me < 0) {  // ("nobody": back to the first superstar the computer plays, from place 0)
+    for (int i = 0; i < 6; ++i) {
+      const u32 a = Actor(i);
+      if (!a || bd::mem::try_load<u8>(a + 998) != 0 || g_out[i].load())
+        continue;
+      const u32 cpu = Method(ctx, base, a, 92);
+      if (cpu == 0 || cpu == 0xFFFFFFFF)
+        continue;  // (another pad's)
+      if (InMove(i) || !Free(a)) {
+        if (first)
+          BD_INFO("[relais] manette {} : catcheur {} occupe (motion {}), on attend", user, i, Anim(a));
+        return true;
+      }
+      bd::mem::store<u32>(a + 1760, user);
+      Method(ctx, base, a, 88, 0);
+      g_taken[i] = true;
+      g_nobody[user] = false;
+      g_switched_ms = NowMs();
+      BD_INFO("[relais] manette {} : personne -> catcheur {} fait (manette {}, ordinateur {})", user, i,
+              bd::mem::try_load<u32>(a + 1760), Method(ctx, base, a, 92));
+      return false;
+    }
+    BD_INFO("[relais] manette {} : personne, aucun catcheur a prendre", user);
     return false;
   }
   const u32 mine = Actor(me);
@@ -272,8 +301,7 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
     return true;
   }
   bool wait = false;  // a superstar to take is busy for now
-  for (int k = 1; k < 6; ++k) {
-    const int i = (me + k) % 6;
+  for (int i = me + 1; i < 6; ++i) {  // (the places after mine; past the last: "nobody")
     const u32 a = Actor(i);
     if (!a)
       continue;
@@ -315,9 +343,19 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
             bd::mem::try_load<u32>(a + 1760), Method(ctx, base, mine, 92), Method(ctx, base, a, 92));
     return false;
   }
-  if (!wait)
-    BD_INFO("[relais] manette {} : aucun autre catcheur libre, rien", user);
-  return wait;
+  if (wait)
+    return true;
+  // "Nobody": the computer takes my superstar (his pad number 6 and the computer's flag, as the computer's own
+  // superstars have them - logs of 2026-12-07), and my pad plays no one until its next press.
+  bd::mem::store<u32>(mine + 1760, 6);
+  Method(ctx, base, mine, 88, 1);
+  EmptyWord(ctx, base, mine);
+  g_taken[me] = false;
+  g_nobody[user] = true;
+  g_switched_ms = NowMs();
+  BD_INFO("[relais] manette {} : catcheur {} -> personne fait (manette {}, ordinateur {})", user, me,
+          bd::mem::try_load<u32>(mine + 1760), Method(ctx, base, mine, 92));
+  return false;
 }
 }  // namespace
 
@@ -404,6 +442,8 @@ void Wwe12TagSwitchStart() {
   g_over = false;
   for (auto &t : g_taken)
     t = false;
+  for (auto &n : g_nobody)
+    n = false;
 }
 
 // A superstar's end of the match (wwe12_iquit.cpp, sub_82261320: r3 the victim) or the victory scene
