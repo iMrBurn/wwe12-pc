@@ -29,7 +29,15 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, false, "WWE12",
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <functional>
 #include <string>
+
+#include <imgui.h>
+#include <rex/ui/imgui_dialog.h>
+#include <rex/ui/imgui_drawer.h>
 
 #include <rex/ppc/func.h>
 
@@ -38,6 +46,10 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, false, "WWE12",
 #include "core/memory_helpers.h"
 
 REX_EXTERN(__imp__sub_8225C4D8);  // an actor's pad word delivered (pad object, word)
+REX_EXTERN(__imp__sub_82520B90);  // a world point to the screen (float[4] in and out), the game's own
+
+rex::ui::ImGuiDrawer *Wwe12OverlayDrawer();      // wwe12_iquit.cpp
+void Wwe12OverlayPost(std::function<void()> f);  // wwe12_iquit.cpp: on the UI thread
 
 namespace {
 constexpr u32 kActors = 0x8317B770;  // the 6 superstars (+ the referee at 6)
@@ -58,6 +70,12 @@ u8 g_snap[6][kSnap];                // each superstar's first 4 KB at the last p
 bool g_snapped[6] = {};
 std::atomic<bool> g_taken[6];       // a pad took him by our switch (his AI's camera angle kept fresh, below)
 int64_t g_angle_log_ms = 0;
+// The marker over each pad's superstar (user's test of 2026-12-07: no marker of his own superstar in the game, he must
+// know at all times whom he plays): its place on screen (0-1 across and down; < 0 none), written by the match frame,
+// drawn by the overlay.
+std::atomic<float> g_mark[4][2];
+std::atomic<bool> g_marks_on{false};  // a match frame where markers may show (not paused, not the entrances, not over)
+std::atomic<bool> g_shown{false};      // the overlay exists
 
 bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
@@ -101,6 +119,79 @@ u32 AiInfo(u32 actor) {
   const u32 ai = actor ? bd::mem::try_load<u32>(actor + 3384) : 0, w = ai ? bd::mem::try_load<u32>(ai + 76) : 0;
   return w ? bd::mem::try_load<u32>(w) : 0;
 }
+// A bone's place (a pointer to a 4 x 4 matrix, its place at + 48), as wwe12_iquit.cpp reads them.
+bool Bone(u32 actor, u32 offset, float out[3]) {
+  const u32 m = actor ? bd::mem::try_load<u32>(actor + offset) : 0;
+  if (!m)
+    return false;
+  for (u32 i = 0; i < 3; ++i)
+    out[i] = LoadF(m + 48 + i * 4);
+  return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+}
+// A world point on screen (0-1), the game's own projection (sub_82520B90, as wwe12_iquit.cpp's OnScreen).
+bool OnScreen(const PPCContext &in, u8 *base, const float world[3], float &sx, float &sy) {
+  const u32 g = bd::mem::try_load<u32>(0x83248D08);
+  const u32 w = g ? bd::mem::try_load<u32>(g + 300) : 0, h = g ? bd::mem::try_load<u32>(g + 304) : 0;
+  if (!w || !h || w > 16384 || h > 16384)
+    return false;
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  const u32 v = c.r1.u32 + 256;
+  for (u32 i = 0; i < 3; ++i) {
+    u32 bits;
+    std::memcpy(&bits, &world[i], 4);
+    bd::mem::store<u32>(v + i * 4, bits);
+  }
+  bd::mem::store<u32>(v + 12, 0x3F800000u);
+  c.r3.u64 = v;
+  __imp__sub_82520B90(c, base);
+  const float x = LoadF(v), y = LoadF(v + 4), cw = LoadF(v + 12);
+  if (!(cw > 0.f) || !std::isfinite(x) || !std::isfinite(y))
+    return false;
+  sx = x / float(w), sy = y / float(h);
+  return sx > -0.2f && sx < 1.2f && sy > -0.2f && sy < 1.2f;
+}
+
+// The overlay: a small coloured triangle and "P1".."P4" over each pad's superstar (the game's player colours: red,
+// blue, green, yellow), only during the match itself.
+class MarkOverlay final : public rex::ui::ImGuiDialog {
+ public:
+  explicit MarkOverlay(rex::ui::ImGuiDrawer *drawer) : ImGuiDialog(drawer) {}
+
+ protected:
+  void OnClose() override { g_shown = false; }
+  void OnDraw(ImGuiIO &io) override {
+    const int64_t idle = NowMs() - g_tick_ms.load();
+    if (!REXCVAR_GET(wwe12_tag_switch) || idle > 5000) {
+      Close();
+      return;
+    }
+    if (idle > 250 || !g_marks_on.load())
+      return;  // (the pause menu, a loading, the entrances, the victory scene)
+    static const ImU32 kColour[4] = {IM_COL32(230, 40, 40, 235), IM_COL32(40, 110, 240, 235), IM_COL32(40, 190, 70, 235),
+                                     IM_COL32(240, 200, 30, 235)};
+    const float k = std::max(0.6f, io.DisplaySize.y / 1080.0f);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *font = ImGui::GetFont();
+    for (int p = 0; p < 4; ++p) {
+      const float fx = g_mark[p][0].load(), fy = g_mark[p][1].load();
+      if (fx < 0.f || fy < 0.f)
+        continue;
+      const float x = fx * io.DisplaySize.x, y = fy * io.DisplaySize.y, t = 11.f * k;
+      // (the triangle points down at the head; the text above it)
+      dl->AddTriangleFilled(ImVec2(x - t, y - t * 1.4f), ImVec2(x + t, y - t * 1.4f), ImVec2(x, y), kColour[p]);
+      dl->AddTriangle(ImVec2(x - t, y - t * 1.4f), ImVec2(x + t, y - t * 1.4f), ImVec2(x, y), IM_COL32(0, 0, 0, 200),
+                      1.5f * k);
+      char text[4] = {'P', char('1' + p), 0, 0};
+      const float size = 20.f * k;
+      const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
+      const ImVec2 at(x - sz.x * 0.5f, y - t * 1.4f - sz.y - 2.f * k);
+      dl->AddText(font, size, ImVec2(at.x + 1.5f * k, at.y + 1.5f * k), IM_COL32(0, 0, 0, 200), text);
+      dl->AddText(font, size, at, kColour[p], text);
+    }
+  }
+};
+
 // The camera's angle as sub_82978F38 makes it ([0x8317B8C0] + 1424), 0xFFFF if no camera.
 u16 CameraAngle() {
   const u32 cam = bd::mem::try_load<u32>(0x8317B8C0);
@@ -292,6 +383,29 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
       bd::mem::store<u16>(info + 162, cam);
     }
   }
+  // The markers: each pad's superstar (actor + 1760 = 0-3), a point above his body's bone (+ 120; the world's y points
+  // down: 95 higher), on screen.
+  const bool marks = match && !g_over.load();
+  g_marks_on = marks;
+  for (int p = 0; p < 4; ++p) {
+    float sx = -1.f, sy = -1.f, world[3];
+    bool ok = false;
+    for (int i = 0; i < 6 && marks && !ok; ++i) {
+      const u32 a = Actor(i);
+      if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Bone(a, 120, world)) {
+        world[1] -= 95.f;
+        ok = OnScreen(ctx, base, world, sx, sy);
+      }
+    }
+    g_mark[p][0] = ok ? sx : -1.f, g_mark[p][1] = ok ? sy : -1.f;
+  }
+  if (marks && !g_shown.load() && Wwe12OverlayDrawer() && !g_shown.exchange(true))
+    Wwe12OverlayPost([] {
+      if (rex::ui::ImGuiDrawer *d = Wwe12OverlayDrawer())
+        new MarkOverlay(d);  // deletes itself 5 s after the last match frame
+      else
+        g_shown = false;
+    });
   // (study, every 0.5 s: each superstar's angles, computer or pad, and the camera's)
   if (NowMs() - g_angle_log_ms >= 500 && match) {
     g_angle_log_ms = NowMs();
