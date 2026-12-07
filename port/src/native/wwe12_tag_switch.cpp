@@ -55,9 +55,13 @@ u16 Anim(u32 actor) {
   return st ? bd::mem::try_load<u16>(st) : 0xFFFF;
 }
 
+// Standing free: the basic standing motions (100-199: 100 / 101 the standing wait of all six places at a calm moment,
+// test of 2026-12-07) or walking (20000-20598: 20150 / 20152 seen), and byte + 2302 clear (the game's own grapple tag,
+// sub_8232BBC0, needs it 0 for the man tagging). Moves (50204 seen), hits taken (220), down or getting up (0-30,
+// 440-480): not free.
 bool Free(u32 actor) {
   const u16 a = Anim(actor);
-  return a >= 20000 && a <= 20598;
+  return ((a >= 100 && a < 200) || (a >= 20000 && a <= 20598)) && bd::mem::try_load<u8>(actor + 2302) == 0;
 }
 
 // The match's rule: two teams (0 and 1), and some team with more than one place.
@@ -120,8 +124,8 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
   // (each press: the six places as they stand - test of 2026-12-07: no teammate found, "not free")
   for (int i = 0; i < 6; ++i)
     if (const u32 a = Actor(i))
-      BD_INFO("[relais] place {} : equipe {} (+2711 {}), legal {}, motion {}, manette {}, ordinateur {}", i, PlaceTeam(i),
-              bd::mem::try_load<u8>(a + 2711), bd::mem::try_load<u8>(a + 998), Anim(a), bd::mem::try_load<u32>(a + 1760),
+      BD_INFO("[relais] place {} : equipe {} (+2711 {}), legal {}, motion {} (+2302 {}), manette {}, ordinateur {}", i, PlaceTeam(i),
+              bd::mem::try_load<u8>(a + 2711), bd::mem::try_load<u8>(a + 998), Anim(a), bd::mem::try_load<u8>(a + 2302), bd::mem::try_load<u32>(a + 1760),
               Method(ctx, base, a, 92));
   int me = -1;
   for (int i = 0; i < 6 && me < 0; ++i) {
