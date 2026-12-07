@@ -29,6 +29,7 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, false, "WWE12",
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <string>
 
 #include <rex/ppc/func.h>
 
@@ -55,6 +56,8 @@ std::atomic<bool> g_over{false};    // the match is over (its end, the victory s
 constexpr u32 kSnap = 4096;
 u8 g_snap[6][kSnap];                // each superstar's first 4 KB at the last press (the hold study)
 bool g_snapped[6] = {};
+std::atomic<bool> g_taken[6];       // a pad took him by our switch (his AI's camera angle kept fresh, below)
+int64_t g_angle_log_ms = 0;
 
 bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
@@ -69,6 +72,40 @@ u16 Anim(u32 actor) {
 // me" - and byte + 2302 == 0). No list of motions any more: they change too often (test of 2026-12-07: 51311, 10280,
 // 52251 at calm moments, refused). A swap in the middle of a move is accepted for now (to see the swap itself work).
 bool Free(u32 actor) { return bd::mem::try_load<u8>(actor + 2302) == 0; }
+
+// In a move with someone (test of 2026-12-07, 1 on 1: at each press both superstars had the same motion number - 56057,
+// 103, 52102 - the two halves of a strike or a hold): a motion of 1000 or more shared with another superstar.
+bool InMove(int place) {
+  const u32 a = Actor(place);
+  const u16 m = a ? Anim(a) : 0xFFFF;
+  if (m < 1000 || m == 0xFFFF)
+    return false;
+  for (int k = 0; k < 6; ++k)
+    if (k != place && Actor(k) && Anim(Actor(k)) == m)
+      return true;
+  return false;
+}
+
+float LoadF(u32 at) {
+  const u32 v = bd::mem::try_load<u32>(at);
+  float f;
+  std::memcpy(&f, &v, 4);
+  return f;
+}
+// An angle as the AI stores it (sub_82978F38: (radians + [0x82000A98]) * [0x82002E4C], 12 bits).
+u16 Angle12(float radians) { return u16(int64_t((radians + LoadF(0x82000A98)) * LoadF(0x82002E4C)) & 0xFFF); }
+// A superstar's AI info ([[actor + 3384] + 76]), 0 if none: + 160 his facing, + 162 the camera's angle, written by his
+// AI's update (sub_82978F38) - which runs for the computer's superstars only (probable cause of the wrong directions
+// after a switch, user's test of 2026-12-07: the superstar taken keeps a frozen camera angle).
+u32 AiInfo(u32 actor) {
+  const u32 ai = actor ? bd::mem::try_load<u32>(actor + 3384) : 0, w = ai ? bd::mem::try_load<u32>(ai + 76) : 0;
+  return w ? bd::mem::try_load<u32>(w) : 0;
+}
+// The camera's angle as sub_82978F38 makes it ([0x8317B8C0] + 1424), 0xFFFF if no camera.
+u16 CameraAngle() {
+  const u32 cam = bd::mem::try_load<u32>(0x8317B8C0);
+  return cam ? Angle12(LoadF(cam + 1424)) : 0xFFFF;
+}
 
 // The match's rule ends with eliminations (one superstar's end isn't the match's): as wwe12_match_timer.cpp.
 bool Eliminations() {
@@ -168,11 +205,19 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
     BD_INFO("[relais] manette {} : catcheur {} pas libre (+2302), rien", user, me);
     return;
   }
+  if (InMove(me)) {
+    BD_INFO("[relais] manette {} : catcheur {} dans un coup ou une prise (motion {}), rien", user, me, Anim(mine));
+    return;
+  }
   for (int k = 1; k < 6; ++k) {
     const int i = (me + k) % 6;
     const u32 a = Actor(i);
     if (!a)
       continue;
+    if (InMove(i)) {
+      BD_INFO("[relais] manette {} : catcheur {} saute (dans un coup ou une prise, motion {})", user, i, Anim(a));
+      continue;
+    }
     const u8 legal = bd::mem::try_load<u8>(a + 998);
     const u32 cpu = Method(ctx, base, a, 92);
     if (legal != 0 || cpu == 0 || cpu == 0xFFFFFFFF || !Free(a) || g_out[i].load()) {
@@ -191,6 +236,8 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
     bd::mem::store<u32>(mine + 2548, bd::mem::try_load<u32>(a + 2548));
     bd::mem::store<u32>(a + 2548, x);
     EmptyWord(ctx, base, mine);
+    g_taken[i] = true;
+    g_taken[me] = false;
     BD_INFO("[relais] manette {} : catcheur {} -> {} fait (equipe {} -> {} ; manettes {} / {} avant, {} / {} apres ; "
             "ordinateur {} / {})",
             user, me, i, PlaceTeam(me), PlaceTeam(i), user, pad_a, bd::mem::try_load<u32>(mine + 1760),
@@ -219,6 +266,31 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     return;
   g_tick_ms = NowMs();
   const bool match = bd::mem::try_load<u32>(kPhase) == 1;
+  // The superstars a pad took by our switch: their AI info's angles kept fresh as the AI's update would (+ 160 his
+  // facing, actor + 3108; + 162 the camera's).
+  const u16 cam = CameraAngle();
+  for (int i = 0; i < 6; ++i) {
+    const u32 a = Actor(i), info = AiInfo(a);
+    if (g_taken[i].load() && info && cam != 0xFFFF) {
+      bd::mem::store<u16>(info + 160, Angle12(LoadF(a + 3108)));
+      bd::mem::store<u16>(info + 162, cam);
+    }
+  }
+  // (study, every 0.5 s: each superstar's angles, computer or pad, and the camera's)
+  if (NowMs() - g_angle_log_ms >= 500 && match) {
+    g_angle_log_ms = NowMs();
+    std::string line;
+    for (int i = 0; i < 6; ++i)
+      if (const u32 a = Actor(i)) {
+        const u32 info = AiInfo(a);
+        line += " | " + std::to_string(i) + (bd::mem::try_load<u32>(a + 1760) < 6 ? " manette" : " ordi") +
+                (g_taken[i].load() ? " pris" : "") + " face " + std::to_string(Angle12(LoadF(a + 3108))) + " info " +
+                (info ? std::to_string(bd::mem::try_load<u16>(info + 160)) + "/" +
+                            std::to_string(bd::mem::try_load<u16>(info + 162))
+                      : std::string("-"));
+      }
+    BD_INFO("[relais] angles : camera {}{}", cam, line);
+  }
   for (u32 p = 0; p < 4; ++p) {
     const int64_t at = g_asked_ms[p].exchange(0);
     if (at && match && NowMs() - at <= 250)
@@ -232,6 +304,8 @@ void Wwe12TagSwitchStart() {
     o = false;
   g_over = false;
   std::memset(g_snapped, 0, sizeof g_snapped);
+  for (auto &t : g_taken)
+    t = false;
 }
 
 // A superstar's end of the match (wwe12_iquit.cpp, sub_82261320: r3 the victim) or the victory scene
