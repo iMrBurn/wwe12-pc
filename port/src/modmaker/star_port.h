@@ -50,7 +50,17 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 inline const char *GameName(uint32_t title) {
-  return title == 0x545408B2   ? "WWE 2K14"
+  return title == 0x50320001   ? "Just Bring It (PS2)"
+         : title == 0x50320002 ? "Shut Your Mouth (PS2)"
+         : title == 0x50320003 ? "Here Comes the Pain (PS2)"
+         : title == 0x50320004 ? "SvR 2004 (PS2)"
+         : title == 0x50320005 ? "SvR 2006 (PS2)"
+         : title == 0x50320006 ? "SvR 2007 (PS2)"
+         : title == 0x50320007 ? "SvR 2008 (PS2)"
+         : title == 0x50320008 ? "SvR 2009 (PS2)"
+         : title == 0x50320009 ? "SvR 2010 (PS2)"
+         : title == 0x5032000A ? "SvR 2011 (PS2)"
+         : title == 0x545408B2 ? "WWE 2K14"
          : title == 0x545408B6 ? "WWE 2K15"
          : title == 0x315A07D2 ? "WWE 2K16"
          : title == 0x545408BA ? "WWE 2K17"

@@ -8,7 +8,11 @@
 //    champion's entrance is (star_port::PortChamp / FinishChamp: effects, objects, people, face);
 //  - SvR 2007-2011: the entrances of the scene pacs (Nyujyo*.pac, SvR 2007 evt1 / evt2.pac), named after the
 //    superstars whose entrance it is (svr_old_entrance::EntranceOf), made WWE '12's as for a ported superstar
-//    (svr_scenes::Entrance; their props are another format: hidden).
+//    (svr_scenes::Entrance; their props are another format: hidden);
+//  - SvR 2007-2010 on a PS2 disc (2.0, after Kaiko's ps2_entrance.py): the same entrances, read by svr_old_entrance
+//    (DPAC / DPK8, scripts in PS2 byte order) under the 360 version's rules (Rules360); no names (the PS2 profiles
+//    aren't read), no props of their own. Made from the player's PS2 disc: personal use, never shared (manifest
+//    private=1).
 // Served under a number neither WWE '12 nor an installed mod has (499 down to 100).
 #pragma once
 
@@ -52,11 +56,12 @@ inline std::vector<Item> ListOf(const game_discs::Discs &discs, const disc::Game
       out.push_back({n, nm});
     return out;
   }
-  if (!star_port::Svr(game))
+  const uint32_t rules = svr_old_entrance::Rules360(game);  // (a PS2 disc: its 360 version's)
+  if (!star_port::Svr(rules))
     return out;
-  // (SvR: whose entrance each number is, from the superstars' profiles)
+  // (SvR: whose entrance each number is, from the superstars' profiles; not on a PS2 disc)
   std::map<int, std::string> whose;
-  {
+  if (rules == game) {
     star_port::GameList g;
     star_port::ListGame(&discs, &w12, game, g);
     for (const auto &[id, nm] : g.list)
@@ -66,7 +71,7 @@ inline std::vector<Item> ListOf(const game_discs::Discs &discs, const disc::Game
       }
   }
   std::set<int> seen;
-  const std::string stem = game == svr_old_entrance::kSvr07 ? "evt" : "nyujyo";
+  const std::string stem = rules == svr_old_entrance::kSvr07 ? "evt" : "nyujyo";
   for (const auto &f : src.List("pac/evt")) {
     std::string l = f;
     for (auto &c : l)
@@ -74,7 +79,7 @@ inline std::vector<Item> ListOf(const game_discs::Discs &discs, const disc::Game
     // (Nyujyo0-9,A.pac, not the tests TNyujyo; SvR 2007: evt1 / evt2.pac)
     if (l.size() != stem.size() + 5 || l.compare(0, stem.size(), stem) || l.compare(stem.size() + 1, 4, ".pac") ||
         !std::isalnum(uint8_t(l[stem.size()])) ||
-        (game == svr_old_entrance::kSvr07 && l[3] != '1' && l[3] != '2'))
+        (rules == svr_old_entrance::kSvr07 && l[3] != '1' && l[3] != '2'))
       continue;
     svr_old_entrance::detail::Entries(src, "pac/evt/" + f, [&](const std::string &grp, int n, bool, const Bytes & = {}) {
       // (an entrance's script: under 1000 - SvR 2010 / 2011 - or 4000-4999 - SvR 2007-2009; 1xNNN: its variants)
@@ -193,12 +198,14 @@ inline Ported Port(const disc::GameDisc &w12, const game_discs::Discs &discs, ui
     r.why = "no free entrance number in WWE '12";
     return r;
   }
+  const uint32_t rules = svr_old_entrance::Rules360(game);  // (a PS2 disc: its 360 version's)
+  const bool ps2 = rules != game;
   disc::GameDisc disc11;
-  const disc::GameDisc *with11 = star_port::SvrOld(game) && !discs.PathOf(svr_old_entrance::kSvr11).empty() &&
+  const disc::GameDisc *with11 = star_port::SvrOld(rules) && !discs.PathOf(svr_old_entrance::kSvr11).empty() &&
                                          disc11.OpenPath(discs.PathOf(svr_old_entrance::kSvr11))
                                      ? &disc11
                                      : nullptr;
-  if (!svr_scenes::Entrance(src, w12, from, r.parts, &r.why, game, with11, to) || r.parts.empty()) {
+  if (!svr_scenes::Entrance(src, w12, from, r.parts, &r.why, rules, with11, to) || r.parts.empty()) {
     if (r.why.empty())
       r.why = "it could not be made WWE '12's";
     r.parts.clear();
@@ -209,7 +216,7 @@ inline Ported Port(const disc::GameDisc &w12, const game_discs::Discs &discs, ui
     entrance13::Renumber(r.parts, at, to);
   r.number = to;
   // (its props WWE '12 hasn't, from its game: MVP's SvR 2008 tunnel 2116, Jay, 2026-11-17; star_port does the same)
-  if (star_port::kSvrProps)
+  if (star_port::kSvrProps && !ps2)  // (a PS2 disc's props: another format)
     r.objects = entrance13::Objects(src, w12, r.parts);
   star_port::SvrPropsTo12(r.objects);
   entrance13::HideMissing(r.parts, w12, r.objects);
@@ -350,7 +357,8 @@ class Page {
     game_icons::DrawList(
         fr, device_, discs, icons_, game_,
         [](const game_discs::Known &k) {
-          return k.title != 0x54510890 && (star_port::Scenes(k.title) || star_port::Svr(k.title));
+          return k.title != 0x54510890 &&
+                 (star_port::Scenes(k.title) || star_port::Svr(svr_old_entrance::Rules360(k.title)));
         },
         [](uint32_t t) { return star_port::GameName(t); }, [fr](uint32_t) { return fr ? "ses entrées" : "its entrances"; },
         [&, discs](uint32_t t) { Choose(w12, discs, t); }, [&want_discs]() { want_discs = true; });
@@ -525,6 +533,8 @@ class Page {
                            "\nversion=" + mod_version::Of("") + "\nentrance_own=" + std::to_string(done_.number) +
                            "\ndescription=" + std::string(name_) + ": " + from +
                            " (the player's own copy), for Create an Entrance, made with the WWE '12 Mod Maker.\n";
+    if (game_discs::Find(game_) && game_discs::Find(game_)->ps2)  // (from a PS2 disc: personal use, never shared)
+      manifest += "private=1\n";
     std::vector<std::pair<std::string, Bytes>> entries = {{"manifest.txt", Bytes(manifest.begin(), manifest.end())}};
     for (const auto &part : done_.parts)
       entries.push_back({entrance13::ModPath(part), part.data});

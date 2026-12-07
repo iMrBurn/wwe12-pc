@@ -33,6 +33,17 @@
 // Kaiko's superstar_port.py): SvR 2007 / 2008 entrance 4000 + id (their profiles have no entrance), victory 6000 + id;
 // SvR 2009 the profile's entrance (PRO +0xE4: music, movie, entrance, alternative - 4000 + id - 100 for the most), victory
 // 6000 + id - 100; SvR 2010 PRO +0x178 (the same block: the id for the most), victory 6000 + id.
+//
+// PS2 discs of SvR 2007-2010 (2.0; Kaiko's tools/ps2_entrance.py, SvR 2011 PC port, MIT, KaikoClanworth1 and
+// contributors, rewritten in C++): the same entrances as the 360's, at the same paths, in the 360's containers made
+// little-endian (DPAC 2007-2009, DPK8 2010: groups from 0x800 {tag4, u16 count field, u16}, DPK8 when the count field has
+// 0x4000: 12-byte entries {name8, u16 sector, u16 size / 0x100}, count & 0x3FFF / 3; DPAC 8-byte {name4, ...}, count / 2;
+// data at 0x4000 + sector * 0x800), the same YMKs track banks, and the 360 script in PS2 byte order ("POF0", "VE"),
+// with traps: +0x10, +0x18, +0x44, the tail's value and item count are a big-endian u32 stored as two little-endian u16
+// (high half first); +0x40 the object count likewise, its first two bytes raw (a 30-character name runs into them);
+// the 8 object type bytes and the tail item's kind byte not swapped; an object's slot count the low half of its u32.
+// ParseEvpPs2 reads it into the same Evp as ParseEvp (Kaiko: all 935 shared entrances rebuild byte-identical). Rules:
+// the 360 game's (Rules360). Not checked on a real PS2 disc here (none on this PC).
 #pragma once
 
 #include <algorithm>
@@ -58,6 +69,8 @@ enum : uint32_t {
   kSvr08 = 0x5451080B,
   kSvr09 = 0x54510826,
   kLowm = 0x54510838,  // (Legends of WrestleMania: SvR 2009's format, its own rules on top - Kaiko's low_convert)
+  kPs2Svr07 = 0x50320006,  // (PS2 discs, game_discs.h's ids: the 360 game's rules, Rules360)
+  kPs2Svr10 = 0x50320009,
   kSvr10 = 0x54510844,
   kSvr11 = 0x5451085D,
 };
@@ -73,6 +86,17 @@ constexpr size_t kPos0 = 12 + 25 * 4, kPos1 = 12 + 31 * 4, kLast = 12 + 24 * 4; 
 constexpr int kSegs[] = {0, 5, 10, 15, 20};
 
 // SvR 2011's event size table (the variant of 506 and 480 other banks)
+// A PS2 SvR 2007-2010 disc's game as its Xbox 360 version (whose rules convert it); any other title as it is.
+inline uint32_t Rules360(uint32_t title) {
+  switch (title) {
+    case 0x50320006: return 0x545107E0;
+    case 0x50320007: return 0x5451080B;
+    case 0x50320008: return 0x54510826;
+    case 0x50320009: return 0x54510844;
+    default: return title;
+  }
+}
+
 inline const uint8_t *T11() {
   static const uint8_t t[256] = {
       1, 2, 3, 5, 7, 0, 2, 1, 0, 0, 3, 0, 0, 0, 0, 0, 4, 4, 6, 0, 8, 6, 3, 8, 0, 2, 0, 4, 0, 0, 0, 0,
@@ -195,6 +219,112 @@ inline bool ParseEvp(const Bytes &d, bool old, Evp &e) {
         if (vp + (it.kind == 2 ? 4 : 2) > d.size())
           return false;
         it.value = it.kind == 2 ? Be32(d, vp) : Be16(d, vp);
+        rec.items.push_back(it);
+      }
+      e.recs.push_back(std::move(rec));
+    }
+  }
+  return true;
+}
+
+// A PS2 script ("POF0", "VE": the 360's in PS2 byte order).
+inline bool IsPs2Evp(const Bytes &d) { return d.size() >= 0x4C && !memcmp(d.data(), "POF0", 4) && d[8] == 'V' && d[9] == 'E'; }
+
+// ps2_entrance.parse_evp_le: a PS2 script into the same Evp as ParseEvp (slots made big-endian); `old` says which
+// layout it had (28-byte objects: 2007-2009).
+inline bool ParseEvpPs2(const Bytes &d, Evp &e, bool *old = nullptr) {
+  e = Evp{};
+  if (!IsPs2Evp(d))
+    return false;
+  const auto le32 = [&](size_t o) { return o + 4 <= d.size() ? svrfmt::Le32(&d[o]) : 0u; };
+  const auto le16 = [&](size_t o) { return o + 2 <= d.size() ? svrfmt::Le16(&d[o]) : uint16_t(0); };
+  const auto p16 = [&](size_t o) { return uint32_t(le16(o)) << 16 | le16(o + 2); };  // (a BE u32 as two LE u16)
+  const size_t t = size_t(le32(0x48)) + 8;
+  const uint32_t n = p16(0x40) & 0xFFFF;
+  size_t es = 0;
+  for (size_t s : {size_t(28), size_t(32)})
+    if (size_t(le32(t + s - 4)) + 8 == t + s * n) {
+      es = s;
+      break;
+    }
+  if (!es)
+    return false;  // (the object entry size not found)
+  if (old)
+    *old = es == 28;
+  e.num = le16(0x20);
+  memcpy(e.name, &d[0x22], 30);
+  e.f10 = p16(0x10);
+  e.f18 = p16(0x18);
+  e.f44 = p16(0x44);
+  e.n_hi = uint32_t(d[0x40]) << 8 | d[0x41];
+  for (uint32_t i = 0; i < n; ++i) {
+    size_t q = t + es * i;
+    if (q + es > d.size())
+      return false;
+    Obj o;
+    if (es == 28) {
+      o.idx = le16(q);
+      o.model = le16(q + 2);
+      q += 4;
+    } else {
+      o.idx = le32(q);
+      o.model = le32(q + 4);
+      q += 8;
+    }
+    o.t0 = Be32(d, q);  // (the type bytes: not swapped)
+    o.t1 = Be32(d, q + 4);
+    o.w4 = le32(q + 8);
+    o.w5 = le32(q + 12);
+    const uint32_t ns = le32(q + 16);
+    const size_t bp = size_t(le32(q + 20)) + 8;
+    const uint32_t nslots = ns & 0xFFFF;
+    o.lo = uint16_t(ns >> 16);
+    for (uint32_t k = 0; k < nslots; ++k) {
+      if (bp + kSlot * (k + 1) > d.size())
+        return false;
+      const uint8_t *s = &d[bp + kSlot * k];
+      Bytes b(s, s + kSlot);  // (_swap_slot: u16 0, u32 words 1-51, the two u16 at 208; bytes 2-3 as they are)
+      svrfmt::PutBe16(&b[0], svrfmt::Le16(s));
+      for (size_t w = 1; w < 52; ++w)
+        svrfmt::PutBe32(&b[4 * w], svrfmt::Le32(s + 4 * w));
+      svrfmt::PutBe16(&b[208], svrfmt::Le16(s + 208));
+      svrfmt::PutBe16(&b[210], svrfmt::Le16(s + 210));
+      o.slots.push_back(std::move(b));
+    }
+    e.objs.push_back(std::move(o));
+  }
+  if (const uint32_t tp0 = le32(0x1C)) {
+    const size_t tp = size_t(tp0) + 8;
+    if (tp + 8 > d.size())
+      return false;
+    e.tail = true;
+    e.tail_num = le16(tp);
+    const uint32_t cnt = le16(tp + 2);
+    const size_t lp = size_t(le32(tp + 4)) + 8;
+    for (uint32_t i = 0; i < cnt; ++i) {
+      const size_t r = lp + 16 * i;
+      if (r + 16 > d.size())
+        return false;
+      Rec rec;
+      rec.type = le16(r);
+      rec.z = le16(r + 2);
+      rec.v = p16(r + 4);
+      const uint32_t m = p16(r + 8);
+      const size_t ip = size_t(le32(r + 12)) + 8;
+      if (rec.type == 9) {
+        rec.m_kept = true;
+        rec.m = m;
+      }
+      for (uint32_t j = 0; j < (rec.type == 9 ? 1u : m); ++j) {
+        if (ip + 8 * j + 8 > d.size())
+          return false;
+        Item it;
+        it.kind = d[ip + 8 * j];  // (not swapped)
+        it.low = uint32_t(d[ip + 8 * j + 1]) << 16 | uint32_t(d[ip + 8 * j + 2]) << 8 | d[ip + 8 * j + 3];
+        const size_t vp = size_t(le32(ip + 8 * j + 4)) + 8;
+        if (vp + (it.kind == 2 ? 4 : 2) > d.size())
+          return false;
+        it.value = it.kind == 2 ? le32(vp) : le16(vp);
         rec.items.push_back(it);
       }
       e.recs.push_back(std::move(rec));
@@ -882,13 +1012,48 @@ inline int Number(const std::string &s) {
   return n;
 }
 
-// Every entry of a pac (its table only read; then each wanted entry's bytes), unpacked: want(group, number).
+// A PS2 pac's table (DPAC / DPK8, ps2_entrance.groups): its rows as an EPAC's (offset and size in bytes).
+inline bool Ps2Table(const Bytes &head, uint64_t file_size, std::vector<svrfmt::EpacRow> &rows) {
+  rows.clear();
+  if (head.size() < 0x4000 || (memcmp(head.data(), "DPAC", 4) && memcmp(head.data(), "DPK8", 4)))
+    return false;
+  size_t p = 0x800;
+  while (p + 8 <= 0x4000 && (head[p] | head[p + 1] | head[p + 2] | head[p + 3])) {
+    const std::string tag(reinterpret_cast<const char *>(&head[p]), 4);
+    const uint16_t nf = svrfmt::Le16(&head[p + 4]);
+    const bool wide = (nf & 0x4000) != 0;
+    const size_t es = wide ? 12 : 8, cnt = (nf & 0x3FFF) / (wide ? 3 : 2);
+    size_t q = p + 8;
+    for (size_t i = 0; i < cnt; ++i, q += es) {
+      if (q + es > head.size())
+        return false;
+      std::string nm;
+      for (size_t k = 0; k < es - 4; ++k)
+        if (head[q + k])
+          nm += char(head[q + k]);
+      svrfmt::EpacRow r;
+      r.group = tag;
+      r.name = nm;
+      r.offset = 0x4000 + uint64_t(svrfmt::Le16(&head[q + es - 4])) * 0x800;
+      r.size = uint32_t(svrfmt::Le16(&head[q + es - 2])) * 0x100;
+      if (file_size && r.offset + r.size > file_size)
+        r.size = uint32_t(file_size > r.offset ? file_size - r.offset : 0);
+      rows.push_back(std::move(r));
+    }
+    p = q;
+  }
+  return !rows.empty();
+}
+
+// Every entry of a pac (its table only read; then each wanted entry's bytes), unpacked: want(group, number). A PS2
+// disc's DPAC / DPK8 too (Ps2Table; its scripts stay in PS2 byte order: ParseEvpPs2).
 template <class F>
 inline void Entries(const disc::GameDisc &g, const std::string &file, F &&take) {
   Bytes head;
   const uint64_t size = g.SizeOf(file);
   std::vector<svrfmt::EpacRow> rows;
-  if (size < 0x4000 || !g.ReadPart(file, 0, 0x4000, head) || !svrfmt::EpacTable(head, size, rows))
+  if (size < 0x4000 || !g.ReadPart(file, 0, 0x4000, head) ||
+      (!svrfmt::EpacTable(head, size, rows) && !Ps2Table(head, size, rows)))
     return;
   for (const auto &r : rows) {
     const int n = Number(r.name);
@@ -929,6 +1094,7 @@ inline bool Scene(const disc::GameDisc &g, uint32_t title, bool victory, int num
 }  // namespace detail
 
 using detail::Stock11;
+using detail::Rules360;
 
 // The stock SvR 2011 entrances' rules for 2009 / 2010 (pac\evt\Nyujyo0-9,A.pac EVP, numbers under 10000).
 inline Stock11 ReadStock11(const disc::GameDisc &svr11) {
@@ -968,6 +1134,7 @@ inline bool Convert(const disc::GameDisc &src, uint32_t title, int scene, bool v
   };
   if (why)
     why->clear();
+  title = Rules360(title);  // (a PS2 disc: its 360 version's rules)
   if (title != kSvr07 && title != kSvr08 && title != kSvr09 && title != kSvr10 && title != kLowm)
     return fail("not SvR 2007-2010 or Legends of WrestleMania");
   // (Legends' ring cart "Gondola" entrances ride its own cart on their own world track: not ported yet)
@@ -979,7 +1146,7 @@ inline bool Convert(const disc::GameDisc &src, uint32_t title, int scene, bool v
     return fail("no such scene in its game");
   const bool old = title != kSvr10;  // (2007-2009: 28-byte objects, the bank without its header)
   Evp e;
-  if (!ParseEvp(evp, old, e))
+  if (IsPs2Evp(evp) ? !ParseEvpPs2(evp, e) : !ParseEvp(evp, old, e))
     return fail("its script can't be read");
   static const Stock11 none;
   const Stock11 &st = stock11 ? *stock11 : none;
@@ -1116,6 +1283,7 @@ inline Bytes Profile(const disc::GameDisc &g, int id) {
 // (attire 1: PRO +0xE4 / +0x178, the third u16 of {music, movie, entrance, alternative}; without a profile 4000 + id -
 // 100 / id); SvR 2011 its own number (svr_scenes.h). 0 if unknown.
 inline int EntranceOf(const disc::GameDisc &g, uint32_t title, int id) {
+  title = detail::Rules360(title);
   switch (title) {
     case kSvr07:
     case kSvr08:
@@ -1140,7 +1308,7 @@ inline int EntranceOf(const disc::GameDisc &g, uint32_t title, int id) {
 // Its victory scene (Winning*.pac, SvR 2007 evt7.pac; many superstars have none: the game then plays a generic one):
 // SvR 2007 / 2008 6000 + id, SvR 2009 6000 + id - 100, SvR 2010 / 2011 6000 + id (2011: % 1000, svr_scenes.h).
 inline int VictoryOf(uint32_t title, int id) {
-  switch (title) {
+  switch (detail::Rules360(title)) {
     case kSvr07:
     case kSvr08:
       return 6000 + id;

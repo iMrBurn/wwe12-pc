@@ -74,10 +74,11 @@ inline constexpr Known kKnown[] = {
      "SLES_527.81 SLUS_210.60 SLUS_209.36"},
     {0x50320005, "WWE SmackDown! vs. Raw 2006 (PS2)", Can::kNo, Can::kSoon, Can::kSoon, true,
      "SLES_536.76 SLUS_212.86 SLUS_211.34"},
-    {0x50320006, "WWE SmackDown vs. Raw 2007 (PS2)", Can::kNo, Can::kSoon, Can::kSoon, true, "SLES_544.89 SLUS_214.27"},
-    {0x50320007, "WWE SmackDown vs. Raw 2008 (PS2)", Can::kNo, Can::kSoon, Can::kSoon, true, "SLES_548.79 SLUS_216.45"},
-    {0x50320008, "WWE SmackDown vs. Raw 2009 (PS2)", Can::kNo, Can::kSoon, Can::kSoon, true, "SLES_552.51 SLUS_218.10"},
-    {0x50320009, "WWE SmackDown vs. Raw 2010 (PS2)", Can::kNo, Can::kSoon, Can::kSoon, true, "SLES_555.45 SLUS_219.01"},
+    // (SvR 2007-2010: their entrances as the 360's, svr_old_entrance.h; Create an Entrance's "Add an entrance")
+    {0x50320006, "WWE SmackDown vs. Raw 2007 (PS2)", Can::kNo, Can::kSoon, Can::kYes, true, "SLES_544.89 SLUS_214.27"},
+    {0x50320007, "WWE SmackDown vs. Raw 2008 (PS2)", Can::kNo, Can::kSoon, Can::kYes, true, "SLES_548.79 SLUS_216.45"},
+    {0x50320008, "WWE SmackDown vs. Raw 2009 (PS2)", Can::kNo, Can::kSoon, Can::kYes, true, "SLES_552.51 SLUS_218.10"},
+    {0x50320009, "WWE SmackDown vs. Raw 2010 (PS2)", Can::kNo, Can::kSoon, Can::kYes, true, "SLES_555.45 SLUS_219.01"},
     {0x5032000A, "WWE SmackDown vs. Raw 2011 (PS2)", Can::kNo, Can::kSoon, Can::kNo, true, "SLES_556.35 SLUS_219.39"},
 };
 
