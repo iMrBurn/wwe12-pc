@@ -35,6 +35,7 @@
 #include "look_page.h"
 #include "media_page.h"
 #include "mod_doctor.h"
+#include "share_mod.h"
 #include "signs_page.h"
 #include "mods.h"
 #include "moves_page.h"
@@ -214,6 +215,7 @@ new_star_page::Page g_new_star;
 moves_page::Page g_moves_page;
 game_discs::Discs g_discs;
 mod_doctor::Page g_doctor;
+share_mod::Panel g_share;
 media_page::Page g_media;
 signs_page::Page g_signs;
 backgrounds_page::Page g_backgrounds;
@@ -1009,6 +1011,8 @@ void DrawUi() {
     break;
   case kDoctor:
     Title(g_fr ? "VÉRIFIER LES MODS" : "CHECK MODS");
+    g_share.Draw(g_fr, g_disc, UserRoot());
+    ImGui::Separator();
     g_doctor.Draw(g_fr, g_disc, g_mods, ExeDir() / "mods", UserRoot());
     break;
   case kAbout: PageAbout(); break;

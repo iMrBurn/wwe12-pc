@@ -1,0 +1,38 @@
+# Sharing your mods
+
+Players can share the mods they make (`.svrmod` files) on community repositories on GitHub. Other players then find
+them in the launcher's DISCOVERY tab. Share only your own creations.
+
+## 1. Get the folder ready
+
+1. Open the **WWE '12 Mod Maker** and go to **CHECK MODS**.
+2. Click **Share a mod (.svrmod)...** and pick your mod.
+3. The Mod Maker checks that it can be shared. It says so in red when it can't, for example:
+   - a mod made from a game disc (a port from another game) stays for your own use;
+   - a mod over 50 MB is too big for a repository.
+   From 25 MB it warns you: GitHub's web page won't take the file, so it has to go in a release of the repository
+   (ask its keepers).
+4. Fill in the name, your author name, the version, a few tags and a short description.
+5. Pick the thumbnail: one of the mod's pictures, or **Choose a picture...** for one of yours.
+6. Click **Make the folder to upload**. The Mod Maker opens the folder. It is in `Documents\wwe12\shared_mods\`
+   and holds:
+   - the mod;
+   - `preview.jpg`, the thumbnail (256 px at most);
+   - `index_entry.json`, the mod's card for the repository: name, author, size, SHA-256 checksum...;
+   - `HOW_TO_SHARE.txt`, these steps in short.
+
+## 2. Send it
+
+1. Sign in to GitHub. A free account is enough.
+2. Open the community repository and its upload page (**Add file > Upload files**).
+3. Upload the folder's files into `mods/<folder name>/`.
+4. GitHub asks you to propose the change as a pull request. Paste the content of `index_entry.json` in its
+   description.
+
+## 3. Review
+
+The repository's keepers look at the pull request. They check the mod and its card, then add the card to the
+repository's `index.json`. Once it is merged, the mod shows in DISCOVERY for everyone.
+
+The launcher only installs a mod whose file matches the card's size and SHA-256 checksum. If you change your mod
+later, make the folder again: the card changes with it.
