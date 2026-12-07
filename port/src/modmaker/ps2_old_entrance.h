@@ -1,9 +1,9 @@
 // An entrance of a PS2 SmackDown! game older than SvR 2007 (2.0, "PS2 sources", lot 3) made a SvR 2011 one (its
 // script, "0FOP" with 2011's 32-byte objects, and a YMKs track bank); svr_scenes.h then makes it WWE '12's as a SvR
-// 2007-2010 one. Just Bring It, Shut Your Mouth, Here Comes the Pain and SvR 2004 (SvR 2006 next).
+// 2007-2010 one. Just Bring It, Shut Your Mouth, Here Comes the Pain, SvR 2004 and SvR 2006.
 //
-// Rewritten in C++ from Kaiko's tools/hctp_entrance.py, hctp_motion.py, sym_entrance.py and jbi_entrance.py (WWE
-// SmackDown vs. Raw 2011 PC port, MIT licence, KaikoClanworth1 and contributors,
+// Rewritten in C++ from Kaiko's tools/hctp_entrance.py, hctp_motion.py, sym_entrance.py, jbi_entrance.py and
+// svr06_entrance.py (WWE SmackDown vs. Raw 2011 PC port, MIT licence, KaikoClanworth1 and contributors,
 // https://github.com/KaikoClanworth1/wwe-svr2011-pc; his notes docs/HCTP_ENTRANCES.md, OTHER_GAMES_ENTRANCES.md). The
 // player's own disc, read in place: a mod made from it is for their own use, never shared (manifest private=1).
 //
@@ -66,7 +66,9 @@ enum : uint32_t {
 };
 
 // The PS2 games this file converts.
-inline bool Handles(uint32_t title) { return title == kHctp || title == kSvr04 || title == kSym || title == kJbi; }
+inline bool Handles(uint32_t title) {
+  return title == kHctp || title == kSvr04 || title == kSym || title == kJbi || title == kSvr06;
+}
 
 namespace detail {
 
@@ -2382,6 +2384,297 @@ inline std::string JbiName(int num, const JbiScript &sc, const std::map<int, std
   return who + " (JBI " + (num >= 1000 ? "scene " : "") + std::to_string(num) + ")";
 }
 
+// ---- SvR 2006 (Kaiko's svr06_entrance.py): PAC/EVT.PAC (a DPAC whose counts are twice the rows), EVNT/<n> the
+// banks, EVTS/<n> the scripts: SvR 2007's script in PS2 byte order (svr_old_entrance's ParseEvpPs2), 2007's rules; the
+// bank HCTP's (wide character bodies with f32 roots, 2011's 29-byte cameras already, props as HCTP's), the stage at
+// floor level (no ground fix). Events whose size differs from 2011's (ops 24, 65, 185) and op-193 face events 0x30-0x3F
+// on y0 dropped; the face / hand tracks (y1-3, ops 0x77-0x79) and the global effect (pyro) dropped; no intro segment
+// (4007, 4037, 4040, 4101): a one-frame one from the stage segment's first pose and camera.
+
+constexpr int kSegs06[] = {0, 5, 10, 15, 20};
+
+inline Bytes CamPose13(const Bytes &pose) {  // conv_cam_pose (no ground change): 13 bytes -> 29
+  double pos[3];
+  RootS(pose, 1, pos);
+  Bytes p2 = {pose[0]};
+  for (double v : pos)
+    AppF(p2, v);
+  for (int i = 0; i < 3; ++i)
+    AppF(p2, int16_t(U16(pose, 7 + 2 * size_t(i))) * e11::kAng);
+  AppF(p2, kCamFov);
+  return p2;
+}
+
+inline bool Svr06Rows(const disc::GameDisc &g, std::map<int, Row> &banks, std::map<int, Row> &scripts) {
+  std::vector<Row> rows;
+  if (!Dpac(g, "PAC/EVT.PAC", rows, true))
+    return false;
+  for (const auto &r : rows) {
+    const int n = Digits(r.name);
+    if (n < 0 || n == 4500 || n == 9999)  // (4500 "test_belt", 9999 not an entrance)
+      continue;
+    if (r.group == "EVNT")
+      banks[n] = r;
+    else if (r.group == "EVTS")
+      scripts[n] = r;
+  }
+  return true;
+}
+
+inline std::string Svr06Name(const old::Evp &e) {
+  std::string s;
+  for (size_t i = 0; i < 30 && e.name[i]; ++i)
+    s += char(e.name[i]);
+  while (!s.empty() && s.back() == ' ')
+    s.pop_back();
+  return s;
+}
+
+inline bool BuildSvr06(const Bytes &script, const Bytes &raw, int number, const std::string &name0, Bytes &evp11,
+                       Bytes &evt11, std::string *why, std::vector<std::string> *notes) {
+  auto fail = [why](const char *w) {
+    if (why)
+      *why = w;
+    return false;
+  };
+  old::Evp e;
+  if (!old::ParseEvpPs2(script, e) || e.objs.empty())
+    return fail("its script can't be read");
+  std::string name = name0;
+  if (name.empty()) {  // (default_name: the script's, '_' as spaces, "TAG " off)
+    name = Svr06Name(e);
+    std::replace(name.begin(), name.end(), '_', ' ');
+    while (!name.empty() && name.back() == ' ')
+      name.pop_back();
+    while (!name.empty() && name.front() == ' ')
+      name.erase(name.begin());
+    if (name.rfind("TAG ", 0) == 0)
+      name.erase(0, 4);
+    if (name.empty())
+      name = "SvR06 " + std::to_string(e.num);
+  }
+  std::vector<Kind> kinds;
+  for (const auto &o : e.objs) {
+    Obj t;
+    t.t0 = o.t0;
+    t.t1 = o.t1;
+    kinds.push_back(KindOf(t));
+  }
+  // the script: SvR 2007's rules (extras generic, belt 2021 / 2029 -> 5009, the type-9 tail record dropped)
+  for (size_t i = 1; i < e.objs.size(); ++i)
+    if (kinds[i] == kChar && e.objs[i].model != old::kGeneric08)
+      e.objs[i].model = old::kGeneric08;
+  if (!old::ConvertEvp08(e, number, notes))
+    return fail("its script can't be converted");
+  for (auto &o : e.objs)
+    if (o.Prop() && o.model == 2021)
+      o.model = 5009;
+  // (ours, as svr_old_entrance's SvR 2007: 2006's heights are from the mat too - the same entrances' slots read the same
+  // on both PS2 discs, floor 12, object 6 50: every used character position 12 down)
+  for (auto &o : e.objs) {
+    if (!o.Char())
+      continue;
+    for (auto &s : o.slots)
+      for (int j = 0; j < 8; ++j) {
+        const size_t at = 4 * size_t(4 + j * 6);
+        if (at + 12 > s.size())
+          break;
+        const float x = svrfmt::BeF(&s[at]), y = svrfmt::BeF(&s[at + 4]), z = svrfmt::BeF(&s[at + 8]);
+        if (x != 0.0f || y != 0.0f || z != 0.0f)
+          svrfmt::PutBeF(&s[at + 4], y - 12.0f);
+      }
+  }
+  {
+    std::vector<old::Rec> keep;
+    for (auto &r : e.recs)
+      if (r.type != 9)
+        keep.push_back(std::move(r));
+    e.recs.swap(keep);
+  }
+  if (!e.tail) {
+    e.tail = true;
+    e.tail_num = uint16_t(number);
+    old::Rec r1;
+    r1.type = 1, r1.z = 0, r1.v = 100;
+    r1.items = {{2, 0, 999}, {1, 0, 0}, {1, 0, 0}};
+    old::Rec r8;
+    r8.type = 8, r8.z = 0, r8.v = 100;
+    r8.items = {{3, 0, 999}, {3, 0, 0}, {3, 0, 0}};
+    e.recs = {r1, r8};
+    e.f18 = 0x10000;
+  }
+  for (size_t i = 0; i < e.objs.size(); ++i) {  // (exactly 21 slots: 4077 has 23)
+    auto &sl = e.objs[i].slots;
+    if (sl.size() > size_t(kSlots11))
+      sl.resize(size_t(kSlots11));
+    while (sl.size() < size_t(kSlots11))
+      sl.push_back(Slot11(int(sl.size()), 0, old::kIdShift + uint32_t(i), {}, old::kNone16));
+  }
+  auto on = [&](size_t i, int x) { return e.objs[i].slots[size_t(x)].size() > 2 && e.objs[i].slots[size_t(x)][2]; };
+  bool fill0 = false;
+  if (kinds[0] == kChar && !on(0, 0) && on(0, 5)) {
+    fill0 = true;  // (no intro: a one-frame one, the stage segment's first pose and camera)
+    for (size_t i = 0; i < e.objs.size(); ++i)
+      if (i == 0 || kinds[i] == kCamera) {
+        Bytes s = e.objs[i].slots[5];
+        svrfmt::PutBe16(&s[0], 0);
+        svrfmt::PutBe32(&s[8], 0);
+        e.objs[i].slots[0] = s;
+      }
+    if (notes)
+      notes->push_back("no intro segment: a one-frame one from the stage segment");
+  }
+  for (size_t i = 0; i < 29; ++i)
+    e.name[i] = i < name.size() ? uint8_t(name[i]) : 0;
+  e.name[29] = 0;
+  std::vector<int> entrant_on;
+  if (kinds[0] == kChar)
+    for (int x : kSegs06)
+      if (on(0, x))
+        entrant_on.push_back(x);
+  // the bank
+  Bytes T6;
+  std::vector<HEntry> ents;
+  if (!ReadHBank(raw, T6, ents))
+    return fail("its motion bank can't be read");
+  const uint8_t *t11 = old::T11();
+  std::set<int> bad;
+  for (int op = 0; op < 256; ++op)
+    if (T6[size_t(op)] && T6[size_t(op)] != t11[op])
+      bad.insert(op);
+  old::Bank bank;
+  bank.head = {'Y', 'M', 'K', 's', 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  svrfmt::App(bank.head, T11Bytes());
+  std::map<std::string, int> rep;
+  std::set<std::tuple<int, int, int>> seen;
+  std::map<int, int> seg_len;
+  for (const auto &en : ents) {
+    if (!en.frames || en.data.empty())
+      continue;
+    const int oi = int(en.id & 0x3FFF), x = en.x, y = en.y;
+    if (oi >= int(kinds.size())) {
+      ++rep["tracks of no object dropped"];
+      continue;
+    }
+    const Kind kind = kinds[size_t(oi)];
+    if (x >= kSlots11 || kind == kGlobal || (kind == kChar && y != 0) || seen.count({oi, x, y})) {
+      ++rep[kind == kGlobal ? "global effect (pyro) tracks dropped"
+            : kind == kChar && y != 0 ? "face / hand tracks dropped"
+                                      : "tracks dropped"];
+      continue;
+    }
+    seen.insert({oi, x, y});
+    const Kind tk = kind == kChar || kind == kCamera || kind == kProp ? kind : kRope;
+    std::vector<Rec> in, recs;
+    if (!HRecords(en.data, in))
+      return fail("a motion can't be read");
+    int nf = 0;
+    for (const auto &rc : in) {
+      nf = rc.f + 1;
+      Bytes ev, pose, ev2, p2;
+      old::SplitRecord(rc.r, ev, pose);
+      if (!ev.empty()) {
+        std::vector<old::Event> lst;
+        old::ParseEvents(ev, T6.data(), lst);
+        for (const auto &x2 : lst) {
+          if (x2.op < 0 || bad.count(x2.op)) {
+            ++rep["events dropped (2011 sizes them otherwise)"];
+          } else if (tk == kChar && y == 0 && x2.op == 193 && x2.b.size() > 1 && x2.b[1] >= 0x30 && x2.b[1] <= 0x3F) {
+            ++rep["op-193 face events dropped from y0"];
+          } else {
+            svrfmt::App(ev2, x2.b);
+          }
+        }
+      }
+      p2 = pose;
+      if (pose.size() > 1) {
+        bool ok = true;
+        if (tk == kChar)
+          ok = ConvCharPose(pose, false, p2);
+        else if (tk == kProp)
+          ok = ConvObjPose(pose, p2);
+        else if (tk == kCamera && pose.size() == 13)
+          p2 = CamPose13(pose);
+        if (!ok) {
+          ++rep["undecodable poses dropped"];
+          p2.clear();
+        }
+      }
+      // (ours: a camera's first key at frame 0 blending into the next - 4023's segment 4, c 1 - reaches its value at
+      // frame 0, as every other one: WWE '12's camera block wants a key there)
+      if (tk == kCamera && rc.f == 0 && p2.size() == 29 && p2[0]) {
+        p2[0] = 0;
+        ++rep["first camera keys made cuts"];
+      }
+      if (ev2.empty() && p2.empty() && (!ev.empty() || !pose.empty()))
+        continue;
+      recs.push_back({rc.f, old::JoinRecord(ev2, p2)});
+    }
+    const int n = std::max({nf, FramesOf(en.data), int(en.frames)});
+    Bytes data;
+    if (!MakeStream(recs, n, data))
+      return fail("a track's frames run backward");
+    if (data.empty())
+      data.push_back(0);
+    old::InsertMotion(bank, old::kIdShift + uint32_t(oi), uint8_t(x), uint8_t(y), data, uint32_t(n), old::kRt2011);
+    ++rep["tracks"];
+    seg_len[x] = std::max(seg_len[x], n);
+  }
+  auto find = [&](uint32_t id, int x, int y) -> const old::Entry * {
+    for (const auto &en : bank.entries)
+      if (en.id == id && en.x == x && en.y == y && !en.data.empty())
+        return &en;
+    return nullptr;
+  };
+  if (fill0) {  // (_intro_from_stage)
+    if (const old::Entry *st = find(old::kIdShift, 5, 0)) {
+      std::vector<e11::BodyKey> ks;
+      if (PosedKeys(st->data, ks) && !ks.empty()) {
+        Bytes d;
+        if (MakeStream({{0, FullPose(ks[0].root, ks[0].bones)}}, 1, d))
+          old::InsertMotion(bank, old::kIdShift, 0, 0, d, 1, old::kRt2011);
+      }
+    }
+    for (size_t i = 0; i < kinds.size(); ++i)
+      if (kinds[i] == kCamera)
+        for (int y = 0; y < 2; ++y)
+          if (const old::Entry *c = find(old::kIdShift + uint32_t(i), 5, y)) {
+            std::vector<old::Item2> items;
+            if (!old::ParseStream(c->data, items))
+              continue;
+            for (const auto &it : items) {
+              if (!it.rec)
+                continue;
+              Bytes ev, pose;
+              old::SplitRecord(it.data, ev, pose);
+              if (pose.size() != 29)
+                continue;
+              pose[0] = 0;
+              Bytes d;
+              if (MakeStream({{0, pose}}, 1, d))
+                old::InsertMotion(bank, old::kIdShift + uint32_t(i), 0, uint8_t(y), d, 1, old::kRt2011);
+              break;
+            }
+          }
+    seen.insert({0, 0, 0});
+  }
+  for (int x : entrant_on)
+    if (!seen.count({0, x, 0})) {
+      const int n = seg_len.count(x) && seg_len[x] ? seg_len[x] : 1;
+      Bytes d;
+      MakeStream({}, n, d);
+      old::InsertMotion(bank, old::kIdShift, uint8_t(x), 0, d, uint32_t(n), old::kRt2011);
+      ++rep["segments with no entrant track: a pose-less one added"];
+    }
+  if (notes)
+    for (const auto &[k, n] : rep)
+      notes->push_back(k + ": " + std::to_string(n));
+  evp11 = old::BuildEvp(e);
+  if (!old::WriteBank(bank, evt11))
+    return fail("its tracks can't be written");
+  return old::Check(evp11, evt11, why);
+}
+
 // The game's EVTENT.PAC rows.
 inline bool Evtent(const disc::GameDisc &g, std::vector<Row> &rows) { return Dpac(g, "PAC/EVTENT.PAC", rows); }
 
@@ -2455,6 +2748,18 @@ inline std::map<int, std::string> List(const disc::GameDisc &g, uint32_t title) 
     }
     return out;
   }
+  if (title == kSvr06) {
+    std::map<int, Row> banks, scripts;
+    if (!Svr06Rows(g, banks, scripts))
+      return out;
+    for (const auto &[n, r] : scripts) {
+      Bytes d;
+      old::Evp e;
+      if (banks.count(n) && ReadRow(g, "PAC/EVT.PAC", r, d) && old::ParseEvpPs2(d, e))
+        out[n] = Svr06Name(e);
+    }
+    return out;
+  }
   if (title == kJbi) {
     std::vector<JbiRow> rows;
     if (!En3Rows(g, rows))
@@ -2501,7 +2806,7 @@ inline std::map<int, std::string> List(const disc::GameDisc &g, uint32_t title) 
   return out;
 }
 
-// Entrance `scene` of the game `title` (Just Bring It, Shut Your Mouth, Here Comes the Pain, SvR 2004) as SvR 2011's,
+// Entrance `scene` of the game `title` (Just Bring It, Shut Your Mouth, Here Comes the Pain, SvR 2004, 2006) as SvR 2011's,
 // numbered `number`: its script (evp11) and track bank (evt11). False (and why) when the game hasn't it or it isn't ported.
 inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int number, Bytes &evp11, Bytes &evt11,
                     std::string *why, std::vector<std::string> *notes = nullptr) {
@@ -2515,6 +2820,16 @@ inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int numb
     why->clear();
   if (!Handles(title))
     return fail("not a PS2 game this converter reads");
+  if (title == kSvr06) {
+    std::map<int, Row> banks, scripts;
+    if (!Svr06Rows(g, banks, scripts))
+      return fail("PAC/EVT.PAC can't be read");
+    Bytes sd, bd;
+    if (!banks.count(scene) || !scripts.count(scene) || !ReadRow(g, "PAC/EVT.PAC", scripts[scene], sd) ||
+        !ReadRow(g, "PAC/EVT.PAC", banks[scene], bd))
+      return fail("no such entrance in its game");
+    return BuildSvr06(sd, bd, number, "", evp11, evt11, why, notes);
+  }
   if (title == kSym || title == kJbi) {
     SEntrance se;
     std::string name;

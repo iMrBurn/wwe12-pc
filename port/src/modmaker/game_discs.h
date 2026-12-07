@@ -72,7 +72,7 @@ inline constexpr Known kKnown[] = {
      "SLES_520.36 SLUS_207.87"},
     {0x50320004, "WWE SmackDown! vs. Raw (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_527.81 SLUS_210.60 SLUS_209.36"},
-    {0x50320005, "WWE SmackDown! vs. Raw 2006 (PS2)", Can::kNo, Can::kYes, Can::kSoon, true,
+    {0x50320005, "WWE SmackDown! vs. Raw 2006 (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_536.76 SLUS_212.86 SLUS_211.34"},
     // (SvR 2007-2010: their entrances as the 360's, svr_old_entrance.h; Create an Entrance's "Add an entrance")
     {0x50320006, "WWE SmackDown vs. Raw 2007 (PS2)", Can::kNo, Can::kYes, Can::kYes, true, "SLES_544.89 SLUS_214.27"},

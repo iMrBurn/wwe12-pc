@@ -79,6 +79,8 @@ format SvR 2011).
 
 Total lots 0-3 : **environ 4 semaines** de travail réparties en plusieurs fois.
 
+**Lot 4 mesuré (2026-12-07)** : rien à coder. SvR 2011 PS2 : ses catcheurs passent déjà par le lot 2 (vérifiés hors jeu, Undertaker 2011) ; ses entrées sont celles des SvR 2007-2010 PS2 (lot 1) et n'existent pas sur ce disque sous une autre forme. Sortes 360 de Kaiko : les armes (`weapon_port.py`) ne sont que des retouches de textures des armes de SvR 2011 lui-même (les autres jeux « research ») - notre page BELTS & WEAPONS fait déjà la même chose pour WWE '12 ; ses styles d'écran VS (`vs_port.py`) viennent des thèmes VS par arène, que nos arènes portées emportent déjà (onglet VS screen, thème d'une autre arène) ; nos mods de catcheur ont déjà une tenue d'entrée (entrée « kind 4 ») et les capacités dans leurs réglages. Écarts, petits et non demandés : `gear_port.py` (poser la tenue d'entrée d'un modèle sur un autre), `abilities_port.py` (capacités d'un autre jeu traduites automatiquement), `vs_renders.py` (les images de catcheurs d'un ancien jeu pour les catcheurs du jeu) ; à faire seulement si un joueur le demande.
+
 ## 4. Risques
 
 - **Droits sur les données :** le joueur donne ses propres ISO ; rien du jeu dans le dépôt ni dans un zip. Attention au
