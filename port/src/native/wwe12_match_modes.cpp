@@ -66,6 +66,7 @@ void Wwe12PinProbeStart();         // below
 void Wwe12PinTrapStart();          // wwe12_pin_trap.cpp (dev)
 u32 Wwe12SelectScene(int place);
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base);  // wwe12_iquit.cpp
+void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base);  // wwe12_tag_switch.cpp
 
 REX_EXTERN(__imp__sub_82684910);  // a superstar's record (roster id)
 REX_EXTERN(__imp__sub_82A339B0);  // a record's overall
@@ -321,8 +322,10 @@ extern "C" REX_FUNC(sub_82246DE0) {
     g_obj[i] = obj;
     Wwe12PinProbeStart();
     Wwe12PinTrapStart();
-    if (i == 0)
+    if (i == 0) {
       Wwe12IQuitTick(ctx, base);  // (the I QUIT mini-game, once per frame)
+      Wwe12TagSwitchTick(ctx, base);  // (BACK: the next teammate, wwe12_tag_switch.cpp)
+    }
     if (Probe())
       std::call_once(g_probe_started, [] {
         std::thread(Poll).detach();
@@ -729,8 +732,10 @@ extern "C" REX_FUNC(sub_828942C0) {
 // From the XInputGetState hook (wwe12_intros.cpp), every pad: buttons and triggers (0-255).
 u16 Wwe12IQuitPad(u32 user, u16 buttons);  // wwe12_iquit.cpp: the buttons it hides from the game
 
+u16 Wwe12TagSwitchPad(u32 user, u16 buttons);  // wwe12_tag_switch.cpp: BACK in a match
+
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt) {
-  const u16 hide = Wwe12IQuitPad(user, buttons);
+  const u16 hide = u16(Wwe12IQuitPad(user, buttons) | Wwe12TagSwitchPad(user, buttons));
   static u8 s_down[4] = {};
   static u16 s_buttons[4] = {};
   if (user >= 4)
