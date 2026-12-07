@@ -397,6 +397,18 @@ class Browser {
     constexpr int kPerPage = 24;
     const int pages = std::max(1, int((shown.size() + kPerPage - 1) / kPerPage));
     page_ = std::clamp(page_, 0, pages - 1);
+    {
+      std::lock_guard<std::mutex> l(mutex_);
+      if (entries_.empty()) {  // an empty list is not an error
+        ImGui::Dummy(ImVec2(0, 4));
+        ImGui::TextUnformatted(L("No community mods yet.", "Pas encore de mods de la communauté."));
+        ImGui::TextDisabled("%s", L("Share yours: see docs/SHARING_MODS.md in the project's GitHub repository (iMrBurn/wwe12-pc).",
+                                    "Partagez les vôtres : voir docs/SHARING_MODS.md dans le dépôt GitHub du projet (iMrBurn/wwe12-pc)."));
+        if (for_mm)
+          ImGui::TextDisabled("%d %s", for_mm, L("creation(s) (CAW...) install from the Mod Maker.", "création(s) (CAW...) s'installent depuis le Mod Maker."));
+        return;
+      }
+    }
     ImGui::Text("%d %s %s", int(shown.size()), L("found.", "trouvés."), L("Click a mod for its page.", "Cliquez sur un mod pour sa page."));
     if (for_mm)
       ImGui::TextDisabled("%d %s", for_mm, L("creation(s) (CAW...) install from the Mod Maker.", "création(s) (CAW...) s'installent depuis le Mod Maker."));

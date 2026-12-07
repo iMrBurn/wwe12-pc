@@ -619,15 +619,18 @@ struct Repo {
 };
 
 // The repositories the player may read: written HERE, never typed by the player (a faked link must not pass for
-// official). Mods: none yet (the first one will be created by the project's owner and added with his agreement).
+// official). Mods: github.com/iMrBurn/wwe12-community-mods (created by the project's owner, 2026-12-07).
 // CAWs (the Mod Maker): github.com/Python840/CAWchive, to be added by the Mod Maker once it has its first batch.
 //
 // Test: the environment variable WWE12_DISCOVERY_DIR names a folder with index.json (and the files it lists): it is
 // read like a repository, without any network.
 inline std::vector<Repo> Repos() {
   std::vector<Repo> r;
-  if (const char *dir = std::getenv("WWE12_DISCOVERY_DIR"); dir && *dir)
-    r.push_back({"Test repository (local folder)", dir, true});
+  if (const char *dir = std::getenv("WWE12_DISCOVERY_DIR"); dir && *dir) {
+    r.push_back({"Test repository (local folder)", dir, true});  // (alone: a test never touches the network)
+    return r;
+  }
+  r.push_back({"WWE '12 community mods", "https://raw.githubusercontent.com/iMrBurn/wwe12-community-mods/main", false});
   return r;
 }
 

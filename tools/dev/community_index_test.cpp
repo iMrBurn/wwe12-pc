@@ -56,7 +56,7 @@ int main() {
   CHECK(!ParseIndex("{\"format\":2,\"entries\":[]}", idx, err));
   CHECK(!ParseIndex("{\"format\":1,\"entries\":[", idx, err));
   CHECK(!ParseIndex("[]", idx, err));
-  CHECK(Repos().empty() || std::getenv("WWE12_DISCOVERY_DIR"));
+  CHECK(Repos().size() == 1);
 
   std::printf(g_fail ? "%d FAILED\n" : "all good\n", g_fail);
   return g_fail ? 1 : 0;
