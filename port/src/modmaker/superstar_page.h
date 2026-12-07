@@ -1190,7 +1190,7 @@ class Page {
     message_ok_ = false;
     reduced_note_.clear();
     Bytes out;
-    const auto reduced = edit_.Fit(budget_, out, true);
+    const auto reduced = edit_.Fit(budget_, out, true, true);
     if (edit_.SectionSize() > budget_) {
       message_ = fr ? "Impossible de faire tenir la tenue dans sa taille d'origine, même en réduisant ses images."
                     : "The attire can't be made to fit its shipped size, even with its pictures reduced.";
@@ -1250,7 +1250,7 @@ class Page {
       if (!shipped.Load(file_, &e, oi) || !copy.Load(own_outfit ? outfit_src_ : out, &e, from)) {
         outfit_note = e;
       } else {
-        const auto halved = copy.Fit(shipped.SectionSize(), fitted, true);
+        const auto halved = copy.Fit(shipped.SectionSize(), fitted, true, true);
         if (copy.SectionSize() > shipped.SectionSize())
           outfit_note = fr ? "trop grande pour la place de la tenue d'entrée" : "too big for the entrance outfit's place";
         else if (!attire_mod::OneAttire(fitted, attires_[size_t(from)], alone, &e) || !svrfmt::ArchiveOpen(alone, o, &e) ||

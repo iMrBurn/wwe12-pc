@@ -75,3 +75,12 @@ réserve ; le Mod Maker ne la dépasse jamais, mais la raison n'est notée dans 
 
 **Ordre conseillé :** 1, puis 3 et 4 ensemble (1-1½ j, Mod Maker seul, sans test en jeu de notre part : à faire
 vérifier par le joueur ou l'utilisateur).
+
+## 5. Fait (2026-12-07, GO de la Main)
+
+- Points 4 (ordre) et affichage codés, Mod Maker compilé, **non testés en jeu** :
+  - `Fit(..., colour_last)` réduit `color` (tête + corps) en dernier, pour un catcheur créé ou porté
+    (`new_star_page.h`) et pour une tenue modifiée (`superstar_page.h`) ;
+  - sous la base : « Place de sa tenue : X Mo » ;
+  - après « Réduites de moitié… » : le conseil de prendre une base à grosse tenue.
+- Point 3 (DXT5 → DXT1 sans perte) : attend le fichier de RATOG.

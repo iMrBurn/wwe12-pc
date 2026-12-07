@@ -640,6 +640,12 @@ class Page {
                                                 : "Without a base, its moves, ratings, entrance and portraits are ") +
                                  stars_[base_].name + (fr ? " ; son apparence est la vôtre." : "; its look is yours."))
                                     .c_str());
+    if (chosen_ && base_room_)
+      ImGui::TextDisabled(fr ? "Place de sa tenue : %.1f Mo. Un catcheur porté plus gros (SvR 2011 : 4 à 5 Mo) "
+                               "voit ses images réduites de moitié : une base à grosse tenue les garde nettes."
+                             : "Its attire's room: %.1f MB. A bigger ported superstar (SvR 2011: 4 to 5 MB) gets "
+                               "its pictures halved: a base with a big attire keeps them sharp.",
+                          double(base_room_) / (1024.0 * 1024.0));
     if (!error_.empty())
       ImGui::TextColored(red, "%s", error_.c_str());
     // Its entrance: the base's, else another superstar's (music, video, entrance; CHAR / PRO +0x1D4).
@@ -1180,12 +1186,18 @@ class Page {
     message_.clear();
     reduced_.clear();
     base_file_.clear();
+    base_room_ = 0;
     ported_.clear();
     if (!stars_[base_].dlc.empty())
       base_file_ = ReadAll(stars_[base_].dlc);
     if (stars_[base_].dlc.empty() ? !disc.Read(stars_[base_].file, base_file_) : base_file_.empty()) {
       error_ = (fr ? "Lecture impossible : " : "Could not read: ") + stars_[base_].file;
       return;
+    }
+    {  // (the room a ported attire must fit in: the base's first attire as shipped, PortSvr's budget)
+      svrfmt::Archive a;
+      if (svrfmt::ArchiveOpen(base_file_, a, nullptr) && !a.root.kids.empty())
+        base_room_ = a.root.kids[0].stored.size();
     }
     char movie[16];
     snprintf(movie, sizeof(movie), "%03d.bik", stars_[base_].id);
@@ -2018,12 +2030,12 @@ class Page {
       note_ = (fr ? "Portage illisible : " : "Unreadable port: ") + why;
       return;
     }
-    auto halved = fit.Fit(budget, ported_, true);
+    auto halved = fit.Fit(budget, ported_, true, true);
     for (size_t sec = kids_before; outfit_added && sec < w.root.kids.size(); ++sec) {  // (each in an attire's room)
       arena_edit::Arena fit2;
       Bytes fitted;
       if (fit2.Load(ported_, &why, int(sec))) {
-        for (const auto &n : fit2.Fit(budget, fitted, true))
+        for (const auto &n : fit2.Fit(budget, fitted, true, true))
           if (std::find(halved.begin(), halved.end(), n) == halved.end())
             halved.push_back(n);
         ported_ = std::move(fitted);
@@ -2034,6 +2046,8 @@ class Page {
       reduced_ = fr ? "Réduites de moitié pour tenir dans la place d'une tenue :" : "Halved to fit an attire's room:";
       for (const auto &n : halved)
         reduced_ += " " + n;
+      reduced_ += fr ? ".\nConseil : choisissez une base dont la tenue a plus de place (affichée sous la base)."
+                     : ".\nTip: choose a base whose attire has more room (shown under the base).";
     }
     note_ok_ = true;
     char b[200];
@@ -2216,12 +2230,14 @@ class Page {
       note_ = (fr ? "Import illisible : " : "Unreadable import: ") + why;
       return;
     }
-    const auto halved = fit.Fit(budget, ported_, true);
+    const auto halved = fit.Fit(budget, ported_, true, true);
     reduced_.clear();
     if (!halved.empty()) {
       reduced_ = fr ? "Réduites de moitié pour tenir dans la place d'une tenue :" : "Halved to fit an attire's room:";
       for (const auto &n : halved)
         reduced_ += " " + n;
+      reduced_ += fr ? ".\nConseil : choisissez une base dont la tenue a plus de place (affichée sous la base)."
+                     : ".\nTip: choose a base whose attire has more room (shown under the base).";
     }
     char b[256];
     snprintf(b, sizeof(b),
@@ -2488,6 +2504,7 @@ class Page {
   arena_view::View view_;
   bool view_stale_ = true;
   std::string error_, note_, view_error_, message_, reduced_;
+  size_t base_room_ = 0;  // the base's first attire, as shipped (bytes)
   bool note_ok_ = false, message_ok_ = false;
   media::MovieEditor movie_;
   bool own_movie_ = false;

@@ -734,21 +734,26 @@ class Arena {
   // Makes the file fit `budget` bytes: the biggest textures not replaced lose their top level, one at a time.
   // The textures reduced (names); the file built last is in `out`.
   // section_budget: the budget is for the section (an attire), not the whole file.
-  std::vector<std::string> Fit(size_t budget, Bytes &out, bool section_budget = false) {
+  // colour_last (a superstar's attire): the "color" picture (head and body on one sheet) is reduced last, only when
+  // nothing else is left (normal, blood, cube and the other pictures go first).
+  std::vector<std::string> Fit(size_t budget, Bytes &out, bool section_budget = false, bool colour_last = false) {
     std::vector<std::string> reduced;
     out = Build();
     auto size = [&] { return section_budget ? archive_.root.kids[section_].stored.size() : out.size(); };
     std::set<size_t> tried;
     while (size() > budget) {
       size_t best = SIZE_MAX, best_size = 0;
+      int best_rank = 2;
       for (size_t i = 0; i < textures_.size(); ++i) {
         const Texture &t = textures_[i];
         if (t.replaced || tried.count(i) || Risky(Get(t).name))
           continue;
         const size_t s = Get(t).data.size();
-        if (s > best_size) {
+        const int rank = colour_last && IsColour(Get(t).name) ? 1 : 0;
+        if (rank < best_rank || (rank == best_rank && s > best_size)) {
           best = i;
           best_size = s;
+          best_rank = rank;
         }
       }
       if (best == SIZE_MAX)
@@ -765,6 +770,13 @@ class Arena {
       out = Build();
     }
     return reduced;
+  }
+
+  // A superstar's "color" picture (its head and body on one sheet).
+  static bool IsColour(const std::string &name) {
+    std::string n = name;
+    std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return n == "color";
   }
 
   // Screens the game may draw videos into, and light maps: never made smaller (their size may be expected).
