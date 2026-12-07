@@ -58,7 +58,7 @@ inline std::vector<Item> ListOf(const game_discs::Discs &discs, const disc::Game
       out.push_back({n, nm});
     return out;
   }
-  if (ps2_old_entrance::Handles(game)) {  // (HCTP / SvR 2004: EVTENT.PAC, named from MOVES.PAC)
+  if (ps2_old_entrance::Handles(game)) {  // (JBI / SYM / HCTP / SvR 2004: their own lists and names)
     for (const auto &[n, nm] : ps2_old_entrance::List(src, game))
       out.push_back({n, nm});
     return out;

@@ -64,9 +64,9 @@ inline constexpr Known kKnown[] = {
     {0x315A07D2, "WWE 2K16", Can::kYes, Can::kYes},
     {0x545408BA, "WWE 2K17", Can::kYes, Can::kYes},
     // PlayStation 2 (serials as Kaiko's disc_list.cpp)
-    {0x50320001, "WWF SmackDown! Just Bring It (PS2)", Can::kNo, Can::kYes, Can::kSoon, true,
+    {0x50320001, "WWF SmackDown! Just Bring It (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_504.77 SLUS_203.16 SLUS_202.69 SLUS_201.22"},
-    {0x50320002, "WWE SmackDown! Shut Your Mouth (PS2)", Can::kNo, Can::kYes, Can::kSoon, true,
+    {0x50320002, "WWE SmackDown! Shut Your Mouth (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_512.83 SLUS_204.83 SLUS_205.12"},
     {0x50320003, "WWE SmackDown! Here Comes the Pain (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_520.36 SLUS_207.87"},

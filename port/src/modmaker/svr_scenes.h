@@ -300,7 +300,7 @@ inline int Free12(const disc::GameDisc &w12) {
 // the player has that disc.
 inline bool Old(const disc::GameDisc &svr, uint32_t title, int scene, bool victory, int as, const disc::GameDisc *svr11,
                 Bytes &evp, Bytes &evt, std::string *why) {
-  if (ps2_old_entrance::Handles(title)) {  // (HCTP / SvR 2004 on a PS2 disc: their own converter, no victory scenes)
+  if (ps2_old_entrance::Handles(title)) {  // (a PS2 game before SvR 2006: its own converter, no victory scenes)
     if (victory) {
       if (why)
         *why = "no victory scenes in its game";

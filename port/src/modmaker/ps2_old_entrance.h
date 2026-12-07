@@ -1,11 +1,11 @@
 // An entrance of a PS2 SmackDown! game older than SvR 2007 (2.0, "PS2 sources", lot 3) made a SvR 2011 one (its
 // script, "0FOP" with 2011's 32-byte objects, and a YMKs track bank); svr_scenes.h then makes it WWE '12's as a SvR
-// 2007-2010 one. Here Comes the Pain and SvR 2004 so far.
+// 2007-2010 one. Just Bring It, Shut Your Mouth, Here Comes the Pain and SvR 2004 (SvR 2006 next).
 //
-// Rewritten in C++ from Kaiko's tools/hctp_entrance.py and tools/hctp_motion.py (WWE SmackDown vs. Raw 2011 PC port,
-// MIT licence, KaikoClanworth1 and contributors, https://github.com/KaikoClanworth1/wwe-svr2011-pc; his notes
-// docs/HCTP_ENTRANCES.md, OTHER_GAMES_ENTRANCES.md). The player's own disc, read in place: a mod made from it is for
-// their own use, never shared (manifest private=1).
+// Rewritten in C++ from Kaiko's tools/hctp_entrance.py, hctp_motion.py, sym_entrance.py and jbi_entrance.py (WWE
+// SmackDown vs. Raw 2011 PC port, MIT licence, KaikoClanworth1 and contributors,
+// https://github.com/KaikoClanworth1/wwe-svr2011-pc; his notes docs/HCTP_ENTRANCES.md, OTHER_GAMES_ENTRANCES.md). The
+// player's own disc, read in place: a mod made from it is for their own use, never shared (manifest private=1).
 //
 // The data (all little-endian):
 //  - PAC/EVTENT.PAC, a DPAC (groups from 0x800 {tag4, u16 count, u16 start}; count | 0x8000: numbered rows {u16 id,
@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -65,7 +66,7 @@ enum : uint32_t {
 };
 
 // The PS2 games this file converts.
-inline bool Handles(uint32_t title) { return title == kHctp || title == kSvr04; }
+inline bool Handles(uint32_t title) { return title == kHctp || title == kSvr04 || title == kSym || title == kJbi; }
 
 namespace detail {
 
@@ -101,7 +102,8 @@ struct Row {
   uint64_t off = 0;
   uint32_t size = 0;
 };
-inline bool Dpac(const disc::GameDisc &g, const std::string &file, std::vector<Row> &rows) {
+// half: Shut Your Mouth's (sym_entrance.dpac: the count field is twice the rows, no numbered groups)
+inline bool Dpac(const disc::GameDisc &g, const std::string &file, std::vector<Row> &rows, bool half = false) {
   rows.clear();
   Bytes h;
   const uint64_t size = g.SizeOf(file);
@@ -123,7 +125,15 @@ inline bool Dpac(const disc::GameDisc &g, const std::string &file, std::vector<R
     const std::string tag = strip(&h[off], 4);
     uint32_t n = U16(h, off + 4);
     const uint32_t start = U16(h, off + 6);
-    if (n & 0x8000) {
+    if (half) {
+      for (uint32_t i = 0; i < n / 2; ++i) {
+        const size_t p = off + 8 + 8 * size_t(i);
+        if (p + 8 > 0x4000)
+          return false;
+        rows.push_back({tag, strip(&h[p], 4), 0x4000 + uint64_t(U16(h, p + 4)) * 0x800, uint32_t(U16(h, p + 6)) * 0x100});
+      }
+      off += 8 + 8 * size_t(n / 2);
+    } else if (n & 0x8000) {
       n &= 0x7FFF;
       uint64_t pos = 0x4000 + uint64_t(start) * 0x800;
       for (uint32_t i = 0; i < n; ++i) {
@@ -392,7 +402,7 @@ inline void WrBone(Bytes &out, const Bone &v, int t) {
 // A sub-record of an HCTP pose (hctp_motion._sub / decode_obj).
 struct Sub {
   int op = 0, count = 0, ref = 0;
-  bool has_root = false;
+  bool has_root = false, root_f = false;  // (root_f: an f32 root, 0x7d / 0x7f)
   double root[3] = {};
   int trans[3] = {};
   uint32_t mask = 0;
@@ -418,8 +428,9 @@ inline bool RootF(const Bytes &d, size_t p, double *r) {
     r[i] = svrfmt::LeF(&d[p + 4 * size_t(i)]);
   return true;
 }
-// A character pose; false on an unknown op, an overrun or trailing bytes (conv_char_pose refuses those).
-inline bool DecodeBody(const Bytes &pose, const int *types, std::vector<Sub> &subs) {
+// A character pose; false on an unknown op, an overrun or trailing bytes (conv_char_pose refuses those). stop: where
+// the sub-records end, trailing bytes allowed (decode_body's 'trail').
+inline bool DecodeBody(const Bytes &pose, const int *types, std::vector<Sub> &subs, size_t *stop = nullptr) {
   subs.clear();
   size_t p = 0;
   const size_t n = pose.size();
@@ -441,7 +452,7 @@ inline bool DecodeBody(const Bytes &pose, const int *types, std::vector<Sub> &su
       return at;
     };
     if (op == 0x7e || op == 0x7f) {
-      s.count = pose[p + 1], s.has_root = true;
+      s.count = pose[p + 1], s.has_root = true, s.root_f = op == 0x7f;
       ok = op == 0x7e ? RootS(pose, p + 2, s.root) : RootF(pose, p + 2, s.root);
       q = p + (op == 0x7e ? 8 : 14);
     } else if (op == 0x7b) {
@@ -454,7 +465,7 @@ inline bool DecodeBody(const Bytes &pose, const int *types, std::vector<Sub> &su
     } else if (op == 0x7d || op == 0x7c || (op >= 0x60 && op <= 0x6f)) {
       s.has_root = true;
       if (op == 0x7d)
-        s.count = pose[p + 1], ok = RootF(pose, p + 2, s.root), q = p + 14;
+        s.count = pose[p + 1], ok = RootF(pose, p + 2, s.root), q = p + 14, s.root_f = true;
       else if (op == 0x7c)
         s.count = pose[p + 1], ok = RootS(pose, p + 2, s.root), q = p + 8;
       else
@@ -491,10 +502,14 @@ inline bool DecodeBody(const Bytes &pose, const int *types, std::vector<Sub> &su
     subs.push_back(std::move(s));
     p = q;
   }
+  if (stop) {
+    *stop = p;
+    return true;
+  }
   return p == n;  // (no trailing byte)
 }
 // An object's pose (decode_obj): every node x y z.
-inline bool DecodeObj(const Bytes &pose, std::vector<Sub> &subs) {
+inline bool DecodeObj(const Bytes &pose, std::vector<Sub> &subs, size_t *stop = nullptr) {
   subs.clear();
   size_t p = 0;
   const size_t n = pose.size();
@@ -550,6 +565,10 @@ inline bool DecodeObj(const Bytes &pose, std::vector<Sub> &subs) {
       return false;
     subs.push_back(std::move(s));
     p = q;
+  }
+  if (stop) {
+    *stop = p;
+    return true;
   }
   return p == n;
 }
@@ -945,17 +964,26 @@ struct Part {
   int b;            // to frame, -1: its end
 };
 
-// build: script `objs` and the entrance's bank -> SvR 2011's script and bank
-inline bool Build(const std::vector<Obj> &objs, const Bytes &bank_raw, bool svr04, int number, const std::string &name,
-                  Bytes &evp11, Bytes &evt11, std::string *why, std::vector<std::string> *notes) {
+// How a game's script maps to 2011's (hctp_entrance.GAMES + build's arguments).
+struct Cfg {
+  int segments = 5;                              // the source segments read
+  std::vector<std::pair<int, int>> groups;       // 2011 segment j <- source segments [a, b); none: HCTP's plan
+  bool ground_fix = true;                        // HCTP's raised stage brought down (SYM / JBI: done before)
+  std::map<int, int> props = {{2019, 2014}};     // prop models -> 2011's
+};
+inline Cfg CfgHctp() { return {}; }
+inline Cfg CfgSvr04() { return {24, {{0, 4}, {4, 9}, {9, 15}, {15, 19}, {19, 24}}, true, {{2019, 2014}}}; }
+
+// build: script `objs` and the entrance's bank (its event size table and motions) -> SvR 2011's script and bank
+inline bool Build(const std::vector<Obj> &objs, const Bytes &T, const std::vector<HEntry> &ents, const Cfg &cfg,
+                  int number, const std::string &name, Bytes &evp11, Bytes &evt11, std::string *why,
+                  std::vector<std::string> *notes) {
   auto fail = [why](const std::string &w) {
     if (why)
       *why = w;
     return false;
   };
-  Bytes T;
-  std::vector<HEntry> ents;
-  if (!ReadHBank(bank_raw, T, ents))
+  if (T.size() < 256)
     return fail("its motion bank can't be read");
   std::map<std::tuple<uint32_t, int, int>, const HEntry *> tracks;
   for (const auto &e : ents)
@@ -970,8 +998,8 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &bank_raw, bool svr0
     if (KindOf(o) == kProp && o.model == 2035)
       return fail("a motorbike entrance (not ported yet)");
   }
-  const int nseg = int(std::min<size_t>(svr04 ? 24 : 5, maxs));
-  const bool ground_fix = true;
+  const int nseg = int(std::min<size_t>(size_t(cfg.segments), maxs));
+  const bool ground_fix = cfg.ground_fix;
   std::map<std::string, int> rep;
   struct Conv {
     Kind kind;
@@ -1029,11 +1057,10 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &bank_raw, bool svr0
   // the plan: 2011 segment -> the source's parts
   std::map<int, std::vector<Part>> pl;
   int intro = 0;
-  if (svr04) {
-    static const int groups[5][2] = {{0, 4}, {4, 9}, {9, 15}, {15, 19}, {19, 24}};
-    for (int j = 0; j < 5; ++j)
-      if (groups[j][0] < nseg)
-        for (int k = groups[j][0]; k < std::min(groups[j][1], nseg); ++k)
+  if (!cfg.groups.empty()) {
+    for (int j = 0; j < int(cfg.groups.size()); ++j)
+      if (cfg.groups[size_t(j)].first < nseg)
+        for (int k = cfg.groups[size_t(j)].first; k < std::min(cfg.groups[size_t(j)].second, nseg); ++k)
           pl[j].push_back({k, 0, -1});
   } else {
     if (conv.count({ent, 0}) && cam >= 0 && conv.count({cam, 0}))
@@ -1136,8 +1163,8 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &bank_raw, bool svr0
     o.model = so.model;
     if (kind == kChar)
       o.model = int(i) == ent ? old::kPreview11 : old::kGeneric11;
-    else if (kind == kProp && so.model == 2019)
-      o.model = 2014;  // (HCTP's folded WWE Title, 2011's "WWE Title - Folded")
+    else if (kind == kProp && cfg.props.count(so.model))
+      o.model = uint32_t(cfg.props.at(so.model));  // (HCTP 2019 / SYM 172: the folded WWE Title, 2011's 2014)
     o.t0 = so.t0;
     o.t1 = so.t1;
     o.w4 = 0xFFFFFFFF;
@@ -1179,6 +1206,1180 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &bank_raw, bool svr0
     for (const auto &[k, n] : rep)
       notes->push_back(k + ": " + std::to_string(n));
   return old::Check(evp11, evt11, why);
+}
+
+// ---- Shut Your Mouth and Just Bring It (Kaiko's sym_entrance.py and jbi_entrance.py): a front end making a 5-slot
+// HCTP-form script (one slot per 2011 segment, the takes already placed) and bank for Build.
+//
+// Shut Your Mouth: PAC/EVTENT.PAC (a DPAC whose counts are twice the rows), EVET/<n> the banks, ENTR/SYDT the scripts:
+// u16 n; per entrance u16 number, u16 0, u16 casts; per cast u16 idx, u16 model, u8 type[4], u16 slots; per slot (37
+// bytes) u16 slot, u8 on, u32 track id / x / y, f32 x y z yaw ?, u16 parent. Frame streams are halfword-framed (b <
+// 0x80 skips b frames, else a record of (b & 0x7f) * 2 bytes, zero-padded); character roots and camera positions are
+// relative to their slot (position + yaw), baked to the arena here, with the raised stage brought to 2011's floor.
+// Just Bring It: EN3.PAC at the root (a DPAC, one group ENMT of BCD-numbered rows), a row a "PAC " (item 0 the bank,
+// item 1 the script text: line 1 the characters, 2 their models, 7 the takes, then per take 6 rows "x,y,z,yaw"
+// (1/100 units, degrees)); tracks (9000 + take, 0, cast) for characters, (25384 + take, 0, 50) the camera (keys with no
+// event block, spans >= 0x80 split); names from the ELF's roster and tag / trio tables.
+
+constexpr double kOutsideZ = 80.0, kRing = 30.0, kPiS = 3.14159265358979323846;
+constexpr uint32_t kJbiChar = 9000, kJbiCam = 25384, kJbiCamY = 50;
+
+struct SSlot {
+  int slot = 0;
+  uint8_t on = 0;
+  uint32_t tid = 0, tx = 0, ty = 0;
+  double params[5] = {};
+  uint16_t parent = old::kNone16;
+  bool has_at = false;  // (JBI: the floor fix goes by where the entrant starts, at_z)
+  double at_z = 0;
+};
+struct SObj {
+  uint16_t idx = 0, model = 0;
+  uint32_t t0 = 0, t1 = 0;
+  std::vector<SSlot> slots;
+};
+struct SEntrance {
+  Bytes T;
+  std::vector<HEntry> ents;
+  std::vector<SObj> objs;
+};
+
+// sym_entrance._kind: character, camera, prop, the rest as ropes
+inline Kind SKind(const SObj &o) {
+  Obj t;
+  t.t0 = o.t0;
+  t.t1 = o.t1;
+  const Kind k = KindOf(t);
+  return k == kChar || k == kCamera || k == kProp ? k : kRope;
+}
+
+inline bool ParseSydt(const Bytes &d, std::map<int, std::vector<SObj>> &out) {
+  out.clear();
+  const uint32_t n = U16(d, 0);
+  size_t p = 2;
+  for (uint32_t e = 0; e < n; ++e) {
+    if (p + 6 > d.size())
+      return false;
+    const int num = U16(d, p);
+    const uint32_t nc = U16(d, p + 4);
+    p += 6;
+    std::vector<SObj> objs;
+    for (uint32_t j = 0; j < nc; ++j) {
+      if (p + 10 > d.size())
+        return false;
+      SObj o;
+      o.idx = U16(d, p);
+      o.model = U16(d, p + 2);
+      uint8_t b[8] = {};  // (sevp_types: [1 if type is 0 else 0] + type + 3 zeros, read big-endian)
+      b[0] = !(d[p + 4] | d[p + 5] | d[p + 6] | d[p + 7]);
+      memcpy(b + 1, &d[p + 4], 4);
+      o.t0 = svrfmt::Be32(b);
+      o.t1 = svrfmt::Be32(b + 4);
+      const uint32_t ns = U16(d, p + 8);
+      p += 10;
+      for (uint32_t k = 0; k < ns; ++k) {
+        if (p + 37 > d.size())
+          return false;
+        SSlot s;
+        s.slot = U16(d, p);
+        s.on = d[p + 2];
+        s.tid = U32(d, p + 3);
+        s.tx = U32(d, p + 7);
+        s.ty = U32(d, p + 11);
+        for (int m = 0; m < 5; ++m)
+          s.params[m] = svrfmt::LeF(&d[p + 15 + 4 * size_t(m)]);
+        s.parent = U16(d, p + 35);
+        o.slots.push_back(s);
+        p += 37;
+      }
+      objs.push_back(std::move(o));
+    }
+    out[num] = std::move(objs);
+  }
+  return true;
+}
+
+// records_hw: a halfword-framed stream's records (pad bytes included)
+inline bool RecordsHw(const Bytes &data, std::vector<Rec> &out) {
+  out.clear();
+  size_t p = 0;
+  int f = 0;
+  while (p < data.size()) {
+    const uint8_t b = data[p];
+    if (b < 0x80) {
+      f += b, ++p;
+      continue;
+    }
+    const size_t sz = size_t(b & 0x7F) * 2;
+    ++p;
+    if (!sz || p + sz > data.size())
+      return false;
+    out.push_back({f, Bytes(data.begin() + std::ptrdiff_t(p), data.begin() + std::ptrdiff_t(p + sz))});
+    p += sz;
+    ++f;
+  }
+  return true;
+}
+// _frame_hw (its inverse)
+inline bool FrameHw(const std::vector<Rec> &recs, Bytes &out) {
+  out.clear();
+  int cur = 0;
+  for (const auto &rc : recs) {
+    int gap = rc.f - cur;
+    if (gap < 0)
+      return false;
+    while (gap > 0) {
+      const int k = std::min(gap, 0x7F);
+      out.push_back(uint8_t(k));
+      gap -= k;
+    }
+    Bytes r = rc.r;
+    if (r.size() % 2)
+      r.push_back(0);
+    if (r.empty() || r.size() / 2 > 0x7F)
+      return false;
+    out.push_back(uint8_t(0x80 | r.size() / 2));
+    svrfmt::App(out, r);
+    cur = rc.f + 1;
+  }
+  return true;
+}
+
+// strip_pad: the halfword pad byte of a record dropped
+inline bool StripPad(Kind kind, const Bytes &rec, Bytes &out) {
+  Bytes ev, pose;
+  old::SplitRecord(rec, ev, pose);
+  if (pose.empty()) {
+    out = rec;
+    return true;
+  }
+  if (pose.size() == 1 && pose[0] == 0) {
+    out = old::JoinRecord(ev, {});
+    return true;
+  }
+  auto cut_zeros = [&](size_t stop) {
+    if (stop >= pose.size())
+      return;
+    for (size_t i = stop; i < pose.size(); ++i)
+      if (pose[i])
+        return;
+    pose.resize(stop);
+  };
+  if (kind == kChar && pose.size() > 1) {
+    std::vector<Sub> subs;
+    size_t stop = 0;
+    if (!DecodeBody(pose, kHTypesWide, subs, &stop))
+      return false;
+    cut_zeros(stop);
+  } else if (kind == kCamera && pose.size() == 14 && pose[13] == 0) {
+    pose.resize(13);
+  } else if (kind == kProp && pose.size() > 1) {
+    std::vector<Sub> subs;
+    size_t stop = 0;
+    if (!DecodeObj(pose, subs, &stop))
+      return false;
+    cut_zeros(stop);
+  } else if (kind == kRope && pose.size() == 6 && pose[5] == 0) {
+    pose.resize(5);
+  }
+  out = old::JoinRecord(ev, pose);
+  return true;
+}
+
+// frame_hctp: records -> an HCTP frame stream (b < 0x60 skip, 0x60 + u8 size, 0x61-0x7f short)
+inline bool FrameHctp(const std::vector<Rec> &recs, Bytes &out) {
+  out.clear();
+  int cur = 0;
+  for (const auto &rc : recs) {
+    int gap = rc.f - cur;
+    if (gap < 0)
+      return false;
+    while (gap > 0) {
+      const int k = std::min(gap, 0x5F);
+      out.push_back(uint8_t(k));
+      gap -= k;
+    }
+    if (rc.r.size() > 255)
+      return false;
+    if (!rc.r.empty() && rc.r.size() <= 0x1F) {
+      out.push_back(uint8_t(0x60 + rc.r.size()));
+    } else {
+      out.push_back(0x60);
+      out.push_back(uint8_t(rc.r.size()));
+    }
+    svrfmt::App(out, rc.r);
+    cur = rc.f + 1;
+  }
+  return true;
+}
+
+// encode_body (HCTP form)
+inline Bytes EncodeH(const std::vector<Sub> &subs, const int *types) {
+  Bytes out;
+  auto bone_of = [](const Sub &s, int k) {
+    const Bone *b = s.BoneOf(k);
+    return b ? *b : Bone{0, 0, 0};
+  };
+  auto root = [&](const Sub &s, bool f) {
+    for (double v : s.root)
+      if (f)
+        AppF(out, v);
+      else
+        App16(out, Clamp16(v));
+  };
+  for (const auto &s : subs) {
+    const int op = s.op;
+    if (op == 0x7e || op == 0x7f) {
+      out.push_back(uint8_t(op));
+      out.push_back(uint8_t(s.count));
+      root(s, op == 0x7f);
+    } else if (op == 0x7b) {
+      out.push_back(0x7b);
+      out.push_back(uint8_t(s.ref));
+      out.push_back(uint8_t(s.count));
+      for (int v : s.trans)
+        App16(out, v);
+    } else if (op == 0x7d || op == 0x7c || (op >= 0x60 && op <= 0x6f)) {
+      out.push_back(uint8_t(op));
+      if (op == 0x7d || op == 0x7c)
+        out.push_back(uint8_t(s.count));
+      root(s, op == 0x7d);
+      for (int k = 0; k < 21; ++k)
+        WrBone(out, bone_of(s, k), types[k]);
+    } else if (op == 0x7a || (op >= 0x50 && op <= 0x5f)) {
+      out.push_back(uint8_t(op));
+      if (op == 0x7a)
+        out.push_back(uint8_t(s.count));
+      root(s, false);
+      out.push_back(uint8_t(s.mask));
+      out.push_back(uint8_t(s.mask >> 8));
+      out.push_back(uint8_t(s.mask >> 16));
+      for (int k = 0; k < 21; ++k)
+        if (s.mask >> k & 1)
+          WrBone(out, bone_of(s, k), types[k]);
+    } else {
+      out.push_back(uint8_t(op));
+      out.push_back(uint8_t(s.count));
+      WrBone(out, bone_of(s, op), types[op]);
+    }
+  }
+  return out;
+}
+
+// ---- slot transforms
+
+using M3 = std::array<std::array<double, 3>, 3>;
+inline M3 Rot(int axis, double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  if (axis == 0)
+    return {{{1, 0, 0}, {0, c, -s}, {0, s, c}}};
+  if (axis == 1)
+    return {{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
+  return {{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
+}
+inline M3 Mm(const M3 &a, const M3 &b) {
+  M3 r{};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      for (int k = 0; k < 3; ++k)
+        r[size_t(i)][size_t(j)] += a[size_t(i)][size_t(k)] * b[size_t(k)][size_t(j)];
+  return r;
+}
+inline double WrapPi(double a) {
+  double r = std::fmod(a + kPiS, 2 * kPiS);
+  if (r < 0)
+    r += 2 * kPiS;
+  return r - kPiS;
+}
+inline int S16Round(double v) { return int(int16_t(uint16_t(int64_t(std::nearbyint(v)) & 0xFFFF))); }
+
+// turn_euler: s16 Euler codes (R = Rz Ry Rx) turned by Ry(yaw) in world, the solution nearest prev
+inline Bone TurnEuler(const Bone &codes, double yaw, const Bone *prev) {
+  const double ang = e11::kAng;
+  const M3 R = Mm(Rot(1, yaw), Mm(Mm(Rot(2, codes[2] * ang), Rot(1, codes[1] * ang)), Rot(0, codes[0] * ang)));
+  const double sy = std::max(-1.0, std::min(1.0, -R[2][0]));
+  const double y = std::asin(sy);
+  double x, z;
+  if (std::fabs(sy) < 0.99999)
+    x = std::atan2(R[2][1], R[2][2]), z = std::atan2(R[1][0], R[0][0]);
+  else
+    x = 0.0, z = std::atan2(-R[0][1], R[1][1]);
+  const double sols[2][3] = {{x, y, z}, {x + kPiS, kPiS - y, z + kPiS}};
+  Bone best{};
+  long bd = -1;
+  for (const auto &sol : sols) {
+    Bone cs;
+    for (int i = 0; i < 3; ++i)
+      cs[size_t(i)] = S16Round(WrapPi(sol[i]) / ang);
+    long d = 0;
+    if (prev)
+      for (int i = 0; i < 3; ++i)
+        d += std::abs(S16(cs[size_t(i)] - (*prev)[size_t(i)]));
+    if (bd < 0 || d < bd)
+      bd = d, best = cs;
+  }
+  return best;
+}
+
+// to_world: slot position + Ry(yaw) p, y + dy
+inline void ToWorld(const double *p, const SSlot &s, double dy, double *w) {
+  double x = p[0], y = p[1], z = p[2];
+  const double yaw = s.params[3];
+  if (yaw != 0.0) {
+    const double c = std::cos(yaw), sn = std::sin(yaw);
+    const double nx = c * x + sn * z, nz = -sn * x + c * z;
+    x = nx, z = nz;
+  }
+  w[0] = x + s.params[0];
+  w[1] = y + s.params[1] + dy;
+  w[2] = z + s.params[2];
+}
+
+// ground_shift: a slot out on the raised stage / ramp put on 2011's floor
+inline double GroundShift(const SSlot *s) {
+  if (!s)
+    return 0.0;
+  const double z = s->has_at ? s->at_z : s->params[2];
+  return z <= kOutsideZ ? 0.0 : kFloor - s->params[1];
+}
+
+// bake_char_pose: roots slot-relative -> world (+ dy), the root bone turned by the slot yaw
+inline bool BakeCharPose(const Bytes &pose, const SSlot &slot, double dy, std::map<std::string, int> &rep, bool &have_r0,
+                         Bone &r0, Bytes &out) {
+  std::vector<Sub> subs;
+  if (!DecodeBody(pose, kHTypesWide, subs))
+    return false;
+  const double yaw = slot.params[3];
+  for (auto &s : subs) {
+    if (s.op == 0x7b)
+      continue;
+    if (s.has_root) {
+      double p[3], w[3], v[3];
+      for (int i = 0; i < 3; ++i)
+        p[i] = s.root[i] * 0.01;
+      ToWorld(p, slot, dy, w);
+      bool fits = true;
+      for (int i = 0; i < 3; ++i) {
+        v[i] = w[i] / 0.01;
+        fits = fits && std::fabs(v[i]) <= 32767;
+      }
+      if (s.root_f) {
+        std::copy(v, v + 3, s.root);
+      } else if (fits) {
+        for (int i = 0; i < 3; ++i)
+          s.root[i] = std::nearbyint(v[i]);
+      } else if (s.op == 0x7c || (s.op >= 0x60 && s.op <= 0x6f)) {
+        s.op = 0x7d, s.root_f = true;
+        std::copy(v, v + 3, s.root);
+      } else if (s.op == 0x7e) {
+        s.op = 0x7f, s.root_f = true;
+        std::copy(v, v + 3, s.root);
+      } else {
+        for (int i = 0; i < 3; ++i)
+          s.root[i] = std::max(-32767.0, std::min(32767.0, std::nearbyint(v[i])));
+        ++rep["masked character root clamped to s16"];
+      }
+    }
+    if (yaw != 0.0)
+      for (auto &[k, b] : s.bones)
+        if (k == 0) {
+          b = TurnEuler(b, yaw, have_r0 ? &r0 : nullptr);
+          r0 = b, have_r0 = true;
+          break;
+        }
+  }
+  out = EncodeH(subs, kHTypesWide);
+  return true;
+}
+
+// bake_cam_pose: a 13-byte camera key's position slot-relative -> world (+ dy)
+inline Bytes BakeCamPose(const Bytes &pose, const SSlot &slot, double dy) {
+  double pos[3], w[3];
+  for (int i = 0; i < 3; ++i)
+    pos[i] = int16_t(U16(pose, 1 + 2 * size_t(i))) * 0.01;
+  Bone rot;
+  for (int i = 0; i < 3; ++i)
+    rot[size_t(i)] = int16_t(U16(pose, 7 + 2 * size_t(i)));
+  ToWorld(pos, slot, dy, w);
+  if (slot.params[3] != 0.0)
+    rot = TurnEuler(rot, slot.params[3], nullptr);
+  Bytes out = {pose[0]};
+  for (double v : w)
+    App16(out, int(std::max(-32767.0, std::min(32767.0, std::nearbyint(v / 0.01)))));
+  for (int v : rot)
+    App16(out, v);
+  return out;
+}
+
+// ---- takes and the plan (analyse, layout, slot_track, intro_frames, plan_of, synth)
+
+struct Take {
+  int k = 0, frames = 0;
+  double first[3] = {}, last[3] = {};
+  int dup = -1, role = -1;
+  int stub = 0;  // 1: a one-frame stand-in, its first frame; 2: its last
+};
+struct Analysis {
+  std::vector<int> objs;  // the kept casts (source indices), characters first; the entrant 0
+  std::vector<Kind> kinds;
+  std::vector<Take> takes;
+  std::map<std::pair<int, int>, std::vector<Rec>> tracks;  // (kept object, take) -> HCTP-form records
+  Bytes T;
+  std::map<std::string, int> rep;
+};
+
+inline bool CharRoots(const std::vector<Rec> &recs, std::vector<std::array<double, 3>> &out) {
+  out.clear();
+  for (const auto &rc : recs) {
+    Bytes ev, pose;
+    old::SplitRecord(rc.r, ev, pose);
+    if (pose.size() < 2)
+      continue;
+    std::vector<Sub> subs;
+    size_t stop;
+    if (!DecodeBody(pose, kHTypesWide, subs, &stop))
+      return false;
+    for (const auto &s : subs)
+      if (s.has_root && s.op != 0x7b)
+        out.push_back({s.root[0] * 0.01, s.root[1] * 0.01, s.root[2] * 0.01});
+  }
+  return true;
+}
+
+inline int RoleOf(const double *f) {
+  if (f[2] > kRampTop)
+    return 1;
+  if (f[2] > kRampFoot)
+    return 2;
+  if (std::max(std::fabs(f[0]), std::fabs(f[2])) > kRing)
+    return 3;
+  return 4;
+}
+
+inline bool Analyse(const SEntrance &se, const std::map<int, int> &props, Analysis &a, std::string &why) {
+  a = Analysis();
+  a.T = se.T;
+  std::map<std::tuple<uint32_t, int, int>, const HEntry *> tracks;
+  for (const auto &e : se.ents)
+    tracks[{e.id, e.x, e.y}] = &e;
+  const auto &objs = se.objs;
+  std::vector<Kind> kinds;
+  std::vector<int> chars, cams;
+  for (size_t i = 0; i < objs.size(); ++i) {
+    kinds.push_back(SKind(objs[i]));
+    if (kinds.back() == kChar)
+      chars.push_back(int(i));
+    if (kinds.back() == kCamera)
+      cams.push_back(int(i));
+  }
+  if (chars.empty()) {
+    why = "its script has no character";
+    return false;
+  }
+  const int ent = chars[0];
+  std::vector<int> keep = chars;
+  if (!cams.empty())
+    keep.push_back(cams[0]);  // (Shut Your Mouth's second camera is an alternate)
+  for (size_t i = 0; i < objs.size(); ++i)
+    if ((kinds[i] == kProp && props.count(objs[i].model)) || kinds[i] == kRope)
+      keep.push_back(int(i));
+  std::stable_sort(keep.begin(), keep.end(), [&](int x, int y) {
+    const int kx = kinds[size_t(x)] == kChar ? 0 : 1, ky = kinds[size_t(y)] == kChar ? 0 : 1;
+    return kx != ky ? kx < ky : x < y;
+  });
+  std::map<int, int> newi;
+  for (size_t j = 0; j < keep.size(); ++j)
+    newi[keep[j]] = int(j);
+  auto track_of = [&](const SSlot *s) -> const HEntry * {
+    if (!s || s->tx > 0xFF || s->ty > 0xFF)
+      return nullptr;
+    auto it = tracks.find({s->tid, int(s->tx), int(s->ty)});
+    if (it == tracks.end())
+      it = tracks.find({s->tid | kCamFlag, int(s->tx), int(s->ty)});
+    return it != tracks.end() && !it->second->data.empty() ? it->second : nullptr;
+  };
+  auto slot_of = [](const SObj &o, int k) -> const SSlot * {
+    for (const auto &s : o.slots)
+      if (s.slot == k)
+        return &s;
+    return nullptr;
+  };
+  for (const auto &s0 : objs[size_t(ent)].slots) {
+    const int k = s0.slot;
+    const HEntry *e0 = track_of(&s0);
+    if (!e0) {
+      ++a.rep["takes the entrant has no track in (skipped)"];
+      continue;
+    }
+    std::vector<Rec> r0;
+    if (!RecordsHw(e0->data, r0)) {
+      why = "a motion can't be read";
+      return false;
+    }
+    int n = int(e0->frames);
+    for (const auto &rc : r0)
+      n = std::max(n, rc.f + 1);
+    const double dy0 = GroundShift(&s0);
+    std::map<int, std::vector<Rec>> conv;
+    for (int i : keep) {
+      const SSlot *s = slot_of(objs[size_t(i)], k);
+      const HEntry *e = track_of(s);
+      if (!e)
+        continue;
+      const Kind kind = kinds[size_t(i)];
+      const double dy = kind == kChar ? GroundShift(s) : dy0;
+      std::vector<Rec> in, recs;
+      if (!RecordsHw(e->data, in)) {
+        why = "a motion can't be read";
+        return false;
+      }
+      bool have_r0 = false;
+      Bone st{};
+      for (const auto &rc : in) {
+        if (rc.f >= n) {
+          ++a.rep["records past the entrant's take dropped"];
+          continue;
+        }
+        Bytes r, ev, pose;
+        if (!StripPad(kind, rc.r, r)) {
+          why = "a pose can't be read";
+          return false;
+        }
+        old::SplitRecord(r, ev, pose);
+        if (kind == kChar && pose.size() > 1) {
+          Bytes p2;
+          if (!BakeCharPose(pose, *s, dy, a.rep, have_r0, st, p2)) {
+            why = "a character pose can't be read";
+            return false;
+          }
+          pose.swap(p2);
+        } else if (kind == kCamera && pose.size() == 13) {
+          pose = BakeCamPose(pose, *s, dy);
+        } else if (kind == kCamera && !pose.empty()) {
+          ++a.rep["camera key of " + std::to_string(pose.size()) + " bytes kept as is"];
+        }
+        recs.push_back({rc.f, old::JoinRecord(ev, pose)});
+      }
+      conv[newi[i]] = std::move(recs);
+    }
+    std::vector<std::array<double, 3>> roots;
+    if (!CharRoots(conv[0], roots)) {
+      why = "a character pose can't be read";
+      return false;
+    }
+    Take t;
+    t.k = k;
+    t.frames = n;
+    if (!roots.empty()) {
+      std::copy(roots.front().begin(), roots.front().end(), t.first);
+      std::copy(roots.back().begin(), roots.back().end(), t.last);
+    }
+    auto dist = [](const double *p, const double *q) {
+      return std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+    };
+    for (const auto &u : a.takes)  // (an alternate take: the same entrant motion as an earlier one)
+      if (u.dup < 0 && u.frames == n && dist(u.first, t.first) < 2.0 && dist(u.last, t.last) < 2.0) {
+        t.dup = u.k;
+        break;
+      }
+    a.takes.push_back(t);
+    for (auto &[j, c] : conv)
+      a.tracks[{j, k}] = std::move(c);
+  }
+  // roles: take 0 the hidden intro (+ stage); the rest by where the entrant starts, never back
+  int prev = 0;
+  for (size_t i = 0; i < a.takes.size(); ++i) {
+    Take &t = a.takes[i];
+    if (t.dup >= 0)
+      continue;
+    if (i > 0 && t.frames <= 1)
+      continue;
+    t.role = i == 0 ? 0 : std::max(prev, RoleOf(t.first));
+    prev = std::max(prev, t.role);
+  }
+  for (int i : keep) {
+    a.objs.push_back(i);
+    a.kinds.push_back(kinds[size_t(i)]);
+  }
+  return true;
+}
+
+// slot_track: object j's records over `takes` joined
+inline void SlotTrack(const Analysis &a, int j, const std::vector<Take> &takes, std::vector<Rec> &recs, int &base,
+                      bool &have) {
+  const Kind kind = a.kinds[size_t(j)];
+  recs.clear();
+  base = 0;
+  have = false;
+  for (const auto &t : takes) {
+    const auto it = a.tracks.find({j, t.k});
+    const std::vector<Rec> *c = it != a.tracks.end() ? &it->second : nullptr;
+    if (c && t.stub) {  // (a one-frame stand-in: the take's first or last pose)
+      std::vector<const Rec *> rs;
+      for (const auto &rc : *c)
+        if (PoseSize(rc.r))
+          rs.push_back(&rc);
+      if (!rs.empty()) {
+        const int f0 = t.stub == 1 ? rs.front()->f : rs.back()->f;
+        for (const Rec *rc : rs)
+          if (rc->f == f0) {
+            Bytes ev, p;
+            old::SplitRecord(rc->r, ev, p);
+            if (kind == kCamera && p.size() == 13)
+              p[0] = 0;  // (a cut, no blend)
+            recs.push_back({base, p});
+          }
+        have = true;
+      }
+      base += t.frames;
+      continue;
+    }
+    if (c) {
+      if (!(kind == kProp && c->size() <= 1 && have))
+        for (const auto &rc : *c)
+          recs.push_back({rc.f + base, rc.r});
+      have = true;
+    }
+    base += t.frames;
+  }
+}
+
+// intro_frames: HCTP's intro cut on the joined first-slot takes (0: the entrant doesn't start hidden)
+inline int IntroFrames(const Analysis &a, const std::vector<Take> &takes0) {
+  int cam = -1;
+  for (size_t j = 0; j < a.kinds.size(); ++j)
+    if (a.kinds[j] == kCamera) {
+      cam = int(j);
+      break;
+    }
+  std::vector<Rec> ch, cm, c11, m11;
+  int n, n2, f1, f2;
+  bool have, chave;
+  SlotTrack(a, 0, takes0, ch, n, have);
+  if (!have || cam < 0)
+    return 0;
+  SlotTrack(a, cam, takes0, cm, n2, chave);
+  if (!chave)
+    return 0;
+  Bytes d1, d2;
+  std::map<std::string, int> rep;
+  if (!FrameHctp(ch, d1) || !FrameHctp(cm, d2) || !ConvertRecords(kChar, d1, a.T, false, nullptr, c11, f1, rep) ||
+      !ConvertRecords(kCamera, d2, a.T, false, nullptr, m11, f2, rep) || c11.empty())
+    return 0;
+  return IntroEnd(c11, m11);
+}
+
+// plan_of + synth: the 5-slot HCTP-form script and bank; flat: no hidden start (2011 segment k <- slot k)
+inline bool Synth(const Analysis &a, const SEntrance &se, std::vector<Obj> &objs, std::vector<HEntry> &ents,
+                  bool &flat, std::vector<std::string> *notes) {
+  std::map<int, std::vector<Take>> by_role;
+  static const int kRoleSlot[5] = {0, 0, 1, 2, 4};
+  for (const auto &t : a.takes)
+    if (t.role >= 0)
+      by_role[kRoleSlot[t.role]].push_back(t);
+  const int intro = by_role[0].empty() ? 0 : IntroFrames(a, by_role[0]);
+  std::vector<std::vector<Take>> slots;
+  std::vector<std::vector<int>> segs;
+  flat = !intro;
+  if (intro) {
+    slots = {by_role[0], by_role[1], by_role[2], {}, by_role[4]};
+    segs = {{0}, {1}, {2, 3}, {4}};
+  } else {
+    std::vector<Take> st;
+    if (!by_role[0].empty()) {
+      st.push_back(by_role[0][0]);
+      st[0].frames = 1, st[0].stub = 1;
+    }
+    slots = {st, by_role[0], by_role[1], by_role[2], by_role[4]};
+    segs = {{1}, {2}, {3}, {4}};
+  }
+  // an empty 2011 segment gets a one-frame stand-in (the last frame before it)
+  bool have_last = false;
+  Take last;
+  for (const auto &sls : segs) {
+    bool any = false;
+    for (int s : sls)
+      if (!slots[size_t(s)].empty())
+        any = true, last = slots[size_t(s)].back();
+    if (any) {
+      have_last = true;
+    } else if (have_last) {
+      Take t = last;
+      t.frames = 1, t.stub = 2;
+      slots[size_t(sls[0])] = {t};
+    }
+  }
+  if (notes) {
+    std::string s = intro ? "hidden intro cut at frame " + std::to_string(intro) : std::string("no hidden start");
+    s += "; slots <- takes:";
+    for (size_t sl = 0; sl < 5; ++sl) {
+      s += " [";
+      for (const auto &t : slots[sl])
+        s += " " + std::to_string(t.k) + (t.stub ? "*" : "") + "(" + std::to_string(t.frames) + ")";
+      s += " ]";
+    }
+    notes->push_back(s);
+  }
+  objs.clear();
+  ents.clear();
+  for (size_t j = 0; j < a.objs.size(); ++j) {
+    const SObj &o = se.objs[size_t(a.objs[j])];
+    const Kind kind = a.kinds[j];
+    uint16_t parent = o.slots.empty() ? old::kNone16 : o.slots[0].parent;
+    if (parent != old::kNone16) {
+      const auto it = std::find(a.objs.begin(), a.objs.end(), int(parent));
+      parent = it != a.objs.end() ? uint16_t(it - a.objs.begin()) : old::kNone16;
+    }
+    const uint32_t tid = 9950 | (kind == kCamera ? kCamFlag : 0);
+    Obj ob;
+    ob.idx = uint16_t(j);
+    ob.model = o.model;
+    ob.t0 = o.t0;
+    ob.t1 = o.t1;
+    for (int sl = 0; sl < 5; ++sl) {
+      std::vector<Rec> recs;
+      int base;
+      bool have;
+      SlotTrack(a, int(j), slots[size_t(sl)], recs, base, have);
+      if (have && !recs.empty()) {
+        HEntry e;
+        e.id = tid;
+        e.x = uint8_t(j);
+        e.y = uint8_t(sl);
+        e.frames = uint32_t(base);
+        if (!FrameHctp(recs, e.data))
+          return false;
+        ents.push_back(std::move(e));
+      }
+      Slot s;
+      s.slot = uint16_t(sl);
+      s.on = 1;
+      s.tid = tid;
+      s.tx = uint32_t(j);
+      s.ty = uint32_t(sl);
+      s.parent = parent;
+      ob.slots.push_back(s);
+    }
+    objs.push_back(std::move(ob));
+  }
+  return true;
+}
+
+inline bool BuildS(const SEntrance &se, int number, const std::string &name, Bytes &evp11, Bytes &evt11,
+                   std::string *why, std::vector<std::string> *notes) {
+  const std::map<int, int> props = {{172, 2014}};  // (Shut Your Mouth's title belt held by the entrant)
+  Analysis a;
+  std::string w;
+  if (!Analyse(se, props, a, w)) {
+    if (why)
+      *why = w;
+    return false;
+  }
+  std::vector<Obj> objs;
+  std::vector<HEntry> ents;
+  bool flat = false;
+  if (!Synth(a, se, objs, ents, flat, notes)) {
+    if (why)
+      *why = "a motion can't be re-framed";
+    return false;
+  }
+  if (notes)
+    for (const auto &[k, n] : a.rep)
+      notes->push_back(k + ": " + std::to_string(n));
+  Cfg cfg;
+  cfg.segments = 5;
+  if (flat)
+    cfg.groups = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}};
+  cfg.ground_fix = false;
+  cfg.props = props;
+  return Build(objs, se.T, ents, cfg, number, name, evp11, evt11, why, notes);
+}
+
+inline std::string Latin1(const uint8_t *p, size_t n) {
+  std::string s;
+  for (size_t i = 0; i < n && p[i]; ++i) {
+    if (p[i] < 0x80) {
+      s += char(p[i]);
+    } else {
+      s += char(0xC0 | p[i] >> 6);
+      s += char(0x80 | (p[i] & 0x3F));
+    }
+  }
+  return s;
+}
+
+// ---- Shut Your Mouth's disc
+
+inline bool SymScript(const disc::GameDisc &g, std::vector<Row> &rows, std::map<int, std::vector<SObj>> &script) {
+  if (!Dpac(g, "PAC/EVTENT.PAC", rows, true))
+    return false;
+  for (const auto &r : rows)
+    if (r.group == "ENTR" && r.name == "SYDT") {
+      Bytes d;
+      return ReadRow(g, "PAC/EVTENT.PAC", r, d) && ParseSydt(d, script);
+    }
+  return false;
+}
+// entrance_names: MOVES.PAC MOVE/LIST, PAC sub 1: u32 count, {u32 number, u32, char name[24]}
+inline std::map<int, std::string> SymNames(const disc::GameDisc &g) {
+  std::map<int, std::string> out;
+  std::vector<Row> rows;
+  if (!Dpac(g, "PAC/MOVES.PAC", rows, true))
+    return out;
+  for (const auto &r : rows) {
+    if (r.group != "MOVE" || r.name != "LIST")
+      continue;
+    Bytes b;
+    if (!ReadRow(g, "PAC/MOVES.PAC", r, b))
+      continue;
+    const auto subs = Pac(b);
+    const auto it = subs.find(1);
+    if (it == subs.end())
+      continue;
+    const Bytes &s = it->second;
+    const uint32_t cnt = U32(s, 0);
+    for (uint32_t k = 0; k < cnt && 4 + 32 * size_t(k + 1) <= s.size(); ++k) {
+      const size_t q = 4 + 32 * size_t(k);
+      std::string nm = Latin1(&s[q + 8], 24);
+      while (!nm.empty() && nm.back() == ' ')
+        nm.pop_back();
+      out[int(U32(s, q))] = nm;
+    }
+  }
+  return out;
+}
+
+// ---- Just Bring It's disc
+
+struct JbiRow {
+  int num = 0;
+  uint64_t off = 0;
+  uint32_t size = 0;
+};
+inline bool En3Rows(const disc::GameDisc &g, std::vector<JbiRow> &rows) {
+  rows.clear();
+  Bytes h;
+  const uint64_t size = g.SizeOf("EN3.PAC");
+  if (size < 0x4000 || !g.ReadPart("EN3.PAC", 0, 0x4000, h) || h.size() < 0x4000 || memcmp(h.data(), "DPAC", 4) ||
+      memcmp(&h[0x800], "ENMT", 4))
+    return false;
+  const uint32_t n = U16(h, 0x804) & 0x7FFF;
+  uint64_t o = 0x4000;
+  for (uint32_t i = 0; i < n && 0x808 + 4 * size_t(i + 1) <= 0x4000; ++i) {
+    const uint32_t bcd = U16(h, 0x808 + 4 * size_t(i)), sz = uint32_t(U16(h, 0x80A + 4 * size_t(i))) * 0x100;
+    int num = 0;
+    bool ok = true;
+    for (int sh = 12; sh >= 0; sh -= 4) {
+      const uint32_t dg = bcd >> sh & 0xF;
+      ok = ok && dg <= 9;
+      num = num * 10 + int(dg);
+    }
+    if (ok && o < size)
+      rows.push_back({num, o, uint32_t(std::min<uint64_t>(sz, size - o))});
+    o += (uint64_t(sz) + 0x7FF) & ~uint64_t(0x7FF);
+  }
+  return !rows.empty();
+}
+
+struct JbiScript {
+  int chars = 0;
+  std::vector<int> models;
+  std::vector<std::vector<std::array<int, 4>>> takes;
+};
+inline bool ParseJbiScript(const Bytes &text, JbiScript &sc) {
+  std::vector<std::string> lines;
+  std::string cur(text.begin(), text.end());
+  for (size_t p = 0;;) {
+    const size_t q = cur.find("\r\n", p);
+    lines.push_back(cur.substr(p, q == std::string::npos ? std::string::npos : q - p));
+    if (q == std::string::npos)
+      break;
+    p = q + 2;
+  }
+  auto num = [](const std::string &s, int &v) {
+    char *e = nullptr;
+    const long x = strtol(s.c_str(), &e, 10);
+    while (e && (*e == ' ' || *e == '\t'))
+      ++e;
+    if (!e || e == s.c_str() || *e)
+      return false;
+    v = int(x);
+    return true;
+  };
+  auto split = [](const std::string &s) {
+    std::vector<std::string> v;
+    size_t p = 0;
+    for (;;) {
+      const size_t q = s.find(',', p);
+      v.push_back(s.substr(p, q == std::string::npos ? std::string::npos : q - p));
+      if (q == std::string::npos)
+        break;
+      p = q + 1;
+    }
+    return v;
+  };
+  if (lines.size() < 8)
+    return false;
+  int nt;
+  if (!num(lines[1], sc.chars) || !num(lines[7], nt) || nt < 0 || nt > 64)
+    return false;
+  sc.models.clear();
+  for (const auto &v : split(lines[2])) {
+    if (v.find_first_not_of(" \t") == std::string::npos)
+      continue;
+    int m;
+    if (!num(v, m))
+      return false;
+    sc.models.push_back(m);
+  }
+  std::vector<std::array<int, 4>> rows;
+  for (size_t i = 8; i < lines.size(); ++i) {
+    const auto &l = lines[i];
+    if (l.find_first_not_of(" \t") == std::string::npos || std::count(l.begin(), l.end(), ',') != 3 ||
+        l.rfind("0000,", 0) == 0)
+      continue;
+    const auto v = split(l);
+    std::array<int, 4> r;
+    for (int k = 0; k < 4; ++k)
+      if (!num(v[size_t(k)], r[size_t(k)]))
+        return false;
+    rows.push_back(r);
+  }
+  sc.takes.clear();
+  for (int k = 0; k < nt; ++k) {
+    std::vector<std::array<int, 4>> tk;
+    for (size_t i = 6 * size_t(k); i < 6 * size_t(k) + 6 && i < rows.size(); ++i)
+      tk.push_back(rows[i]);
+    sc.takes.push_back(tk);
+  }
+  return true;
+}
+
+// camera_track: JBI's camera keys get an empty event block in front, spans >= 0x80 split by an interpolated key
+inline bool CameraTrack(const Bytes &data, Bytes &out) {
+  std::vector<Rec> recs, o;
+  if (!RecordsHw(data, recs))
+    return false;
+  auto lerp16 = [](int a, int b, double t) {
+    const int d = ((b - a + 0x8000) % 0x10000 + 0x10000) % 0x10000 - 0x8000;
+    const long v = long(std::nearbyint(a + d * t));
+    return int(((v + 0x8000) % 0x10000 + 0x10000) % 0x10000 - 0x8000);
+  };
+  for (size_t i = 0; i < recs.size(); ++i) {
+    int f = recs[i].f;
+    Bytes k(recs[i].r.begin(), recs[i].r.begin() + std::ptrdiff_t(std::min<size_t>(13, recs[i].r.size())));
+    if (k.size() < 13)
+      return false;
+    while (k[0] >= 0x80 && i + 1 < recs.size()) {
+      const Rec &nx = recs[i + 1];
+      if (nx.r.size() < 13 || nx.f <= f)
+        return false;
+      const double t = 128.0 / (nx.f - f);
+      int a[6], b[6], mid[6];
+      for (int j = 0; j < 6; ++j)
+        a[j] = int16_t(U16(k, 1 + 2 * size_t(j))), b[j] = int16_t(U16(nx.r, 1 + 2 * size_t(j)));
+      for (int j = 0; j < 3; ++j) {
+        mid[j] = int(std::nearbyint(a[j] + (b[j] - a[j]) * t));
+        if (mid[j] < -32768 || mid[j] > 32767)
+          return false;
+      }
+      for (int j = 3; j < 6; ++j)
+        mid[j] = lerp16(a[j], b[j], t);
+      Bytes r = {0x80, 0x7F};
+      r.insert(r.end(), k.begin() + 1, k.end());
+      o.push_back({f, r});
+      f += 0x80;
+      Bytes nk = {uint8_t(k[0] - 0x80)};
+      for (int v : mid)
+        App16(nk, v);
+      k.swap(nk);
+    }
+    if (k[0] >= 0x80)
+      k[0] = 0x7F;
+    Bytes r = {0x80};
+    svrfmt::App(r, k);
+    o.push_back({f, r});
+  }
+  return FrameHw(o, out);
+}
+
+// to_sym: a JBI script + its bank -> Shut Your Mouth's form (casts with a slot per take)
+inline bool JbiEntrance(const Bytes &row, SEntrance &se, JbiScript &sc) {
+  const auto items = Pac(row);
+  const auto b0 = items.find(0), b1 = items.find(1);
+  if (b0 == items.end() || b1 == items.end() || b0->second.size() <= 0x200 || !ParseJbiScript(b1->second, sc))
+    return false;
+  if (!ReadHBank(b0->second, se.T, se.ents))
+    return false;
+  for (auto &e : se.ents)
+    if (e.id >= kJbiCam && !e.data.empty()) {
+      Bytes d;
+      if (!CameraTrack(e.data, d))
+        return false;
+      e.data.swap(d);
+    }
+  std::map<std::tuple<uint32_t, int, int>, const HEntry *> have;
+  for (const auto &e : se.ents)
+    have[{e.id, e.x, e.y}] = &e;  // (last wins, as the dict)
+  auto has = [&](uint32_t id, int x, int y) {
+    const auto it = have.find({id, x, y});
+    return it != have.end() && !it->second->data.empty() ? it->second : nullptr;
+  };
+  auto slot_of = [](const std::array<int, 4> &r) {
+    SSlot s;
+    s.params[0] = r[0] * 0.01, s.params[1] = r[1] * 0.01, s.params[2] = r[2] * 0.01;
+    s.params[3] = r[3] * kPiS / 180.0;
+    return s;
+  };
+  std::map<int, double> at_z;
+  for (size_t k = 0; k < sc.takes.size(); ++k) {
+    const auto it = have.find({kJbiChar + uint32_t(k), 0, 0});
+    if (it == have.end() || sc.takes[k].empty())
+      continue;
+    std::vector<Rec> recs;
+    if (!RecordsHw(it->second->data, recs))
+      return false;
+    bool found = false;
+    for (const auto &rc : recs) {
+      Bytes r, ev, pose;
+      if (!StripPad(kChar, rc.r, r))
+        return false;
+      old::SplitRecord(r, ev, pose);
+      if (pose.size() < 2)
+        continue;
+      std::vector<Sub> subs;
+      size_t stop;
+      if (!DecodeBody(pose, kHTypesWide, subs, &stop))
+        return false;
+      for (const auto &s : subs)
+        if (s.has_root && s.op != 0x7b) {
+          const double p[3] = {s.root[0] * 0.01, s.root[1] * 0.01, s.root[2] * 0.01};
+          double w[3];
+          ToWorld(p, slot_of(sc.takes[k][0]), 0.0, w);
+          at_z[int(k)] = w[2];
+          found = true;
+          break;
+        }
+      if (found)
+        break;
+    }
+  }
+  se.objs.clear();
+  for (int i = 0; i < sc.chars; ++i) {
+    if (size_t(i) >= sc.models.size())
+      return false;
+    SObj o;
+    o.idx = uint16_t(i);
+    o.model = uint16_t(sc.models[size_t(i)]);
+    o.t0 = 0x01000000, o.t1 = 0;
+    for (size_t k = 0; k < sc.takes.size(); ++k) {
+      if (!has(kJbiChar + uint32_t(k), 0, i))
+        continue;
+      if (size_t(i) >= sc.takes[k].size())
+        return false;
+      SSlot s = slot_of(sc.takes[k][size_t(i)]);
+      s.slot = int(k), s.on = 1, s.tid = kJbiChar + uint32_t(k), s.tx = 0, s.ty = uint32_t(i);
+      if (const auto z = at_z.find(int(k)); z != at_z.end())
+        s.has_at = true, s.at_z = z->second;
+      o.slots.push_back(s);
+    }
+    se.objs.push_back(std::move(o));
+  }
+  SObj cam;
+  cam.idx = uint16_t(se.objs.size());
+  cam.model = 0;
+  cam.t0 = 0x00010000, cam.t1 = 0;
+  for (size_t k = 0; k < sc.takes.size(); ++k)
+    if (has(kJbiCam + uint32_t(k), 0, int(kJbiCamY))) {
+      SSlot s;
+      s.slot = int(k), s.on = 1, s.tid = kJbiCam + uint32_t(k), s.tx = 0, s.ty = kJbiCamY;
+      cam.slots.push_back(s);
+    }
+  se.objs.push_back(std::move(cam));
+  return true;
+}
+
+// elf_names: the roster (84-byte records from "The Rock", "Steve Austin" next) and the tag / trio entrance tables
+// (36-byte {u16 number, s16 -1, char name[32]} around "Tag Original1" / "Trio Original1")
+inline void JbiElfNames(const disc::GameDisc &g, std::map<int, std::string> &roster, std::map<int, std::string> &teams) {
+  roster.clear();
+  teams.clear();
+  Bytes elf;
+  for (const char *n : {"SLES_504.77", "SLUS_203.16", "SLUS_202.69", "SLUS_201.22", "SLPM_650.84"})
+    if (g.SizeOf(n) && g.Read(n, elf))
+      break;
+  if (elf.empty())
+    return;
+  auto find = [&](const char *s, size_t n, size_t from) -> long {
+    const auto it = std::search(elf.begin() + std::ptrdiff_t(std::min(from, elf.size())), elf.end(), s, s + n);
+    return it == elf.end() ? -1 : long(it - elf.begin());
+  };
+  auto cstr = [&](size_t at, size_t n) {
+    std::string s;
+    for (size_t i = 0; i < n && at + i < elf.size() && elf[at + i]; ++i)
+      s += char(elf[at + i]);
+    return s;
+  };
+  static const char rock[] = "The Rock", austin[] = "Steve Austin";
+  long p = find(rock, sizeof(rock), 0);
+  while (p >= 0 && !(size_t(p) + 84 + sizeof(austin) <= elf.size() &&
+                     !memcmp(&elf[size_t(p) + 84], austin, sizeof(austin))))
+    p = find(rock, sizeof(rock), size_t(p) + 1);
+  if (p >= 0)
+    for (int i = 0; i < 64; ++i) {
+      const std::string nm = cstr(size_t(p) + 84 * size_t(i), 32);
+      bool ok = nm.size() >= 2;
+      for (char c : nm)
+        ok = ok && c >= 32 && c < 127;
+      if (!ok)
+        break;
+      roster[i] = nm;
+    }
+  auto alpha = [](const std::string &s) { return !s.empty() && std::isalpha(uint8_t(s[0])); };
+  auto s16at = [&](long o) { return o >= 0 && size_t(o) + 4 <= elf.size() ? int16_t(U16(elf, size_t(o) + 2)) : 0; };
+  static const char tag[] = "Tag Original1", trio[] = "Trio Original1";
+  for (const auto &[a, n] : {std::pair<const char *, size_t>{tag, sizeof(tag)}, {trio, sizeof(trio)}}) {
+    const long q = find(a, n, 0);
+    if (q < 4)
+      continue;
+    long o = q - 4;
+    while (o >= 36 && s16at(o - 36) == -1 && alpha(cstr(size_t(o) - 32, 32)))
+      o -= 36;
+    while (s16at(o) == -1 && alpha(cstr(size_t(o) + 4, 32))) {
+      const int num = U16(elf, size_t(o));
+      if (num < 1000)
+        teams[num] = Latin1(&elf[size_t(o) + 4], std::min<size_t>(32, elf.size() - size_t(o) - 4));
+      o += 36;
+    }
+  }
+}
+inline std::string JbiName(int num, const JbiScript &sc, const std::map<int, std::string> &roster,
+                           const std::map<int, std::string> &teams) {
+  std::vector<std::string> cast;
+  for (int i = 0; i < sc.chars && size_t(i) < sc.models.size(); ++i)
+    if (const auto it = roster.find(sc.models[size_t(i)]); it != roster.end())
+      cast.push_back(it->second);
+  auto join = [](const std::vector<std::string> &v, size_t n) {
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < n; ++i)
+      s += (i ? " & " : "") + v[i];
+    return s;
+  };
+  if (const auto t = teams.find(num); t != teams.end()) {
+    std::string s = t->second;
+    if (!cast.empty() && (s.find("Original") != std::string::npos || s.find("Champion") != std::string::npos))
+      s += ": " + join(cast, cast.size());
+    return s + " (JBI " + std::to_string(num) + ")";
+  }
+  if (cast.empty()) {
+    char b[16];
+    snprintf(b, sizeof(b), "JBI %04d", num);
+    return b;
+  }
+  std::string who = join(cast, 3);
+  if (cast.size() > 3)
+    who += " +" + std::to_string(cast.size() - 3);
+  return who + " (JBI " + (num >= 1000 ? "scene " : "") + std::to_string(num) + ")";
 }
 
 // The game's EVTENT.PAC rows.
@@ -1234,6 +2435,45 @@ inline std::map<int, std::string> List(const disc::GameDisc &g, uint32_t title) 
   std::map<int, std::string> out;
   if (!Handles(title))
     return out;
+  if (title == kSym) {
+    std::vector<Row> rows;
+    std::map<int, std::vector<SObj>> script;
+    if (!SymScript(g, rows, script))
+      return out;
+    std::map<int, uint32_t> banks;
+    for (const auto &r : rows)
+      if (r.group == "EVET")
+        if (const int n = Digits(r.name); n >= 0)
+          banks[n] = r.size;
+    const auto names = SymNames(g);
+    for (const auto &[n, objs] : script) {
+      const auto b = banks.find(n);
+      if (b == banks.end() || b->second <= 0x200 || objs.empty())
+        continue;
+      const auto nm = names.find(n);
+      out[n] = nm != names.end() ? nm->second : std::string();
+    }
+    return out;
+  }
+  if (title == kJbi) {
+    std::vector<JbiRow> rows;
+    if (!En3Rows(g, rows))
+      return out;
+    std::map<int, std::string> roster, teams;
+    JbiElfNames(g, roster, teams);
+    for (const auto &r : rows) {
+      Bytes d;
+      JbiScript sc;
+      if (!g.ReadPart("EN3.PAC", r.off, r.size, d))
+        continue;
+      const auto items = Pac(d);
+      const auto b0 = items.find(0), b1 = items.find(1);
+      if (b0 == items.end() || b1 == items.end() || b0->second.size() <= 0x200 || !ParseJbiScript(b1->second, sc))
+        continue;
+      out[r.num] = JbiName(r.num, sc, roster, teams);
+    }
+    return out;
+  }
   std::vector<Row> rows;
   if (!Evtent(g, rows))
     return out;
@@ -1261,8 +2501,8 @@ inline std::map<int, std::string> List(const disc::GameDisc &g, uint32_t title) 
   return out;
 }
 
-// Entrance `scene` of the game `title` (Here Comes the Pain, SvR 2004) as SvR 2011's, numbered `number`: its script
-// (evp11) and track bank (evt11). False (and why) when the game hasn't it or it isn't ported.
+// Entrance `scene` of the game `title` (Just Bring It, Shut Your Mouth, Here Comes the Pain, SvR 2004) as SvR 2011's,
+// numbered `number`: its script (evp11) and track bank (evt11). False (and why) when the game hasn't it or it isn't ported.
 inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int number, Bytes &evp11, Bytes &evt11,
                     std::string *why, std::vector<std::string> *notes = nullptr) {
   using namespace detail;
@@ -1275,6 +2515,48 @@ inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int numb
     why->clear();
   if (!Handles(title))
     return fail("not a PS2 game this converter reads");
+  if (title == kSym || title == kJbi) {
+    SEntrance se;
+    std::string name;
+    if (title == kSym) {
+      std::vector<Row> rows;
+      std::map<int, std::vector<SObj>> script;
+      if (!SymScript(g, rows, script))
+        return fail("its entrance scripts can't be read");
+      const auto it = script.find(scene);
+      const Row *bank = nullptr;
+      for (const auto &r : rows)
+        if (r.group == "EVET" && Digits(r.name) == scene)
+          bank = &r;
+      Bytes bd;
+      if (it == script.end() || !bank || bank->size <= 0x200 || !ReadRow(g, "PAC/EVTENT.PAC", *bank, bd))
+        return fail("no such entrance in its game");
+      if (!ReadHBank(bd, se.T, se.ents))
+        return fail("its motion bank can't be read");
+      se.objs = it->second;
+      name = SymNames(g)[scene];
+      if (name.empty())
+        name = "SYM " + std::to_string(scene);
+    } else {
+      std::vector<JbiRow> rows;
+      if (!En3Rows(g, rows))
+        return fail("EN3.PAC can't be read");
+      const JbiRow *row = nullptr;
+      for (const auto &r : rows)
+        if (r.num == scene)
+          row = &r;
+      Bytes d;
+      JbiScript sc;
+      if (!row || !g.ReadPart("EN3.PAC", row->off, row->size, d))
+        return fail("no such entrance in its game");
+      if (!JbiEntrance(d, se, sc))
+        return fail("its script or motion bank can't be read");
+      std::map<int, std::string> roster, teams;
+      JbiElfNames(g, roster, teams);
+      name = JbiName(scene, sc, roster, teams);
+    }
+    return BuildS(se, number, name, evp11, evt11, why, notes);
+  }
   std::vector<Row> rows;
   if (!Evtent(g, rows))
     return fail("PAC/EVTENT.PAC can't be read");
@@ -1295,7 +2577,11 @@ inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int numb
   std::string name = Names(g)[scene];
   if (name.empty())
     name = (title == kSvr04 ? "SvR 2004 " : "HCTP ") + std::to_string(scene);
-  return Build(it->second, bd, title == kSvr04, number, name, evp11, evt11, why, notes);
+  Bytes T;
+  std::vector<HEntry> ents;
+  if (!ReadHBank(bd, T, ents))
+    return fail("its motion bank can't be read");
+  return Build(it->second, T, ents, title == kSvr04 ? CfgSvr04() : CfgHctp(), number, name, evp11, evt11, why, notes);
 }
 
 }  // namespace ps2_old_entrance
