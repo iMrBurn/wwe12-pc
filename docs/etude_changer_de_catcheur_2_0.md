@@ -112,3 +112,59 @@ Tornado :
 
 On saura ainsi ce que vaut +2552, si chaque catcheur a un cerveau d'IA, et si BACK est libre ; puis
 l'option 1 se code d'un coup.
+
+## Suite (2026-12-07) : l'option 1 marche ; plan pour « choisir qui je veux, peu importe le match »
+
+**Fait.** BACK / Tab = coéquipier suivant (`wwe12_tag_switch.cpp`, cvar `wwe12_tag_switch`, désactivée par défaut,
+commits 5d3929a → e4d4063). Validé en jeu par l'utilisateur le 2026-12-07 (Tornado Tag 2 contre 2, 4e essai).
+Ce qui a coincé avant :
+- l'équipe se lit dans les places de la règle, pas dans l'octet +2711 ;
+- « libre » = le test du relais du jeu (+998 légal pareil, +2302 = 0), pas une liste de motions, car elles changent
+  tout le temps.
+
+**Activée par défaut ?** Pas encore. Il manque :
+1. le garde-fou « pas pendant une prise » : le jeu n'a pas de champ « en prise » connu, et +2302 n'en est pas un ;
+2. la preuve que BACK ne sert à rien d'autre en match (rien vu dans les 4 essais, mais pas prouvé dans le code).
+
+Une fois le 1 trouvé, on peut l'activer par défaut.
+
+### Plan de l'option 3 : n'importe quel catcheur, même adverse, tous les matchs
+
+**(a) Interface sans pause.**
+- BACK = catcheur suivant dans le ring, sur les 6 places, adversaires compris.
+- On saute :
+  - les catcheurs tenus par une autre manette ;
+  - l'arbitre ;
+  - les absents ;
+  - les éliminés ;
+  - les hommes sur le tablier en tag classique (+998 différent du légal).
+- Plus tard, si demandé : maintenir BACK + stick = le catcheur le plus proche dans la direction du stick (par
+  rapport à la caméra, comme la marche de l'arbitre de I Quit).
+
+**(b) Prendre un adversaire.** L'échange ne touche que la manette (+1760) et « joué par l'ordinateur » (+92/+88). Le
+catcheur garde son camp, sa barre de spécial et ses règles de victoire. Si je prends l'adversaire, je joue pour son
+camp ; c'est le comportement des 2K récents (on dirige un autre catcheur, le match ne change pas).
+- L'IA reprend l'ancien, comme au relais (vu au 4e essai).
+- À regarder au premier essai :
+  - le repère « P1 » au-dessus du catcheur ;
+  - la caméra ;
+  - les vibrations ;
+  - le nom au bas de l'écran.
+
+**(c) 1 contre 1.** Même mécanisme : je prends l'adversaire, l'ordinateur prend mon ancien catcheur. Rien de
+spécial dans le code, mais c'est le cas où l'IA reprend un catcheur jusque-là humain : à vérifier, car elle l'a fait
+au relais. À 2 joueurs humains, on ne prend jamais le catcheur de l'autre manette.
+
+**(d) Garde-fous.**
+- Seulement en match : image du match récente, phase 1, pas en pause, pas pendant les entrées.
+- Pas pendant les cinématiques de fin (victoire, script 6000+).
+- Pas pendant une prise, pour les deux catcheurs : champ à trouver avec une petite sonde (journal seul) qui
+  compare un bloc de l'objet catcheur au calme et pendant une prise ou un tombé (octets qui changent toujours).
+- Royal Rumble / battle royal : sauter les éliminés (fin de match par catcheur, sub_82261320).
+
+**(e) Durée.**
+- Cycle sur tous les catcheurs : ½ jour.
+- Garde-fou « prise » (sonde + code) : 1-2 jours.
+- Vérifications HUD / caméra / 1 contre 1 : 1 jour.
+- Choix au stick : 1-2 jours de plus.
+- Total : 2-3 jours sans le stick, 4-5 avec.
