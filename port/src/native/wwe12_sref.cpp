@@ -507,7 +507,9 @@ int GmNumber() {
 }
 }  // namespace
 
+uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind);  // wwe12_gauntlet_turmoil.cpp: a waiting entrant's kind
 extern "C" REX_FUNC(sub_82A36150) {
+  ctx.r5.u64 = Wwe12GauntletKind(ctx.r4.u32, ctx.r5.u32);  // (a Gauntlet Turmoil's places 2 and after: kind 3)
   const bool ref_place = On() && g_arm && g_cur >= 0 && g_cur < int(g_rows.size()) &&
                          ctx.r4.u32 == g_rows[size_t(g_cur)].fighters && ctx.r5.u32 == 0;
   if (ref_place) {

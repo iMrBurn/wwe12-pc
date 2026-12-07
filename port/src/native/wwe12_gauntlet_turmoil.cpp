@@ -51,10 +51,11 @@ REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, false, "WWE12",
 
 REX_EXTERN(__imp__sub_82263440);  // the falls judge (r3: the match's judge object)
 REX_EXTERN(__imp__sub_8267CD30);  // a participant's record from its number
+REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames), as the entry task reads it
 
 namespace {
 constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108, kGauntlet = 82;
-constexpr u32 kActors = 0x8317B770, kPhase = 0x8317B7BC, kMatch = 0x8317C850, kClock = 0x8317B794, kFps = 0x8324CE30;
+constexpr u32 kActors = 0x8317B770, kPhase = 0x8317B7BC, kMatch = 0x8317C850, kFps = 0x8324CE30;
 constexpr u32 kState = 998, kLost = 999, kBeatenBy = 1000, kTeam = 2508, kRole = 3428, kEntered = 3140, kPart = 3464;
 constexpr u32 kLabelFirst = 43913;  // GAUNTLET TURMOIL (4), (5), (6)
 constexpr int kEntryGap = 60;                              // seconds between two entries
@@ -74,7 +75,9 @@ void PutBE(u8 *p, u32 v) {
 struct Size {
   u32 people, size_from;
 };
-constexpr Size kSizes[] = {{4, 14}, {5, 38}, {6, 35}};
+// (4: the gauntlet's own pads and select - P1 against three; the user's test of 2026-12-07 with the FATAL 4-WAY's
+// select made everyone a fighter, no one waited)
+constexpr Size kSizes[] = {{4, kGauntlet}, {5, 38}, {6, 35}};
 
 u32 g_hid = 0xFFFFFFFF;          // HANDICAP's id (our rows' parent)
 std::atomic<int> g_chosen{-1};   // our row chosen (index in kSizes), -1 another match
@@ -84,8 +87,9 @@ u8 g_saved_rule[kRuleSize] = {};
 // the match
 int g_next_at = kEntryGap;       // match seconds: the next entry
 u32 g_last_clock = 0;
+bool g_started = false;          // this match's start seen
+std::string g_last_state;        // the actors' last logged state
 u32 g_out_logged = 0;            // the actors whose elimination was logged (bits)
-int g_last_log_s = -1;
 
 bool On() { return REXCVAR_GET(wwe12_gauntlet_turmoil) && bd::mem::ready(); }
 u32 Actor(u32 i) { return bd::mem::try_load<u32>(kActors + i * 4); }
@@ -180,9 +184,18 @@ void BringIn(const PPCContext &in, u8 *base, u32 a, u32 i, int secs, const char 
           int16_t(was), part ? "" : " (fiche du participant introuvable)");
 }
 
+// The match clock, from the game's own reader (sub_82257EB0: the word at 0x8317B7D4 in a match; the word read first,
+// 0x8317B794, stayed 0 - user's test of 2026-12-07: the start was seen again at every frame).
+u32 g_clock = 0;
+u32 Clock(const PPCContext &in, u8 *base) {
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 1024) & ~15u;
+  __imp__sub_82257EB0(c, base);
+  return c.r3.u32;
+}
 int Secs() {
   const u32 fps = bd::mem::try_load<u32>(kFps);
-  return int(bd::mem::try_load<u32>(kClock) / (fps >= 10 && fps <= 120 ? fps : 60));
+  return int(g_clock / (fps >= 10 && fps <= 120 ? fps : 60));
 }
 
 std::string Everyone() {
@@ -318,22 +331,34 @@ void Wwe12GauntletSelect(uint32_t rule) {
   Patch(kSizes[k]);
 }
 
+// A place's kind set in the match's setup (wwe12_sref.cpp's hook of sub_82A36150: the select's commit sets each chosen
+// place's kind itself, 0 a fighter - wwe12_sref.cpp): for a Gauntlet Turmoil, the places 2 and after wait (kind 3).
+uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind) {
+  if (!On() || !g_patched_people || place < 2 || place >= g_patched_people || kind != 0)
+    return kind;
+  BD_INFO("[turmoil] la place {} : genre 0 -> 3 (attend son entree)", place);
+  return 3;
+}
+
 // Each match frame (wwe12_match_modes.cpp's tick, star 0): the entries.
 void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
-  if (!Running())
+  if (!Running()) {
+    g_started = false;
     return;
-  const u32 clock = bd::mem::try_load<u32>(kClock);
-  if (clock < g_last_clock || g_last_clock == 0) {  // (a new match, or a REMATCH: the clock starts again)
+  }
+  g_clock = Clock(ctx, base);
+  if (!g_started || g_clock < g_last_clock) {  // (once a match - and a REMATCH: the clock starts again)
+    g_started = true;
     g_next_at = kEntryGap;
     g_out_logged = 0;
-    g_last_log_s = -1;
-    BD_INFO("[turmoil] debut du match a {} :{}", g_patched_people, Everyone());
+    g_last_state.clear();
+    BD_INFO("[turmoil] debut du match a {} (horloge {})", g_patched_people, g_clock);
   }
-  g_last_clock = clock;
+  g_last_clock = g_clock;
   const int secs = Secs();
-  if (secs != g_last_log_s && secs % 10 == 0) {
-    g_last_log_s = secs;
-    BD_INFO("[turmoil] {} s :{}", secs, Everyone());
+  if (const std::string now = Everyone(); now != g_last_state) {  // (the actors' state, when it changes)
+    g_last_state = now;
+    BD_INFO("[turmoil] {} s :{}", secs, now);
   }
   u32 index = 0;
   const u32 waiter = NextWaiter(&index);
