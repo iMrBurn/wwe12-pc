@@ -2,7 +2,7 @@
 // Mod Maker reads the file, refuses what must never be shared, and writes a folder the author drops on the
 // repository's upload page: the .svrmod, a thumbnail (JPEG, 256 px at most, 64 KB at most) and its index entry
 // (index.json format 1, ../common/community_index.h). Nothing is read from or sent to the Internet here: the folder is
-// opened in Explorer, and the repository's upload page in the browser when kUploadUrl is set.
+// opened in Explorer, and the repository's upload page in the browser if the player says yes (kUploadUrl).
 //
 // Refused:
 //  - a mod whose manifest says private=1 (made from the player's own disc: PS2, ports of other games);
@@ -46,9 +46,10 @@ namespace share_mod {
 namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
-// The community repository's upload page ("https://github.com/<account>/<repository>/upload/main/mods"), opened after
-// the folder is made. Empty: only the instructions are shown.
-inline constexpr const wchar_t *kUploadUrl = L"";
+// The community repository and its upload page, at its mods/ folder (a folder dragged there keeps its name: mods/<id>/,
+// the index entry's paths), opened after the folder is made when the player says yes. Empty: only the instructions.
+inline constexpr const char *kRepoUrl = "https://github.com/iMrBurn/wwe12-community-mods";
+inline constexpr const wchar_t *kUploadUrl = L"https://github.com/iMrBurn/wwe12-community-mods/upload/main/mods";
 constexpr uint64_t kWarnBytes = 25ull << 20;  // GitHub's web upload limit per file
 
 struct ZipEntry {
@@ -361,7 +362,7 @@ struct Fields {
 };
 
 // The folder for the repository: <root>\<id>\ with <id>.svrmod, preview.jpg (if a picture) and index_entry.json (the
-// entry for the repository's index.json, its paths under mods/<id>/), plus HOW_TO_SHARE.txt. False and why.
+// entry for the repository's index.json, its paths under mods/<id>/); HOW_TO_SHARE.txt in <root>. False and why.
 inline bool Prepare(bool fr, const fs::path &file, const Report &rep, const Fields &f, const svrfmt::Image *picture,
                     const fs::path &root, fs::path &dir, std::string &why) {
   using namespace detail;
@@ -451,13 +452,15 @@ inline bool Prepare(bool fr, const fs::path &file, const Report &rep, const Fiel
     }
   }
   std::ofstream(dir / "index_entry.json", std::ios::binary) << j;
-  std::ofstream(dir / "HOW_TO_SHARE.txt", std::ios::binary)
-      << "Sharing \"" << f.name << "\" on a WWE '12 PC community repository (docs/SHARING_MODS.md):\r\n"
-      << "1. Sign in to GitHub and open the repository's upload page.\r\n"
-      << "2. Upload this folder's files into mods/" << id << "/ : " << modname
-      << (have_preview ? ", preview.jpg" : "") << ".\r\n"
-      << "3. In the pull request, paste the content of index_entry.json (the entry for index.json).\r\n"
-      << "4. The repository's keepers check it and add it; then it shows in DISCOVERY.\r\n"
+  // (beside the folders, not in them: a folder is dragged to the upload page as it is)
+  std::ofstream(root / "HOW_TO_SHARE.txt", std::ios::binary)
+      << "Sharing a mod on the WWE '12 PC community repository: " << kRepoUrl << "\r\n"
+      << "1. Sign in to GitHub (a free account is enough).\r\n"
+      << "2. Open " << kRepoUrl << "/upload/main/mods\r\n"
+      << "3. Drag your mod's folder (here, e.g. " << id << ") onto the page: its files go to mods/<folder name>/.\r\n"
+      << "4. Choose \"Create a new branch for this commit and start a pull request\", and paste the content of the\r\n"
+      << "   folder's index_entry.json in the pull request's description.\r\n"
+      << "5. The repository's keepers check it and add it to index.json; then it shows in the launcher's DISCOVERY.\r\n"
       << "Share only your own creations.\r\n";
   return true;
 }
@@ -585,8 +588,12 @@ class Panel {
       if (Prepare(fr, file_, rep_, f, pic, user_root / "shared_mods", dir, why)) {
         done_ = pathutil::Utf8(dir);
         error_.clear();
-        ShellExecuteW(nullptr, L"explore", dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (kUploadUrl[0])
+        ShellExecuteW(nullptr, L"explore", dir.parent_path().wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (kUploadUrl[0] &&
+            MessageBoxW(GetActiveWindow(),
+                        fr ? L"Le dossier est prêt. Ouvrir la page d'envoi du dépôt de la communauté sur GitHub ?"
+                           : L"The folder is ready. Open the community repository's upload page on GitHub?",
+                        L"WWE12 Mod Maker", MB_YESNO | MB_ICONQUESTION) == IDYES)
           ShellExecuteW(nullptr, L"open", kUploadUrl, nullptr, nullptr, SW_SHOWNORMAL);
       } else {
         error_ = why;
@@ -598,13 +605,13 @@ class Panel {
       ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", error_.c_str());
     if (!done_.empty()) {
       ImGui::TextWrapped(fr ? "Prêt : %s" : "Ready: %s", done_.c_str());
-      ImGui::TextWrapped(fr ? "Ensuite : connectez-vous à GitHub, ouvrez la page d'envoi du dépôt de la communauté, envoyez les "
-                              "fichiers du dossier dans mods/<nom du dossier>/ et collez le contenu de index_entry.json dans la "
-                              "demande (pull request). Les gardiens du dépôt relisent puis l'ajoutent. Détails : "
-                              "HOW_TO_SHARE.txt dans le dossier."
-                            : "Next: sign in to GitHub, open the community repository's upload page, upload the folder's files "
-                              "into mods/<folder name>/ and paste index_entry.json's content in the pull request. The "
-                              "repository's keepers check it and add it. Details: HOW_TO_SHARE.txt in the folder.");
+      ImGui::TextWrapped(fr ? "Ensuite : connectez-vous à GitHub, ouvrez la page d'envoi du dépôt (%s/upload/main/mods), "
+                              "glissez-y le dossier du mod, proposez une demande (pull request) et collez-y le contenu de son "
+                              "index_entry.json. Les gardiens du dépôt relisent puis l'ajoutent. Détails : HOW_TO_SHARE.txt."
+                            : "Next: sign in to GitHub, open the repository's upload page (%s/upload/main/mods), drag the "
+                              "mod's folder onto it, start a pull request and paste its index_entry.json in it. The "
+                              "repository's keepers check it and add it. Details: HOW_TO_SHARE.txt.",
+                         kRepoUrl);
     }
   }
 
