@@ -164,3 +164,51 @@ La notice MIT sera gardée dans le code, avec un crédit dans `THIRD_PARTY.md`, 
 
 Réglage `wwe12_gauntlet_turmoil`, coupé tant que ce n'est pas validé, sans clé toml. Ensuite : Slobber Knocker
 (même juge, même règle), puis 3 Stages of Hell.
+
+### Fait (code, 2026-12-07) : Gauntlet Turmoil
+
+`port/src/native/wwe12_gauntlet_turmoil.cpp` (commit e3b9868). Le réglage `wwe12_gauntlet_turmoil` est coupé et
+n'a pas de clé toml. Compilé, essai en jeu à venir.
+
+**La règle 82 dans le fichier du joueur** (misc.pac RUL à 0x9630) :
+- 4 personnes, places {0, éq. 0}, {1, éq. 1}, {2, éq. 1, genre 3}, {3, éq. 1, genre 3} ;
+- forme 8, manettes 6, écran de choix 2, nom 40773.
+
+**Écrans de choix empruntés** : règle 14 (4 personnes, manettes 5 / écran 9), règle 38 (5 : 7 / 4) et règle 35
+(6 : 9 / 5).
+
+**Le juge, `sub_82263440`** : pendant son appel, un catcheur du ring prend l'équipe du perdant. Le jeu continue
+alors comme quand un coéquipier entre dans son propre Gauntlet.
+
+## Plan : Slobber Knocker (2026-12-07)
+
+Le match : le joueur contre une file d'adversaires qui ne finit pas, jusqu'à la fin du temps. On compte les
+adversaires battus.
+
+**Repris de Kaiko** (`slobber_knocker.cpp`, MIT) :
+- la règle gauntlet 0x52 ;
+- un écran de choix 1 contre 1, les adversaires suivants pris au hasard ;
+- l'adversaire battu, une fois sorti, se remet en attente, et la file tourne ;
+- le compteur des adversaires battus.
+
+**Pour WWE '12** (même juge `sub_82263440` que le Gauntlet Turmoil, ici sans astuce : les adversaires sont tous dans
+l'équipe 1, c'est le Gauntlet du jeu) :
+1. **Ligne HANDICAP > SLOBBER KNOCKER** (copie de la ligne GAUNTLET, règle 82), dans le même fichier de code que le
+   Turmoil.
+2. **Règle 82 à 5 personnes** : le joueur (éq. 0), puis 4 adversaires de l'éq. 1, dont 3 en attente.
+3. **Limite de temps** : option 8 en G+20, 10 minutes par défaut. La fin du temps passe par le TIME OUT du jeu, sans
+   changer la fin.
+4. **File sans fin** : quand un adversaire battu est sorti (+999 ≠ 0 et plus visible), on remet +998 = 1, +999 = 0,
+   +3140 = 0, rôle 3. S'il n'y a personne en attente au moment d'un tombé, on le fait avant l'appel du juge, sinon
+   celui-ci finirait le match.
+5. **Le compteur** : il est compté à chaque tombé, dans le crochet du juge, et noté dans le journal. Le jeu n'a pas
+   d'élément pour l'afficher en match : un petit affichage à nous serait de l'ImGui, à faire seulement si iMrBurn le
+   veut. Version 1 : le nombre est écrit dans le texte de fin (« BY WAY OF »), si c'est faisable proprement ; sinon
+   on demande.
+
+**Risques :**
+- Remettre en attente un catcheur qui vient de sortir. Kaiko a eu des plantages en déchargeant un catcheur, mais ici
+  on ne décharge rien : on réutilise les mêmes 4 adversaires, comme sa version finale.
+- La sortie du jeu après la défaite (mouvement 13118) doit être finie avant qu'il puisse revenir.
+
+**Taille : M, 2 séances.** On le code après le résultat de l'essai du Turmoil, qui partage le juge et les entrées.
