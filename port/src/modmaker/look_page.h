@@ -1,8 +1,10 @@
 // LOOK page: viewers, after the LOOK pages of Kaiko's SvR 2011 Mod Maker (icons_page.cpp, installed_page.cpp; credit in
 // docs/mod_maker.md). Read-only:
 //  - the game's pictures by what they are for: superstars' portraits (menu\menuHD.pac, DLC_HD.pac SSFA / SSFB / SSFC),
-//    arena banners (MatchHD.pac MLYE/MUPA), loading screens (LoadHD.pac LOADSCnn), crowd signs (audience.pac
-//    AUDE/BORD), the main menu superstar (MnLayHD.pac MLYE/EM00), title belts (MLYE/BELT), shows' logos (MLYE/TIMG);
+//    the superstars' small grid icons (menuHD.pac MENU/SSFD: 64 x 64, one per superstar number, 2026-12-07), arena
+//    banners (MatchHD.pac MLYE/MUPA), loading screens (LoadHD.pac LOADSCnn), crowd signs (audience.pac AUDE/BORD), the
+//    main menu superstar (MnLayHD.pac MLYE/EM00), title belts (MLYE/BELT), the title history screen (MLYE/TIMG: the
+//    belts' backdrops BG_*, ranking lines; NOT the shows' logos, which are USEI's: UNIVERSE PICTURES page);
 //    each one can be saved as a PNG (to start a mod from it), or replaced by a picture of the player's (button or a file
 //    dropped on it: file_drop.h): fitted to the game's size, and the replaced ones made into a texture pack
 //    (type=textures, textures/<name>_<hash>.dds, the game's own hash: objects_page.h GameHash), as the BELTS & WEAPONS
@@ -71,12 +73,13 @@ class Page {
   static constexpr Kind kKinds[] = {
       {"Superstars' portraits (big)", "Portraits des catcheurs (grands)", "pac/menu/menuHD.pac", "SSFA", ""},
       {"Superstars' portraits (DLC)", "Portraits des catcheurs (DLC)", "pac/DLC_HD.pac", "SSFA", ""},
+      {"Superstars' grid icons", "Icônes de la grille des catcheurs", "pac/menu/menuHD.pac", "MENU", "SSFD"},
       {"Arena banners", "Bannières des arènes", "pac/menu/MatchHD.pac", "MLYE", "MUPA"},
       {"Loading screens", "Écrans de chargement", "pac/menu/LoadHD.pac", "LOAD", "*SC"},
       {"Crowd signs", "Pancartes du public", "pac/audience.pac", "AUDE", "BORD"},
       {"Main menu superstar", "Catcheur du menu principal", "pac/menu/MnLayHD.pac", "MLYE", "EM00"},
       {"Title belts", "Ceintures", "pac/menu/MnLayHD.pac", "MLYE", "BELT"},
-      {"Shows' logos", "Logos des shows", "pac/menu/MnLayHD.pac", "MLYE", "TIMG"},
+      {"Title history screen", "Écran de l'historique des titres", "pac/menu/MnLayHD.pac", "MLYE", "TIMG"},
   };
   struct Pic {
     std::string name;

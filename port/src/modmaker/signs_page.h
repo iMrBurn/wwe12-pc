@@ -95,7 +95,7 @@ class Page {
         ImGui::SameLine();
         ImGui::BeginGroup();
         ImGui::Text(fr ? "Pancarte %d" : "Sign %d", k);
-        if (ImGui::SmallButton(fr ? "Une image..." : "A picture...")) {
+        if (ImGui::SmallButton(fr ? "Une image..." : "A picture...") || file_drop::OnItem(fr)) {
           const fs::path p = arena_page::PickOpen(fr, false);
           svrfmt::Image img;
           if (!p.empty() && wic_image::Load(p, img) && img.w > 0 && img.h > 0) {

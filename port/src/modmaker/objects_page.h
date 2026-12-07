@@ -128,7 +128,7 @@ class Page {
         ImGui::BeginGroup();
         arena_page::DrawPicture(p.mine.empty() ? p.thumb : p.mine_thumb, 150);
         ImGui::TextUnformatted((p.name + (p.mine.empty() ? "" : " *")).substr(0, 22).c_str());
-        if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace..."))
+        if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace...") || file_drop::OnItem(fr))
           Replace(fr, device, p);
         ImGui::SameLine();
         if (ImGui::SmallButton("PNG..."))

@@ -151,7 +151,7 @@ class Page {
       ImGui::SameLine();
       ImGui::TextDisabled("%d x %d", info.w, info.h);
       ImGui::SameLine();
-      if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace..."))
+      if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace...") || file_drop::OnItem(fr))
         Replace(fr);
       ImGui::SameLine();
       if (ImGui::SmallButton(fr ? "Exporter en PNG..." : "Export as PNG..."))
@@ -211,7 +211,7 @@ class Page {
     ImGui::InputTextWithHint("##attire_label", fr ? "Nom de la tenue (facultatif)" : "Attire name (optional)",
                              attire_label_, sizeof(attire_label_));
     ImGui::SameLine();
-    if (ImGui::Button(fr ? "Son render (une image)..." : "Its render (a picture)...")) {
+    if (ImGui::Button(fr ? "Son render (une image)..." : "Its render (a picture)...") || file_drop::OnItem(fr)) {
       const fs::path p = arena_page::PickOpen(fr, false);
       svrfmt::Image img;
       if (!p.empty() && wic_image::Load(p, img) && img.w > 0 && img.h > 0) {

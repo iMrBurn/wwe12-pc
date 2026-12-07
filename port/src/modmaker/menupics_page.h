@@ -111,7 +111,7 @@ class Page {
           ImGui::TextColored(green, "%s *", s.label.c_str());
         else
           ImGui::TextUnformatted(s.label.c_str());
-        const bool pick = ImGui::SmallButton(fr ? "Remplacer..." : "Replace...");
+        const bool pick = ImGui::SmallButton(fr ? "Remplacer..." : "Replace...") || file_drop::OnItem(fr);
         if (ImGui::IsItemHovered()) {
           // (the game's exact size of this one)
           const auto d = game_dds_.find(key);

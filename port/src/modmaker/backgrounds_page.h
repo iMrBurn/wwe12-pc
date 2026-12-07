@@ -56,9 +56,9 @@ class Page {
       ImGui::SameLine();
       ImGui::BeginGroup();
       ImGui::Text(fr ? "Fond %d" : "Background %d", int(i + 1));
-      if (ImGui::SmallButton(fr ? "Menu principal..." : "Main menu..."))
+      if (ImGui::SmallButton(fr ? "Menu principal..." : "Main menu...") || file_drop::OnItem(fr))
         Pick(fr, device, it.menu, it.menu_thumb, 1024, 1024);
-      if (ImGui::SmallButton(fr ? "Écran-titre (facultatif)..." : "Title screen (optional)..."))
+      if (ImGui::SmallButton(fr ? "Écran-titre (facultatif)..." : "Title screen (optional)...") || file_drop::OnItem(fr))
         Pick(fr, device, it.title, it.title_thumb, 512, 1024);
       if (ImGui::SmallButton(fr ? "Retirer ce fond" : "Remove this background")) {
         list_.erase(list_.begin() + long(i));

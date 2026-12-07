@@ -609,7 +609,7 @@ class Page {
         ImGui::EndDisabled();
       }
     }
-    if (ImGui::Button(fr ? "Une image à vous..." : "A picture of yours...")) {
+    if (ImGui::Button(fr ? "Une image à vous..." : "A picture of yours...") || file_drop::OnItem(fr)) {
       const fs::path pick = arena_page::PickOpen(fr, false);
       svrfmt::Image img;
       if (!pick.empty() && wic_image::Load(pick, img) && img.w > 0 && img.h > 0)

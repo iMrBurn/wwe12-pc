@@ -111,7 +111,16 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 - **REGARDER > Images du jeu** (2026-11-28) : chaque image peut être remplacée par une image du joueur (bouton ou
   fichier déposé sur la fenêtre, `file_drop.h`), à la taille du jeu (remplir / tout montrer / étirer), puis mise dans un
   pack `type=textures` (`textures/<nom>_<empreinte>.dds`, empreinte `objects_page::GameHash`). Pas encore vu en jeu.
-  Étude : `docs/etude_import_images_mod_maker_2_0.md`.
+  Étude : `docs/etude_import_images_mod_maker_2_0.md`. 2026-12-07 : test hors jeu sur les fichiers du jeu (une PNG
+  → les 9 catégories : DDS DXT5 à la taille du jeu, chaîne de mipmaps complète, empreinte du nom = celle du jeu) ;
+  nouvelle catégorie **icônes de la grille des catcheurs** (`menuHD.pac` MENU/SSFD, 70 DDS 64 × 64 par numéro de
+  catcheur) ; `TIMG` n'est pas les logos des shows mais l'écran de l'historique des titres (fonds BG_* des ceintures,
+  lignes du classement), renommé ; les logos des shows sont dans `USEI` (page IMAGES DE L'UNIVERS).
+- **Glisser-déposer partout** (2026-12-07) : une image déposée sur un bouton « Une image... / Remplacer... /
+  Choisir l'image... » (MÉDIA, PANCARTES, FONDS DU MENU, IMAGES DE L'UNIVERS, ARÈNES : bannière, écran VS, textures,
+  CAW, CEINTURES ET ARMES, NOUVEAU CATCHEUR, CATCHEUR : render et remplacement, écrans d'entrée) fait comme si on
+  l'avait choisie : `file_drop::OnItem` garde le fichier, `arena_page::PickOpen` / `screens_ui` le rendent sans
+  ouvrir la fenêtre. Pas sur un bouton grisé ; infobulle « ou déposez une image dessus ».
 - **VÉRIFIER LES MODS** (d'après `mod_check.cpp` de Kaiko) : base absente, modèle illisible, NaN, plus de 20 os par
   maillage, vidéo pas en Bink 1, arène de plus de 12,5 Mo, bannière pas en 256 × 128, deux mods sur le même fichier ou
   la même tenue, numéros gardés pour des mods partis… avec boutons de réparation (dont « Retirer du pack »).

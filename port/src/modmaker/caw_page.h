@@ -178,7 +178,7 @@ class Page {
         arena_page::DrawPicture(c.attires[a].shown, 150);
         ImGui::Text(fr ? "Tenue %d%s" : "Attire %d%s", a + 1, c.attires[a].changed ? " *" : "");
         ImGui::BeginDisabled(game::IsRunning());
-        if (ImGui::SmallButton(fr ? "Changer l'image..." : "Change the picture..."))
+        if (ImGui::SmallButton(fr ? "Changer l'image..." : "Change the picture...") || file_drop::OnItem(fr))
           Pick(fr, device, c, a);
         ImGui::EndDisabled();
         ImGui::EndGroup();

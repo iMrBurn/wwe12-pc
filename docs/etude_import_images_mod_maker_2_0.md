@@ -13,6 +13,12 @@ déposé sur une image de la grille, ou sur le panneau de droite, la remplace (`
 quand on change de catégorie. Les doubles SD (MnLaySD...) ne sont pas touchés. Compilé ; **pas encore essayé dans la
 fenêtre ni en jeu** (test d'iMrBurn). Le glisser-déposer des autres pages n'est pas fait.
 
+**2026-12-07 :** test hors jeu du cas 1 réussi (PNG → pack, toutes les catégories) ; **glisser-déposer fait sur les
+autres pages** (boutons d'image, voir `docs/mod_maker.md`) ; **icônes de la grille faites** (MENU/SSFD de `menuHD.pac`,
+catégorie de REGARDER, même voie des packs ; à voir en jeu : on ne sait pas encore quel écran de WWE '12 les montre) ;
+**TIMG n'est pas les logos des shows** (fonds de l'historique des titres) : les logos des shows passent déjà par IMAGES
+DE L'UNIVERS (USEI). Logos du Paint Tool : hors sujet (Communauté, palier 2).
+
 ## 0. En bref
 
 **Le Mod Maker importe déjà des images dans presque tous les cas utiles**, page par page (PNG / JPG / BMP / GIF /

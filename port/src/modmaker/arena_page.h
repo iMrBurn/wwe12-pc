@@ -37,6 +37,7 @@
 #include "arena_edit.h"
 #include "mesh_import.h"
 #include "arena_view.h"
+#include "file_drop.h"
 #include "port13.h"
 #include "port_svr_arena.h"
 #include "strings2k.h"
@@ -90,7 +91,10 @@ inline void LaunchGame() {
 }
 
 // (kind / pattern: another kind of file, e.g. L"FBX", L"*.fbx")
+// A picture dropped on the button that asked (file_drop::OnItem) is returned without a dialog.
 inline fs::path PickOpen(bool fr, bool pac, const wchar_t *kind = nullptr, const wchar_t *pattern = nullptr) {
+  if (fs::path dropped; !pac && !kind && file_drop::UseTaken(dropped))
+    return dropped;
   IFileOpenDialog *dlg = nullptr;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
     return {};
@@ -756,7 +760,7 @@ class Page {
       ImGui::TextUnformatted(vs_pics_[i].name.c_str());
       ImGui::TextDisabled("%d x %d", info.w, info.h);
       ImGui::PopTextWrapPos();
-      if (ImGui::Button(fr ? "Remplacer..." : "Replace...", ImVec2(box, 0)))
+      if (ImGui::Button(fr ? "Remplacer..." : "Replace...", ImVec2(box, 0)) || file_drop::OnItem(fr))
         VsReplace(fr, i);
       ImGui::PopID();
       ImGui::EndGroup();
@@ -1308,7 +1312,7 @@ class Page {
       ImGui::TextDisabled("%d x %d  %s%s", info.w, info.h, fmts[int(info.format)],
                           t.replaced ? (fr ? "  -  remplacée" : "  -  replaced") : "");
       DrawPicture(thumbs_[selected_], std::min(ImGui::GetContentRegionAvail().x, 360.0f));
-      if (ImGui::Button(fr ? "Remplacer par une image..." : "Replace with a picture..."))
+      if (ImGui::Button(fr ? "Remplacer par une image..." : "Replace with a picture...") || file_drop::OnItem(fr))
         ReplaceSelected(fr);
       ImGui::SameLine();
       if (ImGui::Button(fr ? "Exporter en PNG..." : "Export as PNG..."))
@@ -2932,7 +2936,7 @@ class Page {
                                   "choisie plus haut : son numéro, son éclairage, son écran VS."
                                 : "Its tile on the arena select screen (next pages, LB / RB). It plays as the arena "
                                   "chosen above: its number, its lights, its VS screen.");
-    if (ImGui::Button(fr ? "Choisir l'image de la bannière..." : "Choose the banner picture...")) {
+    if (ImGui::Button(fr ? "Choisir l'image de la bannière..." : "Choose the banner picture...") || file_drop::OnItem(fr)) {
       const fs::path p = PickOpen(fr, false);
       svrfmt::Image img;
       if (!p.empty() && wic_image::Load(p, img)) {
