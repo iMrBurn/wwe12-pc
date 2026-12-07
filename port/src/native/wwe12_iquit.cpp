@@ -1254,6 +1254,7 @@ extern "C" REX_FUNC(sub_8247AD18) {
 // disqualification (the judge sub_82263440 makes it the end "by way of DQ"). An I Quit match only ends when a man
 // says it: chairs and the rest are fair (user, 2026-11-15). The referee may still count; his count ends nothing.
 void Wwe12MatchTimerEnd(bool victory_scene);  // wwe12_match_timer.cpp
+void Wwe12TagSwitchEnd(u32 victim, bool victory_scene);  // wwe12_tag_switch.cpp
 extern "C" REX_FUNC(sub_82261320) {
   if (ctx.r4.u32 == 7 && Wwe12IQuitMatch()) {
     static std::atomic<int> s_logged{0};
@@ -1261,6 +1262,7 @@ extern "C" REX_FUNC(sub_82261320) {
       BD_INFO("[iquit] disqualification ignoree (match I QUIT)");
     return;
   }
+  Wwe12TagSwitchEnd(ctx.r3.u32, false);  // (the superstar switch: he is out; the match over unless an elimination)
   Wwe12MatchTimerEnd(false);  // (the counting-up timer stops, unless it is only an elimination)
   __imp__sub_82261320(ctx, base);
 }

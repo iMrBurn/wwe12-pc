@@ -96,7 +96,10 @@ class TimerOverlay final : public rex::ui::ImGuiDialog {
 }  // namespace
 
 // A match starts (wwe12_fps.cpp, the hook of sub_822B51A0): back to 0:00.
+void Wwe12TagSwitchStart();                              // wwe12_tag_switch.cpp
+void Wwe12TagSwitchEnd(u32 victim, bool victory_scene);  // (the same)
 void Wwe12MatchTimerStart() {
+  Wwe12TagSwitchStart();
   g_elapsed_ms = 0;
   g_tick_ms = 0;
   g_ended = false;
@@ -105,6 +108,8 @@ void Wwe12MatchTimerStart() {
 // The end of a match for a superstar (wwe12_iquit.cpp, sub_82261320, before the game's own) or the victory scene's
 // script asked (wwe12_fps.cpp, 6000 + winner): the timer stops and hides.
 void Wwe12MatchTimerEnd(bool victory_scene) {
+  if (victory_scene)
+    Wwe12TagSwitchEnd(0, true);  // (the superstar switch: the match is over)
   if (!REXCVAR_GET(wwe12_match_timer) || g_ended.load())
     return;
   if (!victory_scene && Eliminations())
