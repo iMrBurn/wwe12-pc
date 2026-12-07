@@ -601,6 +601,7 @@ struct Entry {
   bool share = false;     // the previous entry's data (the same offset)
   bool tail = false;      // an offset at / past the end of the data (a stock quirk): tail_off past it
   uint32_t tail_off = 0;
+  bool at_end = false;    // its data runs to the end of the bank
 };
 struct Bank {
   Bytes head;  // 0x110 bytes: 'YMKs', 0x100, 8 zero bytes, the event size table
@@ -647,6 +648,7 @@ inline bool ReadBank(const Bytes &raw, Bank &b) {
       e.share = true;
     } else {
       e.data.assign(raw.begin() + std::ptrdiff_t(base + off), raw.begin() + std::ptrdiff_t(base + next[off]));
+      e.at_end = next[off] == dl;
     }
     prev = off;
     b.entries.push_back(std::move(e));
@@ -867,7 +869,10 @@ inline bool DropOps(Bytes &evt11, uint8_t op, std::initializer_list<int> ys) {
 }
 
 // svr08_entrance.convert_evt: a 2007-2009 bank (no 16-byte header; SvR 2010's has it, taken off) -> 2011's.
-inline bool ConvertEvt(Bytes raw, Bytes &out, std::string *why) {
+// ps2: a PS2 disc's bank (its entry rounded up to 0x100 bytes with zeros - SvR 2007's, not packed): the zeros after the
+// last motion's last record ("skip 0" items) are that padding, dropped (the 360's ends at its record; checked on the
+// player's SvR 2007-2010 PS2 / 360 discs: other motions do end with "skip 0" items, kept).
+inline bool ConvertEvt(Bytes raw, Bytes &out, std::string *why, bool ps2 = false) {
   if (raw.size() >= 4 && !memcmp(raw.data(), "YMKs", 4))
     raw.erase(raw.begin(), raw.begin() + 16);
   if (raw.size() < 4 || raw[0] != 1 || raw[1] != 2 || raw[2] != 3 || raw[3] != 5) {
@@ -896,6 +901,15 @@ inline bool ConvertEvt(Bytes raw, Bytes &out, std::string *why) {
       return false;
     }
     bool changed = false;
+    if (ps2 && e.at_end && raw.size() % 0x100 == 0 && !items.empty() && !items.back().rec) {
+      size_t keep = items.size();
+      while (keep && !items[keep - 1].rec && items[keep - 1].skip == 0)
+        --keep;
+      if (keep && keep < items.size()) {
+        items.resize(keep);
+        changed = true;
+      }
+    }
     for (auto &it : items) {
       if (!it.rec)
         continue;
@@ -1202,7 +1216,7 @@ inline bool Convert(const disc::GameDisc &src, uint32_t title, int scene, bool v
         if (e.objs[i].Char() && e.objs[i].model == kGeneric11)
           e.objs[i].model = kPreview11;
   }
-  if (!ConvertEvt(evt, evt11, why))
+  if (!ConvertEvt(evt, evt11, why, IsPs2Evp(evp)))
     return false;
   if (title == kSvr07 && !DropOps(evt11, 79, {1, 2, 3}))  // (2007's loop marker on the face / hand tracks)
     return fail("its tracks can't be converted");
