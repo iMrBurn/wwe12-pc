@@ -13,6 +13,8 @@
 //    (DPAC / DPK8, scripts in PS2 byte order) under the 360 version's rules (Rules360); no names (the PS2 profiles
 //    aren't read), no props of their own. Made from the player's PS2 disc: personal use, never shared (manifest
 //    private=1).
+//  - Here Comes the Pain / SvR 2004 on a PS2 disc (2.0, lot 3, after Kaiko's hctp_entrance.py): ps2_old_entrance.h
+//    (PAC/EVTENT.PAC, named from PAC/MOVES.PAC) makes them SvR 2011's, then as above; private=1 too.
 // Served under a number neither WWE '12 nor an installed mod has (499 down to 100).
 #pragma once
 
@@ -53,6 +55,11 @@ inline std::vector<Item> ListOf(const game_discs::Discs &discs, const disc::Game
   std::vector<Item> out;
   if (star_port::Scenes(game)) {
     for (const auto &[n, nm] : star_port::EntranceList(src))
+      out.push_back({n, nm});
+    return out;
+  }
+  if (ps2_old_entrance::Handles(game)) {  // (HCTP / SvR 2004: EVTENT.PAC, named from MOVES.PAC)
+    for (const auto &[n, nm] : ps2_old_entrance::List(src, game))
       out.push_back({n, nm});
     return out;
   }
@@ -199,7 +206,7 @@ inline Ported Port(const disc::GameDisc &w12, const game_discs::Discs &discs, ui
     return r;
   }
   const uint32_t rules = svr_old_entrance::Rules360(game);  // (a PS2 disc: its 360 version's)
-  const bool ps2 = rules != game;
+  const bool ps2 = rules != game || ps2_old_entrance::Handles(game);
   disc::GameDisc disc11;
   const disc::GameDisc *with11 = star_port::SvrOld(rules) && !discs.PathOf(svr_old_entrance::kSvr11).empty() &&
                                          disc11.OpenPath(discs.PathOf(svr_old_entrance::kSvr11))
@@ -358,7 +365,8 @@ class Page {
         fr, device_, discs, icons_, game_,
         [](const game_discs::Known &k) {
           return k.title != 0x54510890 &&
-                 (star_port::Scenes(k.title) || star_port::Svr(svr_old_entrance::Rules360(k.title)));
+                 (star_port::Scenes(k.title) || star_port::Svr(svr_old_entrance::Rules360(k.title)) ||
+                  ps2_old_entrance::Handles(k.title));
         },
         [](uint32_t t) { return star_port::GameName(t); }, [fr](uint32_t) { return fr ? "ses entrées" : "its entrances"; },
         [&, discs](uint32_t t) { Choose(w12, discs, t); }, [&want_discs]() { want_discs = true; });
@@ -429,7 +437,7 @@ class Page {
       if (!done_.objects.empty())
         ImGui::TextDisabled(fr ? "(avec %zu objet(s) que WWE '12 n'a pas)" : "(with %zu object(s) WWE '12 hasn't)",
                             done_.objects.size());
-      if (star_port::Svr(game_))
+      if (star_port::Svr(game_) || ps2_old_entrance::Handles(game_))
         ImGui::TextDisabled("%s", fr ? "(les accessoires des entrées SvR ne sont pas encore repris : cachés)"
                                      : "(SvR entrances' props aren't brought yet: hidden)");
       ImGui::TextDisabled("%s", fr ? "(la musique et la vidéo se choisissent dans Create an Entrance)"

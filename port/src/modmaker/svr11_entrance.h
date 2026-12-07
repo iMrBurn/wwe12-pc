@@ -1414,6 +1414,13 @@ inline bool BodyBlock(const std::vector<TemplateTrack> &tpl, const std::vector<B
         rot[yanm::NameHash(n13[i].name)].push_back({p.t, Eul16(loc[i])});
     bip.push_back({p.t, pos});
   }
+  // (a key reached after the next one - a long blend cut short by the next record, PS2 SvR 2004 / HCTP entrances,
+  // 2026-12-07: its time went backward, a negative time step; the rotations are sorted by ReduceRot already)
+  for (size_t i = 1; i < bip.size(); ++i)
+    if (bip[i].t < bip[i - 1].t) {
+      bip = ByTime(bip);
+      break;
+    }
   const uint32_t hbip = yanm::NameHash("Bip");
   out.ver = 4, out.tracks.clear();
   for (auto &tt : tpl) {
@@ -1530,6 +1537,15 @@ inline Comp Quant(const std::vector<PosKey> &in, double tol, double min_scale, b
   if (firstv || 1e-9 > dmax)
     dmax = 1e-9;
   c.scale = std::max(dmax / 30000.0, min_scale);
+  if (!with_bias) {
+    // (no bias: the first key is its whole value, from 0 - a rope key of a PS2 SvR 2004 entrance, 3106, was past an
+    // s16 at the scale of the small moves after it, 2026-12-07)
+    double first = 0;
+    for (int a = 0; a < 3; ++a)
+      first = std::max(first, std::fabs(pts[0].v[size_t(a)]));
+    if (Round(first / c.scale) > 32767)  // (only where it overflowed: other scenes unchanged)
+      c.scale = first / 30000.0;
+  }
   std::vector<PosKey> q;
   for (auto &p : pts) {
     PosKey k{p.t, {}};
