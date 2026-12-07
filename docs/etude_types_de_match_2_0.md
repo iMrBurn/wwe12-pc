@@ -108,3 +108,59 @@ Deux voies :
 
 Recommandation : **A d'abord** si iMrBurn accepte un compte à rebours long (rapide, sans risque) ; **B** s'il veut un
 chrono qui monte (une sonde, puis le code).
+
+## Plan : Gauntlet Turmoil (2026-12-07, lecture seule, accord de Kaiko donné)
+
+Le match : 2 catcheurs commencent, les autres entrent un par un toutes les minutes, chacun pour soi. Un tombé ou un
+abandon élimine, et le dernier restant gagne. Un sous-menu choisit le nombre de catcheurs : 4, 5 ou 6, soit 3 à
+5 adversaires (6 places au plus).
+
+**Ce qu'on reprend de Kaiko** (SvR 2011, `port/src/gauntlet_eliminator.cpp`, licence MIT, copie locale
+`work/kaiko-svr2011` du 2026-10-29) :
+- la règle gauntlet 0x52 agrandie, chacun dans sa propre équipe ;
+- les entrées toutes les 60 s, en avançant l'entrée quand il ne reste qu'un catcheur dans le ring ;
+- avant le juge des chutes, un tombé qui ne décide pas le match élimine le perdant : il sort et sa chute est
+  reprise ;
+- le dernier tombé est laissé au juge, qui donne le gagnant.
+
+La notice MIT sera gardée dans le code, avec un crédit dans `THIRD_PARTY.md`, les docs et les notes de version.
+
+**Ce qui change pour WWE '12** (code lu le 2026-12-07) :
+- **Juge des chutes** = `sub_82263440`. Il fait entrer un coéquipier du perdant (même équipe, acteur +2508) en
+  mettant son +998 à 0. Il finit le match quand l'équipe n'a plus personne : il écrit G+336, G+11988/11989 et le
+  compteur de victoires, puis appelle `sub_82260B90`. Avec une équipe par catcheur, il finirait donc le match au
+  premier tombé. Notre crochet avant le juge élimine à la place, tant qu'il reste au moins 2 catcheurs (dans le
+  ring ou en attente).
+- **Champs des acteurs** : +998 état (0 dans le match, 1/8 en attente, 4 dehors), +999 tombé, +1000 battu par,
+  +3428 rôle (3 = entrant en attente), +3140 entré.
+- **Entrées** : la tâche `sub_823FA310` amène au ring, en gauntlet, l'acteur dont le +998 vaut 0 et dont le temps
+  d'entrée est passé. Ce temps se lit dans la fiche du participant, au champ +36 (en secondes). Donc, comme chez
+  Kaiko, l'entrée se fait en mettant +998 à 0 sur le suivant à l'heure voulue.
+- **Sortie d'un éliminé** : le jeu a déjà sa propre sortie de gauntlet (mouvement 13118, `sub_8222BE08`), car on
+  reste sur la règle 82.
+- **Menu** : la ligne HANDICAP > GAUNTLET TURMOIL, copie de la ligne GAUNTLET, se fait comme le Tornado (crochet
+  `sub_82DE92F8`). Son sous-menu 4 / 5 / 6 SUPERSTARS se fait en lignes du jeu, comme les sous-menus de durée de
+  l'Iron Man ; une page Lua à nous (comme GRAPHICS) seulement si ça ne passe pas. Pas d'ImGui.
+- **La règle 82 agrandie à n** : personnes, places {numéro, équipe = numéro, genre 3 pour les entrants}, puis la
+  table des manettes (+24) et l'écran de choix (+52) d'une règle de n personnes, comme le Tornado et le Special
+  Guest Referee. La règle est remise comme avant au prochain écran de choix.
+- **Pas d'affichage « N LEFT / NEXT ENTRANT » en v1.** Le chrono du match suffit ; un affichage serait à décider
+  ensuite.
+
+**Risques :**
+- La fiche de la règle 82 n'est pas lisible dans le code (elle est remplie au démarrage). Il faut journaliser ses
+  108 octets au premier essai, avant d'y écrire quoi que ce soit (on vérifie d'abord, comme pour le Tornado).
+- Le juge compte les acteurs à +998 = 0 : un catcheur seul dans le ring avant l'entrée suivante peut le faire
+  décider trop tôt.
+- L'IA sans adversaire dans le ring : Kaiko a eu un plantage (`sub_8280CFD0` dans SvR 2011), l'équivalent dans
+  WWE '12 est à trouver.
+- Il faut un écran de choix à 4-6 catcheurs avec la règle 82.
+- Le changement de catcheur (BACK) doit sauter les éliminés et ceux qui attendent.
+
+**Taille : M, 3 séances.**
+1. Menu, sous-menu, règle agrandie, journal de la fiche 82.
+2. Entrées et éliminations (crochet du juge).
+3. Corrections après les essais.
+
+Réglage `wwe12_gauntlet_turmoil`, coupé tant que ce n'est pas validé, sans clé toml. Ensuite : Slobber Knocker
+(même juge, même règle), puis 3 Stages of Hell.
