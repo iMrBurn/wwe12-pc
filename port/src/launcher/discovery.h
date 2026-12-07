@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -403,46 +404,66 @@ class Browser {
       ImGui::TextDisabled("%d %s", skipped, L("entry(ies) of the list were refused (invalid or not allowed).", "fiche(s) de la liste refusée(s) (invalides ou non permises)."));
     ImGui::Dummy(ImVec2(0, 4));
 
-    const float card_w = 168.0f, thumb_w = 160.0f, thumb_h = 90.0f;
+    // The grid: as many columns as the width allows (2 to 8), recalculated every frame; a table gives every card the
+    // same width and the same x.
     const float avail = ImGui::GetContentRegionAvail().x;
-    const int cols = std::max(1, int(avail / (card_w + 8.0f)));
-    for (int k = 0, n = 0; k < kPerPage; ++k) {
-      const size_t at = size_t(page_) * kPerPage + size_t(k);
-      if (at >= shown.size())
-        break;
-      community::Entry e;
-      {
-        std::lock_guard<std::mutex> l(mutex_);
-        e = entries_[shown[at]];
+    const int cols = std::clamp(int(avail / 190.0f), 2, 8);
+    const float pad = ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const float cell_w = std::floor(avail / float(cols));
+    const float thumb_w = std::max(80.0f, cell_w - pad - 6.0f);
+    const float thumb_h = std::floor(thumb_w * 9.0f / 16.0f);
+    auto fit = [](const std::string &s, float width) {  // cut with "..." to one line of `width`
+      if (ImGui::CalcTextSize(s.c_str()).x <= width)
+        return s;
+      std::string t = s;
+      while (!t.empty() && ImGui::CalcTextSize((t + "...").c_str()).x > width) {
+        size_t n = t.size() - 1;
+        while (n > 0 && (static_cast<unsigned char>(t[n]) & 0xC0) == 0x80)
+          --n;  // (not in the middle of a UTF-8 character)
+        t.resize(n);
       }
-      if (n % cols != 0)
-        ImGui::SameLine();
-      ++n;
-      ImGui::BeginGroup();
-      ImGui::PushID(int(shown[at]));
-      const Thumb *th = Picture(std::to_string(e.repo) + "/" + e.id + "#t", e.repo, e.preview, community::kMaxPreviewBytes);
-      bool click = false;
-      if (th) {
-        const float h = std::min(thumb_h, thumb_w * float(th->h) / float(std::max(1, th->w)));
-        click = ImGui::ImageButton("##card", ImTextureRef(ImTextureID(th->tex)), ImVec2(thumb_w, h));
-      } else {
-        click = ImGui::Button(e.types.empty() ? "?" : e.types[0].c_str(), ImVec2(thumb_w + 8.0f, thumb_h));
+      return t + "...";
+    };
+    if (ImGui::BeginTable("##dgrid", cols, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchSame)) {
+      for (int k = 0; k < kPerPage; ++k) {
+        const size_t at = size_t(page_) * kPerPage + size_t(k);
+        if (at >= shown.size())
+          break;
+        community::Entry e;
+        {
+          std::lock_guard<std::mutex> l(mutex_);
+          e = entries_[shown[at]];
+        }
+        ImGui::TableNextColumn();
+        ImGui::PushID(int(shown[at]));
+        const Thumb *th = Picture(std::to_string(e.repo) + "/" + e.id + "#t", e.repo, e.preview, community::kMaxPreviewBytes);
+        bool click = false;
+        if (th) {
+          const float h = std::min(thumb_h, thumb_w * float(th->h) / float(std::max(1, th->w)));
+          click = ImGui::ImageButton("##card", ImTextureRef(ImTextureID(th->tex)), ImVec2(thumb_w, h));
+        } else {
+          click = ImGui::Button(e.types.empty() ? "?" : e.types[0].c_str(), ImVec2(thumb_w + ImGui::GetStyle().FramePadding.x * 2.0f, thumb_h));
+        }
+        const float text_w = thumb_w + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const bool inst = hooks_.installed && hooks_.installed(e.id);
+        if (inst)
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.45f, 1.0f));
+        ImGui::TextUnformatted(fit(e.name, text_w).c_str());
+        if (inst)
+          ImGui::PopStyleColor();
+        ImGui::TextDisabled("%s", fit(e.author, text_w).c_str());
+        ImGui::PopID();
+        if (click) {
+          sel_id_ = e.id;
+          sel_repo_ = int(e.repo);
+          sel_pic_ = 0;
+        }
+        ImGui::Dummy(ImVec2(0, 4));
       }
-      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + card_w);
-      ImGui::TextUnformatted(e.name.c_str());
-      ImGui::TextDisabled("%s", e.author.c_str());
-      if (hooks_.installed && hooks_.installed(e.id))
-        ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "%s", L("Installed", "Installé"));
-      ImGui::PopTextWrapPos();
-      ImGui::PopID();
-      ImGui::EndGroup();
-      if (click) {
-        sel_id_ = e.id;
-        sel_repo_ = int(e.repo);
-        sel_pic_ = 0;
-      }
-      ImGui::Dummy(ImVec2(0, 4));
+      ImGui::EndTable();
     }
+    if (hooks_.installed)
+      ImGui::TextDisabled("%s", L("A name in green = already installed.", "Un nom en vert = déjà installé."));
     ImGui::Dummy(ImVec2(0, 4));
     if (ImGui::SmallButton(L("Previous", "Précédente")) && page_ > 0)
       --page_;
