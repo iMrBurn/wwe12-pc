@@ -16,9 +16,9 @@
 // a match is running (its frame's tick within 250 ms: not in the pause menu, not in a loading; phase word 1: not in the
 // entrances), and the match isn't over (its end for a superstar outside elimination matches, or the victory scene).
 //
-// The "in a hold" guard isn't known yet: each press logs, for my superstar and the one taken, the fields that point at
-// another superstar (a hold's partner?) and the small fields that changed since the last press (study: a press at a
-// calm moment, a press during a hold).
+// In a strike or a hold (both superstars share a motion of 1000 or more: test of 2026-12-07), the press waits up to
+// 1.5 s and the switch is made at its end. The superstar taken gets his AI info's camera angle kept fresh (the stick's
+// directions). A marker "P1".."P4" over each pad's superstar (ImGui: the game has none).
 
 #include <rex/cvar.h>
 
@@ -65,17 +65,14 @@ std::atomic<int64_t> g_asked_ms[4];    // BACK pressed (per pad), 0: none
 std::atomic<u16> g_buttons[4];
 std::atomic<bool> g_out[6];         // eliminated (sub_82261320)
 std::atomic<bool> g_over{false};    // the match is over (its end, the victory scene)
-constexpr u32 kSnap = 4096;
-u8 g_snap[6][kSnap];                // each superstar's first 4 KB at the last press (the hold study)
-bool g_snapped[6] = {};
 std::atomic<bool> g_taken[6];       // a pad took him by our switch (his AI's camera angle kept fresh, below)
-int64_t g_angle_log_ms = 0;
 // The marker over each pad's superstar (user's test of 2026-12-07: no marker of his own superstar in the game, he must
 // know at all times whom he plays): its place on screen (0-1 across and down; < 0 none), written by the match frame,
 // drawn by the overlay.
 std::atomic<float> g_mark[4][2];
 std::atomic<bool> g_marks_on{false};  // a match frame where markers may show (not paused, not the entrances, not over)
 std::atomic<bool> g_shown{false};      // the overlay exists
+int64_t g_switched_ms = 0;             // the last switch made (a 1 on 1 shows the markers 2 s after it)
 
 bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
@@ -240,35 +237,6 @@ u8 PlaceTeam(int i) {
   return bd::mem::try_load<u8>(rules + rule * kRuleSize + 3 + 3 * u32(i));
 }
 
-// The hold study: in a superstar, the words that point at another superstar or the referee, and the bytes that changed
-// since the last press when both values are small (flags, states: 0-15).
-void Study(int place, const char *who) {
-  const u32 a = Actor(place);
-  if (!a || !bd::mem::ready())
-    return;
-  u32 ids[7];
-  for (int k = 0; k < 7; ++k)
-    ids[k] = Actor(k);
-  for (u32 off = 0; off < kSnap; off += 4) {
-    const u32 v = bd::mem::try_load<u32>(a + off);
-    for (int k = 0; k < 7; ++k)
-      if (v && v == ids[k] && k != place)
-        BD_INFO("[relais] etude {} (place {}) : +{} -> place {}", who, place, off, k);
-  }
-  u8 now[kSnap];
-  std::memcpy(now, bd::mem::at<u8>(a), kSnap);
-  if (g_snapped[place]) {
-    int lines = 0;
-    for (u32 off = 0; off < kSnap && lines < 40; ++off)
-      if (now[off] != g_snap[place][off] && now[off] < 16 && g_snap[place][off] < 16) {
-        BD_INFO("[relais] etude {} (place {}) : +{} {} -> {}", who, place, off, g_snap[place][off], now[off]);
-        ++lines;
-      }
-  }
-  std::memcpy(g_snap[place], now, kSnap);
-  g_snapped[place] = true;
-}
-
 // Returns true when the press should wait (a strike or a hold going on: tried again next frame, for 1.5 s); logs only
 // at the first try (first) of a press.
 bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
@@ -293,8 +261,6 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
     return false;
   }
   const u32 mine = Actor(me);
-  if (first)
-    Study(me, "moi");
   if (!Free(mine)) {
     if (first)
       BD_INFO("[relais] manette {} : catcheur {} pas libre (+2302), on attend", user, me);
@@ -330,7 +296,6 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
               Free(a), g_out[i].load());
       continue;
     }
-    Study(i, "pris");
     // (the tag's swap, sub_8232BF20: out = mine, in = a)
     const u32 pad_a = bd::mem::try_load<u32>(a + 1760);
     bd::mem::store<u32>(mine + 1760, pad_a);
@@ -343,6 +308,7 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
     EmptyWord(ctx, base, mine);
     g_taken[i] = true;
     g_taken[me] = false;
+    g_switched_ms = NowMs();
     BD_INFO("[relais] manette {} : catcheur {} -> {} fait (equipe {} -> {} ; manettes {} / {} avant, {} / {} apres ; "
             "ordinateur {} / {})",
             user, me, i, PlaceTeam(me), PlaceTeam(i), user, pad_a, bd::mem::try_load<u32>(mine + 1760),
@@ -384,8 +350,12 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     }
   }
   // The markers: each pad's superstar (actor + 1760 = 0-3), a point above his body's bone (+ 120; the world's y points
-  // down: 95 higher), on screen.
-  const bool marks = match && !g_over.load();
+  // down: 65 higher - just over the head, user's test of 2026-12-07: 95 floated well above it), on screen. Shown all
+  // the time with 3 superstars or more in the match, in a 1 on 1 only 2 s after a switch (the user's rule, same day).
+  int people = 0;
+  for (int i = 0; i < 6; ++i)
+    people += Actor(i) && !g_out[i].load() ? 1 : 0;
+  const bool marks = match && !g_over.load() && (people >= 3 || NowMs() - g_switched_ms <= 2000);
   g_marks_on = marks;
   for (int p = 0; p < 4; ++p) {
     float sx = -1.f, sy = -1.f, world[3];
@@ -393,7 +363,7 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     for (int i = 0; i < 6 && marks && !ok; ++i) {
       const u32 a = Actor(i);
       if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Bone(a, 120, world)) {
-        world[1] -= 95.f;
+        world[1] -= 65.f;
         ok = OnScreen(ctx, base, world, sx, sy);
       }
     }
@@ -406,21 +376,6 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
       else
         g_shown = false;
     });
-  // (study, every 0.5 s: each superstar's angles, computer or pad, and the camera's)
-  if (NowMs() - g_angle_log_ms >= 500 && match) {
-    g_angle_log_ms = NowMs();
-    std::string line;
-    for (int i = 0; i < 6; ++i)
-      if (const u32 a = Actor(i)) {
-        const u32 info = AiInfo(a);
-        line += " | " + std::to_string(i) + (bd::mem::try_load<u32>(a + 1760) < 6 ? " manette" : " ordi") +
-                (g_taken[i].load() ? " pris" : "") + " face " + std::to_string(Angle12(LoadF(a + 3108))) + " info " +
-                (info ? std::to_string(bd::mem::try_load<u16>(info + 160)) + "/" +
-                            std::to_string(bd::mem::try_load<u16>(info + 162))
-                      : std::string("-"));
-      }
-    BD_INFO("[relais] angles : camera {}{}", cam, line);
-  }
   for (u32 p = 0; p < 4; ++p) {
     // (a press is kept 1.5 s: the switch is made at the first frame it is allowed - user's test of 2026-12-07, "tab almost
     // when I want": refused during strikes and holds, it now waits for their end)
@@ -447,7 +402,6 @@ void Wwe12TagSwitchStart() {
   for (auto &o : g_out)
     o = false;
   g_over = false;
-  std::memset(g_snapped, 0, sizeof g_snapped);
   for (auto &t : g_taken)
     t = false;
 }
