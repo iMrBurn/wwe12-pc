@@ -36,6 +36,7 @@
 #include "game_process.h"
 #include "keybinds.h"
 #include "mods.h"
+#include "discovery.h"
 #include "dlc_add.h"
 #include "benchmark_run.h"
 #include "machine_profile.h"
@@ -91,15 +92,10 @@ bool CreateDevice(HWND hwnd) {
   return true;
 }
 
-// Embedded PNG resource (the logo) -> shader resource view, through WIC.
-ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
+// Picture bytes (PNG, JPG...) -> shader resource view, through WIC. max_side > 0 refuses a picture bigger than that
+// (a picture from outside must not fill the memory).
+ComPtr<ID3D11ShaderResourceView> SrvFromBytes(const void *bytes, DWORD size, int &w, int &h, UINT max_side = 0) {
   ComPtr<ID3D11ShaderResourceView> srv;
-  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
-  if (!res)
-    return srv;
-  HGLOBAL data = LoadResource(nullptr, res);
-  const void *bytes = LockResource(data);
-  const DWORD size = SizeofResource(nullptr, res);
   ComPtr<IWICImagingFactory> wic;
   if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&wic))))
@@ -112,13 +108,17 @@ ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
                                           &decoder)))
     return srv;
   ComPtr<IWICBitmapFrameDecode> frame;
-  decoder->GetFrame(0, &frame);
+  if (FAILED(decoder->GetFrame(0, &frame)))
+    return srv;
   ComPtr<IWICFormatConverter> conv;
-  wic->CreateFormatConverter(&conv);
-  conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
-                   WICBitmapPaletteTypeCustom);
+  if (FAILED(wic->CreateFormatConverter(&conv)) ||
+      FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
+                              WICBitmapPaletteTypeCustom)))
+    return srv;
   UINT uw = 0, uh = 0;
   conv->GetSize(&uw, &uh);
+  if (uw == 0 || uh == 0 || (max_side && (uw > max_side || uh > max_side)))
+    return srv;
   std::vector<BYTE> pixels(size_t(uw) * uh * 4);
   conv->CopyPixels(nullptr, uw * 4, UINT(pixels.size()), pixels.data());
   D3D11_TEXTURE2D_DESC td{};
@@ -137,6 +137,15 @@ ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
   w = int(uw);
   h = int(uh);
   return srv;
+}
+
+// Embedded PNG resource (the logo) -> shader resource view.
+ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
+  if (!res)
+    return {};
+  HGLOBAL data = LoadResource(nullptr, res);
+  return SrvFromBytes(LockResource(data), SizeofResource(nullptr, res), w, h);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -705,6 +714,8 @@ saves::Manager g_saves;
 dlcadd::Adder g_dlc_add;
 bench::Runner g_bench;
 mods::Manager g_mods;
+discovery::Browser g_discovery;                          // MODS > Discovery (community repositories)
+std::vector<ComPtr<ID3D11ShaderResourceView>> g_discovery_textures;  // alive for the whole run
 bool g_launch = false;
 bool g_launch_no_mods = false;  // PLAY WITHOUT MODS: --wwe12_no_mods=true for this game only
 int g_play_note = 0;  // 1 game already running, 2 something is busy
@@ -1582,6 +1593,11 @@ void PageMods() {
     PageModsFolder(t);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem(fr ? "Découvrir" : "Discovery")) {
+    ImGui::Dummy(ImVec2(0, 4));
+    g_discovery.Draw(fr);
+    ImGui::EndTabItem();
+  }
   if (ImGui::BeginTabItem("Textures")) {
     ImGui::Dummy(ImVec2(0, 4));
     PageModsTextures(fr);
@@ -2133,6 +2149,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   LoadSettings();
   g_saves.Init(DocumentsDir() / "wwe12", ExeDir());
   g_mods.Init(ExeDir() / "mods");
+  {
+    discovery::Hooks hooks;
+    hooks.make_texture = [](const std::vector<uint8_t> &bytes, intptr_t &tex, int &w, int &h) {
+      if (!g_device || bytes.empty())
+        return false;
+      ComPtr<ID3D11ShaderResourceView> srv = SrvFromBytes(bytes.data(), DWORD(bytes.size()), w, h, 4096);
+      if (!srv)
+        return false;
+      tex = reinterpret_cast<intptr_t>(srv.Get());
+      g_discovery_textures.push_back(std::move(srv));
+      return true;
+    };
+    hooks.install = [](const fs::path &file, std::string &message) {
+      const bool ok = g_mods.InstallDownloaded(g_s.language == 4, file);
+      message = g_mods.Message();
+      return ok;
+    };
+    hooks.game_running = [] { return game::IsRunning(); };
+    hooks.installed = [](const std::string &id) {
+      for (const auto &m : g_mods.List())
+        if (m.id == id)
+          return true;
+      return false;
+    };
+    g_discovery.Init(ExeDir(), std::move(hooks));
+  }
   g_vulkan.Start();
   g_updater.Start(ExeDir());
   {
