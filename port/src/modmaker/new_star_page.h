@@ -13,6 +13,7 @@
 #include "../launcher/path_utf8.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "arena_edit.h"
@@ -46,6 +48,7 @@
 #include "port13_star.h"
 #include "attire_mod.h"
 #include "fbx_star.h"
+#include "ps2_star.h"
 #include "port_svr.h"
 #include "hair_donor.h"
 #include "faces2k.h"
@@ -233,6 +236,8 @@ class Page {
     ImGui::RadioButton(fr ? "WWE '13 ou 2K" : "WWE '13 or 2K", &look, 3);
     ImGui::SameLine();
     ImGui::RadioButton(fr ? "Un modèle 3D (.fbx)" : "A 3D model (.fbx)", &look, 4);
+    ImGui::SameLine();
+    ImGui::RadioButton("PS2", &look, 5);
     if (look != look_) {
       if ((look >= 2) != (look_ >= 2) || look >= 2) {  // (another game: its file chosen again)
         svr_file_.clear();
@@ -282,6 +287,73 @@ class Page {
       ImGui::TextDisabled("%s", fr ? "(un catcheur du jeu : ~9 000)" : "(a game superstar: ~9,000)");
       for (const auto &l : fbx_lines_)
         ImGui::BulletText("%s", l.c_str());
+    } else if (look_ == 5) {
+      // A superstar of a PS2 disc (ps2_star.h, after Kaiko's ps2_char.py): read from the player's disc in place, made
+      // as an FBX's model is (posed and sized on the base's); for the player's own use, never shared (private=1).
+      ImGui::TextDisabled("%s", fr ? "Un catcheur de vos disques PS2 (MES DISQUES). Pour votre usage seulement : ce mod "
+                                     "n'est jamais partagé."
+                                   : "A superstar of your PS2 discs (MY GAME DISCS). For your own use only: this mod is "
+                                     "never shared.");
+      int shown = 0;
+      for (uint32_t ti = 0x50320001; ti <= 0x5032000A; ++ti) {
+        if (!discs_ || discs_->PathOf(ti).empty())
+          continue;
+        if (shown++ % 5)
+          ImGui::SameLine();
+        if (ImGui::RadioButton(GameName(ti), ps2_game_ == ti) && ps2_game_ != ti)
+          OpenPs2(ti, false);
+      }
+      if (!shown)
+        ImGui::TextColored(red, "%s", fr ? "Aucun disque PS2 : ajoutez vos ISO dans MES DISQUES."
+                                         : "No PS2 disc: add your ISOs in MY GAME DISCS.");
+      if (ps2_load_ && !ps2_load_->done) {
+        const size_t total = std::max<size_t>(1, ps2_load_->total);
+        ImGui::ProgressBar(float(ps2_load_->at) / float(total), ImVec2(320, 0),
+                           fr ? "Lecture du disque..." : "Reading the disc...");
+      } else if (ps2_load_ && !ps2_load_->why.empty()) {
+        ImGui::TextColored(red, "%s", ps2_load_->why.c_str());
+      } else if (ps2_load_) {
+        const auto &roster = ps2_load_->roster;
+        ImGui::SetNextItemWidth(320);
+        if (ImGui::BeginCombo(fr ? "Catcheur" : "Superstar",
+                              ps2_pick_ >= 0 && ps2_pick_ < int(roster.size()) ? roster[size_t(ps2_pick_)].name.c_str()
+                                                                               : (fr ? "(choisir)" : "(choose)"))) {
+          for (int i = 0; i < int(roster.size()); ++i)
+            if (ImGui::Selectable(roster[size_t(i)].name.c_str(), i == ps2_pick_) && i != ps2_pick_) {
+              ps2_pick_ = i;
+              ps2_attire_ = 0;
+              PortPs2(fr);
+              if (!name_[0])
+                snprintf(name_, sizeof(name_), "%s", roster[size_t(i)].name.c_str());
+            }
+          ImGui::EndCombo();
+        }
+        if (ps2_pick_ >= 0 && ps2_pick_ < int(roster.size())) {
+          const int n = int(roster[size_t(ps2_pick_)].models.size());
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(120);
+          char cur[32];
+          snprintf(cur, sizeof(cur), fr ? "Tenue %d" : "Attire %d", ps2_attire_ + 1);
+          if (ImGui::BeginCombo(fr ? "##ps2tenue" : "##ps2attire", cur)) {
+            for (int a = 0; a < n; ++a) {
+              char l[32];
+              snprintf(l, sizeof(l), fr ? "Tenue %d" : "Attire %d", a + 1);
+              if (ImGui::Selectable(l, a == ps2_attire_) && a != ps2_attire_) {
+                ps2_attire_ = a;
+                PortPs2(fr);
+              }
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SetNextItemWidth(200);
+          ImGui::SliderInt(fr ? "Sommets au plus" : "Vertices at most", &fbx_budget_, 4000, 30000, "%d",
+                           ImGuiSliderFlags_AlwaysClamp);
+          if (ImGui::IsItemDeactivatedAfterEdit())
+            PortPs2(fr);
+          for (const auto &l : fbx_lines_)
+            ImGui::BulletText("%s", l.c_str());
+        }
+      }
     } else if (look_ == 2 || look_ == 3) {
       const bool w13 = look_ == 3;
       // SvR 2011 and SvR 2010 (the same superstar files: port_svr.h takes 2010's as they are, seen 2026-10-31 with
@@ -1207,6 +1279,8 @@ class Page {
       PortSvr(fr);  // (ported over the new base)
     if (look_ == 4 && !fbx_path_.empty())
       PortFbx(fr);
+    if (look_ == 5 && ps2_pick_ >= 0)
+      PortPs2(fr);
     SetModel(look_ == 0 ? base_file_ : look_ == 1 ? other_ : ported_);
   }
 
@@ -2082,7 +2156,12 @@ class Page {
                     "\nbase=" + std::to_string(base_ >= 0 ? stars_[size_t(base_)].id : 0) + "\nchosen=" + (chosen_ ? "1" : "0") +
                     "\nname=" + name_ + "\nauthor=" + author_ + "\nversion=" + version_ + "\nother=" + u8(other_path_) + "\nsvr=" + u8(svr_path_) +
                     "\ndisc_pick=" + std::to_string(disc_pick_) + "\nsvr_attire=" + std::to_string(svr_attire_) +
-                    "\nfbx=" + u8(fbx_path_) + "\nfbx_budget=" + std::to_string(fbx_budget_) + "\nportrait=" +
+                    "\nfbx=" + u8(fbx_path_) + "\nfbx_budget=" + std::to_string(fbx_budget_) + "\nps2_game=" +
+                    std::to_string(ps2_game_) + "\nps2_star=" +
+                    (ps2_load_ && ps2_load_->done && ps2_pick_ >= 0 && ps2_pick_ < int(ps2_load_->roster.size())
+                         ? ps2_load_->roster[size_t(ps2_pick_)].name
+                         : std::string()) +
+                    "\nps2_attire=" + std::to_string(ps2_attire_) + "\nportrait=" +
                     u8(custom_portrait_) + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
                     (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + "\nown_attributes=" +
                     (own_attributes_ ? "1" : "0") + "\nattributes=";
@@ -2152,6 +2231,14 @@ class Page {
       fbx_path_ = path(value("fbx"));
       fbx_budget_ = std::clamp(atoi(value("fbx_budget").c_str()), 4000, 30000);
       PortFbx(fr);
+    } else if (look_ == 5 && atoi(value("ps2_game").c_str()) > 0) {
+      fbx_budget_ = std::clamp(atoi(value("fbx_budget").c_str()), 4000, 30000);
+      OpenPs2(uint32_t(std::stoul(value("ps2_game"))), true);
+      for (size_t i = 0; ps2_load_ && i < ps2_load_->roster.size(); ++i)
+        if (ps2_load_->roster[i].name == value("ps2_star"))
+          ps2_pick_ = int(i);
+      ps2_attire_ = std::max(0, atoi(value("ps2_attire").c_str()));
+      PortPs2(fr);
     }
     snprintf(name_, sizeof(name_), "%s", value("name").c_str());
     snprintf(author_, sizeof(author_), "%s", value("author").c_str());
@@ -2221,6 +2308,80 @@ class Page {
       SetModel(ported_);
       return;
     }
+    FinishImport(fr, w, rep);
+  }
+
+  // A PS2 disc's list of superstars, read in the background (ps2_load_); wait: here and now (a project opened).
+  void OpenPs2(uint32_t title, bool wait) {
+    ps2_game_ = title;
+    ps2_pick_ = -1;
+    ps2_attire_ = 0;
+    ported_.clear();
+    fbx_lines_.clear();
+    note_.clear();
+    SetModel(ported_);
+    auto load = std::make_shared<Ps2Load>();
+    ps2_load_ = load;
+    const fs::path path = discs_ ? discs_->PathOf(title) : fs::path();
+    auto work = [load, path, title] {
+      load->disc = std::make_unique<disc::GameDisc>();
+      std::string why;
+      if (path.empty() || !load->disc->OpenPath(path) || !load->game.Open(*load->disc, &why)) {
+        load->why = why.empty() ? "the disc can't be read" : why;
+      } else {
+        load->game.Characters([&](size_t at, size_t total) { load->at = at, load->total = total; });
+        load->roster = ps2_star::Roster(load->game, title, ps2_star::Names(*load->disc, title));
+        if (load->roster.empty())
+          load->why = "no superstar found on this disc";
+      }
+      load->done = true;
+    };
+    if (wait)
+      work();
+    else
+      std::thread(work).detach();  // (the load kept alive by its shared pointer)
+  }
+
+  // The chosen PS2 superstar's attire over the base's attire 1 (ps2_star::ToSource, fbx_star::SourceToAttire).
+  void PortPs2(bool fr) {
+    note_.clear();
+    ported_.clear();
+    fbx_lines_.clear();
+    if (!ps2_load_ || !ps2_load_->done || ps2_pick_ < 0 || ps2_pick_ >= int(ps2_load_->roster.size()))
+      return;
+    const auto &s = ps2_load_->roster[size_t(ps2_pick_)];
+    if (s.models.empty())
+      return;
+    const uint32_t model = s.models[size_t(std::clamp(ps2_attire_, 0, int(s.models.size()) - 1))];
+    ps2_star::Yobj body;
+    std::vector<ps2_star::Yobj> parts;
+    std::map<std::string, svrfmt::Image> tex;
+    fbx_star::detail::Source src;
+    std::vector<std::string> warnings;
+    svrfmt::Archive w;
+    std::string why;
+    fbx_star::Options opts;
+    opts.max_vertices = fbx_budget_;
+    fbx_star::Report rep;
+    rep.rig = "PS2";
+    rep.bones = 0;
+    if (!ps2_load_->game.Model(model, body, parts, tex, &why) || !ps2_star::ToSource(body, parts, tex, src, warnings, &why) ||
+        !svrfmt::ArchiveOpen(base_file_, w, &why) || w.root.kids.empty() ||
+        !fbx_star::SourceToAttire(src, w.root.kids[0], opts, rep, &why)) {
+      note_ok_ = false;
+      note_ = (fr ? "Import impossible : " : "Can't import it: ") + why;
+      SetModel(ported_);
+      return;
+    }
+    rep.bones = int(src.bind.size());
+    rep.textures = int(src.pictures.size());
+    rep.warnings.insert(rep.warnings.begin(), warnings.begin(), warnings.end());
+    FinishImport(fr, w, rep);
+  }
+
+  // An imported model's attire (w: the base's file, its attire 1 replaced) fitted into its room; what it found.
+  void FinishImport(bool fr, svrfmt::Archive &w, const fbx_star::Report &rep) {
+    std::string why;
     const size_t budget = w.root.kids[0].stored.size();
     svrfmt::ArchiveTouch(w.root);
     const Bytes out = svrfmt::ArchiveSave(w);
@@ -2341,8 +2502,11 @@ class Page {
     if (author_[0])
       manifest += std::string("author=") + author_ + "\n";
     manifest += "description=" + std::string(name_) + ", an attire of " + b.name +
-                (look_ == 4 ? " from a 3D model (FBX)" : look_ == 3 ? " ported from WWE '13 or 2K" : look_ == 2 ? " ported from " + std::string(GameName(svr_game_)) : std::string()) +
+                (look_ == 5   ? " from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
+                 : look_ == 4 ? " from a 3D model (FBX)" : look_ == 3 ? " ported from WWE '13 or 2K" : look_ == 2 ? " ported from " + std::string(GameName(svr_game_)) : std::string()) +
                 ", made with the WWE '12 Mod Maker.\n";
+    if (look_ == 5)  // (from a PS2 disc: personal use, never shared)
+      manifest += "private=1\n";
     if (!mods::Manager::WriteZip(save_, {{"manifest.txt", Bytes(manifest.begin(), manifest.end())},
                                          {"attire/attire.pac", std::move(one)}})) {
       message_ = (fr ? "Impossible d'écrire " : "Could not write ") + media::Utf8(save_.wstring());
@@ -2394,7 +2558,8 @@ class Page {
       manifest += champ_.ManifestLine(champ_parts_);
     manifest += "description=" + std::string(name_) + ", a new superstar starting from " +
                 (chosen_ ? b.name : "an average superstar (" + b.name + ")") +
-                (look_ == 4   ? ", its look from a 3D model (FBX)"
+                (look_ == 5   ? ", its look from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
+                 : look_ == 4 ? ", its look from a 3D model (FBX)"
                  : look_ == 3 ? ", its look ported from WWE '13 (the player's own copy)"
                  : look_ == 2 ? ", its look ported from " + std::string(GameName(svr_game_)) + " (the player's own file)"
                  : look_ == 1 ? ", with its own look"
@@ -2404,6 +2569,8 @@ class Page {
                  : twok_movie_ ? ", its entrance video from " + std::string(GameName(game_title_))
                               : ", its own entrance video (" + movie_.Parts() + ")") +
                 ", made with the WWE '12 Mod Maker.\n";
+    if (look_ == 5)  // (its look from a PS2 disc: personal use, never shared)
+      manifest += "private=1\n";
     std::vector<std::pair<std::string, Bytes>> entries = {{"manifest.txt", Bytes(manifest.begin(), manifest.end())}};
     if (look_ != 0)
       entries.push_back({"superstar/ch.pac", model_});
@@ -2578,7 +2745,19 @@ class Page {
   bool as_attire_ = false;              // the mod: an attire of the base (else a new superstar)
   std::string attire_entry_;            // ... which ("000NNNAK"): one of its attires, or a new one
   int fbx_budget_ = 12000;              // ... its vertices at most
-  std::vector<std::string> fbx_lines_;  // ... what the import found
+  std::vector<std::string> fbx_lines_;  // ... what the import found (look 4 and 5)
+  // look 5: a superstar of a PS2 disc (ps2_star.h)
+  struct Ps2Load {
+    std::atomic<bool> done{false};
+    std::atomic<size_t> at{0}, total{1};
+    std::unique_ptr<disc::GameDisc> disc;
+    ps2_star::Game game;
+    std::vector<ps2_star::Superstar> roster;
+    std::string why;
+  };
+  uint32_t ps2_game_ = 0;                // its disc's title (game_discs.h: 0x50320001-0x5032000A)
+  std::shared_ptr<Ps2Load> ps2_load_;    // ... its superstars, read in the background
+  int ps2_pick_ = -1, ps2_attire_ = 0;   // ... the one chosen (roster index), its attire
 };
 
 }  // namespace new_star_page
