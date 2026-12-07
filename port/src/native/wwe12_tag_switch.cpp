@@ -55,14 +55,10 @@ u16 Anim(u32 actor) {
   return st ? bd::mem::try_load<u16>(st) : 0xFFFF;
 }
 
-// Standing free: the basic standing motions (100-199: 100 / 101 the standing wait of all six places at a calm moment,
-// test of 2026-12-07) or walking (20000-20598: 20150 / 20152 seen), and byte + 2302 clear (the game's own grapple tag,
-// sub_8232BBC0, needs it 0 for the man tagging). Moves (50204 seen), hits taken (220), down or getting up (0-30,
-// 440-480): not free.
-bool Free(u32 actor) {
-  const u16 a = Anim(actor);
-  return ((a >= 100 && a < 200) || (a >= 20000 && a <= 20598)) && bd::mem::try_load<u8>(actor + 2302) == 0;
-}
+// Free as the game's own tag asks it (sub_8232BBC0: the man legal, + 998 == 0 - checked by the caller as "as legal as
+// me" - and byte + 2302 == 0). No list of motions any more: they change too often (test of 2026-12-07: 51311, 10280,
+// 52251 at calm moments, refused). A swap in the middle of a move is accepted for now (to see the swap itself work).
+bool Free(u32 actor) { return bd::mem::try_load<u8>(actor + 2302) == 0; }
 
 // The match's rule: two teams (0 and 1), and some team with more than one place.
 bool TeamMatch() {
