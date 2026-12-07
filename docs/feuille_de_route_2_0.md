@@ -156,6 +156,10 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 - Saignement des catcheuses (essai 1 codé, option dev coupée).
 - Plus de 6 superstars sur le ring : remplace « enlever la limite de 512 Mo » (étude du 2026-12-05 : dépasser 512 Mo de mémoire physique n'est pas faisable raisonnablement, et ce n'est pas le mur ; le blocage est l'objet du match et les tables à 6 places).
 
+**Tests avant 2.0 (en jeu, par l'utilisateur)**
+- Calques de l'éditeur 3D du Mod Maker (entrée seulement / match seulement, groupes nommés) : codés (b296e64), vérifiés hors jeu seulement, dans aucune version.
+- Import d'images et glisser-déposer du Mod Maker (8144762) : test en attente.
+
 **Match types restants** : 6-Man Hardcore Triple Threat Tornado Tag ; 2 vs 2 vs 2 (de SvR 2008) ; King of the Ring comme type de match (le tournoi de l'Univers existe, y compris « tout en un show » à étudier) ; Beat the Clock Sprint ; Slobber Knocker ; 3 Stages of Hell ; Gauntlet Turmoil (sous-menu du nombre d'adversaires, limité à 5 par les 6 places). Slobber Knocker, Gauntlet et 3 Stages of Hell sont inspirés du travail de Kaiko sur SvR 2011 : redemander son accord et le créditer.
 **Fonctions de match restantes** : interférence au bouton ; spectateurs qui donnent des armes ; monter sur les tables des commentateurs ; touches de chaque catcheur affichées à l'écran.
 

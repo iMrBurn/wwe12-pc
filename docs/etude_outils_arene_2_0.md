@@ -141,3 +141,22 @@ Palier « arènes créées » de `docs/etude_creations_communaute_2_0.md` (fichi
 1. Par quoi commencer : calques (1), images du Create-an-Arena (2), ou aller-retour Blender (3) ?
 2. « Plus de stages » : tu veux dire plus de choix dans le Create-an-Arena du jeu, ou plus d'arènes ajoutées (déjà 35) ?
 3. Peux-tu créer, dans le dossier de test, une arène dans Create-an-Arena, pour qu'on lise le fichier `.car` ?
+
+## 7. Relevé final en lecture seule (2026-12-07)
+
+Pas d'arène de test, pas d'essai en jeu (choix de l'utilisateur). Ce qui est prouvé par la lecture du code et des
+fichiers, et ce qui ne l'est pas :
+
+| Question | Réponse | Preuve |
+|---|---|---|
+| Taille de la liste du menu Create-an-Arena | **Pas de tableau fixe par choix trouvé.** Le chargeur de `CART/TEXP` (`sub_82653D10`) boucle sur le nombre lu dans le fichier (u16). Les 66 cases fixes (`sub_82653DA8`) sont des **parties** de l'arène, pas des choix. Les noms `T%03x` ont 3 chiffres hexa : 4096 noms au plus. | Code lu ; la fonction qui remplit la liste à l'écran (`sub_82653F68`) n'est **pas** lue en entier : une limite d'affichage reste possible. |
+| Largeur du numéro de choix dans le `.car` | **Non prouvée.** L'indice « octet, 255 = vide » vu dans `sub_82653998` ne concerne pas les choix : cette fonction échange 2 des **30 cases d'images posées** (enregistrements de 1092 octets : octet +0 = sorte, octet +1 = groupe < 15, u16 en +30 / +32 = taille, pointeur en +1064). | Code lu. Le code de sauvegarde du `.car` n'est pas trouvé par son nom de fichier (chaîne prise par une table, pas en direct). Aucun `.car` sur ce PC. |
+| Mémoire | Par choix ajouté : une vignette 256x128 DXT1 = **16 Kio** dans `carThumb.pac`, plus son image (8 bits + palette de 1 Kio ; ex. 256x256 ≈ 65 Kio). Si le jeu ne charge que les choix posés, le coût en match ne bouge pas ; s'il charge tout un groupe dans le menu, il monte avec le nombre. | Tailles lues dans les fichiers ; ce que le menu charge en même temps n'est **pas** prouvé. |
+
+**Conclusion :** « plus de choix » reste **probable mais non prouvé**. Rien dans le code lu ne bloque à 255 ; CR12 a
+déjà 209 choix. Pour conclure il faut soit un fichier `.car` créé par l'utilisateur (une action en jeu, refusée pour
+l'instant), soit 1-2 j de plus pour lire `sub_82653F68` et trouver le code de sauvegarde. **Rien n'est codé** ; la
+réécriture de `carNN.pac` reste refusée (fichiers du jeu, usage perso).
+
+Les **calques** de l'éditeur 3D (point 1) sont codés (b296e64), vérifiés hors jeu seulement, dans **aucune version** :
+ils sont sur la liste « Tests avant 2.0 » de `docs/feuille_de_route_2_0.md`.
