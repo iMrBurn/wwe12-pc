@@ -50,9 +50,13 @@ bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
 u32 Actor(int i) { return bd::mem::try_load<u32>(kActors + u32(i) * 4); }
 
-bool Free(u32 actor) {
+u16 Anim(u32 actor) {
   const u32 st = bd::mem::try_load<u32>(actor + 680);
-  const u16 a = st ? bd::mem::try_load<u16>(st) : 0xFFFF;
+  return st ? bd::mem::try_load<u16>(st) : 0xFFFF;
+}
+
+bool Free(u32 actor) {
+  const u16 a = Anim(actor);
   return a >= 20000 && a <= 20598;
 }
 
@@ -100,11 +104,25 @@ void EmptyWord(const PPCContext &in, u8 *base, u32 actor) {
   __imp__sub_8225C4D8(c, base);
 }
 
+// A place's team in the match's rule (its places, 3 bytes each from + 2: number, team, kind), 0xFF if none.
+u8 PlaceTeam(int i) {
+  const u32 rules = bd::mem::try_load<u32>(kRulesPtr), rule = bd::mem::try_load<u8>(kMatchInfo);
+  if (!rules || rule >= 119 || u32(i) >= bd::mem::try_load<u16>(rules + rule * kRuleSize))
+    return 0xFF;
+  return bd::mem::try_load<u8>(rules + rule * kRuleSize + 3 + 3 * u32(i));
+}
+
 void Switch(const PPCContext &ctx, u8 *base, u32 user) {
   if (!TeamMatch()) {
     BD_INFO("[relais] manette {} : pas un match par equipes (regle {}), rien", user, bd::mem::try_load<u8>(kMatchInfo));
     return;
   }
+  // (each press: the six places as they stand - test of 2026-12-07: no teammate found, "not free")
+  for (int i = 0; i < 6; ++i)
+    if (const u32 a = Actor(i))
+      BD_INFO("[relais] place {} : equipe {} (+2711 {}), legal {}, motion {}, manette {}, ordinateur {}", i, PlaceTeam(i),
+              bd::mem::try_load<u8>(a + 2711), bd::mem::try_load<u8>(a + 998), Anim(a), bd::mem::try_load<u32>(a + 1760),
+              Method(ctx, base, a, 92));
   int me = -1;
   for (int i = 0; i < 6 && me < 0; ++i) {
     const u32 a = Actor(i);
@@ -116,15 +134,15 @@ void Switch(const PPCContext &ctx, u8 *base, u32 user) {
     return;
   }
   const u32 mine = Actor(me);
-  const u8 team = bd::mem::try_load<u8>(mine + 2711), legal = bd::mem::try_load<u8>(mine + 998);
+  const u8 team = PlaceTeam(me), legal = bd::mem::try_load<u8>(mine + 998);
   if (!Free(mine)) {
-    BD_INFO("[relais] manette {} : catcheur {} pas libre, rien", user, me);
+    BD_INFO("[relais] manette {} : catcheur {} pas libre (motion {}), rien", user, me, Anim(mine));
     return;
   }
   for (int k = 1; k < 6; ++k) {
     const int i = (me + k) % 6;
     const u32 a = Actor(i);
-    if (!a || bd::mem::try_load<u8>(a + 2711) != team)
+    if (!a || team == 0xFF || PlaceTeam(i) != team)
       continue;
     const u8 his_legal = bd::mem::try_load<u8>(a + 998);
     const u32 cpu = Method(ctx, base, a, 92);
