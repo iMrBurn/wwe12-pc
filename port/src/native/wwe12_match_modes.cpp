@@ -618,8 +618,18 @@ u32 Wwe12MatchModesText(u32 game) {
   if (g_tornado_text) {
     const char *t = g_tornado_text;
     g_tornado_text = nullptr;
-    static u32 s_tornado[2] = {};  // (one buffer per label, 43910 / 43911)
-    u32 &buf = s_tornado[t[0] == 'E' ? 0 : 1];
+    // (one buffer per label - the tornado's and GAUNTLET TURMOIL's: each text is a string literal of its own; the
+    // first letter alone gave GAUNTLET TURMOIL the buffer of TWO ON THREE TORNADO, user's capture of 2026-12-07)
+    static std::vector<std::pair<const char *, u32>> s_bufs;
+    u32 *found = nullptr;
+    for (auto &e : s_bufs)
+      if (e.first == t || std::strcmp(e.first, t) == 0)
+        found = &e.second;
+    if (!found) {
+      s_bufs.emplace_back(t, 0u);
+      found = &s_bufs.back().second;
+    }
+    u32 &buf = *found;
     if (!buf) {
       buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(32, 0x10);
       if (buf)

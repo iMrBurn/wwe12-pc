@@ -1,5 +1,5 @@
-// Gauntlet Turmoil (2.0, session Gameplay, docs/etude_types_de_match_2_0.md): PLAY > HANDICAP > GAUNTLET TURMOIL >
-// 4 / 5 / 6 SUPERSTARS. Everyone on his own; two start, the others come in one at a time (one a minute, at once when
+// Gauntlet Turmoil (2.0, session Gameplay, docs/etude_types_de_match_2_0.md): PLAY > HANDICAP > GAUNTLET TURMOIL
+// (4), (5), (6): 4 to 6 superstars. Everyone on his own; two start, the others come in one at a time (one a minute, at once when
 // one is left alone in the ring); a pin or a submission eliminates, the last one left wins.
 //
 // The idea is Kaiko's Gauntlet Eliminator of his SvR 2011 PC port (same Yuke's engine; port/src/gauntlet_eliminator.cpp
@@ -34,7 +34,7 @@
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, false, "WWE12",
-                    "Gauntlet Turmoil: HANDICAP > GAUNTLET TURMOIL > 4 / 5 / 6 SUPERSTARS (everyone on his own, entries "
+                    "Gauntlet Turmoil: HANDICAP > GAUNTLET TURMOIL (4), (5), (6) (everyone on his own, entries "
                     "every minute, eliminations).");
 
 #include <algorithm>
@@ -56,7 +56,7 @@ namespace {
 constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108, kGauntlet = 82;
 constexpr u32 kActors = 0x8317B770, kPhase = 0x8317B7BC, kMatch = 0x8317C850, kClock = 0x8317B794, kFps = 0x8324CE30;
 constexpr u32 kState = 998, kLost = 999, kBeatenBy = 1000, kTeam = 2508, kRole = 3428, kEntered = 3140, kPart = 3464;
-constexpr u32 kLabelBranch = 43912, kLabelFirst = 43913;  // GAUNTLET TURMOIL, 4 / 5 / 6 SUPERSTARS
+constexpr u32 kLabelFirst = 43913;  // GAUNTLET TURMOIL (4), (5), (6)
 constexpr int kEntryGap = 60;                              // seconds between two entries
 
 // the menus' table (wwe12_match_modes.cpp: 0x74-byte big-endian records from + 0x28; header + 4 the records)
@@ -76,8 +76,7 @@ struct Size {
 };
 constexpr Size kSizes[] = {{4, 14}, {5, 38}, {6, 35}};
 
-std::vector<u32> g_leaf_ids;     // our rows' ids (4, 5, 6 SUPERSTARS)
-std::vector<u32> g_game_rows;    // the game's match rows (another match chosen)
+u32 g_hid = 0xFFFFFFFF;          // HANDICAP's id (our rows' parent)
 std::atomic<int> g_chosen{-1};   // our row chosen (index in kSizes), -1 another match
 u32 g_patched_people = 0;        // the rule 82 made ours (0: the game's own)
 u8 g_saved_rule[kRuleSize] = {};
@@ -203,23 +202,23 @@ const char *Wwe12GauntletText(uint32_t id) {
   if (!REXCVAR_GET(wwe12_gauntlet_turmoil))
     return nullptr;
   switch (id) {
-    case kLabelBranch:
-      return "GAUNTLET TURMOIL";
     case kLabelFirst:
-      return "4 SUPERSTARS";
+      return "GAUNTLET TURMOIL (4)";
     case kLabelFirst + 1:
-      return "5 SUPERSTARS";
+      return "GAUNTLET TURMOIL (5)";
     case kLabelFirst + 2:
-      return "6 SUPERSTARS";
+      return "GAUNTLET TURMOIL (6)";
     default:
       return nullptr;
   }
 }
 
 // The menus' table being parsed (wwe12_match_modes.cpp, sub_82DE92F8, after the Special Referee's and the tornado's
-// rows): GAUNTLET TURMOIL after HANDICAP's last row - a sub-menu, as the Special Referee's (wwe12_sref.cpp: it takes
-// the id of the row before it, a match row with no sub-menu, since the game finds entries by a binary search on the
-// ids) - and its page, 4 / 5 / 6 SUPERSTARS (copies of the GAUNTLET row: rule 82), at the table's end.
+// rows): GAUNTLET TURMOIL (4), (5), (6) after HANDICAP's last row - copies of the GAUNTLET row (rule 82), as the
+// tornado's rows: each takes the id of the page's last row (the game finds entries by a binary search on the ids, so
+// a new id cannot go inside a page) and is known by its text. Not a sub-menu: a sub-page's rows find their parent by
+// its id, and that id was GAUNTLET's too - GAUNTLET itself then showed a sub-menu's arrow (user's capture of
+// 2026-12-07).
 void Wwe12GauntletMenu(PPCContext &ctx) {
   if (!On())
     return;
@@ -240,17 +239,10 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
         return int(i);
     return -1;
   };
-  u32 max_id = 0, max_page = 0;
   int play = -1;
-  std::vector<u32> game_rows;
-  for (u32 i = 0; i < n; ++i) {
-    if (!hidden(i) && BE(rec(i) + kLink) == 0x7D0)
-      game_rows.push_back(BE(rec(i) + kId));
-    max_id = std::max(max_id, BE(rec(i) + kId));
-    max_page = std::max(max_page, BE(rec(i) + kPage));
-    if (play < 0 && !hidden(i) && BE(rec(i) + kLabel) == 41001)
+  for (u32 i = 0; i < n && play < 0; ++i)
+    if (!hidden(i) && BE(rec(i) + kLabel) == 41001)
       play = int(i);
-  }
   if (play < 0)
     return;
   const int handicap = find(41014, BE(rec(u32(play)) + kId));
@@ -259,7 +251,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     return;
   }
   const u32 hid = BE(rec(u32(handicap)) + kId);
-  const int gauntlet = find(41089, hid), model = find(41193, hid);  // GAUNTLET (rule 82), ONE ON TWO (a sub-menu)
+  const int gauntlet = find(41089, hid);
   int last = -1;
   for (u32 i = 0; i < n; ++i)
     if (!hidden(i) && BE(rec(i) + kParent) == hid)
@@ -268,67 +260,48 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
   for (u32 i = 0; i < n && shared_ok; ++i)
     if (BE(rec(i) + kParent) == BE(rec(u32(last)) + kId))
       shared_ok = false;
-  if (gauntlet < 0 || model < 0 || !shared_ok || BE(rec(u32(gauntlet)) + kRowRule) != kGauntlet ||
-      BE(rec(u32(gauntlet)) + kLink) != 0x7D0) {
+  if (gauntlet < 0 || !shared_ok || BE(rec(u32(gauntlet)) + kRowRule) != kGauntlet || BE(rec(u32(gauntlet)) + kLink) != 0x7D0) {
     BD_INFO("[turmoil] menu : page HANDICAP inattendue, rien ajoute");
     return;
   }
   std::vector<u8> out(t, t + kHead + (u32(last) + 1) * kRec);  // up to HANDICAP's last row
-  std::vector<u8> tail(t + kHead + (u32(last) + 1) * kRec, t + size);
-  const size_t records_after = (n - u32(last) - 1) * kRec;
-  u32 added = 0;
-  auto add = [&](int from, u32 label, u32 id, u32 parent, u32 page, u32 depth, u32 kind) {
-    const size_t at = out.size();
-    out.insert(out.end(), rec(u32(from)), rec(u32(from)) + kRec);
-    u8 *r = out.data() + at;
-    PutBE(r + kLabel, label);
-    PutBE(r + kId, id);
-    PutBE(r + kParent, parent);
-    PutBE(r + kPage, page);
-    PutBE(r + kKind, kind);
-    r[kDepth] = u8(depth);
-    r[kHide + 1] &= u8(~1u);
-    ++added;
-    return at;
-  };
   u8 *old_last = out.data() + kHead + u32(last) * kRec;
   PutBE(old_last + kKind, BE(old_last + kKind) & ~2u);  // (no longer the page's last)
-  const u32 depth = rec(u32(last))[kDepth];
-  const u32 branch = BE(rec(u32(last)) + kId);
-  add(model, kLabelBranch, branch, hid, BE(rec(u32(last)) + kPage), depth, 3);  // (a sub-menu, the page's last)
-  out.insert(out.end(), tail.begin(), tail.begin() + records_after);
-  const u32 page = ++max_page;
-  std::vector<u32> ids;
+  const u32 id = BE(rec(u32(last)) + kId);
   for (u32 k = 0; k < 3; ++k) {
-    ids.push_back(++max_id);
-    add(gauntlet, kLabelFirst + k, ids.back(), branch, page, depth + 1, k == 2 ? 7 : 5);
+    const size_t at = out.size();
+    out.insert(out.end(), rec(u32(gauntlet)), rec(u32(gauntlet)) + kRec);
+    u8 *r = out.data() + at;
+    PutBE(r + kLabel, kLabelFirst + k);
+    PutBE(r + kId, id);
+    PutBE(r + kKind, k == 2 ? 7 : 5);
+    r[kHide + 1] &= u8(~1u);
   }
-  out.insert(out.end(), tail.begin() + records_after, tail.end());
-  PutBE(out.data() + 4, total + added);
-  PutBE(out.data() + 8, shown + added);
+  out.insert(out.end(), t + kHead + (u32(last) + 1) * kRec, t + size);
+  PutBE(out.data() + 4, total + 3);
+  PutBE(out.data() + 8, shown + 3);
   const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(u32(out.size()), 0x10);
   if (!copy)
     return;
   std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
-  g_leaf_ids = ids;
-  g_game_rows = game_rows;
-  BD_INFO("[turmoil] menu : GAUNTLET TURMOIL ajoute a HANDICAP (id {}), page {} : lignes {} {} {}", branch, page, ids[0], ids[1],
-          ids[2]);
+  g_hid = hid;
+  BD_INFO("[turmoil] menu : GAUNTLET TURMOIL (4), (5), (6) ajoutes a HANDICAP (id {})", id);
   ctx.r4.u64 = copy;
   ctx.r5.u64 = u32(out.size());
 }
 
-// A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): ours, another match, or a higher menu.
+// A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): ours (known by its text), another match, or a higher
+// menu.
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label) {
   if (!REXCVAR_GET(wwe12_gauntlet_turmoil))
     return;
-  for (size_t k = 0; k < g_leaf_ids.size() && k < 3; ++k)
-    if (id && g_leaf_ids[k] == id) {
-      if (g_chosen.exchange(int(k)) != int(k))
-        BD_INFO("[turmoil] choix du menu : GAUNTLET TURMOIL a {} (ligne {})", kSizes[k].people, id);
-      return;
-    }
-  if (parent < 8 || std::find(g_game_rows.begin(), g_game_rows.end(), id) != g_game_rows.end())
+  if (parent == g_hid && label >= kLabelFirst && label < kLabelFirst + 3) {
+    const int k = int(label - kLabelFirst);
+    if (g_chosen.exchange(k) != k)
+      BD_INFO("[turmoil] choix du menu : GAUNTLET TURMOIL a {} (ligne {})", kSizes[k].people, id);
+    return;
+  }
+  if (parent <= 14 || parent == g_hid)  // (a higher menu, or another of PLAY's match lists' rows)
     if (g_chosen.exchange(-1) >= 0)
       BD_INFO("[turmoil] choix du menu {} (parent {}, texte {}) : plus de Gauntlet Turmoil", id, parent, label);
 }
