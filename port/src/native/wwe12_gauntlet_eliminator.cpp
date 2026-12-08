@@ -34,13 +34,13 @@
 
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_gauntlet_eliminator, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_gauntlet_eliminator, true, "WWE12",
                     "Gauntlet Eliminator: HANDICAP > GAUNTLET ELIMINATOR (4), (5), (6) (everyone on his own, entries "
                     "every minute, eliminations).");
-REXCVAR_DEFINE_BOOL(wwe12_gauntlet_1v1, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_gauntlet_1v1, true, "WWE12",
                     "Gauntlet (2K's, here wwe12_gauntlet_1v1): HANDICAP > GAUNTLET (4), (5), (6) (one on one in turn: the loser is out, the winner "
                     "stays and meets the next; the last one left wins).");
-REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, true, "WWE12",
                     "Gauntlet Turmoil: the game's GAUNTLET renamed GAUNTLET TURMOIL (4), plus (3), (5), (6) (your superstar "
                     "against a team, one at a time; the numbers count everyone in the match).");
 

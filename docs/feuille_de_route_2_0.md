@@ -115,6 +115,7 @@ En réflexion : un menu de réglages complet dans le jeu (touche F1, comme les p
 ### Idées de matchs et de gameplay (liste « Match Types » collée par l'utilisateur)
 - Types de matchs : 2 vs 2 vs 2 (de SvR 2008), 6-Man Tornado Tag (+ Elimination, + Hardcore Triple Threat), King of the Ring, Beat the Clock Sprint,
   2 vs 2 Elimination Table / Extreme Rules Tornado Tag, 2 vs 3 Tornado Tag, Slobber Knocker, 3 Stages of Hell, Gauntlet Turmoil (sous-menu du nombre d'adversaires).
+  **Fait et validé (2026-12-08)** : PLAY > HANDICAP > GAUNTLET ▶ (sous-menu) : GAUNTLET TURMOIL (3 à 6), GAUNTLET ELIMINATOR (4 à 6), GAUNTLET (1 contre 1 successifs, 4 à 6), activés par défaut (`wwe12_gauntlet_turmoil` / `_eliminator` / `_1v1`, sans clé toml) ; idée de Kaiko (crédit THIRD_PARTY). 8 à 30 participants : étude Royal Rumble faite, pas commencé.
 - Règles libres pour n'importe quel match (ex. 2 sur 3 Last Man Standing, HIAC / Inferno) + option du launcher « configurations sans restriction » (avec avertissement : le match peut planter).
 - Gameplay : déclencher une interférence avec un bouton, spectateurs qui donnent des armes, monter sur les tables des commentateurs, afficher les commandes de chaque catcheur à l'écran, chronomètre visible dans tous les types de matchs.
 
@@ -169,3 +170,4 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 
 ## Phrases prêtes pour les notes de version 2.0 (anglais)
 - Switch the wrestler you control mid-match with BACK / Tab, any wrestler in the ring, or nobody; a small P1 marker shows who you control.
+- New GAUNTLET menu in HANDICAP: GAUNTLET TURMOIL (you against a team, one at a time, 3 to 6 superstars), GAUNTLET ELIMINATOR (two start, one more every minute, a pin or submission eliminates, last one standing wins) and GAUNTLET (one on one in turn: the winner stays and faces the next), 4 to 6 superstars. Thanks to Kaiko for the Gauntlet Eliminator idea from his SvR 2011 PC port.
