@@ -69,6 +69,7 @@ void Wwe12IQuitTick(const PPCContext &ctx, u8 *base);  // wwe12_iquit.cpp
 void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base);  // wwe12_tag_switch.cpp
 void Wwe12GauntletTick(const PPCContext &ctx, u8 *base);   // wwe12_gauntlet_eliminator.cpp
 void Wwe12ThreeStagesTick(const PPCContext &ctx, u8 *base);  // wwe12_three_stages.cpp
+void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base);  // wwe12_announcer_table.cpp
 
 REX_EXTERN(__imp__sub_82684910);  // a superstar's record (roster id)
 REX_EXTERN(__imp__sub_82A339B0);  // a record's overall
@@ -332,6 +333,7 @@ extern "C" REX_FUNC(sub_82246DE0) {
     // out of the match, user's test of 2026-12-08: the next one never came; wwe12_gauntlet_eliminator.cpp)
     Wwe12GauntletTick(ctx, base);
     Wwe12ThreeStagesTick(ctx, base);  // (a Three Stages of Hell's start: fall 1's options)
+    Wwe12AnnouncerTableTick(ctx, base);  // (the objects' log, the announcers' table's test: both off by default)
     if (Probe())
       std::call_once(g_probe_started, [] {
         std::thread(Poll).detach();
