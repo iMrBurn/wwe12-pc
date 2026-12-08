@@ -290,3 +290,90 @@ Le match :
 
 **Risque :** le suivant entre pendant que le perdant est encore à terre. C'est comme le Gauntlet du jeu ; on ajoutera
 un délai de quelques secondes si ça gêne.
+
+## Plan : un seul GAUNTLET avec sous-menus (2026-12-08, demande d'iMrBurn : « pas 36 lignes »)
+
+**Le menu voulu :**
+- HANDICAP > **GAUNTLET ▶** : la ligne du jeu elle-même, rendue sous-menu.
+  - Elle ouvre la page « type » : **GAUNTLET TURMOIL ▶**, **GAUNTLET ELIMINATOR ▶**, **GAUNTLET ▶** (le 1 contre 1
+    successif).
+  - Chaque type ouvre la page « participants » : **4 / 5 / 6 SUPERSTARS** (Turmoil : 3 à 6 ; le 4 du Turmoil est le
+    Gauntlet du jeu tel quel).
+- HANDICAP revient à 5 lignes : les 4 du jeu et TWO ON THREE TORNADO.
+
+**Le piège de la flèche** (vu le 2026-12-07) :
+- Le jeu retrouve une ligne par son id (recherche binaire : les ids doivent monter dans la table, et une ligne
+  ajoutée dans une page doit reprendre l'id d'une voisine).
+- Il retrouve les lignes d'une sous-page par l'id de leur parent.
+- Une ligne-sous-menu qui partage l'id d'une autre fait donc paraître la flèche, et sans doute la sous-page, sur
+  l'autre ligne.
+
+**Ce qu'on fait pour l'éviter, sans aucun id partagé avec un sous-menu :**
+1. **La ligne GAUNTLET du jeu devient le sous-menu.** Elle garde son propre id, son texte (41089) et sa place : genre
+   1 ou 3, lien 0, comme ONE ON TWO. Plus de ligne à côté.
+2. **TWO ON THREE TORNADO** (`wwe12_tornado.cpp`, aujourd'hui après la dernière ligne avec l'id de GAUNTLET) est
+   déplacée juste après TWO ON THREE TAG, avec l'id de celle-ci (une ligne de match sans sous-page). Les ids montent
+   toujours, et l'id de GAUNTLET n'est plus partagé.
+3. **Les pages « type » et « participants » vont à la fin de la table, avec des ids neufs** (le maximum + 1…), comme
+   les pages du SPECIAL REFEREE.
+   - Leurs parents ont des ids uniques : GAUNTLET pour la page « type », chaque type pour sa page « participants ».
+   - Les lignes de participants sont des copies de l'ancienne ligne GAUNTLET (lien 0x7D0, règle 82). On les reconnaît
+     par leur id, qui est unique.
+4. **Textes à nous** :
+   - 43927-43929 : GAUNTLET TURMOIL / GAUNTLET ELIMINATOR / GAUNTLET ;
+   - 43923-43926 : 3 / 4 / 5 / 6 SUPERSTARS.
+   - Le nom à l'écran pendant le match (27482 / 40773) suit le type joué, comme maintenant. La ligne du jeu garde
+     « GAUNTLET » : plus de renommage en « GAUNTLET TURMOIL (4) ».
+5. **Réglages** (`wwe12_gauntlet_turmoil` / `_eliminator` / `_1v1`, tous coupés) :
+   - le sous-menu n'existe que si l'un d'eux est actif ;
+   - la ligne TURMOIL est toujours là (sa ligne 4 est le Gauntlet du jeu, qui reste donc jouable) ;
+   - les autres types n'apparaissent que si leur réglage est actif.
+6. **Le reste ne change pas** : fiche 82 agrandie, genre 3 des places 3 et suivantes, juge, entrées.
+
+**SPECIAL REFEREE / CHAMPIONSHIP SCRAMBLE** : SPECIAL REFEREE est un sous-menu qui partage l'id de CHAMPIONSHIP
+SCRAMBLE, la seule ligne de match de SPECIALTY. Il y a donc le même risque : une flèche sur CHAMPIONSHIP SCRAMBLE, ou
+CHAMPIONSHIP SCRAMBLE qui ouvrirait la page de l'arbitre. C'est à regarder à l'écran.
+- S'il y a le problème : SPECIALTY n'a pas d'autre ligne de match libre pour prêter son id. La correction serait de
+  faire de CHAMPIONSHIP SCRAMBLE elle-même une entrée de la page de l'arbitre… ou de renuméroter la table, ce qui est
+  plus risqué. À voir seulement si le problème se voit.
+
+**Taille : S, 1 séance** (code du menu seulement).
+
+## Participants : 8 / 10 / 20 / 30 (2026-12-08, lecture seule, rien codé)
+
+2K26 propose 4 / 5 / 6 / 8 / 10 / 20 / 30. Dans GAUNTLET et ELIMINATOR, il n'y a que 2 catcheurs dans le ring à la
+fois (au début de l'Eliminator ; ensuite ils s'accumulent, jusqu'à 6).
+
+**Ce qui bloque aujourd'hui** (`docs/etude_plus_de_6_catcheurs.md`) :
+- Le match a 6 cases de catcheurs, plus l'arbitre et les 2 commentateurs. Tous ceux qui attendent sont chargés dès le
+  début et occupent une case. Avec la fiche 82, on ne dépasse donc pas 6.
+- Ajouter des cases (essais 6 à 20) plante ou laisse des catcheurs inertes. Ce travail est en pause jusqu'à la
+  régénération.
+
+**La piste qui marche dans le jeu : le Royal Rumble.**
+- Il a jusqu'à 40 entrants avec seulement 6 cases. La table des personnes du match a 43 places, et les personnes 6 à
+  39 sont la file des entrants.
+- Un éliminé est remplacé dans sa case par le suivant : entrée « RREn » de `sub_82386168` / `sub_823317D8`, qui
+  charge le nouveau modèle.
+- Kaiko n'a pas réussi à décharger et recharger un catcheur à la main dans SvR 2011 (plantages). Ici, ce serait le
+  chargement du jeu lui-même qui le ferait.
+
+**Ce qu'il faudrait :**
+1. Partir d'une fiche Royal Rumble (règles 20-23 : 10, 20, 30, 40 hommes ; leur écran de choix sait prendre autant de
+   catcheurs), mais avec la fin par tombé ou abandon au lieu de « par-dessus la 3e corde », et 2 dans le ring au
+   début.
+2. Faire déclencher l'entrée suivante du Rumble par une élimination (GAUNTLET), ou par la minute (ELIMINATOR, comme le
+   Rumble), au lieu de son compte à rebours.
+3. Éliminer au tombé : le crochet du juge actuel, mais le perdant doit être sorti comme un éliminé du Rumble, pour
+   que sa case soit réutilisée.
+4. Turmoil à plus de 6 : même chose, avec une équipe contre le joueur.
+
+**Risques :**
+- La logique du Rumble est liée à ses règles (les tests de famille « Rumble », règles 20-23) : son élimination
+  par-dessus la corde, ses entrées.
+- Mélanger le Rumble et le juge des tombés n'a jamais été essayé, et peut planter au remplacement d'une case.
+- Le chargement d'un nouveau catcheur prend quelques secondes ; c'est le cas dans le Rumble aussi.
+
+**Estimation : L, 5 à 8 séances**, avec plusieurs essais en jeu. Je ne le commence pas sans accord.
+Recommandation : faire d'abord le sous-menu (4 / 5 / 6), puis une étude en lecture seule de l'entrée « RREn » du
+Rumble (1 séance), avant de promettre 8 à 30.
