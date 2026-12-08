@@ -441,3 +441,21 @@ faux, la mise en place prendrait le chemin générique et l'entrée ne serait pa
 - 1-2 pour la fin du match et l'affichage.
 
 À ne commencer qu'avec l'accord d'iMrBurn.
+
+## Plan : 3 Stages of Hell (2026-12-08, lecture seule, en attente de l'accord)
+
+**Ce qui se change en plein match** : les options vivantes (G+12+k = octet k de la fiche OPT ; G+20 = option 8 le
+temps, déjà prouvé). Fiches OPT de misc.pac comparées à la règle 0 (même carte que SvR 2011 chez Kaiko) : +1 tombé
+(2 = partout), +7 abandon, +17 falls count anywhere (règle 43), +18 table (68), +19 échelle (55), +20 cellule (49),
++24 TLC (72), +26 last man standing (59), +9 = 3 cage (60, 64), +40 (règles 41-42, first blood chez Kaiko : *à vérifier*
+dans WWE '12), +56 extreme rules (77). Kaiko change ces octets entre les manches, le juge des tombés reprend le tombé
+qui ne finit pas le match et compte la manche ; dégâts gardés ; décomptes à l'extérieur coupés partout.
+**Ce qui ne se change pas** : ce qui est chargé au coup de cloche (cage, cellule, trophée suspendu de l'échelle). Une
+série avec ÉCHELLE ou TLC se joue en règle TLC dès le départ (trophée suspendu, remis en place après un tombé repris :
+le travail le plus long chez Kaiko) ; une série en cellule ou en cage se joue en entier dedans.
+**Menu** : ONE ON ONE > 3 STAGES OF HELL (sous-menu) : 3 séries toutes faites (NORMAL / FCA / LMS, NORMAL / LMS /
+SUBMISSION, TABLE / TLC / LADDER) + CUSTOM, soit 4 lignes. CUSTOM ouvre une page Lua du jeu (comme OPTIONS > GRAPHICS)
+de 3 lignes ROUND 1 / 2 / 3 à choix gauche-droite : NORMAL, FALLS COUNT ANYWHERE, EXTREME RULES, TABLES, LAST MAN
+STANDING, SUBMISSION (+ LADDER, TLC en phase 2 ; I QUIT et FIRST BLOOD à vérifier). Trois pages de lignes en arbre
+feraient 8 + 64 + 512 lignes : non.
+**Taille** : phase 1 (tout sauf échelle) M, 2-3 séances ; phase 2 (échelle / TLC, trophée remis) M-L.
