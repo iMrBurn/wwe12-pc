@@ -266,3 +266,27 @@ le Slobber Knocker n'ajoute que la file sans fin et le temps.
 - Les écrans de choix à 5 et 6 ne montrent pas « 1 contre N » (pas de tel écran dans le jeu).
 
 **Taille : S, 1 séance** (surtout des données). Puis le Slobber Knocker, M (la file sans fin).
+
+## Plan et code : GAUNTLET 1V1 (2026-12-08, le « Gauntlet » de 2K26)
+
+Le match :
+- N catcheurs (4 à 6), chacun pour soi, et seulement deux dans le ring.
+- Au tombé, à l'abandon ou au K.O., le perdant est éliminé et sort. Le gagnant reste avec ses dégâts et affronte le
+  suivant, qui entre aussitôt.
+- Il finit quand il n'en reste qu'un.
+- Le joueur choisit un catcheur, ou personne (Tab → « personne ») pour regarder l'IA. Tab peut prendre un autre
+  catcheur du ring (règle du changement de catcheur : pas ceux qui attendent).
+
+**C'est le code de l'Eliminator sans son minuteur** (même fichier `wwe12_gauntlet_eliminator.cpp`, réglage
+`wwe12_gauntlet_1v1`, coupé) :
+- même fiche 82 (chacun son équipe, places 3 et suivantes en attente) ;
+- même crochet du juge `sub_82263440` : tant qu'il reste au moins 2 catcheurs, dans le ring ou en attente, un tombé
+  élimine ; au dernier, le juge finit le match normalement ;
+- l'entrée « un seul dans le ring → le suivant entre » fait déjà venir le suivant dès l'élimination. Seule l'entrée à
+  la minute est coupée.
+
+**Lignes** : GAUNTLET 1V1 (4), (5), (6). La page HANDICAP montre au plus 14 lignes (4 du jeu + 1 tornado + 3 Turmoil +
+3 Eliminator + 3 1V1 = 14). Donc pas de « (3) » : le GAUNTLET TURMOIL (3) a été retiré, c'est le GAUNTLET du jeu.
+
+**Risque :** le suivant entre pendant que le perdant est encore à terre. C'est comme le Gauntlet du jeu ; on ajoutera
+un délai de quelques secondes si ça gêne.
