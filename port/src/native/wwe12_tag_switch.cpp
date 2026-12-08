@@ -46,6 +46,7 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
 #include "core/memory_helpers.h"
 
 REX_EXTERN(__imp__sub_8225C4D8);  // an actor's pad word delivered (pad object, word)
+REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames)
 REX_EXTERN(__imp__sub_82520B90);  // a world point to the screen (float[4] in and out), the game's own
 
 rex::ui::ImGuiDrawer *Wwe12OverlayDrawer();      // wwe12_iquit.cpp
@@ -375,6 +376,17 @@ u16 Wwe12TagSwitchPad(u32 user, u16 buttons) {
 void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
   if (!REXCVAR_GET(wwe12_tag_switch))
     return;
+  // (called from every superstar's update - star 0 is not updated any more once he is out of the match, a gauntlet's
+  // eliminated player, 2026-12-08 - so once a frame: the game's match clock, sub_82257EB0)
+  {
+    static u32 s_last = 0xFFFFFFFF;
+    PPCContext c = ctx;
+    c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+    __imp__sub_82257EB0(c, base);
+    if (c.r3.u32 == s_last)
+      return;
+    s_last = c.r3.u32;
+  }
   g_tick_ms = NowMs();
   const bool match = bd::mem::try_load<u32>(kPhase) == 1;
   // The superstars a pad took by our switch: their AI info's angles kept fresh as the AI's update would (+ 160 his

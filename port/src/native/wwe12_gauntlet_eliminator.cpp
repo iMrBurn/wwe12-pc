@@ -435,7 +435,10 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
     g_started = false;
     return;
   }
-  g_clock = Clock(ctx, base);
+  const u32 clock = Clock(ctx, base);
+  if (g_started && clock == g_last_clock)
+    return;  // (called from every superstar's update: once a frame)
+  g_clock = clock;
   if (!g_started || g_clock < g_last_clock) {  // (once a match - and a REMATCH: the clock starts again)
     g_started = true;
     g_next_at = kEntryGap;
@@ -509,14 +512,14 @@ extern "C" REX_FUNC(sub_82263440) {
     }
     if (in_ring + waiting < 2 || !first)
       continue;  // (the last fall: the judge's; or nobody in the ring to stand for him)
-    buddy = first;
-    buddy_team = bd::mem::try_load<u32>(first + kTeam);
-    bd::mem::store<u32>(first + kTeam, bd::mem::try_load<u32>(a + kTeam));
     if (!(g_out_logged & (1u << i))) {
       g_out_logged |= 1u << i;
       BD_INFO("[gauntlet] {} s : le catcheur {} est elimine (perdu {}, par {}) ; {} dans le ring, {} en attente ;{}", Secs(), i,
               bd::mem::try_load<u8>(a + kLost), bd::mem::try_load<u8>(a + kBeatenBy), in_ring, waiting, Everyone());
     }
+    buddy = first;  // (after the log: the teams as they are)
+    buddy_team = bd::mem::try_load<u32>(first + kTeam);
+    bd::mem::store<u32>(first + kTeam, bd::mem::try_load<u32>(a + kTeam));
   }
   __imp__sub_82263440(ctx, base);
   if (buddy)

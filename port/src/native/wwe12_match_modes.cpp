@@ -325,9 +325,11 @@ extern "C" REX_FUNC(sub_82246DE0) {
     Wwe12PinTrapStart();
     if (i == 0) {
       Wwe12IQuitTick(ctx, base);  // (the I QUIT mini-game, once per frame)
-      Wwe12TagSwitchTick(ctx, base);  // (BACK: the next teammate, wwe12_tag_switch.cpp)
-      Wwe12GauntletTick(ctx, base);   // (Gauntlet Eliminator's entries, wwe12_gauntlet_eliminator.cpp)
     }
+    Wwe12TagSwitchTick(ctx, base);  // (BACK: the next superstar, wwe12_tag_switch.cpp; any star's update, once a frame)
+    // (the gauntlets' entries: from any superstar's update, once a frame - star 0 is not updated any more once he is
+    // out of the match, user's test of 2026-12-08: the next one never came; wwe12_gauntlet_eliminator.cpp)
+    Wwe12GauntletTick(ctx, base);
     if (Probe())
       std::call_once(g_probe_started, [] {
         std::thread(Poll).detach();
