@@ -459,3 +459,11 @@ de 3 lignes ROUND 1 / 2 / 3 à choix gauche-droite : NORMAL, FALLS COUNT ANYWHER
 STANDING, SUBMISSION (+ LADDER, TLC en phase 2 ; I QUIT et FIRST BLOOD à vérifier). Trois pages de lignes en arbre
 feraient 8 + 64 + 512 lignes : non.
 **Taille** : phase 1 (tout sauf échelle) M, 2-3 séances ; phase 2 (échelle / TLC, trophée remis) M-L.
+
+**Décision et code (2026-12-08)** : pas de page CUSTOM (« on va laisser comme Kaiko pour le moment »). Phase 1 codée
+dans `port/src/native/wwe12_three_stages.cpp` (cvar `wwe12_three_stages`, coupée jusqu'à l'essai) : ONE ON ONE >
+EXTREME RULES devient un sous-menu (EXTREME RULES, le match du jeu, et 3 STAGES OF HELL > NORMAL / FCA / LMS,
+NORMAL / LMS / SUBMISSION ; un 1 contre 1 NORMAL, règle 0). Options vivantes en G+12 réglées à chaque manche, tombé
+repris avant le juge `sub_82263440`, nom du match (40687) « 3 STAGES OF HELL 1-0 (FCA) », journal [3stages]. Non
+prouvé : que le juge soit appelé en 1 contre 1 normal comme en gauntlet, et la fin d'une manche LAST MAN STANDING (chez
+Kaiko, le décompte finit le match lui-même en tag / triple threat).

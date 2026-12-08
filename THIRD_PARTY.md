@@ -44,6 +44,10 @@ Projets dont ce portage s'inspire :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le
   tombé qui élimine et le dernier laissé au juge. Réécrit pour le code de WWE '12, notice MIT gardée dans le fichier :
   « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».
+  Three Stages of Hell (`port/src/native/wwe12_three_stages.cpp`) d'après son Three Stages of Hell
+  (`port/src/three_stages.cpp`) : un seul match en deux manches gagnantes, le tombé qui ne décide pas le match compté
+  puis repris, les options vivantes changées à chaque manche (seulement ce qui fait gagner, décomptes à l'extérieur
+  coupés), ses séries de manches. Réécrit pour le code de WWE '12, même notice MIT gardée dans le fichier.
   Caméra de match (2026-11-27, Rendu) : sa méthode pour SvR 2011 (crocheter la fonction « vue depuis l'œil et la
   direction », changer l'œil juste avant l'appel puis remettre celui du jeu ; l'œil et la direction côte à côte dans
   la caméra qui suit) guide la sonde `port/src/native/wwe12_camera_probe.cpp` et l'étude

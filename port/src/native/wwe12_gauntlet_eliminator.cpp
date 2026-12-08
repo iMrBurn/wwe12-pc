@@ -316,8 +316,14 @@ const char *Wwe12GauntletText(uint32_t id) {
   static const char *const kTypeNames[] = {"GAUNTLET TURMOIL", "GAUNTLET ELIMINATOR", "GAUNTLET", "SLOBBER KNOCKER",
                                            "5 MINUTES", "10 MINUTES", "15 MINUTES"};
   static const char *const kPeople[] = {"3 SUPERSTARS", "4 SUPERSTARS", "5 SUPERSTARS", "6 SUPERSTARS"};
-  if (id >= kTypeText && id < kTypeText + 7)
+  if (id >= kTypeText && id < kTypeText + 7) {
+    // (each type / time text logged the first time the game asks for it: a row drawn - user's test of 2026-12-08,
+    // SLOBBER KNOCKER not seen in GAUNTLET's page although the table has it)
+    static std::atomic<u32> s_asked{0};
+    if (!(s_asked.fetch_or(1u << (id - kTypeText)) & (1u << (id - kTypeText))))
+      BD_INFO("[gauntlet] texte {} demande par le jeu : {}", id, kTypeNames[id - kTypeText]);
     return kTypeNames[id - kTypeText];
+  }
   if (id >= kPeopleText && id < kPeopleText + 4)
     return kPeople[id - kPeopleText];
   // (the rule 82's names on the match's screens - the match kind's, the card's - for a match of ours: its type)
@@ -456,8 +462,11 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     return;
   std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
   g_leaves = leaves;
-  BD_INFO("[gauntlet] menu : GAUNTLET (id {}) devient un sous-menu ; pages {} a {} ; lignes id:type/catcheurs :{}", gid, types_page,
-          max_page, list);
+  std::string tlist;
+  for (size_t i = 0; i < types.size(); ++i)
+    tlist += fmt::format(" {}:{}", type_ids[i], kTypeText + u32(types[i]));
+  BD_INFO("[gauntlet] menu : GAUNTLET (id {}) devient un sous-menu ; pages {} a {} ; types id:texte (page {}) :{} ; lignes "
+          "id:type/catcheurs :{}", gid, types_page, max_page, types_page, tlist, list);
   ctx.r4.u64 = copy;
   ctx.r5.u64 = u32(out.size());
 }
@@ -567,7 +576,10 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
 
 // The falls judge: a fall that doesn't decide the match eliminates (see above). A Slobber Knocker (a Turmoil): the
 // game's own judge; only a warning when no opponent waits (the judge would end the match: the line came round too fast).
+void Wwe12ThreeStagesBeforeJudge();  // wwe12_three_stages.cpp: a fall that doesn't win a Three Stages of Hell
+
 extern "C" REX_FUNC(sub_82263440) {
+  Wwe12ThreeStagesBeforeJudge();
   if (!Running() || !g_patched_own) {  // (a Turmoil: the game's own judge)
     if (Running() && g_patched_minutes) {
       bool fall = false, waiter = false;
