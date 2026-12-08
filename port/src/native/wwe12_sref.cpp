@@ -435,7 +435,7 @@ bool Patch(const Row &row) {
 // (sub_828AD3A0 -> sub_82A39AC0) once everyone is chosen. So the rule is made a refereed one here, before the
 // places are made (user's tests of 2026-11-15: changed later, the places were the fighters' only).
 void Wwe12TornadoSelect(uint32_t rule);  // wwe12_tornado.cpp: its rule made tornado, or the last one put back
-void Wwe12GauntletSelect(uint32_t rule);  // wwe12_gauntlet_turmoil.cpp: the rule 82 made Gauntlet Turmoil, or put back
+void Wwe12GauntletSelect(uint32_t rule);  // wwe12_gauntlet_eliminator.cpp: the rule 82 made Gauntlet Eliminator, or put back
 extern "C" REX_FUNC(sub_828AE798) {
   const u32 select = ctx.r3.u32, rule = ctx.r4.u32;
   Wwe12TornadoSelect(rule);
@@ -507,9 +507,9 @@ int GmNumber() {
 }
 }  // namespace
 
-uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind);  // wwe12_gauntlet_turmoil.cpp: a waiting entrant's kind
+uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind);  // wwe12_gauntlet_eliminator.cpp: a waiting entrant's kind
 extern "C" REX_FUNC(sub_82A36150) {
-  ctx.r5.u64 = Wwe12GauntletKind(ctx.r4.u32, ctx.r5.u32);  // (a Gauntlet Turmoil's places 2 and after: kind 3)
+  ctx.r5.u64 = Wwe12GauntletKind(ctx.r4.u32, ctx.r5.u32);  // (a Gauntlet Eliminator's places 2 and after: kind 3)
   const bool ref_place = On() && g_arm && g_cur >= 0 && g_cur < int(g_rows.size()) &&
                          ctx.r4.u32 == g_rows[size_t(g_cur)].fighters && ctx.r5.u32 == 0;
   if (ref_place) {

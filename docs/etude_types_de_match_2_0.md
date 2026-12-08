@@ -109,7 +109,12 @@ Deux voies :
 Recommandation : **A d'abord** si iMrBurn accepte un compte à rebours long (rapide, sans risque) ; **B** s'il veut un
 chrono qui monte (une sonde, puis le code).
 
-## Plan : Gauntlet Turmoil (2026-12-07, lecture seule, accord de Kaiko donné)
+## Plan : Gauntlet Turmoil (2026-12-07, lecture seule, accord de Kaiko donné) → devenu GAUNTLET ELIMINATOR
+
+> **Renommé le 2026-12-08** (iMrBurn) : ce match, chacun pour soi avec des entrées à la minute, est un **Gauntlet
+> Eliminator** (le nom de Kaiko). Le vrai Gauntlet Turmoil, une superstar contre une équipe en 1 contre 1 l'un après
+> l'autre, est planifié plus bas. Fichier `wwe12_gauntlet_eliminator.cpp`, réglage `wwe12_gauntlet_eliminator`,
+> lignes GAUNTLET ELIMINATOR (4), (5), (6). Les entrées à 60 s sont validées en jeu ; on le garde tel quel.
 
 Le match : 2 catcheurs commencent, les autres entrent un par un toutes les minutes, chacun pour soi. Un tombé ou un
 abandon élimine, et le dernier restant gagne. Un sous-menu choisit le nombre de catcheurs : 4, 5 ou 6, soit 3 à
@@ -162,12 +167,12 @@ La notice MIT sera gardée dans le code, avec un crédit dans `THIRD_PARTY.md`, 
 2. Entrées et éliminations (crochet du juge).
 3. Corrections après les essais.
 
-Réglage `wwe12_gauntlet_turmoil`, coupé tant que ce n'est pas validé, sans clé toml. Ensuite : Slobber Knocker
+Réglage `wwe12_gauntlet_eliminator`, coupé tant que ce n'est pas validé, sans clé toml. Ensuite : Slobber Knocker
 (même juge, même règle), puis 3 Stages of Hell.
 
-### Fait (code, 2026-12-07) : Gauntlet Turmoil
+### Fait (code, 2026-12-07) : Gauntlet Eliminator (d'abord appelé Gauntlet Turmoil)
 
-`port/src/native/wwe12_gauntlet_turmoil.cpp` (commit e3b9868). Le réglage `wwe12_gauntlet_turmoil` est coupé et
+`port/src/native/wwe12_gauntlet_eliminator.cpp` (commit e3b9868). Le réglage `wwe12_gauntlet_eliminator` est coupé et
 n'a pas de clé toml. Compilé, essai en jeu à venir.
 
 **La règle 82 dans le fichier du joueur** (misc.pac RUL à 0x9630) :
@@ -212,3 +217,52 @@ l'équipe 1, c'est le Gauntlet du jeu) :
 - La sortie du jeu après la défaite (mouvement 13118) doit être finie avant qu'il puisse revenir.
 
 **Taille : M, 2 séances.** On le code après le résultat de l'essai du Turmoil, qui partage le juge et les entrées.
+
+## Plan : le vrai Gauntlet Turmoil (2026-12-08)
+
+Le match : la superstar du joueur affronte une équipe de N adversaires (2 à 5), en 1 contre 1, l'un après l'autre.
+- Un seul adversaire est dans le ring à la fois.
+- Quand il est battu (tombé, abandon ou K.O.), le suivant entre aussitôt.
+- La santé et l'endurance de la superstar ne repartent pas à zéro : tout se passe dans un seul match.
+- La superstar gagne quand le dernier adversaire tombe, et perd dès qu'elle perd une fois.
+
+**C'est déjà le Gauntlet du jeu** (HANDICAP > GAUNTLET, règle 82), avec 3 adversaires.
+- Sa fiche (lue dans misc.pac) : le joueur dans l'équipe 0, un adversaire de l'équipe 1 dans le ring, et deux de
+  l'équipe 1 qui attendent (genre 3).
+- Le juge `sub_82263440` fait entrer le coéquipier suivant du perdant. Il finit le match quand l'équipe n'a plus
+  personne, donc dès que le joueur perd, puisqu'il est seul dans son équipe.
+- La tâche d'entrée `sub_823FA310` amène le suivant au ring.
+
+Le Turmoil, c'est donc la règle 82 avec N adversaires au lieu de 3, sans rien changer à la façon de jouer.
+
+**Ce qu'on fait :**
+1. **Lignes** : HANDICAP > GAUNTLET TURMOIL (2), (3), (4), (5), à côté de GAUNTLET ELIMINATOR (4), (5), (6).
+   - Même code de menu : une liste de lignes, chacune avec son nombre de catcheurs et sa façon de jouer.
+   - Le (3) est le GAUNTLET du jeu, sous un autre nom ; on peut s'en passer.
+2. **Fiche 82 à N+1 personnes** : place 0 = {0, équipe 0}, place 1 = {1, équipe 1}, places 2 à N = {i, équipe 1,
+   genre 3}.
+   - On réutilise le `Patch` de l'Eliminator, avec en paramètre « chacun son équipe » (Eliminator) ou « le joueur
+     contre l'équipe 1 » (Turmoil et Slobber Knocker).
+   - On réutilise aussi le crochet du genre (`sub_82A36150` : les places 2 et suivantes en attente) et la remise de
+     la fiche au prochain écran de choix.
+3. **Écran de choix** :
+   - à 4 personnes, celui du Gauntlet du jeu ;
+   - à 3 personnes, celui de ONE ON TWO (règle 1 contre 2, à lire dans misc.pac) ;
+   - à 5 et 6, ceux des règles 38 et 35 (tout le monde sur l'écran, le joueur en premier), comme l'Eliminator.
+4. **Le match** : pas de minuteur et pas d'astuce sur le juge, le jeu fait tout. Notre code journalise seulement les
+   changements d'état et met un temps d'entrée à 1 s au suivant si le sien est à 0. Il faut vérifier par le journal
+   que le jeu donne bien un temps d'entrée aux attendants 4 et 5.
+5. **Compteur « Opponent n/N »** : le jeu n'a pas d'élément pour l'afficher en match. Il ne sera fait que si l'on
+   trouve un texte du HUD à détourner (par exemple le nom du match) ; sinon rien, pas d'ImGui.
+
+**Code commun avec le Slobber Knocker** : celui-ci est un Turmoil avec une limite de temps (option 8 en G+20) et une
+file sans fin. L'adversaire battu, une fois sorti, est remis en attente (+998 = 1, +999 = 0, +3140 = 0, rôle 3), et
+on compte les battus. Les deux types passent par la même fiche « le joueur contre l'équipe 1 » et le même journal ;
+le Slobber Knocker n'ajoute que la file sans fin et le temps.
+
+**Risques :**
+- 5 ou 6 places dans un gauntlet : la forme 8 (départ) et le temps d'entrée des attendants 4 et 5 ne sont pas
+  prouvés. On les journalise au 1er essai, et on met un temps de 1 s s'il est à 0.
+- Les écrans de choix à 5 et 6 ne montrent pas « 1 contre N » (pas de tel écran dans le jeu).
+
+**Taille : S, 1 séance** (surtout des données). Puis le Slobber Knocker, M (la file sans fin).

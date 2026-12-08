@@ -39,8 +39,8 @@ Projets dont ce portage s'inspire :
   pour les pilotes Turnip sous HyperOS (case facultative du launcher, `DriverManager.java`) et l'idée du retour au
   pilote du téléphone quand un pilote personnalisé échoue.
   **Sources PS2 du Mod Maker (2.0, accord général de Kaiko du 2026-12-07, licence MIT du dépôt)** : réécrits en C++ d'après ses outils Python (`tools/discfs.py`, `tools/ps2_*.py`, `svr11_build.py`, convertisseurs d'entrées) et sa liste de disques (`port/modmaker/disc_list.cpp`) : lecture des ISO PS2 (`port/src/launcher/game_disc.h`), jeux PS2 de MES DISQUES (`port/src/modmaker/game_discs.h`). Catcheurs PS2 : `port/src/modmaker/ps2_star.h` (d'après `tools/ps2_char.py`, `ps2_records.py`, `ps2_port.py`). Entrées PS2 Just Bring It / Shut Your Mouth / HCTP / SvR 2004 / SvR 2006 : `port/src/modmaker/ps2_old_entrance.h` (d'après `tools/hctp_entrance.py`, `hctp_motion.py`, `sym_entrance.py`, `jbi_entrance.py`, `svr06_entrance.py`). Notice : « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors », licence MIT. Aucune donnée de jeu : le joueur donne ses propres disques.
-  **Types de match (2.0, accord de Kaiko du 2026-12-07, licence MIT du dépôt)** : Gauntlet Turmoil
-  (`port/src/native/wwe12_gauntlet_turmoil.cpp`) d'après son Gauntlet Eliminator (`port/src/gauntlet_eliminator.cpp`) :
+  **Types de match (2.0, accord de Kaiko du 2026-12-07, licence MIT du dépôt)** : Gauntlet Eliminator
+  (`port/src/native/wwe12_gauntlet_eliminator.cpp`) d'après son Gauntlet Eliminator (`port/src/gauntlet_eliminator.cpp`) :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le
   tombé qui élimine et le dernier laissé au juge. Réécrit pour le code de WWE '12, notice MIT gardée dans le fichier :
   « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».

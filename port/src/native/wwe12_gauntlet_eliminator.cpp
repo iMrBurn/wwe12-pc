@@ -1,4 +1,5 @@
-// Gauntlet Turmoil (2.0, session Gameplay, docs/etude_types_de_match_2_0.md): PLAY > HANDICAP > GAUNTLET TURMOIL
+// Gauntlet Eliminator (2.0, session Gameplay; first called "Gauntlet Turmoil" - renamed on 2026-12-08: a real Gauntlet
+// Turmoil is one superstar against a team, one at a time), docs/etude_types_de_match_2_0.md): PLAY > HANDICAP > GAUNTLET ELIMINATOR
 // (4), (5), (6): 4 to 6 superstars. Everyone on his own; two start, the others come in one at a time (one a minute, at once when
 // one is left alone in the ring); a pin or a submission eliminates, the last one left wins.
 //
@@ -33,8 +34,8 @@
 
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, false, "WWE12",
-                    "Gauntlet Turmoil: HANDICAP > GAUNTLET TURMOIL (4), (5), (6) (everyone on his own, entries "
+REXCVAR_DEFINE_BOOL(wwe12_gauntlet_eliminator, false, "WWE12",
+                    "Gauntlet Eliminator: HANDICAP > GAUNTLET ELIMINATOR (4), (5), (6) (everyone on his own, entries "
                     "every minute, eliminations).");
 
 #include <algorithm>
@@ -57,7 +58,7 @@ namespace {
 constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108, kGauntlet = 82;
 constexpr u32 kActors = 0x8317B770, kPhase = 0x8317B7BC, kMatch = 0x8317C850, kFps = 0x8324CE30;
 constexpr u32 kState = 998, kLost = 999, kBeatenBy = 1000, kTeam = 2508, kRole = 3428, kEntered = 3140, kPart = 3464;
-constexpr u32 kLabelFirst = 43913;  // GAUNTLET TURMOIL (4), (5), (6)
+constexpr u32 kLabelFirst = 43913;  // GAUNTLET ELIMINATOR (4), (5), (6)
 constexpr int kEntryGap = 60;                              // seconds between two entries
 
 // the menus' table (wwe12_match_modes.cpp: 0x74-byte big-endian records from + 0x28; header + 4 the records)
@@ -91,7 +92,7 @@ bool g_started = false;          // this match's start seen
 std::string g_last_state;        // the actors' last logged state
 u32 g_out_logged = 0;            // the actors whose elimination was logged (bits)
 
-bool On() { return REXCVAR_GET(wwe12_gauntlet_turmoil) && bd::mem::ready(); }
+bool On() { return REXCVAR_GET(wwe12_gauntlet_eliminator) && bd::mem::ready(); }
 u32 Actor(u32 i) { return bd::mem::try_load<u32>(kActors + i * 4); }
 bool Running() {
   return On() && g_patched_people && bd::mem::try_load<u8>(kMatch) == kGauntlet && bd::mem::try_load<u32>(kPhase) == 1;
@@ -111,7 +112,7 @@ void Restore() {
   if (!g_patched_people || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + kGauntlet * kRuleSize), g_saved_rule, kRuleSize);
-  BD_INFO("[turmoil] regle 82 remise comme avant");
+  BD_INFO("[eliminator] regle 82 remise comme avant");
   g_patched_people = 0;
 }
 
@@ -123,13 +124,13 @@ bool Patch(const Size &s) {
   std::string bytes;
   for (u32 i = 0; i < kRuleSize; ++i)
     bytes += fmt::format("{:02X}", bd::mem::load<u8>(rec + i));
-  BD_INFO("[turmoil] fiche 82 avant : {}", bytes);
+  BD_INFO("[eliminator] fiche 82 avant : {}", bytes);
   // (the record checked against the game's file: 4 people, form 8, its name, the waiting places; the size's rule:
   // its people - so a different record changes nothing)
   const u32 people = bd::mem::load<u16>(rec), form = bd::mem::load<u32>(rec + 20), name = bd::mem::load<u32>(rec + 56);
   const bool waiting = bd::mem::load<u8>(rec + 2 + 3 * 2 + 2) == 3 && bd::mem::load<u8>(rec + 2 + 3 * 3 + 2) == 3;
   if (people != 4 || form != 8 || name != 40773 || !waiting || bd::mem::load<u16>(size) != s.people) {
-    BD_WARN("[turmoil] regle 82 inattendue (personnes {}, forme {}, nom {}, attente {} ; regle {} : {} personnes) : rien change",
+    BD_WARN("[eliminator] regle 82 inattendue (personnes {}, forme {}, nom {}, attente {} ; regle {} : {} personnes) : rien change",
             people, form, name, waiting, s.size_from, bd::mem::load<u16>(size));
     return false;
   }
@@ -144,7 +145,7 @@ bool Patch(const Size &s) {
   }
   bd::mem::store<u32>(rec + 24, bd::mem::load<u32>(size + 24));  // the pads' moves between the places
   bd::mem::store<u32>(rec + 52, bd::mem::load<u32>(size + 52));  // the character select's layout
-  BD_INFO("[turmoil] regle 82 a {} personnes, chacun son equipe ; manettes {} et ecran de choix {} de la regle {}", s.people,
+  BD_INFO("[eliminator] regle 82 a {} personnes, chacun son equipe ; manettes {} et ecran de choix {} de la regle {}", s.people,
           bd::mem::load<u32>(rec + 24), bd::mem::load<u32>(rec + 52), s.size_from);
   return true;
 }
@@ -180,7 +181,7 @@ void BringIn(const PPCContext &in, u8 *base, u32 a, u32 i, int secs, const char 
   if (part)
     bd::mem::store<u16>(part + 36, 1);
   bd::mem::store<u8>(a + kState, 0);
-  BD_INFO("[turmoil] {} s : le catcheur {} entre ({}) ; etat {} -> 0, temps d'entree {} -> 1{}", secs, i, why, state,
+  BD_INFO("[eliminator] {} s : le catcheur {} entre ({}) ; etat {} -> 0, temps d'entree {} -> 1{}", secs, i, why, state,
           int16_t(was), part ? "" : " (fiche du participant introuvable)");
 }
 
@@ -212,22 +213,22 @@ std::string Everyone() {
 
 // Our rows' texts.
 const char *Wwe12GauntletText(uint32_t id) {
-  if (!REXCVAR_GET(wwe12_gauntlet_turmoil))
+  if (!REXCVAR_GET(wwe12_gauntlet_eliminator))
     return nullptr;
   switch (id) {
     case kLabelFirst:
-      return "GAUNTLET TURMOIL (4)";
+      return "GAUNTLET ELIMINATOR (4)";
     case kLabelFirst + 1:
-      return "GAUNTLET TURMOIL (5)";
+      return "GAUNTLET ELIMINATOR (5)";
     case kLabelFirst + 2:
-      return "GAUNTLET TURMOIL (6)";
+      return "GAUNTLET ELIMINATOR (6)";
     default:
       return nullptr;
   }
 }
 
 // The menus' table being parsed (wwe12_match_modes.cpp, sub_82DE92F8, after the Special Referee's and the tornado's
-// rows): GAUNTLET TURMOIL (4), (5), (6) after HANDICAP's last row - copies of the GAUNTLET row (rule 82), as the
+// rows): GAUNTLET ELIMINATOR (4), (5), (6) after HANDICAP's last row - copies of the GAUNTLET row (rule 82), as the
 // tornado's rows: each takes the id of the page's last row (the game finds entries by a binary search on the ids, so
 // a new id cannot go inside a page) and is known by its text. Not a sub-menu: a sub-page's rows find their parent by
 // its id, and that id was GAUNTLET's too - GAUNTLET itself then showed a sub-menu's arrow (user's capture of
@@ -260,7 +261,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     return;
   const int handicap = find(41014, BE(rec(u32(play)) + kId));
   if (handicap < 0) {
-    BD_INFO("[turmoil] menu : HANDICAP introuvable, rien ajoute");
+    BD_INFO("[eliminator] menu : HANDICAP introuvable, rien ajoute");
     return;
   }
   const u32 hid = BE(rec(u32(handicap)) + kId);
@@ -274,7 +275,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     if (BE(rec(i) + kParent) == BE(rec(u32(last)) + kId))
       shared_ok = false;
   if (gauntlet < 0 || !shared_ok || BE(rec(u32(gauntlet)) + kRowRule) != kGauntlet || BE(rec(u32(gauntlet)) + kLink) != 0x7D0) {
-    BD_INFO("[turmoil] menu : page HANDICAP inattendue, rien ajoute");
+    BD_INFO("[eliminator] menu : page HANDICAP inattendue, rien ajoute");
     return;
   }
   std::vector<u8> out(t, t + kHead + (u32(last) + 1) * kRec);  // up to HANDICAP's last row
@@ -298,7 +299,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     return;
   std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
   g_hid = hid;
-  BD_INFO("[turmoil] menu : GAUNTLET TURMOIL (4), (5), (6) ajoutes a HANDICAP (id {})", id);
+  BD_INFO("[eliminator] menu : GAUNTLET ELIMINATOR (4), (5), (6) ajoutes a HANDICAP (id {})", id);
   ctx.r4.u64 = copy;
   ctx.r5.u64 = u32(out.size());
 }
@@ -306,17 +307,17 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
 // A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): ours (known by its text), another match, or a higher
 // menu.
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label) {
-  if (!REXCVAR_GET(wwe12_gauntlet_turmoil))
+  if (!REXCVAR_GET(wwe12_gauntlet_eliminator))
     return;
   if (parent == g_hid && label >= kLabelFirst && label < kLabelFirst + 3) {
     const int k = int(label - kLabelFirst);
     if (g_chosen.exchange(k) != k)
-      BD_INFO("[turmoil] choix du menu : GAUNTLET TURMOIL a {} (ligne {})", kSizes[k].people, id);
+      BD_INFO("[eliminator] choix du menu : GAUNTLET ELIMINATOR a {} (ligne {})", kSizes[k].people, id);
     return;
   }
   if (parent <= 14 || parent == g_hid)  // (a higher menu, or another of PLAY's match lists' rows)
     if (g_chosen.exchange(-1) >= 0)
-      BD_INFO("[turmoil] choix du menu {} (parent {}, texte {}) : plus de Gauntlet Turmoil", id, parent, label);
+      BD_INFO("[eliminator] choix du menu {} (parent {}, texte {}) : plus de Gauntlet Eliminator", id, parent, label);
 }
 
 // The character select set up for a rule (wwe12_sref.cpp's hook of sub_828AE798, first thing): the rule 82 made ours
@@ -332,11 +333,11 @@ void Wwe12GauntletSelect(uint32_t rule) {
 }
 
 // A place's kind set in the match's setup (wwe12_sref.cpp's hook of sub_82A36150: the select's commit sets each chosen
-// place's kind itself, 0 a fighter - wwe12_sref.cpp): for a Gauntlet Turmoil, the places 2 and after wait (kind 3).
+// place's kind itself, 0 a fighter - wwe12_sref.cpp): for a Gauntlet Eliminator, the places 2 and after wait (kind 3).
 uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind) {
   if (!On() || !g_patched_people || place < 2 || place >= g_patched_people || kind != 0)
     return kind;
-  BD_INFO("[turmoil] la place {} : genre 0 -> 3 (attend son entree)", place);
+  BD_INFO("[eliminator] la place {} : genre 0 -> 3 (attend son entree)", place);
   return 3;
 }
 
@@ -352,13 +353,13 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
     g_next_at = kEntryGap;
     g_out_logged = 0;
     g_last_state.clear();
-    BD_INFO("[turmoil] debut du match a {} (horloge {})", g_patched_people, g_clock);
+    BD_INFO("[eliminator] debut du match a {} (horloge {})", g_patched_people, g_clock);
   }
   g_last_clock = g_clock;
   const int secs = Secs();
   if (const std::string now = Everyone(); now != g_last_state) {  // (the actors' state, when it changes)
     g_last_state = now;
-    BD_INFO("[turmoil] {} s :{}", secs, now);
+    BD_INFO("[eliminator] {} s :{}", secs, now);
   }
   u32 index = 0;
   const u32 waiter = NextWaiter(&index);
@@ -408,7 +409,7 @@ extern "C" REX_FUNC(sub_82263440) {
     bd::mem::store<u32>(first + kTeam, bd::mem::try_load<u32>(a + kTeam));
     if (!(g_out_logged & (1u << i))) {
       g_out_logged |= 1u << i;
-      BD_INFO("[turmoil] {} s : le catcheur {} est elimine (perdu {}, par {}) ; {} dans le ring, {} en attente ;{}", Secs(), i,
+      BD_INFO("[eliminator] {} s : le catcheur {} est elimine (perdu {}, par {}) ; {} dans le ring, {} en attente ;{}", Secs(), i,
               bd::mem::try_load<u8>(a + kLost), bd::mem::try_load<u8>(a + kBeatenBy), in_ring, waiting, Everyone());
     }
   }
