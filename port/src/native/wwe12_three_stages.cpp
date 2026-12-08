@@ -78,6 +78,7 @@ constexpr int kSetCount = int(sizeof(kSets) / sizeof(kSets[0]));
 constexpr u32 kText = 43934;  // 3 STAGES OF HELL, then the sets' rows
 
 std::vector<std::pair<u32, int>> g_leaves;  // our sets' rows: id -> set
+std::vector<std::pair<u32, int>> g_spec_leaves;  // SPECIALTY > 3 STAGES OF HELL's rows (wwe12_specialty_rows.cpp): the same
 std::atomic<int> g_chosen{-1};              // the set chosen in the menu, -1 another match
 
 // the match
@@ -262,12 +263,19 @@ void Wwe12ThreeStagesMenu(PPCContext &ctx) {
   ctx.r5.u64 = u32(out.size());
 }
 
+// SPECIALTY > 3 STAGES OF HELL's rows (wwe12_specialty_rows.cpp, each menus' parse): id -> set.
+void Wwe12ThreeStagesSpecialtyLeaves(const std::vector<std::pair<uint32_t, int>> &leaves) {
+  g_spec_leaves.assign(leaves.begin(), leaves.end());
+}
+
 // A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): one of our sets (by its id), another match, or a
 // higher menu.
 void Wwe12ThreeStagesDecide(uint32_t id, uint32_t parent, uint32_t label) {
   if (!REXCVAR_GET(wwe12_three_stages))
     return;
-  for (const auto &[leaf, s] : g_leaves)
+  std::vector<std::pair<u32, int>> all = g_leaves;
+  all.insert(all.end(), g_spec_leaves.begin(), g_spec_leaves.end());
+  for (const auto &[leaf, s] : all)
     if (id && leaf == id) {
       if (g_chosen.exchange(s) != s)
         BD_INFO("[3stages] choix du menu : serie {} ({} / {} / {})", s, kKindName[kSets[s][0]], kKindName[kSets[s][1]],

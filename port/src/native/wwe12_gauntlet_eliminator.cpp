@@ -125,6 +125,7 @@ bool RowOn(const Size &z) {
 const char *Mode(const Size &z) { return z.minutes ? "Slobber" : !z.own ? "Turmoil" : z.timer ? "Eliminator" : "1v1"; }
 
 std::vector<std::pair<u32, int>> g_leaves;  // our "n SUPERSTARS" rows: id -> index in kSizes
+std::vector<std::pair<u32, int>> g_spec_leaves;  // SPECIALTY > SLOBBER KNOCKER's rows (wwe12_specialty_rows.cpp): the same
 std::atomic<int> g_chosen{-1};   // our row chosen (index in kSizes), -1 another match
 u32 g_patched_people = 0;        // the rule 82 made ours (0: the game's own)
 bool g_patched_own = false;      // ... for an Eliminator or a 1v1 (else a Turmoil)
@@ -471,12 +472,27 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
   ctx.r5.u64 = u32(out.size());
 }
 
+// SPECIALTY > SLOBBER KNOCKER's rows (wwe12_specialty_rows.cpp, each menus' parse): id -> the minutes' rank (5 / 10 /
+// 15), as our Slobber Knocker rows.
+void Wwe12GauntletSpecialtyLeaves(const std::vector<std::pair<uint32_t, int>> &leaves) {
+  std::vector<std::pair<u32, int>> mine;
+  for (const auto &[id, m] : leaves) {
+    int seen = 0;
+    for (int k = 0; k < kRows; ++k)
+      if (kSizes[k].minutes && seen++ == m)
+        mine.emplace_back(id, k);
+  }
+  g_spec_leaves = mine;
+}
+
 // A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): one of our "n SUPERSTARS" rows (by its id, unique),
 // another match, or a higher menu.
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label) {
   if (!AnyOn())
     return;
-  for (const auto &[leaf, k] : g_leaves)
+  std::vector<std::pair<u32, int>> all = g_leaves;
+  all.insert(all.end(), g_spec_leaves.begin(), g_spec_leaves.end());
+  for (const auto &[leaf, k] : all)
     if (id && leaf == id) {
       if (g_chosen.exchange(k) != k)
         BD_INFO("[gauntlet] choix du menu : {} a {} (ligne {})", Mode(kSizes[k]), kSizes[k].people, id);
