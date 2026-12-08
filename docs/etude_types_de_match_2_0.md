@@ -377,3 +377,59 @@ fois (au début de l'Eliminator ; ensuite ils s'accumulent, jusqu'à 6).
 **Estimation : L, 5 à 8 séances**, avec plusieurs essais en jeu. Je ne le commence pas sans accord.
 Recommandation : faire d'abord le sous-menu (4 / 5 / 6), puis une étude en lecture seule de l'entrée « RREn » du
 Rumble (1 séance), avant de promettre 8 à 30.
+
+### Étude du Royal Rumble pour 8 à 30 participants (2026-12-08, lecture seule, rien codé)
+
+Le but : comme le Rumble, au plus 6 catcheurs chargés ; les autres attendent hors écran, et le suivant est chargé
+quand un éliminé sort. Ce qui suit est lu dans le code, sauf ce qui est marqué *supposé*.
+
+**Comment le Rumble remplit ses cases.** Un « régisseur » (tâche `sub_82389030`, automate sur obj+124) ne tourne
+que si `sub_82387380` est vrai : règle Rumble (`sub_82A2FA48`, règles 20-23) et match en cours.
+- **File des cases libérées** : `0x831757D0` (jusqu'à 9) et son nombre en `0x831757C4`. Entrants déjà utilisés /
+  total : `0x8306AE84` / `0x8306AE88` (le total vient de G+80).
+- **État 0** (`sub_82387AA0`) : il prend la 1re case de la file. Si son catcheur est éliminé (+999 = 5) et que
+  +1028 = 0, il le décharge (`sub_822CE3F0`, `sub_822CF850`, puis `sub_821EF8B0`).
+- **État 1** (`sub_82388990`) : personne suivante = utilisés + base (`0x831757B8`). Il prépare sa fiche
+  (`sub_8268B380`) et lance un compte à rebours de 41 s, le temps de charger le modèle.
+- **État 2** (`sub_82388BC8`) : chargement du modèle (`sub_823876C0`), puis à 0 `sub_82386168(acteur, personne, 1)`.
+  Celui-ci met l'équipe = numéro de la case et lance l'entrée « RREn » (`sub_823317D8`).
+- Il n'y a donc **pas de minuterie fixe** : un entrant n'est mis en file que quand une case se libère.
+
+**L'élimination.**
+- Par-dessus la corde : `sub_822E8D88` (mouvements de chute) et `sub_822E8F50`, qui met +999 = 5, met la case dans la
+  file et compte l'éliminé.
+- **`sub_82287EC8(acteur)` est une élimination « façon Rumble » toute faite** : +999 = 5, +998 = 5, +3140 = 0, la
+  case en file, les compteurs et le score.
+- Le juge des tombés (`sub_82263440`) est appelé aussi en Rumble, mais tombés et abandons y sont coupés
+  (`sub_82265D10`, `sub_82266028` : 0 en Rumble, *supposé* pour leur rôle exact).
+- La fin au dernier debout n'est pas confirmée dans le code (*supposé* : chacun est son équipe, la fin habituelle « une
+  seule équipe »).
+
+**Au départ.** G+80 = nombre d'entrants, G+81 = combien commencent dans le ring (les cases G+81..5 partent vides,
+dans la file), G+83 = cases utilisées. *Supposé* : G+81 = 2 donne le départ d'un gauntlet.
+
+**Voie recommandée (A) : garder une règle Rumble (10, 20, 30…) et éliminer au tombé.**
+1. Crocheter `sub_82265D10` / `sub_82266028` pour permettre tombés et abandons.
+2. Dans le crochet du juge : au tombé ou à l'abandon, appeler `sub_82287EC8(perdant)` et continuer le match, sauf
+   s'il n'en reste qu'un.
+3. Couper l'élimination par-dessus la corde (`sub_822E8D88` → 0), si on la veut hors gauntlet.
+4. Pour GAUNTLET (2 à la fois) : G+81 = 2 et seulement 2 cases utilisées (G+83 = 2), le suivant chargé à chaque
+   élimination. Pour ELIMINATOR : 2 au départ, les cases qui se libèrent se remplissent (proche du Rumble lui-même).
+   TURMOIL à plus de 6 : une équipe contre le joueur (à voir, la règle Rumble met une équipe par case).
+
+**Risques :**
+- **Le blocage du déchargement** : le régisseur attend +1028 = 0 sur l'éliminé. Un catcheur tombé au sol, et non
+  sorti du ring, pourrait ne jamais y arriver, et la file resterait bloquée.
+- Le chargement prend jusqu'à 41 s entre deux entrants. Le Rumble a ce temps, un gauntlet le sentirait.
+- L'affichage et les commentaires du Rumble avec des tombés n'ont jamais été essayés.
+- La fin au dernier debout n'est pas prouvée.
+
+**Voie B** (règle 82 + régisseur forcé) : 6 à 10 séances et plus risquée. Les ~180 tests « Rumble » resteraient
+faux, la mise en place prendrait le chemin générique et l'entrée ne serait pas « RREn ».
+
+**Estimation A : 3 à 5 séances** :
+- 1 pour les crochets et le journal ;
+- 1-2 pour le déchargement d'un tombé (+1028) ;
+- 1-2 pour la fin du match et l'affichage.
+
+À ne commencer qu'avec l'accord d'iMrBurn.
