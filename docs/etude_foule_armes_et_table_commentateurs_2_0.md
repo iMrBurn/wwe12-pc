@@ -77,3 +77,42 @@ Légende : **prouvé** = lu dans les fichiers ou le code ; *supposé* = probable
 
 Crédits : la carte des armes de SvR 2011 vient des notes de Kaiko (dépôt MIT, accord du 2026-12-07), à citer dans
 THIRD_PARTY.md si on s'en sert dans le code.
+
+## Étape 0 faite (2026-12-08, lecture seule, rien du jeu copié dans le dépôt)
+
+`pac/bg/bgEtc.pac` de WWE '12 : 251 blocs BPE (décompressés avec `tools/yukes_bpe.py` dans un dossier temporaire). Les
+textes sont en Shift-JIS, d'où « aucun texte lisible » au premier passage.
+
+**Texte de réglage des armes (« 凶器設定テキスト », 4 copies identiques + 1 variante)** : `{mdl, type, son coup, son
+chute, hp (0 = incassable), poids (0 léger, 1 moyen, 2 lourd, 3 impossible à porter), dégâts, jusqu'à 5 sphères de
+choc}`. Lignes utiles :
+- table normale (長机) : modèles 50 et 52, **type 11**, hp 4, poids 2, 5 sphères de choc (modèle 50) ;
+- **table des commentateurs (実況席)** : modèle 60, **type 12**, hp 0, poids 3, **aucune sphère de choc** ; version
+  surélevée (高床式実況席) : modèle 20, type 12 ;
+- pièces de la table des commentateurs : dessus (フタ) modèle 70 type 38, câbles 80 type 39 et 1000 type 100, moniteur
+  670 type 40 (tous incassables, impossibles à porter) ;
+- armes « bagarre dans le public » (観客席バトル) : bouteille de bière 680 (type 20) et néon 700 (type 36) ;
+- chaise 40 type 3, échelle 110 type 6, poubelle 630, extincteur 650, batte 1110, etc.
+
+**Textes de placement par arène (« ステージ依存凶器配置情報 »)** : `{modèle, X, Y, Z, rotations, mouvement de départ,
+place}` avec **place 0 = ring, 1 = extérieur, 11 = public (観客席)**. Dans WWE '12, des arènes s'en servent : un fichier
+pose 14 objets en place 11 (mouvements de départ 15010 / 15011). Un autre pose un modèle 60 en place 1 (extérieur), avec
+une rotation de 180° : *supposé* être une table des commentateurs, à confirmer (les numéros de modèle de ces fichiers ne
+sont pas encore reliés avec certitude à ceux du réglage).
+
+**Ce que ça change**
+- La table des commentateurs **est un objet du jeu** (arme), mais d'un **type à part (12)**, sans sphère de choc et
+  impossible à porter. Ce n'est pas une table normale (11) : la voie A « même type » ne marche pas telle quelle.
+- Le code ne compare pas le type d'objet (+80) à 11 ou 12 directement : la recherche ne trouve que du bruit. Le
+  comportement par type passe sans doute par une table de propriétés. Pour voir ce que le jeu fait de la table des
+  commentateurs pendant un match, il faut **une lecture en jeu** : un journal des 72 objets de 0x83113630 (type, position,
+  état), à faire avec l'accord de la Main.
+- **Voie retenue pour la table : B+**. On met sur le dessus de la table des commentateurs une table normale (type 11)
+  invisible et incassable, à la hauteur du dessus (lue en jeu). La montée et le plongeon de la table normale servent tels
+  quels. Il faut vérifier qu'elle ne bouge pas (poids) et qu'on ne peut pas la ramasser.
+- **Arme donnée par la foule** : la place « public » existe dans WWE '12 (11). Pour faire apparaître une arme près de la
+  barrière, le code du I Quit montre déjà comment remettre en jeu un objet garé (sub_82254518, `wwe12_iquit.cpp`). Une
+  chaise (type 3) est en général déjà chargée. Faisable sans nouvelle donnée.
+
+**Prochaine étape proposée** : une compile qui ne fait qu'écrire un journal des objets d'un match normal (aucun
+changement de jeu), un lancement par la Main, puis le code de la voie B+.
