@@ -43,9 +43,13 @@ REXCVAR_DEFINE_BOOL(wwe12_gauntlet_1v1, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, true, "WWE12",
                     "Gauntlet Turmoil: the game's GAUNTLET renamed GAUNTLET TURMOIL (4), plus (3), (5), (6) (your superstar "
                     "against a team, one at a time; the numbers count everyone in the match).");
+REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, false, "WWE12",
+                    "Slobber Knocker: HANDICAP > GAUNTLET > SLOBBER KNOCKER 5 / 10 / 15 MINUTES (your superstar against "
+                    "an endless line of 5 opponents until the time runs out; a beaten one goes back in the line).");
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -87,37 +91,48 @@ struct Size {
   u32 size_from;  // a rule of that many people: its pads' table and select layout
   bool own;       // each on his own team (Eliminator, 1v1) or the player against team 1 (Turmoil)
   bool timer;     // entries every minute (Eliminator); else only when one is left alone in the ring (1v1)
+  u32 minutes = 0;  // a Slobber Knocker: its time limit (a Turmoil whose beaten opponents go back in the line)
 };
 // (4: the gauntlet's own pads and select - P1 against three; the user's test of 2026-12-07 with the FATAL 4-WAY's
 // select made everyone a fighter, no one waited. 3: ONE ON TWO, rule 15.)
 // (A Gauntlet 1v1, 2026-12-08 - 2K's "Gauntlet": two in the ring, the loser out, the winner stays and meets the next
 // one, who comes in at once; the Eliminator's code without its timer. TURMOIL 4 is the game's own GAUNTLET.)
 constexpr u32 kPeopleText = 43923;  // 3 SUPERSTARS (+ people - 3)
+// GAUNTLET TURMOIL, GAUNTLET ELIMINATOR, GAUNTLET, SLOBBER KNOCKER (the types' page), then 5 / 10 / 15 MINUTES
+constexpr u32 kTypeText = 43927;
 constexpr Size kSizes[] = {{kPeopleText + 0, 3, 15, false, false}, {kPeopleText + 1, 4, kGauntlet, false, false},
                            {kPeopleText + 2, 5, 38, false, false}, {kPeopleText + 3, 6, 35, false, false},
                            {kPeopleText + 1, 4, kGauntlet, true, true}, {kPeopleText + 2, 5, 38, true, true},
                            {kPeopleText + 3, 6, 35, true, true},
                            {kPeopleText + 1, 4, kGauntlet, true, false}, {kPeopleText + 2, 5, 38, true, false},
-                           {kPeopleText + 3, 6, 35, true, false}};
+                           {kPeopleText + 3, 6, 35, true, false},
+                           {kTypeText + 4, 6, 35, false, false, 5}, {kTypeText + 5, 6, 35, false, false, 10},
+                           {kTypeText + 6, 6, 35, false, false, 15}};
 constexpr int kRows = int(sizeof(kSizes) / sizeof(kSizes[0]));
-constexpr u32 kTypeText = 43927;  // GAUNTLET TURMOIL, GAUNTLET ELIMINATOR, GAUNTLET (the type's page)
-int TypeOf(const Size &z) { return !z.own ? 0 : z.timer ? 1 : 2; }
+constexpr int kTypes = 4;
+int TypeOf(const Size &z) { return z.minutes ? 3 : !z.own ? 0 : z.timer ? 1 : 2; }
 bool AnyOn() {
-  return REXCVAR_GET(wwe12_gauntlet_eliminator) || REXCVAR_GET(wwe12_gauntlet_turmoil) || REXCVAR_GET(wwe12_gauntlet_1v1);
+  return REXCVAR_GET(wwe12_gauntlet_eliminator) || REXCVAR_GET(wwe12_gauntlet_turmoil) || REXCVAR_GET(wwe12_gauntlet_1v1) ||
+         REXCVAR_GET(wwe12_slobber_knocker);
 }
 bool RowOn(const Size &z) {
+  if (z.minutes)
+    return REXCVAR_GET(wwe12_slobber_knocker);
   if (!z.own)  // (TURMOIL 4, the game's own GAUNTLET, is always there once the GAUNTLET row is a sub-menu)
     return z.people == 4 ? AnyOn() : REXCVAR_GET(wwe12_gauntlet_turmoil);
   return z.timer ? REXCVAR_GET(wwe12_gauntlet_eliminator) : REXCVAR_GET(wwe12_gauntlet_1v1);
 }
-const char *Mode(const Size &z) { return !z.own ? "Turmoil" : z.timer ? "Eliminator" : "1v1"; }
+const char *Mode(const Size &z) { return z.minutes ? "Slobber" : !z.own ? "Turmoil" : z.timer ? "Eliminator" : "1v1"; }
 
 std::vector<std::pair<u32, int>> g_leaves;  // our "n SUPERSTARS" rows: id -> index in kSizes
 std::atomic<int> g_chosen{-1};   // our row chosen (index in kSizes), -1 another match
 u32 g_patched_people = 0;        // the rule 82 made ours (0: the game's own)
 bool g_patched_own = false;      // ... for an Eliminator or a 1v1 (else a Turmoil)
 bool g_patched_timer = false;    // ... with entries every minute (Eliminator)
+u32 g_patched_minutes = 0;       // ... a Slobber Knocker of that many minutes
 u8 g_saved_rule[kRuleSize] = {};
+u8 g_saved_time = 0;             // the rule 82's time limit option (OPT 8) before ours
+constexpr u32 kOptTime = 12852 + kGauntlet * 64 + 8;  // (OPT: rules + 12852 + rule x 64; bit 7 locked, 0-6 the value)
 
 // the match
 int g_next_at = kEntryGap;       // match seconds: the next entry
@@ -125,6 +140,9 @@ u32 g_last_clock = 0;
 bool g_started = false;          // this match's start seen
 std::string g_last_state;        // the actors' last logged state
 u32 g_out_logged = 0;            // the actors whose elimination was logged (bits)
+int g_beaten = 0;                // a Slobber Knocker: the opponents beaten
+u32 g_lost_seen = 0;             // ... the opponents whose fall was counted (bits; cleared when he waits again)
+char g_slobber_name[48] = {};    // ... the match's name with the count
 
 bool On() { return AnyOn() && bd::mem::ready(); }
 u32 Actor(u32 i) { return bd::mem::try_load<u32>(kActors + i * 4); }
@@ -146,6 +164,9 @@ void Restore() {
   if (!g_patched_people || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + kGauntlet * kRuleSize), g_saved_rule, kRuleSize);
+  if (g_patched_minutes)
+    bd::mem::store<u8>(rules + kOptTime, g_saved_time);
+  g_patched_minutes = 0;
   BD_INFO("[gauntlet] regle 82 remise comme avant");
   g_patched_people = 0;
 }
@@ -172,6 +193,12 @@ bool Patch(const Size &s) {
   g_patched_people = s.people;
   g_patched_own = s.own;
   g_patched_timer = s.timer;
+  g_patched_minutes = s.minutes;
+  if (s.minutes) {  // (the time limit locked to ours: the options' screen shows it, the match copies it to G + 20)
+    g_saved_time = bd::mem::load<u8>(rules + kOptTime);
+    bd::mem::store<u8>(rules + kOptTime, u8(0x80 | s.minutes));
+    BD_INFO("[gauntlet] Slobber Knocker : limite de temps (option 8) {:02X} -> {:02X}", g_saved_time, 0x80 | s.minutes);
+  }
   bd::mem::store<u16>(rec, u16(s.people));
   for (u32 p = 0; p < 6; ++p) {
     const bool in = p < s.people;
@@ -182,7 +209,8 @@ bool Patch(const Size &s) {
   bd::mem::store<u32>(rec + 24, bd::mem::load<u32>(size + 24));  // the pads' moves between the places
   bd::mem::store<u32>(rec + 52, bd::mem::load<u32>(size + 52));  // the character select's layout
   BD_INFO("[gauntlet] regle 82 a {} personnes, {} ; manettes {} et ecran de choix {} de la regle {}", s.people,
-          s.own ? (s.timer ? "chacun son equipe (Eliminator)" : "chacun son equipe (1v1)") : "le joueur contre l'equipe 1 (Turmoil)",
+          s.own ? (s.timer ? "chacun son equipe (Eliminator)" : "chacun son equipe (1v1)")
+                : s.minutes ? "le joueur contre l'equipe 1 (Slobber Knocker)" : "le joueur contre l'equipe 1 (Turmoil)",
           bd::mem::load<u32>(rec + 24), bd::mem::load<u32>(rec + 52), s.size_from);
   return true;
 }
@@ -246,19 +274,61 @@ std::string Everyone() {
                          bd::mem::try_load<u32>(a + kEntered));
   return all;
 }
+
+// A Slobber Knocker's line (each match frame, after the Turmoil's entries). The opponents are team 1. A fall counts
+// once (+999 0 -> not 0 while in the match). The beaten one walks out (the gauntlet's own walk-out: +998 4 at once,
+// +999 back to 0 when it ends, about 4 s - user's 1v1 test of 2026-12-08, gauntlet5.log); then he waits again, as at
+// the start: +998 1, role 3 (the entry task, sub_823FA310, takes in a gauntlet an actor with +1028 0, +3140 0 and
+// +998 0; the judge calls a waiting teammate by +998 1 / 8 -> 0), +3140 0, +1000 0, +1752 0 (the entry task's own
+// step), an entry time of 1 s. His damage stays (nothing reloaded, as Kaiko's last version).
+void SlobberQueue(const PPCContext &ctx, u8 *base, int secs) {
+  for (u32 i = 1; i < 6; ++i) {
+    const u32 a = Actor(i);
+    if (!a || bd::mem::try_load<u32>(a + kTeam) != 1 || bd::mem::try_load<u32>(a + kRole) == 1)
+      continue;
+    const u8 state = bd::mem::try_load<u8>(a + kState), lost = bd::mem::try_load<u8>(a + kLost);
+    if (state == 0 && lost != 0 && !(g_lost_seen & (1u << i))) {
+      g_lost_seen |= 1u << i;
+      ++g_beaten;
+      BD_INFO("[gauntlet] {} s : Slobber Knocker, le catcheur {} est battu (perdu {}) : BEATEN {}", secs, i, lost, g_beaten);
+    }
+    if (state != 4 || lost != 0 || bd::mem::try_load<u32>(a + 1028) != 0)
+      continue;  // (still in the ring, waiting, or walking out)
+    const u32 part = Participant(ctx, base, a);
+    bd::mem::store<u8>(a + kState, 1);
+    bd::mem::store<u8>(a + kBeatenBy, 0);
+    bd::mem::store<u32>(a + kEntered, 0);
+    bd::mem::store<u32>(a + 1752, 0);
+    bd::mem::store<u32>(a + kRole, 3);
+    if (part)
+      bd::mem::store<u16>(part + 36, 1);
+    g_lost_seen &= ~(1u << i);
+    BD_INFO("[gauntlet] {} s : Slobber Knocker, le catcheur {} est sorti et se remet en attente{}", secs, i,
+            part ? "" : " (fiche du participant introuvable)");
+  }
+}
 }  // namespace
 
 // Our rows' texts.
 const char *Wwe12GauntletText(uint32_t id) {
   if (!AnyOn())
     return nullptr;
-  static const char *const kTypes[] = {"GAUNTLET TURMOIL", "GAUNTLET ELIMINATOR", "GAUNTLET"};
+  static const char *const kTypeNames[] = {"GAUNTLET TURMOIL", "GAUNTLET ELIMINATOR", "GAUNTLET", "SLOBBER KNOCKER",
+                                           "5 MINUTES", "10 MINUTES", "15 MINUTES"};
   static const char *const kPeople[] = {"3 SUPERSTARS", "4 SUPERSTARS", "5 SUPERSTARS", "6 SUPERSTARS"};
-  if (id >= kTypeText && id < kTypeText + 3)
-    return kTypes[id - kTypeText];
+  if (id >= kTypeText && id < kTypeText + 7)
+    return kTypeNames[id - kTypeText];
   if (id >= kPeopleText && id < kPeopleText + 4)
     return kPeople[id - kPeopleText];
   // (the rule 82's names on the match's screens - the match kind's, the card's - for a match of ours: its type)
+  if ((id == 27482 || id == 40773) && g_patched_people && g_patched_minutes) {
+    // (the count: a text copied again at each read - wwe12_match_modes.cpp)
+    if (g_beaten > 0)
+      std::snprintf(g_slobber_name, sizeof(g_slobber_name), "SLOBBER KNOCKER - BEATEN: %d", g_beaten);
+    else
+      std::snprintf(g_slobber_name, sizeof(g_slobber_name), "SLOBBER KNOCKER");
+    return g_slobber_name;
+  }
   if ((id == 27482 || id == 40773) && g_patched_people)
     return !g_patched_own ? "GAUNTLET TURMOIL" : g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
   return nullptr;
@@ -351,7 +421,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
   };
   const u32 depth = rec(u32(gauntlet))[kDepth];
   std::vector<int> types;
-  for (int type = 0; type < 3; ++type)
+  for (int type = 0; type < kTypes; ++type)
     for (int k = 0; k < kRows; ++k)
       if (TypeOf(kSizes[k]) == type && RowOn(kSizes[k])) {
         types.push_back(type);
@@ -443,7 +513,15 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
     g_started = true;
     g_next_at = kEntryGap;
     g_out_logged = 0;
+    g_beaten = 0;
+    g_lost_seen = 0;
     g_last_state.clear();
+    if (g_patched_minutes) {  // (the time limit as the match copied it - else ours)
+      const u8 now = bd::mem::try_load<u8>(kMatch + 20);
+      if (now != g_patched_minutes)
+        bd::mem::store<u8>(kMatch + 20, u8(g_patched_minutes));
+      BD_INFO("[gauntlet] Slobber Knocker : limite de temps G+20 = {}{}", now, now != g_patched_minutes ? fmt::format(" -> {}", g_patched_minutes) : "");
+    }
     BD_INFO("[gauntlet] debut du match ({}) a {} (horloge {})", !g_patched_own ? "Turmoil" : g_patched_timer ? "Eliminator" : "1v1", g_patched_people,
             g_clock);
   }
@@ -467,6 +545,8 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
         BD_INFO("[gauntlet] {} s : le catcheur {} appele n'avait pas de temps d'entree : 1 s", secs, i);
       }
     }
+    if (g_patched_minutes)
+      SlobberQueue(ctx, base, secs);
     return;
   }
   u32 index = 0;
@@ -485,9 +565,21 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
   }
 }
 
-// The falls judge: a fall that doesn't decide the match eliminates (see above).
+// The falls judge: a fall that doesn't decide the match eliminates (see above). A Slobber Knocker (a Turmoil): the
+// game's own judge; only a warning when no opponent waits (the judge would end the match: the line came round too fast).
 extern "C" REX_FUNC(sub_82263440) {
   if (!Running() || !g_patched_own) {  // (a Turmoil: the game's own judge)
+    if (Running() && g_patched_minutes) {
+      bool fall = false, waiter = false;
+      for (u32 i = 1; i < 6; ++i)
+        if (const u32 a = Actor(i); a && bd::mem::try_load<u32>(a + kTeam) == 1) {
+          fall |= bd::mem::try_load<u8>(a + kState) == 0 && bd::mem::try_load<u8>(a + kLost) != 0;
+          waiter |= Waiting(a);
+        }
+      if (fall && !waiter)
+        BD_WARN("[gauntlet] {} s : Slobber Knocker, un adversaire battu et personne en attente (fin du match par le juge) ;{}",
+                Secs(), Everyone());
+    }
     __imp__sub_82263440(ctx, base);
     return;
   }

@@ -218,6 +218,14 @@ l'équipe 1, c'est le Gauntlet du jeu) :
 
 **Taille : M, 2 séances.** On le code après le résultat de l'essai du Turmoil, qui partage le juge et les entrées.
 
+**Codé le 2026-12-08** (cvar `wwe12_slobber_knocker`, coupée tant que non validée) : HANDICAP > GAUNTLET >
+SLOBBER KNOCKER > 5 / 10 / 15 MINUTES. Règle 82 à 6 (le joueur contre 5 adversaires, écran de choix de la règle 35),
+limite de temps verrouillée dans l'option 8 (et G+20 vérifié au départ). Le battu sort par la sortie du gauntlet
+(+998 4 aussitôt, +999 revient à 0 vers 4 s, vu dans gauntlet5.log) puis se remet en attente : +998 1, rôle 3,
++3140 0, +1000 0, +1752 0, temps d'entrée 1 s. La tâche d'entrée `sub_823FA310` exige +1028 0, +3140 0 et, en
+gauntlet, +998 0 (lu dans le code). Compteur : « SLOBBER KNOCKER - BEATEN: n » à la place du nom du match (non prouvé
+que l'écran relise le texte pendant le match) et dans le journal. Ses dégâts restent.
+
 ## Plan : le vrai Gauntlet Turmoil (2026-12-08)
 
 Le match : la superstar du joueur affronte une équipe de N adversaires (2 à 5), en 1 contre 1, l'un après l'autre.

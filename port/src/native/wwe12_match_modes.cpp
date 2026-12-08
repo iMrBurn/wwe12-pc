@@ -631,11 +631,14 @@ u32 Wwe12MatchModesText(u32 game) {
       s_bufs.emplace_back(t, 0u);
       found = &s_bufs.back().second;
     }
+    // (copied at each read: the Slobber Knocker's name carries its count, wwe12_gauntlet_eliminator.cpp)
     u32 &buf = *found;
-    if (!buf) {
-      buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(32, 0x10);
-      if (buf)
-        std::memcpy(bd::mem::at<char>(buf), t, std::strlen(t) + 1);
+    if (!buf)
+      buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(64, 0x10);
+    if (buf) {
+      const size_t len = std::min<size_t>(std::strlen(t), 63);
+      std::memcpy(bd::mem::at<char>(buf), t, len);
+      bd::mem::at<char>(buf)[len] = 0;
     }
     return buf ? buf : game;
   }
