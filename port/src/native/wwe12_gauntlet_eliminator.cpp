@@ -63,6 +63,7 @@ REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, false, "WWE12",
 REX_EXTERN(__imp__sub_82263440);  // the falls judge (r3: the match's judge object)
 REX_EXTERN(__imp__sub_8267CD30);  // a participant's record from its number
 REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames), as the entry task reads it
+REX_EXTERN(__imp__sub_82261320);  // the end of a match for a superstar (victim, reason, winner's number)
 REX_EXTERN(__imp__sub_82407DC8);  // the end scene's script number (r3: a copy of the match's setup, G's layout)
 
 namespace {
@@ -133,8 +134,6 @@ bool g_patched_own = false;      // ... for an Eliminator or a 1v1 (else a Turmo
 bool g_patched_timer = false;    // ... with entries every minute (Eliminator)
 u32 g_patched_minutes = 0;       // ... a Slobber Knocker of that many minutes
 u8 g_saved_rule[kRuleSize] = {};
-u8 g_saved_time = 0;             // the rule 82's time limit option (OPT 8) before ours
-constexpr u32 kOptTime = 12852 + kGauntlet * 64 + 8;  // (OPT: rules + 12852 + rule x 64; bit 7 locked, 0-6 the value)
 
 // the match
 int g_next_at = kEntryGap;       // match seconds: the next entry
@@ -143,6 +142,7 @@ bool g_started = false;          // this match's start seen
 std::string g_last_state;        // the actors' last logged state
 u32 g_out_logged = 0;            // the actors whose elimination was logged (bits)
 int g_beaten = 0;                // a Slobber Knocker: the opponents beaten
+bool g_time_up = false;          // ... its time is up: the line stopped, the match ended by us
 u32 g_lost_seen = 0;             // ... the opponents whose fall was counted (bits; cleared when he waits again)
 char g_slobber_name[48] = {};    // ... the match's name with the count
 
@@ -166,8 +166,6 @@ void Restore() {
   if (!g_patched_people || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + kGauntlet * kRuleSize), g_saved_rule, kRuleSize);
-  if (g_patched_minutes)
-    bd::mem::store<u8>(rules + kOptTime, g_saved_time);
   g_patched_minutes = 0;
   BD_INFO("[gauntlet] regle 82 remise comme avant");
   g_patched_people = 0;
@@ -196,11 +194,6 @@ bool Patch(const Size &s) {
   g_patched_own = s.own;
   g_patched_timer = s.timer;
   g_patched_minutes = s.minutes;
-  if (s.minutes) {  // (the time limit locked to ours: the options' screen shows it, the match copies it to G + 20)
-    g_saved_time = bd::mem::load<u8>(rules + kOptTime);
-    bd::mem::store<u8>(rules + kOptTime, u8(0x80 | s.minutes));
-    BD_INFO("[gauntlet] Slobber Knocker : limite de temps (option 8) {:02X} -> {:02X}", g_saved_time, 0x80 | s.minutes);
-  }
   bd::mem::store<u16>(rec, u16(s.people));
   for (u32 p = 0; p < 6; ++p) {
     const bool in = p < s.people;
@@ -308,6 +301,33 @@ void SlobberQueue(const PPCContext &ctx, u8 *base, int secs) {
     BD_INFO("[gauntlet] {} s : Slobber Knocker, le catcheur {} est sorti et se remet en attente{}", secs, i,
             part ? "" : " (fiche du participant introuvable)");
   }
+}
+
+// A Slobber Knocker's TIME UP (ours: the rule gauntlet has no time limit - user's test of 2026-12-08, G + 20 set to 5
+// as the match was prepared, 0 again at its start, no TIME OUT): the line stops (the waiting opponents out of it,
+// +998 4), then the opponent in the ring loses by the game's own end of a match for a superstar, sub_82261320(victim,
+// 3 the pin's reason, the winner's number) - as the I QUIT's give-up (wwe12_iquit.cpp, reason 2): with no one left in
+// team 1, the falls judge ends the match, the player the winner. An opponent not in the ring yet (walking in or out):
+// the next frame.
+void SlobberTimeUp(const PPCContext &ctx, u8 *base, int secs) {
+  u32 victim = 0, vi = 0;
+  for (u32 i = 1; i < 6 && !victim; ++i)
+    if (const u32 a = Actor(i); a && bd::mem::try_load<u32>(a + kTeam) == 1 && Fighting(a) && bd::mem::try_load<u32>(a + kEntered) != 0)
+      victim = a, vi = i;
+  if (!victim || !Fighting(Actor(0)))
+    return;  // (no one to beat yet - or the player is down: the judge's)
+  g_time_up = true;
+  for (u32 i = 1; i < 6; ++i)
+    if (const u32 a = Actor(i); a && a != victim && bd::mem::try_load<u32>(a + kTeam) == 1 && bd::mem::try_load<u8>(a + kState) != 0)
+      bd::mem::store<u8>(a + kState, 4);
+  BD_INFO("[gauntlet] {} s : Slobber Knocker, TIME UP : le catcheur {} perd (raison 3, gagnant le joueur) ; BEATEN {} ;{}", secs, vi,
+          g_beaten, Everyone());
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  c.r3.u64 = victim;
+  c.r4.u64 = 3;
+  c.r5.u64 = 0;
+  __imp__sub_82261320(c, base);
 }
 }  // namespace
 
@@ -517,35 +537,6 @@ void Wwe12GauntletSelect(uint32_t rule) {
   Patch(kSizes[k]);
 }
 
-// The match prepared from a rule (wwe12_sref.cpp's hook of sub_82A39AC0(manager, rule, the player's options of that
-// rule or 0), which copies the options into G + 12): a Slobber Knocker's time limit. Written at the match's start it
-// came too late (user's test of 2026-12-08: G+20 0 at the start, then 5: no TIME OUT at 300 s, the clock set up with
-// none). So: before, the player's options get our minutes at + 8 (option 8, the time limit), put back after the copy;
-// after, G + 20 is checked (and set if the copy didn't take it).
-void Wwe12GauntletPrepare(uint32_t rule, uint32_t options, bool after) {
-  static u8 s_saved = 0;
-  static bool s_wrote = false;
-  if (!On() || !g_patched_minutes || rule != kGauntlet)
-    return;
-  if (!after) {
-    s_wrote = options && bd::mem::ready();
-    if (s_wrote) {
-      s_saved = bd::mem::try_load<u8>(options + 8);
-      bd::mem::store<u8>(options + 8, u8(g_patched_minutes));
-    }
-    BD_INFO("[gauntlet] Slobber Knocker : preparation du match, options {:08X} +8 {} -> {} ; G+20 avant {}", options, s_saved,
-            g_patched_minutes, bd::mem::try_load<u8>(kMatch + 20));
-    return;
-  }
-  if (s_wrote)
-    bd::mem::store<u8>(options + 8, s_saved);
-  const u8 now = bd::mem::try_load<u8>(kMatch + 20);
-  if (now != g_patched_minutes)
-    bd::mem::store<u8>(kMatch + 20, u8(g_patched_minutes));
-  BD_INFO("[gauntlet] Slobber Knocker : match prepare, G+20 = {}{} ; options du joueur remises ({})", now,
-          now != g_patched_minutes ? fmt::format(" -> {}", g_patched_minutes) : "", s_saved);
-}
-
 // A place's kind set in the match's setup (wwe12_sref.cpp's hook of sub_82A36150: the select's commit sets each chosen
 // place's kind itself, 0 a fighter - wwe12_sref.cpp): for a Gauntlet Eliminator, the places 2 and after wait (kind 3).
 uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind) {
@@ -571,9 +562,10 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
     g_out_logged = 0;
     g_beaten = 0;
     g_lost_seen = 0;
+    g_time_up = false;
     g_last_state.clear();
-    if (g_patched_minutes)  // (set as the match was prepared - Wwe12GauntletPrepare; written here it came too late)
-      BD_INFO("[gauntlet] Slobber Knocker : limite de temps G+20 = {} au debut", bd::mem::try_load<u8>(kMatch + 20));
+    if (g_patched_minutes)
+      BD_INFO("[gauntlet] Slobber Knocker : {} minutes (TIME UP a nous a {} s)", g_patched_minutes, g_patched_minutes * 60);
     BD_INFO("[gauntlet] debut du match ({}) a {} (horloge {})", !g_patched_own ? "Turmoil" : g_patched_timer ? "Eliminator" : "1v1", g_patched_people,
             g_clock);
   }
@@ -597,8 +589,12 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
         BD_INFO("[gauntlet] {} s : le catcheur {} appele n'avait pas de temps d'entree : 1 s", secs, i);
       }
     }
-    if (g_patched_minutes)
-      SlobberQueue(ctx, base, secs);
+    if (g_patched_minutes && !g_time_up) {
+      if (secs >= int(g_patched_minutes) * 60)
+        SlobberTimeUp(ctx, base, secs);
+      else
+        SlobberQueue(ctx, base, secs);
+    }
     return;
   }
   u32 index = 0;
