@@ -136,3 +136,9 @@ montée vient de **son code** (peut-être aussi du bloc `WADD`), pas d'un change
 « la logique de 2K14 » voudrait dire lire le code de 2K14 (le portage de Jarrod, qui n'est pas sur ce PC) : c'est un
 gros travail. La voie B+ (une table normale posée sur la table des commentateurs) reste la plus courte. Si l'on veut une
 voie plus propre plus tard : décoder `WADD` dans les deux jeux, puis trouver dans 2K14 le code qui lit le type 12.
+
+**Portage 2K14 de Jarrod (installé sur ce PC, lu en lecture seule le 2026-12-08)** : rien sur la montée sur la table des
+commentateurs (le CHANGELOG ne parle que de son dessin). Indice pour la foule : en Extreme Rules, 2K14 assoit **16 fans
+au premier rang qui tiennent des « armes de concession »** (CHANGELOG de Jarrod). Une foule qui tend des armes existe
+donc d'origine dans 2K14. Ce n'est pas dans les textes de placement : dans les deux jeux, il n'y a qu'un seul placement
+« public », identique. C'est donc dans le code de 2K14 ou dans d'autres données : piste pour la vraie version.
