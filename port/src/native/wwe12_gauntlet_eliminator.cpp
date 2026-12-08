@@ -82,7 +82,7 @@ void PutBE(u8 *p, u32 v) {
 // with 2 to 5 opponents: the player team 0, the others team 1 (the judge brings in the loser's next teammate and ends
 // the match when the player loses). A Gauntlet Eliminator: everyone on his own (entries and eliminations ours).
 struct Size {
-  u32 label;      // the row's text (ours)
+  u32 label;      // the row's text (ours): 3 / 4 / 5 / 6 SUPERSTARS
   u32 people;
   u32 size_from;  // a rule of that many people: its pads' table and select layout
   bool own;       // each on his own team (Eliminator, 1v1) or the player against team 1 (Turmoil)
@@ -91,19 +91,28 @@ struct Size {
 // (4: the gauntlet's own pads and select - P1 against three; the user's test of 2026-12-07 with the FATAL 4-WAY's
 // select made everyone a fighter, no one waited. 3: ONE ON TWO, rule 15.)
 // (A Gauntlet 1v1, 2026-12-08 - 2K's "Gauntlet": two in the ring, the loser out, the winner stays and meets the next
-// one, who comes in at once; the Eliminator's code without its timer. The page shows 14 rows at most, so no (3) rows:
-// TURMOIL (3) is the game's own GAUNTLET.)
-constexpr Size kSizes[] = {{43916, 3, 15, false, false}, {43918, 5, 38, false, false}, {43919, 6, 35, false, false},
-                           {43913, 4, kGauntlet, true, true}, {43914, 5, 38, true, true}, {43915, 6, 35, true, true},
-                           {43920, 4, kGauntlet, true, false}, {43921, 5, 38, true, false}, {43922, 6, 35, true, false}};
+// one, who comes in at once; the Eliminator's code without its timer. TURMOIL 4 is the game's own GAUNTLET.)
+constexpr u32 kPeopleText = 43923;  // 3 SUPERSTARS (+ people - 3)
+constexpr Size kSizes[] = {{kPeopleText + 0, 3, 15, false, false}, {kPeopleText + 1, 4, kGauntlet, false, false},
+                           {kPeopleText + 2, 5, 38, false, false}, {kPeopleText + 3, 6, 35, false, false},
+                           {kPeopleText + 1, 4, kGauntlet, true, true}, {kPeopleText + 2, 5, 38, true, true},
+                           {kPeopleText + 3, 6, 35, true, true},
+                           {kPeopleText + 1, 4, kGauntlet, true, false}, {kPeopleText + 2, 5, 38, true, false},
+                           {kPeopleText + 3, 6, 35, true, false}};
 constexpr int kRows = int(sizeof(kSizes) / sizeof(kSizes[0]));
+constexpr u32 kTypeText = 43927;  // GAUNTLET TURMOIL, GAUNTLET ELIMINATOR, GAUNTLET (the type's page)
+int TypeOf(const Size &z) { return !z.own ? 0 : z.timer ? 1 : 2; }
+bool AnyOn() {
+  return REXCVAR_GET(wwe12_gauntlet_eliminator) || REXCVAR_GET(wwe12_gauntlet_turmoil) || REXCVAR_GET(wwe12_gauntlet_1v1);
+}
 bool RowOn(const Size &z) {
-  return !z.own ? REXCVAR_GET(wwe12_gauntlet_turmoil)
-                : z.timer ? REXCVAR_GET(wwe12_gauntlet_eliminator) : REXCVAR_GET(wwe12_gauntlet_1v1);
+  if (!z.own)  // (TURMOIL 4, the game's own GAUNTLET, is always there once the GAUNTLET row is a sub-menu)
+    return z.people == 4 ? AnyOn() : REXCVAR_GET(wwe12_gauntlet_turmoil);
+  return z.timer ? REXCVAR_GET(wwe12_gauntlet_eliminator) : REXCVAR_GET(wwe12_gauntlet_1v1);
 }
 const char *Mode(const Size &z) { return !z.own ? "Turmoil" : z.timer ? "Eliminator" : "1v1"; }
 
-u32 g_hid = 0xFFFFFFFF;          // HANDICAP's id (our rows' parent)
+std::vector<std::pair<u32, int>> g_leaves;  // our "n SUPERSTARS" rows: id -> index in kSizes
 std::atomic<int> g_chosen{-1};   // our row chosen (index in kSizes), -1 another match
 u32 g_patched_people = 0;        // the rule 82 made ours (0: the game's own)
 bool g_patched_own = false;      // ... for an Eliminator or a 1v1 (else a Turmoil)
@@ -117,9 +126,6 @@ bool g_started = false;          // this match's start seen
 std::string g_last_state;        // the actors' last logged state
 u32 g_out_logged = 0;            // the actors whose elimination was logged (bits)
 
-bool AnyOn() {
-  return REXCVAR_GET(wwe12_gauntlet_eliminator) || REXCVAR_GET(wwe12_gauntlet_turmoil) || REXCVAR_GET(wwe12_gauntlet_1v1);
-}
 bool On() { return AnyOn() && bd::mem::ready(); }
 u32 Actor(u32 i) { return bd::mem::try_load<u32>(kActors + i * 4); }
 bool Running() {
@@ -244,32 +250,29 @@ std::string Everyone() {
 
 // Our rows' texts.
 const char *Wwe12GauntletText(uint32_t id) {
-  // (the numbers: the superstars in the match, the player included - user's decision of 2026-12-08. The game's own
-  // GAUNTLET - one against a team, one on one in turn - is 2K's Gauntlet Turmoil: its row reads GAUNTLET TURMOIL (4),
-  // and its names on the match's screens GAUNTLET TURMOIL; the new 1v1 kind, 2K's "Gauntlet", reads GAUNTLET.)
-  static const char *const kTexts[] = {"GAUNTLET TURMOIL (3)",    "GAUNTLET TURMOIL (5)",    "GAUNTLET TURMOIL (6)",
-                                       "GAUNTLET ELIMINATOR (4)", "GAUNTLET ELIMINATOR (5)", "GAUNTLET ELIMINATOR (6)",
-                                       "GAUNTLET (4)",            "GAUNTLET (5)",            "GAUNTLET (6)"};
-  if (REXCVAR_GET(wwe12_gauntlet_turmoil)) {
-    if (id == 41089)  // (the game's GAUNTLET row, in PLAY > HANDICAP and the MATCH CREATOR)
-      return "GAUNTLET TURMOIL (4)";
-    if (id == 27482 || id == 40773)  // (the rule 82's names: the match kind's, the card's)
-      return !g_patched_people || !g_patched_own ? "GAUNTLET TURMOIL" : g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
-  } else if ((id == 27482 || id == 40773) && g_patched_people && g_patched_own) {
-    return g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
-  }
-  for (int k = 0; k < kRows; ++k)
-    if (kSizes[k].label == id && RowOn(kSizes[k]))
-      return kTexts[k];
+  if (!AnyOn())
+    return nullptr;
+  static const char *const kTypes[] = {"GAUNTLET TURMOIL", "GAUNTLET ELIMINATOR", "GAUNTLET"};
+  static const char *const kPeople[] = {"3 SUPERSTARS", "4 SUPERSTARS", "5 SUPERSTARS", "6 SUPERSTARS"};
+  if (id >= kTypeText && id < kTypeText + 3)
+    return kTypes[id - kTypeText];
+  if (id >= kPeopleText && id < kPeopleText + 4)
+    return kPeople[id - kPeopleText];
+  // (the rule 82's names on the match's screens - the match kind's, the card's - for a match of ours: its type)
+  if ((id == 27482 || id == 40773) && g_patched_people)
+    return !g_patched_own ? "GAUNTLET TURMOIL" : g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
   return nullptr;
 }
 
 // The menus' table being parsed (wwe12_match_modes.cpp, sub_82DE92F8, after the Special Referee's and the tornado's
-// rows): GAUNTLET ELIMINATOR (4), (5), (6) after HANDICAP's last row - copies of the GAUNTLET row (rule 82), as the
-// tornado's rows: each takes the id of the page's last row (the game finds entries by a binary search on the ids, so
-// a new id cannot go inside a page) and is known by its text. Not a sub-menu: a sub-page's rows find their parent by
-// its id, and that id was GAUNTLET's too - GAUNTLET itself then showed a sub-menu's arrow (user's capture of
-// 2026-12-07).
+// rows; user's wish of 2026-12-08: one GAUNTLET row, not a dozen). HANDICAP's GAUNTLET row becomes a sub-menu (a copy
+// of ONE ON TWO's record, the GAUNTLET row's own text, id, page and place): GAUNTLET TURMOIL / GAUNTLET ELIMINATOR /
+// GAUNTLET, each a sub-menu of 3 / 4 / 5 / 6 SUPERSTARS (copies of the old GAUNTLET row: rule 82). The game finds
+// entries by a binary search on the ids (they go up along the table; a page's records follow each other) and a
+// sub-page's rows by their parent's id: a sub-menu sharing a row's id gave that row a sub-menu's arrow (user's capture
+// of 2026-12-07). So no sub-menu here shares an id: GAUNTLET keeps its own (the tornado's row, which shared it, now goes
+// after TWO ON THREE TAG with that row's id - wwe12_tornado.cpp), and our pages go at the table's end with new ids, as
+// the Special Referee's.
 void Wwe12GauntletMenu(PPCContext &ctx) {
   if (!On())
     return;
@@ -290,78 +293,117 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
         return int(i);
     return -1;
   };
+  u32 max_id = 0, max_page = 0;
   int play = -1;
-  for (u32 i = 0; i < n && play < 0; ++i)
-    if (!hidden(i) && BE(rec(i) + kLabel) == 41001)
+  for (u32 i = 0; i < n; ++i) {
+    max_id = std::max(max_id, BE(rec(i) + kId));
+    max_page = std::max(max_page, BE(rec(i) + kPage));
+    if (play < 0 && !hidden(i) && BE(rec(i) + kLabel) == 41001)
       play = int(i);
+  }
   if (play < 0)
     return;
   const int handicap = find(41014, BE(rec(u32(play)) + kId));
   if (handicap < 0) {
-    BD_INFO("[gauntlet] menu : HANDICAP introuvable, rien ajoute");
+    BD_INFO("[gauntlet] menu : HANDICAP introuvable, rien change");
     return;
   }
   const u32 hid = BE(rec(u32(handicap)) + kId);
-  const int gauntlet = find(41089, hid);
-  int last = -1;
-  for (u32 i = 0; i < n; ++i)
-    if (!hidden(i) && BE(rec(i) + kParent) == hid)
-      last = int(i);
-  bool shared_ok = last >= 0 && (BE(rec(u32(last)) + kKind) & 4) != 0;  // (the last row a match: no rows of its own)
-  for (u32 i = 0; i < n && shared_ok; ++i)
-    if (BE(rec(i) + kParent) == BE(rec(u32(last)) + kId))
-      shared_ok = false;
-  if (gauntlet < 0 || !shared_ok || BE(rec(u32(gauntlet)) + kRowRule) != kGauntlet || BE(rec(u32(gauntlet)) + kLink) != 0x7D0) {
-    BD_INFO("[gauntlet] menu : page HANDICAP inattendue, rien ajoute");
+  const int gauntlet = find(41089, hid), model = find(41193, hid);  // GAUNTLET (rule 82), ONE ON TWO (a sub-menu)
+  if (gauntlet < 0 || model < 0 || BE(rec(u32(gauntlet)) + kRowRule) != kGauntlet || BE(rec(u32(gauntlet)) + kLink) != 0x7D0) {
+    BD_INFO("[gauntlet] menu : page HANDICAP inattendue, rien change");
     return;
   }
-  std::vector<u8> out(t, t + kHead + (u32(last) + 1) * kRec);  // up to HANDICAP's last row
-  u8 *old_last = out.data() + kHead + u32(last) * kRec;
-  PutBE(old_last + kKind, BE(old_last + kKind) & ~2u);  // (no longer the page's last)
-  const u32 id = BE(rec(u32(last)) + kId);
+  const u32 gid = BE(rec(u32(gauntlet)) + kId);
+  for (u32 i = 0; i < n; ++i)  // (its id its own: no other row has it, none has it as parent)
+    if ((i != u32(gauntlet) && BE(rec(i) + kId) == gid) || BE(rec(i) + kParent) == gid) {
+      BD_INFO("[gauntlet] menu : l'id {} de GAUNTLET est partage (ligne {}, texte {}), rien change", gid, i, BE(rec(i) + kLabel));
+      return;
+    }
+  std::vector<u8> out(t, t + kHead + n * kRec);  // the records; the bytes after them follow ours
+  // GAUNTLET: a sub-menu now (ONE ON TWO's record with GAUNTLET's text, id, page, parent, place and "last" bit)
+  {
+    u8 *g = out.data() + kHead + u32(gauntlet) * kRec;
+    const u8 *m = rec(u32(model));
+    const u32 label = BE(g + kLabel), page = BE(g + kPage), parent = BE(g + kParent), last = BE(g + kKind) & 2;
+    const u8 depth = g[kDepth];
+    std::memcpy(g, m, kRec);
+    PutBE(g + kLabel, label);
+    PutBE(g + kId, gid);
+    PutBE(g + kPage, page);
+    PutBE(g + kParent, parent);
+    PutBE(g + kKind, 1 | last);
+    g[kDepth] = depth;
+  }
   u32 added = 0;
-  for (int k = 0; k < kRows; ++k) {
-    if (!RowOn(kSizes[k]))
-      continue;
+  auto add = [&](const u8 *from, u32 label, u32 id, u32 parent, u32 page, u32 depth, u32 kind) {
     const size_t at = out.size();
-    out.insert(out.end(), rec(u32(gauntlet)), rec(u32(gauntlet)) + kRec);
+    out.insert(out.end(), from, from + kRec);
     u8 *r = out.data() + at;
-    PutBE(r + kLabel, kSizes[k].label);
+    PutBE(r + kLabel, label);
     PutBE(r + kId, id);
-    PutBE(r + kKind, 5);
+    PutBE(r + kParent, parent);
+    PutBE(r + kPage, page);
+    PutBE(r + kKind, kind);
+    r[kDepth] = u8(depth);
     r[kHide + 1] &= u8(~1u);
     ++added;
+  };
+  const u32 depth = rec(u32(gauntlet))[kDepth];
+  std::vector<int> types;
+  for (int type = 0; type < 3; ++type)
+    for (int k = 0; k < kRows; ++k)
+      if (TypeOf(kSizes[k]) == type && RowOn(kSizes[k])) {
+        types.push_back(type);
+        break;
+      }
+  const u32 types_page = ++max_page;
+  std::vector<u32> type_ids;
+  for (size_t i = 0; i < types.size(); ++i) {
+    type_ids.push_back(++max_id);
+    add(rec(u32(model)), kTypeText + u32(types[i]), type_ids.back(), gid, types_page, depth + 1, i + 1 == types.size() ? 3 : 1);
   }
-  PutBE(out.data() + out.size() - kRec + kKind, 7);  // (the page's last)
-  out.insert(out.end(), t + kHead + (u32(last) + 1) * kRec, t + size);
+  std::vector<std::pair<u32, int>> leaves;
+  std::string list;
+  for (size_t i = 0; i < types.size(); ++i) {
+    const u32 page = ++max_page;
+    std::vector<int> rows;
+    for (int k = 0; k < kRows; ++k)
+      if (TypeOf(kSizes[k]) == types[i] && RowOn(kSizes[k]))
+        rows.push_back(k);
+    for (size_t j = 0; j < rows.size(); ++j) {
+      const u32 id = ++max_id;
+      add(rec(u32(gauntlet)), kSizes[rows[j]].label, id, type_ids[i], page, depth + 2, j + 1 == rows.size() ? 7 : 5);
+      leaves.emplace_back(id, rows[j]);
+      list += fmt::format(" {}:{}/{}", id, Mode(kSizes[rows[j]]), kSizes[rows[j]].people);
+    }
+  }
+  out.insert(out.end(), t + kHead + n * kRec, t + size);
   PutBE(out.data() + 4, total + added);
   PutBE(out.data() + 8, shown + added);
   const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(u32(out.size()), 0x10);
   if (!copy)
     return;
   std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
-  g_hid = hid;
-  BD_INFO("[gauntlet] menu : GAUNTLET ELIMINATOR (4), (5), (6) ajoutes a HANDICAP (id {})", id);
+  g_leaves = leaves;
+  BD_INFO("[gauntlet] menu : GAUNTLET (id {}) devient un sous-menu ; pages {} a {} ; lignes id:type/catcheurs :{}", gid, types_page,
+          max_page, list);
   ctx.r4.u64 = copy;
   ctx.r5.u64 = u32(out.size());
 }
 
-// A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): ours (known by its text), another match, or a higher
-// menu.
+// A menu row chosen (wwe12_match_modes.cpp, Wwe12MatchDecide): one of our "n SUPERSTARS" rows (by its id, unique),
+// another match, or a higher menu.
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label) {
   if (!AnyOn())
     return;
-  int k = -1;
-  for (int r = 0; r < kRows; ++r)
-    if (parent == g_hid && kSizes[r].label == label)
-      k = r;
-  if (k >= 0) {
-    if (g_chosen.exchange(k) != k)
-      BD_INFO("[gauntlet] choix du menu : {} a {} (ligne {})", Mode(kSizes[k]),
-                kSizes[k].people, id);
-    return;
-  }
-  if (parent <= 14 || parent == g_hid)  // (a higher menu, or another of PLAY's match lists' rows)
+  for (const auto &[leaf, k] : g_leaves)
+    if (id && leaf == id) {
+      if (g_chosen.exchange(k) != k)
+        BD_INFO("[gauntlet] choix du menu : {} a {} (ligne {})", Mode(kSizes[k]), kSizes[k].people, id);
+      return;
+    }
+  if (parent <= 14)  // (a higher menu, or another of PLAY's match lists' rows)
     if (g_chosen.exchange(-1) >= 0)
       BD_INFO("[gauntlet] choix du menu {} (parent {}, texte {}) : plus de gauntlet a nous", id, parent, label);
 }

@@ -168,7 +168,9 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
                 kKinds[k].label);
         continue;
       }
-      adds.push_back({u32(last), u32(src), k});
+      // (HANDICAP: right after TWO ON THREE TAG, with its id - GAUNTLET, the page's last row, is a sub-menu when a
+      // gauntlet of ours is on (wwe12_gauntlet_eliminator.cpp): a row sharing its id would show its arrow)
+      adds.push_back({parent == 13 ? u32(src) : u32(last), u32(src), k});
     }
   }
   if (adds.empty())
@@ -182,7 +184,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
   u32 out = copy + kHead;
   for (u32 i = 0; i < shown; ++i) {
     std::memcpy(bd::mem::at<u8>(out), bd::mem::at<u8>(rec(i)), kRec);
-    const u32 page_last = out;
+    const u32 page_last = out;  // (the record ours go after)
     out += kRec;
     bool any = false;
     for (const Add &a : adds) {
@@ -199,7 +201,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       out += kRec;
       any = true;
     }
-    if (any) {
+    if (any && (bd::mem::load<u32>(page_last + kKind) & 2)) {  // (after the page's last row)
       bd::mem::store<u32>(page_last + kKind, 5);  // (the old last row: a choice now)
       bd::mem::store<u32>(out - kRec + kKind, 7);  // (ours, the page's last)
     }
