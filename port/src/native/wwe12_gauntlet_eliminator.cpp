@@ -63,6 +63,7 @@ REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, false, "WWE12",
 REX_EXTERN(__imp__sub_82263440);  // the falls judge (r3: the match's judge object)
 REX_EXTERN(__imp__sub_8267CD30);  // a participant's record from its number
 REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames), as the entry task reads it
+REX_EXTERN(__imp__sub_82407DC8);  // the end scene's script number (r3: a copy of the match's setup, G's layout)
 
 namespace {
 constexpr u32 kRulesPtr = 0x8324E238, kRuleSize = 108, kGauntlet = 82;
@@ -516,6 +517,35 @@ void Wwe12GauntletSelect(uint32_t rule) {
   Patch(kSizes[k]);
 }
 
+// The match prepared from a rule (wwe12_sref.cpp's hook of sub_82A39AC0(manager, rule, the player's options of that
+// rule or 0), which copies the options into G + 12): a Slobber Knocker's time limit. Written at the match's start it
+// came too late (user's test of 2026-12-08: G+20 0 at the start, then 5: no TIME OUT at 300 s, the clock set up with
+// none). So: before, the player's options get our minutes at + 8 (option 8, the time limit), put back after the copy;
+// after, G + 20 is checked (and set if the copy didn't take it).
+void Wwe12GauntletPrepare(uint32_t rule, uint32_t options, bool after) {
+  static u8 s_saved = 0;
+  static bool s_wrote = false;
+  if (!On() || !g_patched_minutes || rule != kGauntlet)
+    return;
+  if (!after) {
+    s_wrote = options && bd::mem::ready();
+    if (s_wrote) {
+      s_saved = bd::mem::try_load<u8>(options + 8);
+      bd::mem::store<u8>(options + 8, u8(g_patched_minutes));
+    }
+    BD_INFO("[gauntlet] Slobber Knocker : preparation du match, options {:08X} +8 {} -> {} ; G+20 avant {}", options, s_saved,
+            g_patched_minutes, bd::mem::try_load<u8>(kMatch + 20));
+    return;
+  }
+  if (s_wrote)
+    bd::mem::store<u8>(options + 8, s_saved);
+  const u8 now = bd::mem::try_load<u8>(kMatch + 20);
+  if (now != g_patched_minutes)
+    bd::mem::store<u8>(kMatch + 20, u8(g_patched_minutes));
+  BD_INFO("[gauntlet] Slobber Knocker : match prepare, G+20 = {}{} ; options du joueur remises ({})", now,
+          now != g_patched_minutes ? fmt::format(" -> {}", g_patched_minutes) : "", s_saved);
+}
+
 // A place's kind set in the match's setup (wwe12_sref.cpp's hook of sub_82A36150: the select's commit sets each chosen
 // place's kind itself, 0 a fighter - wwe12_sref.cpp): for a Gauntlet Eliminator, the places 2 and after wait (kind 3).
 uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind) {
@@ -542,12 +572,8 @@ void Wwe12GauntletTick(const PPCContext &ctx, u8 *base) {
     g_beaten = 0;
     g_lost_seen = 0;
     g_last_state.clear();
-    if (g_patched_minutes) {  // (the time limit as the match copied it - else ours)
-      const u8 now = bd::mem::try_load<u8>(kMatch + 20);
-      if (now != g_patched_minutes)
-        bd::mem::store<u8>(kMatch + 20, u8(g_patched_minutes));
-      BD_INFO("[gauntlet] Slobber Knocker : limite de temps G+20 = {}{}", now, now != g_patched_minutes ? fmt::format(" -> {}", g_patched_minutes) : "");
-    }
+    if (g_patched_minutes)  // (set as the match was prepared - Wwe12GauntletPrepare; written here it came too late)
+      BD_INFO("[gauntlet] Slobber Knocker : limite de temps G+20 = {} au debut", bd::mem::try_load<u8>(kMatch + 20));
     BD_INFO("[gauntlet] debut du match ({}) a {} (horloge {})", !g_patched_own ? "Turmoil" : g_patched_timer ? "Eliminator" : "1v1", g_patched_people,
             g_clock);
   }
@@ -645,4 +671,21 @@ extern "C" REX_FUNC(sub_82263440) {
   __imp__sub_82263440(ctx, base);
   if (buddy)
     bd::mem::store<u32>(buddy + kTeam, buddy_team);
+}
+
+// The end scene's script (sub_82407DC8(the match's setup copy)): with a time limit (+ 20) it asks the 80xx scenes - in a
+// Slobber Knocker, 8050, its winner behind a cage's mesh (user's test of 2026-12-08). A Slobber Knocker's end has the
+// normal one (6000 + the winner): the limit hidden from it for the call.
+extern "C" REX_FUNC(sub_82407DC8) {
+  const u32 setup = ctx.r3.u32;
+  u8 limit = 0;
+  const bool ours = On() && g_patched_minutes && setup && bd::mem::try_load<u8>(setup) == kGauntlet &&
+                    (limit = bd::mem::try_load<u8>(setup + 20)) != 0;
+  if (ours)
+    bd::mem::store<u8>(setup + 20, 0);
+  __imp__sub_82407DC8(ctx, base);
+  if (ours) {
+    bd::mem::store<u8>(setup + 20, limit);
+    BD_INFO("[gauntlet] Slobber Knocker : scene de fin normale (limite {} cachee pour le choix de la scene)", limit);
+  }
 }
