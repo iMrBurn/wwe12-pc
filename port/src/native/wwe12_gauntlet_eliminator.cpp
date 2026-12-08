@@ -38,11 +38,11 @@ REXCVAR_DEFINE_BOOL(wwe12_gauntlet_eliminator, false, "WWE12",
                     "Gauntlet Eliminator: HANDICAP > GAUNTLET ELIMINATOR (4), (5), (6) (everyone on his own, entries "
                     "every minute, eliminations).");
 REXCVAR_DEFINE_BOOL(wwe12_gauntlet_1v1, false, "WWE12",
-                    "Gauntlet 1v1: HANDICAP > GAUNTLET 1V1 (4), (5), (6) (one on one in turn: the loser is out, the winner "
+                    "Gauntlet (2K's, here wwe12_gauntlet_1v1): HANDICAP > GAUNTLET (4), (5), (6) (one on one in turn: the loser is out, the winner "
                     "stays and meets the next; the last one left wins).");
 REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, false, "WWE12",
-                    "Gauntlet Turmoil: HANDICAP > GAUNTLET TURMOIL (2) to (5) (your superstar against a team, one at a "
-                    "time; the game's own gauntlet with 2 to 5 opponents).");
+                    "Gauntlet Turmoil: the game's GAUNTLET renamed GAUNTLET TURMOIL (4), plus (3), (5), (6) (your superstar "
+                    "against a team, one at a time; the numbers count everyone in the match).");
 
 #include <algorithm>
 #include <atomic>
@@ -244,9 +244,20 @@ std::string Everyone() {
 
 // Our rows' texts.
 const char *Wwe12GauntletText(uint32_t id) {
-  static const char *const kTexts[] = {"GAUNTLET TURMOIL (2)",    "GAUNTLET TURMOIL (4)",    "GAUNTLET TURMOIL (5)",
+  // (the numbers: the superstars in the match, the player included - user's decision of 2026-12-08. The game's own
+  // GAUNTLET - one against a team, one on one in turn - is 2K's Gauntlet Turmoil: its row reads GAUNTLET TURMOIL (4),
+  // and its names on the match's screens GAUNTLET TURMOIL; the new 1v1 kind, 2K's "Gauntlet", reads GAUNTLET.)
+  static const char *const kTexts[] = {"GAUNTLET TURMOIL (3)",    "GAUNTLET TURMOIL (5)",    "GAUNTLET TURMOIL (6)",
                                        "GAUNTLET ELIMINATOR (4)", "GAUNTLET ELIMINATOR (5)", "GAUNTLET ELIMINATOR (6)",
-                                       "GAUNTLET 1V1 (4)",        "GAUNTLET 1V1 (5)",        "GAUNTLET 1V1 (6)"};
+                                       "GAUNTLET (4)",            "GAUNTLET (5)",            "GAUNTLET (6)"};
+  if (REXCVAR_GET(wwe12_gauntlet_turmoil)) {
+    if (id == 41089)  // (the game's GAUNTLET row, in PLAY > HANDICAP and the MATCH CREATOR)
+      return "GAUNTLET TURMOIL (4)";
+    if (id == 27482 || id == 40773)  // (the rule 82's names: the match kind's, the card's)
+      return !g_patched_people || !g_patched_own ? "GAUNTLET TURMOIL" : g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
+  } else if ((id == 27482 || id == 40773) && g_patched_people && g_patched_own) {
+    return g_patched_timer ? "GAUNTLET ELIMINATOR" : "GAUNTLET";
+  }
   for (int k = 0; k < kRows; ++k)
     if (kSizes[k].label == id && RowOn(kSizes[k]))
       return kTexts[k];
