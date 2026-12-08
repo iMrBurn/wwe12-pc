@@ -44,7 +44,7 @@ REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, true, "WWE12",
                     "Gauntlet Turmoil: the game's GAUNTLET renamed GAUNTLET TURMOIL (4), plus (3), (5), (6) (your superstar "
                     "against a team, one at a time; the numbers count everyone in the match).");
 REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, false, "WWE12",
-                    "Slobber Knocker: HANDICAP > GAUNTLET > SLOBBER KNOCKER 5 / 10 / 15 MINUTES (your superstar against "
+                    "Slobber Knocker: SPECIALTY > SLOBBER KNOCKER 5 / 10 / 15 MINUTES (your superstar against "
                     "an endless line of 5 opponents until the time runs out; a beaten one goes back in the line).");
 
 #include <algorithm>
@@ -351,7 +351,8 @@ const char *Wwe12GauntletText(uint32_t id) {
 // after TWO ON THREE TAG with that row's id - wwe12_tornado.cpp), and our pages go at the table's end with new ids, as
 // the Special Referee's.
 void Wwe12GauntletMenu(PPCContext &ctx) {
-  if (!On())
+  // (SLOBBER KNOCKER is in SPECIALTY - wwe12_specialty_rows.cpp, user's wish of 2026-12-08 - not in GAUNTLET's page)
+  if (!On() || !(REXCVAR_GET(wwe12_gauntlet_eliminator) || REXCVAR_GET(wwe12_gauntlet_turmoil) || REXCVAR_GET(wwe12_gauntlet_1v1)))
     return;
   Restore();
   const u32 table = ctx.r4.u32, size = ctx.r5.u32;
@@ -430,7 +431,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
   std::vector<int> types;
   for (int type = 0; type < kTypes; ++type)
     for (int k = 0; k < kRows; ++k)
-      if (TypeOf(kSizes[k]) == type && RowOn(kSizes[k])) {
+      if (TypeOf(kSizes[k]) == type && RowOn(kSizes[k]) && !kSizes[k].minutes) {
         types.push_back(type);
         break;
       }
@@ -446,7 +447,7 @@ void Wwe12GauntletMenu(PPCContext &ctx) {
     const u32 page = ++max_page;
     std::vector<int> rows;
     for (int k = 0; k < kRows; ++k)
-      if (TypeOf(kSizes[k]) == types[i] && RowOn(kSizes[k]))
+      if (TypeOf(kSizes[k]) == types[i] && RowOn(kSizes[k]) && !kSizes[k].minutes)
         rows.push_back(k);
     for (size_t j = 0; j < rows.size(); ++j) {
       const u32 id = ++max_id;

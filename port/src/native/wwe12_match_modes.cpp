@@ -981,7 +981,6 @@ void Wwe12SrefMenu(PPCContext &ctx);
 void Wwe12TornadoMenu(PPCContext &ctx);                              // wwe12_tornado.cpp
 void Wwe12GauntletMenu(PPCContext &ctx);                             // wwe12_gauntlet_eliminator.cpp
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_gauntlet_eliminator.cpp
-void Wwe12ThreeStagesMenu(PPCContext &ctx);                             // wwe12_three_stages.cpp
 void Wwe12ThreeStagesDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_three_stages.cpp
 void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_tornado.cpp  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
 bool Wwe12SrefDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_sref.cpp: a row of it chosen?
@@ -994,7 +993,6 @@ extern "C" REX_FUNC(sub_82DE92F8) {
   Wwe12SrefMenu(ctx);
   Wwe12TornadoMenu(ctx);  // wwe12_tornado.cpp: 6-MAN / HANDICAP's tornado rows
   Wwe12GauntletMenu(ctx);  // wwe12_gauntlet_eliminator.cpp: HANDICAP > GAUNTLET ELIMINATOR > 4 / 5 / 6 SUPERSTARS
-  Wwe12ThreeStagesMenu(ctx);  // wwe12_three_stages.cpp: ONE ON ONE > EXTREME RULES > 3 STAGES OF HELL > sets
   const u32 table = ctx.r4.u32, size = ctx.r5.u32;
   const u32 total = table ? bd::mem::try_load<u32>(table + 4) : 0, shown = table ? bd::mem::try_load<u32>(table + 8) : 0;
   if (REXCVAR_GET(wwe12_iquit))

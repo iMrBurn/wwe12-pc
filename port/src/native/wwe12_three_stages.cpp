@@ -1,5 +1,5 @@
-// Three Stages of Hell (2.0, session Gameplay, 2026-12-08; docs/etude_types_de_match_2_0.md): PLAY > ONE ON ONE >
-// EXTREME RULES > 3 STAGES OF HELL > NORMAL / FCA / LMS, NORMAL / LMS / SUBMISSION. One on one, the first to win two
+// Three Stages of Hell (2.0, session Gameplay, 2026-12-08; docs/etude_types_de_match_2_0.md): PLAY > SPECIALTY >
+// 3 STAGES OF HELL (wwe12_specialty_rows.cpp) > NORMAL / FCA / LMS, NORMAL / LMS / SUBMISSION. One on one, the first to win two
 // falls wins; each fall under another stipulation. Phase 1: only the sets that need nothing loaded at the bell (the
 // TABLE / TLC / LADDER set - the TLC rule from the bell, its prize hung again - is phase 2, after this one's test).
 //
@@ -25,16 +25,13 @@
 // - The falls judge sub_82263440 (hooked in wwe12_gauntlet_eliminator.cpp, which calls Wwe12ThreeStagesBeforeJudge
 //   first): an actor in the match (+998 0) who lost (+999 != 0; +1000 the actor who beat him) ends the match when his
 //   team (+2508) has no one else in it.
-// - The menu: ONE ON ONE's EXTREME RULES row (rule 77) becomes a sub-menu (the gauntlet's way, a copy of HANDICAP's ONE
-//   ON TWO sub-menu record with the row's own text, id, page and place - no shared id, so no arrow on another row):
-//   EXTREME RULES (a copy of the old row: the same match) and 3 STAGES OF HELL, itself a sub-menu of the sets (copies of
-//   ONE ON ONE's NORMAL row, rule 0). As in Kaiko's port, 3 STAGES OF HELL is under EXTREME RULES. Our pages go at the
-//   table's end with new ids.
+// - The menu: SPECIALTY > 3 STAGES OF HELL > the sets (copies of ONE ON ONE's NORMAL row, rule 0), made by
+//   wwe12_specialty_rows.cpp (user's wish of 2026-12-08; first under ONE ON ONE > EXTREME RULES, as in Kaiko's port).
 
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_three_stages, false, "WWE12",
-                    "Three Stages of Hell: ONE ON ONE > EXTREME RULES > 3 STAGES OF HELL (two falls out of three, each "
+                    "Three Stages of Hell: SPECIALTY > 3 STAGES OF HELL (two falls out of three, each "
                     "under another stipulation: NORMAL / FALLS COUNT ANYWHERE / LAST MAN STANDING, NORMAL / LAST MAN "
                     "STANDING / SUBMISSION).");
 
@@ -56,19 +53,7 @@ REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames)
 namespace {
 constexpr u32 kActors = 0x8317B770, kMatch = 0x8317C850, kLive = kMatch + 12, kLiveSize = 64;
 constexpr u32 kState = 998, kLost = 999, kBeatenBy = 1000, kTeam = 2508, kRole = 3428;
-constexpr u32 kNormalRule = 0, kExtremeRule = 77;
-
-// the menus' table (wwe12_match_modes.cpp: 0x74-byte big-endian records from + 0x28; header + 4 the records)
-constexpr u32 kRec = 0x74, kHead = 0x28;
-constexpr u32 kLabel = 0x00, kDepth = 0x16, kPage = 0x18, kId = 0x1C, kParent = 0x38, kKind = 0x3C, kHide = 0x40, kLink = 0x54,
-              kRowRule = 0x5C;
-u32 BE(const u8 *p) { return (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | p[3]; }
-void PutBE(u8 *p, u32 v) {
-  p[0] = u8(v >> 24);
-  p[1] = u8(v >> 16);
-  p[2] = u8(v >> 8);
-  p[3] = u8(v);
-}
+constexpr u32 kNormalRule = 0;
 
 enum Kind { kNormal, kFca, kLms, kSubmission };
 constexpr const char *kKindName[] = {"NORMAL", "FALLS COUNT ANYWHERE", "LAST MAN STANDING", "SUBMISSION"};
@@ -77,8 +62,7 @@ constexpr Kind kSets[][3] = {{kNormal, kFca, kLms}, {kNormal, kLms, kSubmission}
 constexpr int kSetCount = int(sizeof(kSets) / sizeof(kSets[0]));
 constexpr u32 kText = 43934;  // 3 STAGES OF HELL, then the sets' rows
 
-std::vector<std::pair<u32, int>> g_leaves;  // our sets' rows: id -> set
-std::vector<std::pair<u32, int>> g_spec_leaves;  // SPECIALTY > 3 STAGES OF HELL's rows (wwe12_specialty_rows.cpp): the same
+std::vector<std::pair<u32, int>> g_spec_leaves;  // SPECIALTY > 3 STAGES OF HELL's rows (wwe12_specialty_rows.cpp): id -> set
 std::atomic<int> g_chosen{-1};              // the set chosen in the menu, -1 another match
 
 // the match
@@ -155,114 +139,6 @@ const char *Wwe12ThreeStagesText(uint32_t id) {
   return nullptr;
 }
 
-// The menus' table being parsed (wwe12_match_modes.cpp, sub_82DE92F8, after the gauntlet's rows).
-void Wwe12ThreeStagesMenu(PPCContext &ctx) {
-  if (!On())
-    return;
-  const u32 table = ctx.r4.u32, size = ctx.r5.u32;
-  if (!table || size < kHead + kRec)
-    return;
-  const u8 *t = bd::mem::at<u8>(table);
-  const u32 total = BE(t + 4), shown = BE(t + 8);
-  const u32 n = std::min(total, (size - kHead) / kRec);
-  if (!n || shown > total)
-    return;
-  auto rec = [&](u32 i) { return t + kHead + i * kRec; };
-  auto hidden = [&](u32 i) { return (rec(i)[kHide + 1] & 1) != 0; };
-  auto find = [&](u32 label, u32 parent) {
-    for (u32 i = 0; i < n; ++i)
-      if (!hidden(i) && BE(rec(i) + kLabel) == label && BE(rec(i) + kParent) == parent)
-        return int(i);
-    return -1;
-  };
-  u32 max_id = 0, max_page = 0;
-  int play = -1;
-  for (u32 i = 0; i < n; ++i) {
-    max_id = std::max(max_id, BE(rec(i) + kId));
-    max_page = std::max(max_page, BE(rec(i) + kPage));
-    if (play < 0 && !hidden(i) && BE(rec(i) + kLabel) == 41001)
-      play = int(i);
-  }
-  if (play < 0)
-    return;
-  const u32 pid = BE(rec(u32(play)) + kId);
-  const int one = find(41009, pid), handicap = find(41014, pid);
-  const int model = handicap < 0 ? -1 : find(41193, BE(rec(u32(handicap)) + kId));  // ONE ON TWO (a sub-menu)
-  if (one < 0 || model < 0) {
-    BD_INFO("[3stages] menu : ONE ON ONE ou ONE ON TWO introuvable, rien change");
-    return;
-  }
-  const u32 oid = BE(rec(u32(one)) + kId);
-  int extreme = -1, normal = -1;
-  for (u32 i = 0; i < n; ++i)
-    if (!hidden(i) && BE(rec(i) + kParent) == oid && BE(rec(i) + kLink) == 0x7D0 && (BE(rec(i) + kKind) & 4)) {
-      if (extreme < 0 && BE(rec(i) + kRowRule) == kExtremeRule)
-        extreme = int(i);
-      if (normal < 0 && BE(rec(i) + kRowRule) == kNormalRule)
-        normal = int(i);
-    }
-  if (extreme < 0 || normal < 0) {
-    BD_INFO("[3stages] menu : ONE ON ONE sans EXTREME RULES (regle 77) ou NORMAL (regle 0), rien change");
-    return;
-  }
-  const u32 eid = BE(rec(u32(extreme)) + kId);
-  for (u32 i = 0; i < n; ++i)  // (its id its own: no other row has it, none has it as parent)
-    if ((i != u32(extreme) && BE(rec(i) + kId) == eid) || BE(rec(i) + kParent) == eid) {
-      BD_INFO("[3stages] menu : l'id {} d'EXTREME RULES est partage (ligne {}, texte {}), rien change", eid, i, BE(rec(i) + kLabel));
-      return;
-    }
-  std::vector<u8> out(t, t + kHead + n * kRec);
-  const u32 label = BE(rec(u32(extreme)) + kLabel), depth = rec(u32(extreme))[kDepth];
-  {  // EXTREME RULES: a sub-menu now
-    u8 *g = out.data() + kHead + u32(extreme) * kRec;
-    const u32 page = BE(g + kPage), parent = BE(g + kParent), last = BE(g + kKind) & 2;
-    std::memcpy(g, rec(u32(model)), kRec);
-    PutBE(g + kLabel, label);
-    PutBE(g + kId, eid);
-    PutBE(g + kPage, page);
-    PutBE(g + kParent, parent);
-    PutBE(g + kKind, 1 | last);
-    g[kDepth] = u8(depth);
-  }
-  u32 added = 0;
-  auto add = [&](const u8 *from, u32 text, u32 id, u32 parent, u32 page, u32 d, u32 kind) {
-    const size_t at = out.size();
-    out.insert(out.end(), from, from + kRec);
-    u8 *r = out.data() + at;
-    PutBE(r + kLabel, text);
-    PutBE(r + kId, id);
-    PutBE(r + kParent, parent);
-    PutBE(r + kPage, page);
-    PutBE(r + kKind, kind);
-    r[kDepth] = u8(d);
-    r[kHide + 1] &= u8(~1u);
-    ++added;
-  };
-  const u32 page_er = ++max_page, page_sets = ++max_page;
-  const u32 er_copy = ++max_id, hell = ++max_id;
-  add(rec(u32(extreme)), label, er_copy, eid, page_er, depth + 1, 5);  // EXTREME RULES, the game's match
-  add(rec(u32(model)), kText, hell, eid, page_er, depth + 1, 3);       // 3 STAGES OF HELL (last of its page)
-  std::vector<std::pair<u32, int>> leaves;
-  for (int s = 0; s < kSetCount; ++s) {
-    const u32 id = ++max_id;
-    add(rec(u32(normal)), kText + 1 + u32(s), id, hell, page_sets, depth + 2, s + 1 == kSetCount ? 7 : 5);
-    leaves.emplace_back(id, s);
-  }
-  out.insert(out.end(), t + kHead + n * kRec, t + size);
-  PutBE(out.data() + 4, total + added);
-  PutBE(out.data() + 8, shown + added);
-  const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(u32(out.size()), 0x10);
-  if (!copy)
-    return;
-  std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
-  g_leaves = leaves;
-  BD_INFO("[3stages] menu : EXTREME RULES (id {}) devient un sous-menu ; EXTREME RULES id {}, 3 STAGES OF HELL id {}, "
-          "series id {} et {} ; pages {} et {}",
-          eid, er_copy, hell, leaves[0].first, leaves.back().first, page_er, page_sets);
-  ctx.r4.u64 = copy;
-  ctx.r5.u64 = u32(out.size());
-}
-
 // SPECIALTY > 3 STAGES OF HELL's rows (wwe12_specialty_rows.cpp, each menus' parse): id -> set.
 void Wwe12ThreeStagesSpecialtyLeaves(const std::vector<std::pair<uint32_t, int>> &leaves) {
   g_spec_leaves.assign(leaves.begin(), leaves.end());
@@ -273,9 +149,7 @@ void Wwe12ThreeStagesSpecialtyLeaves(const std::vector<std::pair<uint32_t, int>>
 void Wwe12ThreeStagesDecide(uint32_t id, uint32_t parent, uint32_t label) {
   if (!REXCVAR_GET(wwe12_three_stages))
     return;
-  std::vector<std::pair<u32, int>> all = g_leaves;
-  all.insert(all.end(), g_spec_leaves.begin(), g_spec_leaves.end());
-  for (const auto &[leaf, s] : all)
+  for (const auto &[leaf, s] : g_spec_leaves)
     if (id && leaf == id) {
       if (g_chosen.exchange(s) != s)
         BD_INFO("[3stages] choix du menu : serie {} ({} / {} / {})", s, kKindName[kSets[s][0]], kKindName[kSets[s][1]],
