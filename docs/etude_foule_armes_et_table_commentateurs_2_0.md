@@ -116,3 +116,23 @@ sont pas encore reliés avec certitude à ceux du réglage).
 
 **Prochaine étape proposée** : une compile qui ne fait qu'écrire un journal des objets d'un match normal (aucun
 changement de jeu), un lancement par la Main, puis le code de la voie B+.
+
+## Comparaison avec WWE 2K14 (2026-12-08, lecture seule)
+
+Dans 2K14, on peut monter sur la table des commentateurs (info de l'utilisateur). Son `pac/bg/bgEtc.pac` est
+compressé en entier en LZX (xcompress). Il a été décodé par un petit outil local : le décodeur du Mod Maker, compilé à
+part, hors du dépôt. Résultats :
+- **Le texte de réglage des armes est identique octet pour octet** à celui de WWE '12 (même empreinte MD5). Dans les
+  deux jeux, la table des commentateurs est le modèle 60, **type 12**, incassable, impossible à porter, sans sphère de
+  choc ; la table normale est le type 11.
+- Les placements par arène (`;***`) : 2K14 en a 295 différents, WWE '12 173, dont 102 en commun. Dans les deux jeux, le
+  modèle 60 n'apparaît que dans un seul placement, le même. La table des commentateurs du bord du ring n'est donc pas
+  posée par ces textes, ni dans l'un ni dans l'autre.
+- Le bloc binaire `WADD` (non décodé) diffère entre les deux jeux. C'est le seul endroit de ces données où 2K14 a
+  pu changer quelque chose pour la table.
+
+**Conclusion** : 2K14 ne fait pas de la table des commentateurs une table normale. Elle garde son type 12, et la
+montée vient de **son code** (peut-être aussi du bloc `WADD`), pas d'un changement de type dans les données. Reprendre
+« la logique de 2K14 » voudrait dire lire le code de 2K14 (le portage de Jarrod, qui n'est pas sur ce PC) : c'est un
+gros travail. La voie B+ (une table normale posée sur la table des commentateurs) reste la plus courte. Si l'on veut une
+voie plus propre plus tard : décoder `WADD` dans les deux jeux, puis trouver dans 2K14 le code qui lit le type 12.
