@@ -91,3 +91,30 @@ Chaîne lue dans le code (**PROUVÉ**) :
 Donc le jeu de base propose bien une entrée de trio, mais **seulement si la fiche d'équipe a 3 membres**, avec un choix
 après avoir pris l'équipe. Si ce choix ne vient pas, la fiche lue par CRÉER UNE ENTRÉE n'a que 2 membres. C'est
 peut-être le cas de l'ajout fait dans l'Univers, mais ce n'est pas prouvé.
+
+## 5. Entrée À 2 d'une équipe à 3 : retour aux menus (jeu de base, lu le 2026-12-11)
+
+Constat (`trios2.log`, retour de l'utilisateur) :
+- l'éditeur de l'entrée à 2 de Slater & Gabriel (+ Barrett) s'ouvre (aperçu 720, liste TAG TEAM), puis le jeu revient
+  aux menus 1,2 s après ;
+- une équipe à 2 s'ouvre bien, et l'entrée à 3 de la même équipe aussi ;
+- notre crochet n'a rien ajouté à la liste TAG TEAM : il n'y est pour rien.
+
+Lu (**PROUVÉ**) : l'aperçu de l'éditeur prépare un petit match (`sub_829E9F28`, « match prepare règle 13 »).
+- Il place **2 catcheurs** (3 si trio : `2 + (trio == 1)`), les premiers membres de la fiche d'équipe.
+- Il donne au match **la fiche entière** : copie de 296 octets → `sub_82A35850(match, 0, fiche)`, appel en 0x829EA0A0,
+  lr 0x829EA0A4. La fiche a 3 membres (u16 +2..+10, 512 = vide).
+- Plusieurs fonctions du match comptent les membres de la fiche (`sub_82A3D7F0`) et en tirent la forme du match
+  (`sub_8254DD80` : 3 / 4 / 5 membres → autre type ; `sub_825B0B18` remplit la liste des membres).
+
+*PROBABLE* (pas prouvé jusqu'à l'instruction qui sort) : 2 catcheurs placés pour une fiche à 3 membres = match
+incohérent, que le jeu abandonne → retour aux menus.
+
+Correctif proposé, **non codé, non compilé** (un crochet, risque faible) :
+- crochet de `sub_82A35850` ; seulement si lr = 0x829EA0A4 (l'aperçu de CRÉER UNE ENTRÉE) ;
+- et seulement si le message de l'éditeur ([0x8324E1D4]) dit mode 3 (+8) et pas trio (+16 ≠ 1) ;
+- alors, dans la copie de la fiche (r5), mettre les membres au-delà du 2e (+6, +8, +10) à 512.
+- Seule la copie de l'aperçu change, jamais la sauvegarde.
+
+Si le correctif n'est pas fait : **limite connue** pour les notes de version. « Une équipe de 3 ne peut pas éditer
+son entrée à 2 (le jeu revient aux menus) : retirer le 3e membre le temps de l'éditer. »
