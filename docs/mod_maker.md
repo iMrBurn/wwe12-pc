@@ -63,7 +63,7 @@ ceinture d'un autre jeu » (`belt_port.h`, mod `type=belt`) - détail au § 9.
 | `wwe12_superstar_roster_fix` | | recopie fiche et prises du mod dans la sauvegarde |
 | `wwe12_entrance_mods` | | entrées / victoires portées |
 | `wwe12_added_moves` | **false** | prises ajoutées d'autres jeux (coupées depuis le 2026-11-10) |
-| `wwe12_heap_grow` | « 12:16384,15:4096 » | tas 12 et 15 agrandis (`wwe12_heap_probe.cpp`) |
+| `wwe12_heap_grow` | « 12:16384@45,15:4096@25 » | tas 15 agrandi dès 25 superstars ajoutées, tas 12 dès 45 (`wwe12_heap_probe.cpp`, 2026-12-11) |
 | `wwe12_no_mods` | | jouer sans mods |
 | `wwe12_arena_pages_test` | | 2e page de test des arènes |
 | `wwe12_belt_fit`, `wwe12_belt_length` | | ceintures (entrent dans la clé du cache des entrées) |

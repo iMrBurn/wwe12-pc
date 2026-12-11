@@ -100,3 +100,59 @@ et propose de les réduire, comme pour les arènes.
 2. Phase 1 : 25 puis 40 superstars → Univers (un show), match, retour au menu, second match, sans plantage. Le journal
    ne montre aucun refus `[heaps] … failed` pour le tas 54.
 3. Phase 2 : la même série, plus une arène ajoutée et une tenue lourde, avec l'option ON, puis OFF pour comparer.
+
+## 6. Phase 1 codée (2026-12-11, GO de la Main)
+
+- `wwe12_heap_grow` prend un seuil par tas : `"tas:Ko@à_partir_de"`. Nouvelle valeur par défaut
+  `"12:16384@45,15:4096@25"` : le tas 15 grandit de 4 Mo dès 25 superstars ajoutées, le tas 12 de 16 Mo dès 45
+  seulement. Le tas 54 garde donc 27 Mo de 25 à 44 superstars (au lieu de 11 Mo).
+- Une entrée sans `@` suit `wwe12_heap_grow_from` (25), comme avant. L'ancienne valeur par défaut `"12:16384,15:4096"`,
+  restée dans le `wwe12.toml` des joueurs (le programme de mise à jour le garde), est lue comme la nouvelle.
+- `wwe12_heap_added_test=N` (test seulement, pas de clé toml) : compte N superstars ajoutées pour ce choix, sans en
+  installer. Utile pour voir les tailles ; la charge mémoire réelle, elle, demande de vraies copies.
+- Journal : `[heaps] N added superstar(s): grown by "…" where reached`, puis par tas `heap 15: … KB -> … KB` ou
+  `kept as the game has it (grown from 45 …)`, et `[heaps] made:` avec la taille de chaque tas (le 54 compris).
+- Pour retrouver l'ancien comportement : `--wwe12_heap_grow="12:16384@25,15:4096@25"`.
+
+## 7. Phase 2 en détail (plan seulement, pas de code sans l'accord de la Main)
+
+**Idée.** Les tas du jeu sont des tranches de la région physique (`sub_8269F140`). Un tas que seul le processeur lit
+peut vivre ailleurs : dans la mémoire virtuelle du SDK (0x40000000-0x7EFFFFFF, environ 1 Go, en dehors des 512 Mo). Sa
+place dans la région physique revient alors au tas 54 (fait en dernier avec ce qui reste) : plus de place pour
+l'Univers et les menus, et indirectement pour le reste.
+
+**Étapes.**
+1. **Inventaire (lecture + journal, sans changer le jeu).** Pour chaque tas : sa taille, son remplissage maximal
+   (`wwe12_heap_watermark`) et qui y alloue. On journalise une fois par appelant de `sub_827D2548` / `sub_827D3600`, avec
+   le tas courant (`sub_827D1F18`). On en déduit ce que contient chaque tas (personnages, mouvements, IA, textes,
+   modèles…).
+2. **Preuve « jamais lu par le GPU », tas par tas, en deux temps :**
+   - lecture du code : les appelants de ce tas ne donnent pas leurs blocs aux fonctions qui créent textures, sommets
+     ou index (création de ressources D3D invitées, fetch constants), et ils n'en font pas de copie physique ;
+   - sonde à l'exécution (option OFF) : dans notre rendu (`port/src/reblue`), à chaque texture ou tampon de sommets lu
+     par le GPU, on vérifie que son adresse physique ne tombe pas dans la plage du tas candidat. On fait une longue
+     session : match, Univers, Créer une superstar, entrées, menus. Zéro occurrence exigée.
+3. **Déplacement, derrière une option OFF** (`wwe12_heap_virtual = "15"`, puis d'autres numéros) :
+   - avant la création des tas (notre crochet `BeforeHeaps`), mettre la taille de ce tas à presque rien dans la table
+     0x83073260 : sa place physique va au tas 54 ;
+   - après la création (crochet de `sub_8269F140`), allouer la vraie taille en mémoire virtuelle invitée
+     (`MmAllocateVirtual`/`NtAllocateVirtualMemory` du SDK, adresses 0x40000000+) ;
+   - réécrire le descripteur du tas ({début, fin, premier libre…}, 36 octets dans [0x83232A90]) pour qu'il pointe là.
+     Il faut lire `sub_8269F140` pour connaître tous les champs du descripteur et les remettre à l'état « vide ».
+4. **Test long** avec l'option ON puis OFF (comparaison des journaux `[heaps]`).
+
+**Candidats probables** (à prouver) : le tas 15 (petits blocs de 148 octets), les tas des mouvements, de l'IA, des
+textes et des tables de match. **Pas candidats** sans preuve : le tas 12 (arènes : modèles et textures) et tout tas de
+modèles ou de textures.
+
+**Risques.**
+- Un tas déplacé qui contient malgré tout une donnée lue par le GPU : texture ou modèle faux, ou plantage, parfois loin
+  de la cause. Parade : la sonde de l'étape 2, un seul tas à la fois, l'option OFF par défaut.
+- Un code du jeu qui calcule une adresse physique (masque 0x1FFFFFFF) sur un bloc de ce tas : il tomberait ailleurs. À
+  chercher dans les appelants (le masque est visible dans le code généré).
+- Un descripteur de tas mal remis : plantage au premier bloc demandé, donc vu tout de suite au démarrage.
+- La sauvegarde n'est pas touchée : les tas ne vont pas sur le disque.
+
+**Coût.** Étape 1 : 1 séance. Étape 2 : 1 à 2 séances par tas (lecture + sonde). Étape 3 : 1 séance pour le mécanisme,
+puis quelques minutes par tas prouvé. **Gain** : de quelques Mo (tas 15 seul) à plusieurs dizaines de Mo rendus au tas 54
+et aux textures, selon les tas prouvés.

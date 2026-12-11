@@ -134,13 +134,19 @@ extern "C" REX_FUNC(sub_827D3600) {
 // "12:16384,15:4096": with 50 added superstars heap 15 ran out loading a match (the crash, 148 bytes refused) after
 // heap 12 had refused big blocks; with these the match loaded and played (2026-11-04; heap 12 still refuses a few
 // big blocks there, which the game survives). Empty: the game's sizes.
-REXCVAR_DEFINE_STRING(wwe12_heap_grow, "12:16384,15:4096", "WWE12",
-                      "KB added to the game's heaps at start-up, \"heap:KB,heap:KB\" (room for many added superstars).");
+// (2026-12-11, players: a crash in the Universe / loading a match from 25 added superstars on - "exactly 24, one more =
+// crash" -: the 20 MB taken at once from heap 54 at 25. Each heap now has its own threshold, "heap:KB@from": heap 15
+// (+4 MB) from 25, heap 12 (+16 MB, the big one) from 45 only; an entry with no "@" uses wwe12_heap_grow_from.
+// docs/etude_limite_memoire_512mo_2_0.md.)
+REXCVAR_DEFINE_STRING(wwe12_heap_grow, "12:16384@45,15:4096@25", "WWE12",
+                      "KB added to the game's heaps at start-up, \"heap:KB@from,...\" (from = added superstars).");
 // (2026-11-05: the room is taken from the heap made last in the space left, heap 54 - menus, the Universe, the arena
 // transitions -, 31 MB -> 11 MB: with 8 added superstars the game crashed after a match, 393 KB refused for the
 // transition, and in the Universe, 713 KB refused. Grown only from this many added superstars on.)
 REXCVAR_DEFINE_INT32(wwe12_heap_grow_from, 25, "WWE12",
                      "wwe12_heap_grow applies from this many added superstars on (fewer: the game's sizes).");
+REXCVAR_DEFINE_INT32(wwe12_heap_added_test, -1, "WWE12",
+                     "Test: count this many added superstars for wwe12_heap_grow (-1: the real count).");
 size_t Wwe12AddedSuperstarCount();
 REX_EXTERN(__imp__sub_8269F680);
 
@@ -163,11 +169,14 @@ namespace {
 void BeforeHeaps(const char *who) {
   REXLOG_INFO("[heaps] {} makes the heaps", who);
   static bool grown = false;  // (the table is the same at every call: grown once)
-  const size_t added = Wwe12AddedSuperstarCount();
-  const bool many = int64_t(added) >= int64_t(REXCVAR_GET(wwe12_heap_grow_from));
-  const std::string grow = grown || !many ? std::string() : std::string(REXCVAR_GET(wwe12_heap_grow));
+  const int64_t test = REXCVAR_GET(wwe12_heap_added_test);
+  const int64_t added = test >= 0 ? test : int64_t(Wwe12AddedSuperstarCount());
+  std::string grow = grown ? std::string() : std::string(REXCVAR_GET(wwe12_heap_grow));
+  if (grow == "12:16384,15:4096")  // (the old default, kept in the players' wwe12.toml by the updater: the new one)
+    grow = "12:16384@45,15:4096@25";
   if (!grown)
-    REXLOG_INFO("[heaps] {} added superstar(s): the heaps {}", added, many ? "grown" : "as the game has them");
+    REXLOG_INFO("[heaps] {} added superstar(s){}: grown by \"{}\" where reached", added, test >= 0 ? " (test count)" : "",
+                grow);
   grown = true;
   std::string table;
   for (uint32_t i = 0; i < 45; ++i) {
@@ -181,7 +190,11 @@ void BeforeHeaps(const char *who) {
   }
   for (size_t at = 0; at < grow.size();) {
     const size_t comma = std::min(grow.find(',', at), grow.size()), colon = grow.find(':', at);
-    if (colon < comma) {
+    const size_t at_sign = grow.find('@', at);
+    const int64_t from = at_sign < comma ? int64_t(atoi(grow.c_str() + at_sign + 1)) : int64_t(REXCVAR_GET(wwe12_heap_grow_from));
+    if (colon < comma && added < from)
+      REXLOG_INFO("[heaps] heap {}: kept as the game has it (grown from {} added superstars)", atoi(grow.c_str() + at), from);
+    if (colon < comma && added >= from) {
       const uint32_t heap = uint32_t(atoi(grow.c_str() + at)), add = uint32_t(atoi(grow.c_str() + colon + 1));
       for (uint32_t i = 0; i < 45; ++i)
         if (bd::mem::load<uint32_t>(kSizeTable + i * 8) == heap) {
