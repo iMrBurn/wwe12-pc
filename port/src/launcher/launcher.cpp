@@ -833,11 +833,13 @@ void PagePlay() {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", fr ? "Une partie sans aucun mod (dossier mods, arènes, packs de textures, catcheurs "
                                    "ajoutés), pour savoir si un problème vient d'un mod. Rien n'est supprimé. Ce que "
-                                   "cette partie sauvegarde ne compte pas : votre sauvegarde est remise comme avant au "
-                                   "lancement suivant."
+                                   "cette partie sauvegarde n'est PAS gardée dans votre sauvegarde : elle est remise "
+                                   "comme avant au lancement suivant, et ce qui a été fait est mis de côté dans "
+                                   "SaveBackups (page SAUVEGARDES)."
                                  : "One game without any mod (mods folder, arenas, texture packs, added superstars), to "
                                    "find out whether a problem comes from a mod. Nothing is deleted. What this game "
-                                   "saves doesn't count: your save is put back as it was at the next start.");
+                                   "saves is NOT kept in your save: it is put back as it was at the next start, and "
+                                   "what was done is saved apart in SaveBackups (SAVES page).");
   }
   {
     // The program the PLAY button would start (same choice as LaunchGame, without its message).
@@ -1802,17 +1804,25 @@ std::string BuildDiagnostics() {
   }
   r += "\n";
   std::error_code ec;
-  int mods = 0, dlc = 0;
-  for (auto it = fs::recursive_directory_iterator(ExeDir() / "mods", ec); it != fs::recursive_directory_iterator();
+  int loose = 0, dlc = 0;  // loose: files the player put in the mods folder by hand
+  const fs::path mods_dir = ExeDir() / "mods";
+  for (auto it = fs::recursive_directory_iterator(mods_dir, ec); it != fs::recursive_directory_iterator();
        it.increment(ec)) {
     if (ec)
       break;
-    if (it->is_regular_file(ec) && it->path().filename() != "HOW_TO_USE_MODS.txt")
-      ++mods;
+    if (!it->is_regular_file(ec) || it->path().filename() == "HOW_TO_USE_MODS.txt")
+      continue;
+    const std::u8string rel8 = fs::relative(it->path(), mods_dir, ec).generic_u8string();
+    const std::string rel(rel8.begin(), rel8.end());
+    if (rel.rfind(".svrmods/", 0) == 0 || g_mods.IsDeployed(rel))
+      continue;  // an installed .svrmod's own files, or what the launcher put there for one
+    ++loose;
   }
+  // The game's real DLC packs: our own superstar pack (WWE12PCMODS) is not DLC.
   for (const auto &e : fs::directory_iterator(DocumentsDir() / "wwe12" / "0000000000000000" / "54510890" / "00000002", ec))
-    if (e.is_directory(ec))
+    if (e.is_directory(ec) && e.path().filename().string().find("WWE12PCMODS") == std::string::npos)
       ++dlc;
+  const int mods = int(g_mods.List().size());
   {
     std::error_code e2;
     const bool d3d12_present = fs::exists(ExeDir() / L"wwe12_d3d12.exe", e2);
@@ -1836,7 +1846,8 @@ std::string BuildDiagnostics() {
     if (!used.name.empty())
       r += "Game will use: " + used.name + (used.kind == 1 ? " (dedicated)" : used.kind == 2 ? " (integrated)" : "") + "\n";
   }
-  r += "Mod files: " + std::to_string(mods) + ", DLC installed: " + std::to_string(dlc) + "\n";
+  r += "Mods installed: " + std::to_string(mods) + (loose ? " (+" + std::to_string(loose) + " loose files in mods)" : std::string()) +
+       ", DLC installed: " + std::to_string(dlc) + "\n";
   return r;
 }
 

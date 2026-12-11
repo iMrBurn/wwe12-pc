@@ -35,6 +35,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <memory>
@@ -1917,6 +1918,58 @@ void Wwe12NoModsRestore(const fs::path &user_root) {
                  save = user_root / "B13EBABEBABEBABE" / "54510890",
                  ach = user_root / "achievements" / "54510890.toml";
   bool ok = true;
+  // What the game without mods saved is not kept in the save, but it is not thrown away either: if it differs from
+  // the copy made at the start, it goes to SaveBackups first (a manual backup, never pruned; the launcher's SAVES page
+  // lists it and can restore it).
+  {
+    std::error_code e;
+    auto same_tree = [](const fs::path &a, const fs::path &b) {
+      std::error_code e1;
+      size_t na = 0, nb = 0;
+      for (fs::recursive_directory_iterator it(a, e1), end; !e1 && it != end; it.increment(e1)) {
+        if (!it->is_regular_file(e1))
+          continue;
+        ++na;
+        const fs::path other = b / fs::relative(it->path(), a, e1);
+        if (e1 || !fs::is_regular_file(other, e1) || fs::file_size(other, e1) != it->file_size(e1))
+          return false;
+        std::ifstream fa(it->path(), std::ios::binary), fb(other, std::ios::binary);
+        if (!std::equal(std::istreambuf_iterator<char>(fa), std::istreambuf_iterator<char>(),
+                        std::istreambuf_iterator<char>(fb)))
+          return false;
+      }
+      for (fs::recursive_directory_iterator it(b, e1), end; !e1 && it != end; it.increment(e1))
+        if (it->is_regular_file(e1))
+          ++nb;
+      return !e1 && na == nb;
+    };
+    const bool has_now = fs::exists(save, e), had_before = fs::exists(session / "save", e);
+    if (has_now && (!had_before || !same_tree(save, session / "save"))) {
+      const std::time_t now = std::time(nullptr);
+      std::tm tm{};
+      localtime_s(&tm, &now);
+      char stamp[32];
+      std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", &tm);
+      std::string name = std::string(stamp) + "_nomods";
+      const fs::path dest = user_root / "SaveBackups" / name;
+      fs::create_directories(dest / "B13EBABEBABEBABE", e);
+      if (!e)
+        fs::copy(save, dest / "B13EBABEBABEBABE" / "54510890", fs::copy_options::recursive, e);
+      if (!e && fs::exists(ach)) {
+        fs::create_directories(dest / "achievements", e);
+        if (!e)
+          fs::copy_file(ach, dest / "achievements" / "54510890.toml", e);
+      }
+      if (!e) {
+        std::ofstream(dest / "backup.txt") << "manual\nWhat a game without mods saved (put aside before the save was put back)\n";
+        REXLOG_INFO("[no mods] what the game without mods saved was kept in SaveBackups\\{}", name);
+      } else {
+        REXLOG_WARN("[no mods] could not keep what the game without mods saved ({}): it is undone", e.message());
+        std::error_code ignore;
+        fs::remove_all(dest, ignore);
+      }
+    }
+  }
   auto put_back = [&](const fs::path &from, const fs::path &to) {
     std::error_code e;
     if (!fs::exists(from, e))
