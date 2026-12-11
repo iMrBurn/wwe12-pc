@@ -42,7 +42,7 @@ jeu ; *PROBABLE* = à confirmer en jeu.
   - Une entrée de tag déjà servie en 776-799 (il en fallait 14 installées, jamais vu) basculerait chez les trios : à
     refaire. On le dit dans les notes de version.
 
-## 2. Plan (rien de fait)
+## 2. Plan (FAIT le 2026-12-11, voir docs/mod_maker.md ; hors jeu OK, pas vu en jeu)
 
 1. **Mod Maker** (`star_port.h`, `entrance_add.h`) :
    - `TrioEntrance(n)` = 770-799 de la source ; `TagEntrance` reste 700-769.

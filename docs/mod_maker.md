@@ -347,7 +347,13 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   portée (Enzo & Cass, retour de Jay) arrivait donc en solo. **Corrigé (2026-11-15, pas encore vu en jeu)** : une
   entrée 700-769 de WWE '13 / 2K (`star_port::TagEntrance` ; 770-799 = trios, laissés en solo) est servie sous un
   numéro libre de 757 à 769 (Nyujyo9) et le crochet la met seulement dans la liste tag team (celle qui a des 700-769).
-  Les entrées d'équipe faites avant sont à refaire. **Vu en jeu le 2026-11-15** (Enzo & Cass 2K17, servie en 769) :
+  Les entrées d'équipe faites avant sont à refaire.
+  **Trios (2026-12-11, retour de Jay, pas encore vu en jeu)** : WWE '12 a 6 trios, 770-775 (Nyujyo9), et une liste à
+  eux (sorte 4, `sub_829F0F88`). Une entrée 770-799 de WWE '13 / 2K (`star_port::TrioEntrance`) est servie en 799→776,
+  partenaires en objets 4 (12502) et 5 (16102) (`entrance_add::Partner12`) ; le crochet la met seulement dans la liste
+  qui a des 770-799. Les tags portés prennent 769→700 (numéros libres seulement), plus 770-799. Testé hors jeu
+  (WWE12_MM_ADDENT) : The Shield et 3MB 2K14 → 799, Kendrick & Jackson → 769. Une entrée de tag déjà servie en
+  776-799 passerait chez les trios : à refaire. Étude : `docs/etude_entrees_trios_2_0.md`. **Vu en jeu le 2026-11-15** (Enzo & Cass 2K17, servie en 769) :
   dans la liste tag team et les deux entrent en match ; l'aperçu de Créer une entrée ne montre que le catcheur modifié
   (celui de Hardy Boyz montre aussi le partenaire ; objets 0 et 4 pourtant comme WWE '12 : laissé). Le micro d'Enzo est
   un objet 2K17 que WWE '12 ne lit pas : caché par `HideMissing` (même cause que les micros / tunnel du retour de Jay).

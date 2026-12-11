@@ -2524,7 +2524,7 @@ extern "C" REX_FUNC(sub_829F9F90) {
   if (!table || kind > 64)
     return;
   const u32 count = bd::mem::load<u16>(table + (kind + 100) * 2), entries = bd::mem::load<u32>(table + (kind + 31) * 4);
-  bool superstars = false, teams = false;
+  bool superstars = false, teams = false, trios = false;
   std::string seen;
   for (u32 i = 0; entries && i < count; ++i) {
     const int value = int16_t(bd::mem::load<u16>(entries + i * 6)) + int(first);
@@ -2533,6 +2533,8 @@ extern "C" REX_FUNC(sub_829F9F90) {
     superstars = superstars || value == 139 || value == 602;
     // (the TAG TEAM list, kind 3: WWE '12's tag team entrances, 700-756 - logged 2026-11-15)
     teams = teams || (kind != 0 && value >= 700 && value < 770);
+    // (the trios' list, kind 4 by sub_829F0F88: WWE '12's trios, 770-775 - docs/etude_entrees_trios_2_0.md)
+    trios = trios || (kind != 0 && value >= 770 && value < 800);
     if (REXCVAR_GET(wwe12_entrance_list_log) && i < 400)
       seen += " " + std::to_string(value) + "/" + std::to_string(int16_t(bd::mem::load<u16>(entries + i * 6 + 2))) + "/" +
               std::to_string(int16_t(bd::mem::load<u16>(entries + i * 6 + 4)));
@@ -2553,14 +2555,19 @@ extern "C" REX_FUNC(sub_829F9F90) {
     // pack's music package, which the game plays for that pack's superstar only - played on the superstar it was put
     // on, not from a created entrance -, and an entrance-only mod or a champion's entrance has no theme at all. The
     // music folder's songs, USER PLAYLIST, are for Create an Entrance)
-    // (a mod's tag team entrance, served as 757-769 then 770-799 - the Mod Maker's star_port::PortChamp -, in the TAG TEAM list
+    // (a mod's tag team entrance, served as 769-700 - the Mod Maker's star_port::PortChamp -, in the TAG TEAM list
     // only; the others in the superstars' and champions' lists. Jay on Discord, 2026-11-15: Enzo and Cass's came in
     // the single ones)
-    for (const auto &e : g_mod_entrances)
-      if ((e.first % 1000 >= 700 && e.first % 1000 < 800) == teams)
+    // (a mod's trio entrance, served as 776-799 - 2026-12-11, Jay on Discord: The Shield / The New Day weren't in the
+    // trios' list -, in the trios' list only; a team's, 700-775, in the TAG TEAM list)
+    for (const auto &e : g_mod_entrances) {
+      const int n = e.first % 1000;
+      const bool trio = n >= 776 && n < 800, team = n >= 700 && n < 776;
+      if (trio ? trios : team ? teams && !trios : superstars && !teams && !trios)
         adds.push_back(e);
+    }
   }
-  if ((!superstars && !teams) || adds.empty() || !REXCVAR_GET(wwe12_entrance_list))
+  if ((!superstars && !teams && !trios) || adds.empty() || !REXCVAR_GET(wwe12_entrance_list))
     return;
   static std::map<std::string, u32> texts;
   for (const auto &[number, label] : adds) {

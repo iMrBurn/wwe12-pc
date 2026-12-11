@@ -130,7 +130,9 @@ inline std::map<std::pair<int, uint32_t>, uint32_t> PropsOf(const std::vector<en
 // (the preview of WWE '12's Road Warriors showed the edited team's partner, 2026-11-15); a 2K17 model (Colin Cassidy,
 // 57402) given WWE '12's General_Tag_A one, Big Show 12502, and its slots made the superstar's (below). Returns how
 // many scripts.
-inline int Partner12(std::vector<entrance13::Part> &parts) {
+// A trio's (`trio`): both partners, objects 4 and 5, as WWE '12's trios 770-775 and 2K14's 776-780 (object 5 given
+// WWE '12's Spirit Squad one, 16102: 2K14's are models WWE '12 hasn't - 31802, 36702 -, 2026-12-11).
+inline int Partner12(std::vector<entrance13::Part> &parts, bool trio = false) {
   using entrance13::detail::Be32;
   using yanm::ik::detail::Put32;
   int changed = 0;
@@ -138,22 +140,26 @@ inline int Partner12(std::vector<entrance13::Part> &parts) {
     if (p.kind != "EVP" || p.data.size() < 0x50)
       continue;
     const uint32_t n = Be32(p.data, 0x40) & 0xFFFF, t = Be32(p.data, 0x48) + 8;
-    const size_t q = t + 32 * 4;
-    if (n > 4 && q + 32 <= p.data.size() && Be32(p.data, q + 8) == 0x01000000) {
-      Put32(p.data, q + 4, 12502);
-      // (and its slots as the superstar's, object 0: People12 gave it the spot of a single entrance's person, slot 0
-      // off and placed - only the superstar edited was in the preview, the user 2026-11-15; WWE '12's Legion_of_Doom
-      // has both alike: slot flags +2, words 3-52 zero)
-      const uint32_t ns = Be32(p.data, q + 24) >> 16, bp = Be32(p.data, q + 28) + 8;
-      const uint32_t ns0 = Be32(p.data, t + 24) >> 16, bp0 = Be32(p.data, t + 28) + 8;
-      for (uint32_t s = 0; s < ns && s < ns0; ++s) {
-        const size_t to = bp + 212 * size_t(s), from = bp0 + 212 * size_t(s);
-        if (to + 212 > p.data.size() || from + 212 > p.data.size())
-          break;
-        std::copy(p.data.begin() + long(from + 2), p.data.begin() + long(from + 4), p.data.begin() + long(to + 2));
-        std::copy(p.data.begin() + long(from + 12), p.data.begin() + long(from + 212), p.data.begin() + long(to + 12));
+    for (const uint32_t obj : {4u, 5u}) {
+      if (obj == 5 && !trio)
+        break;
+      const size_t q = t + 32 * size_t(obj);
+      if (n > obj && q + 32 <= p.data.size() && Be32(p.data, q + 8) == 0x01000000) {
+        Put32(p.data, q + 4, obj == 4 ? 12502 : 16102);
+        // (and its slots as the superstar's, object 0: People12 gave it the spot of a single entrance's person, slot 0
+        // off and placed - only the superstar edited was in the preview, the user 2026-11-15; WWE '12's Legion_of_Doom
+        // has both alike: slot flags +2, words 3-52 zero)
+        const uint32_t ns = Be32(p.data, q + 24) >> 16, bp = Be32(p.data, q + 28) + 8;
+        const uint32_t ns0 = Be32(p.data, t + 24) >> 16, bp0 = Be32(p.data, t + 28) + 8;
+        for (uint32_t s = 0; s < ns && s < ns0; ++s) {
+          const size_t to = bp + 212 * size_t(s), from = bp0 + 212 * size_t(s);
+          if (to + 212 > p.data.size() || from + 212 > p.data.size())
+            break;
+          std::copy(p.data.begin() + long(from + 2), p.data.begin() + long(from + 4), p.data.begin() + long(to + 2));
+          std::copy(p.data.begin() + long(from + 12), p.data.begin() + long(from + 212), p.data.begin() + long(to + 12));
+        }
+        ++changed;
       }
-      ++changed;
     }
   }
   return changed;
@@ -170,7 +176,8 @@ inline Ported Port(const disc::GameDisc &w12, const game_discs::Discs &discs, ui
   }
   if (star_port::Scenes(game)) {  // (as a champion's entrance picked on a page)
     star_port::Parts p;
-    if (!star_port::PortChamp(w12, discs, src, game, from, 0, -1, music, p, star_port::TagEntrance(from))) {
+    if (!star_port::PortChamp(w12, discs, src, game, from, 0, -1, music, p, star_port::TagEntrance(from),
+                              star_port::TrioEntrance(from))) {
       r.why = "it could not be made WWE '12's (or no free number)";
       return r;
     }
@@ -187,8 +194,8 @@ inline Ported Port(const disc::GameDisc &w12, const game_discs::Discs &discs, ui
         else
           r.hidden.push_back(model);
     }
-    if (star_port::TagEntrance(from))
-      Partner12(p.champ);
+    if (star_port::TagEntrance(from) || star_port::TrioEntrance(from))
+      Partner12(p.champ, star_port::TrioEntrance(from));
     r.parts = std::move(p.champ);
     r.objects = std::move(p.objects);
     r.number = p.champ_number;

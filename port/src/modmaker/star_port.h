@@ -237,7 +237,7 @@ inline std::vector<std::pair<int, std::string>> EntranceList(const disc::GameDis
 }
 
 // A tag team's entrance in WWE '13 / 2K14-2K17 (700-769: 0705_Enzo_and_Cassidy, 0745_The_Usos; 770-799 are trios,
-// which WWE '12 hasn't): WWE '12's own are 700-756, the TAG TEAM list of CREATE AN ENTRANCE (kind 3).
+// TrioEntrance below): WWE '12's own are 700-756, the TAG TEAM list of CREATE AN ENTRANCE (kind 3).
 // SvR props (entrance13::Objects from a SvR game) made WWE '12's: their model (PACH child 0) in WWE '12's layout,
 // 184-byte mesh records and counted in cm - port_svr_arena's SvrToW12 and Scale x 10, as the SvR arenas'; checked on
 // Kennedy's microphone 2048, which both games have (2026-11-17). As they were, MVP's SvR 2008 tunnel 2116 crashed the
@@ -290,13 +290,18 @@ inline void SvrPropsTo12(std::vector<entrance13::Part> &objects) {
 }
 
 inline bool TagEntrance(int number) { return number % 1000 >= 700 && number % 1000 < 770; }
+// A trio's entrance in WWE '13 / 2K14-2K17 (770-799). WWE '12 has six of its own, 770-775 (Nyujyo9), the list of kind
+// 4 of CREATE AN ENTRANCE (sub_829F0F88 picks kind 3 or 4 for a team's): the superstar as object 0, his partners as
+// objects 4 and 5, two belts (objects 12 and 13 = 5009) - as 2K14's 776-780 (docs/etude_entrees_trios_2_0.md).
+inline bool TrioEntrance(int number) { return number % 1000 >= 770 && number % 1000 < 800; }
 
 // His champion's entrance: entrance `from` of `game` (src) as WWE '12's, served under a free number other than his own
 // entrance's (`own`): into out.champ, champ_number, champ_from (champ_name left to the caller). False if it can't be.
 // `tag`: a tag team's entrance (Create an Entrance's tag ones), served under a free one of 757-769 instead, after
-// WWE '12's own tag team entrances (the game puts those in its TAG TEAM list, Jay on Discord 2026-11-15).
+// WWE '12's own tag team entrances (the game puts those in its TAG TEAM list, Jay on Discord 2026-11-15). `trio`: a
+// trio's, served under a free one of 776-799 (WWE '12's trios' list).
 inline bool PortChamp(const disc::GameDisc &w12, const game_discs::Discs &discs, const disc::GameDisc &src, uint32_t game,
-                      int from, int own, int base12, Music12 &music, Parts &out, bool tag = false) {
+                      int from, int own, int base12, Music12 &music, Parts &out, bool tag = false, bool trio = false) {
   out.champ.clear();
   out.champ_number = out.champ_from = 0;
   if (from <= 0 || !Scenes(game) || Svr(game) || !entrance13::Entrance(src, from, out.champ, nullptr))
@@ -330,13 +335,16 @@ inline bool PortChamp(const disc::GameDisc &w12, const game_discs::Discs &discs,
   // (a free number, as his own entrance's: 499 down, none the game, a mod or his own entrance has)
   const std::set<int> taken = TakenEntrances();
   int to = 0;
-  // (a team's: 769-757 first, as before, then 799-770 - Nyujyo9 too, none on the disc -: 43 places, not 13,
-  // docs/mod_maker_limites.md, 2026-11-17; the game's hook takes 700-799 as the TAG TEAM list's)
+  // (a team's: 769-757 first, as before, then 799-770 till 2026-12-11 - 43 places, docs/mod_maker_limites.md)
   std::vector<int> tries;
-  if (tag) {
-    for (int n = 769; n >= 757; --n)
+  // (2026-12-11: 770-799 are the trios' now - WWE '12 has its own 770-775, its trios' list -: a team's takes 769-757,
+  // then WWE '12's free ones below, 749-737, 734-733, 731, 719-716, 709 - Exists12 skips the disc's -; a trio's
+  // 799-776, in the trios' list - the game's hook, wwe12_arena_pages.cpp)
+  if (trio) {
+    for (int n = 799; n >= 776; --n)
       tries.push_back(n);
-    for (int n = 799; n >= 770; --n)
+  } else if (tag) {
+    for (int n = 769; n >= 700; --n)
       tries.push_back(n);
   } else {
     for (int n = 499; n >= 100; --n)
