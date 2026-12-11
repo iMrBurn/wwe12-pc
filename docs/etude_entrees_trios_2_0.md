@@ -68,3 +68,26 @@ jeu ; *PROBABLE* = à confirmer en jeu.
   - L'aperçu montre les trois membres.
   - Un match 6-Man Tag avec cette entrée : les trois entrent.
 - Les tags portés restent dans la liste TAG TEAM.
+
+## 4. Comment le jeu ouvre une entrée de TRIO (lu le 2026-12-11, après le 1er test)
+
+Test de l'utilisateur (`trios1.log`) : une équipe de l'Univers (Slater & Gabriel + Barrett) s'est ouverte en tag :
+liste sorte 3, aperçus 714 / 729 / 722. La liste sorte 4 n'a jamais été demandée. Notre crochet n'y est pour rien :
+il n'a rien ajouté aux listes d'équipe.
+
+Chaîne lue dans le code (**PROUVÉ**) :
+- `sub_829F6408` : choix de l'équipe dans CRÉER UNE ENTRÉE.
+  - Il compte les membres de la fiche d'équipe (`sub_82A3CA40(n°)` → `sub_82A3D7F0(fiche, 255)` ; membres = u16 en
+    +2..+10, 512 = vide).
+  - **3 membres ou plus → une petite fenêtre à 2 choix** (`sub_826ED188`, état 3). Moins de 3 → tag directement
+    (+236 = 0).
+- Le choix fait le message {mode, trio, équipe} → `sub_828CE9A8` → `sub_829F0438` → `sub_829F2E20` →
+  l'éditeur `sub_829F04F0(mode +76, trio +80, équipe +84)`.
+- `sub_829F0F88` : mode 3 et +80 = 1 → liste sorte 4 (trios).
+- La fiche d'équipe (296 octets, 70 créées) a **deux entrées** :
+  - tag : +20..+24 et le bloc +136, octet +135 bit 0 ;
+  - trio : +26..+30 et le bloc +216, octet +135 bit 1.
+
+Donc le jeu de base propose bien une entrée de trio, mais **seulement si la fiche d'équipe a 3 membres**, avec un choix
+après avoir pris l'équipe. Si ce choix ne vient pas, la fiche lue par CRÉER UNE ENTRÉE n'a que 2 membres. C'est
+peut-être le cas de l'ajout fait dans l'Univers, mais ce n'est pas prouvé.
