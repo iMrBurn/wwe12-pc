@@ -188,3 +188,18 @@ Comparaison avec 2K16 (agent, lecture du code recompilé des deux jeux) :
 **Conclusion** : pour monter sur la table, il faut **amener les animations 1571-1583 d'un autre jeu** (2K14 ou 2K16),
 comme on l'a fait pour le I Quit de WWE '13 (animations dans m3 / ZLIB), puis brancher le crochet. C'est un vrai
 chantier (données du jeu → mod, pas dans le dépôt), à décider par l'utilisateur.
+
+### Correction (même jour, lecture du code + des fichiers d'animations)
+- Les animations 1571-1583 n'existent dans **aucun** jeu lu (WWE '12 m.pac, 2K14 mot00-08, 2K15 mot00-08, 2K16 mot00-09) :
+  rien à importer. Le bloc 1571 de `sub_82365EB0` exige `+1894 == 1` = « le catcheur subit une prise » (posé par
+  `sub_821D1100` / `sub_8229BAA0`, la manette n'est pas lue dans cet état) : c'est une **victime jetée sur la table**, pas
+  une montée du joueur.
+- 28500 = la victime **allongée sur la table** (variantes 0/1), puis qui en descend (variante 2, `sub_82340BF0`), avec
+  le dessus encore en place. Ce n'est pas une montée non plus.
+- 36005 (2K14/2K16, absente de WWE '12) : animation courte, choisie par 2K16 à côté de la table : pas une montée.
+- Un joueur libre qui touche la table passe par `sub_823647C8` → `sub_82364070` → `sub_82362D08` : il se cogne (50 v2 /
+  36070). **WWE '12 n'a aucune touche pour monter sur la table des commentateurs.**
+- Pour une montée « à la 2K14 », il faudrait donc une animation de montée sur un objet. Celle du jeu qui existe déjà est
+  la montée sur une **table ordinaire** (genre 5, animation 15347 et suite). Piste : LB près de la table **sans dessus**
+  (état 2) → on joue la montée de table ordinaire à la hauteur de la table des commentateurs. Hauteur et suite (debout,
+  plongeon, descente) à vérifier. Rien de codé.
