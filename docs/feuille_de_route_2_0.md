@@ -171,3 +171,5 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 ## Phrases prêtes pour les notes de version 2.0 (anglais)
 - Switch the wrestler you control mid-match with BACK / Tab, any wrestler in the ring, or nobody; a small P1 marker shows who you control.
 - New GAUNTLET menu in HANDICAP: GAUNTLET TURMOIL (you against a team, one at a time, 3 to 6 superstars), GAUNTLET ELIMINATOR (two start, one more every minute, a pin or submission eliminates, last one standing wins) and GAUNTLET (one on one in turn: the winner stays and faces the next), 4 to 6 superstars. Thanks to Kaiko for the Gauntlet Eliminator idea from his SvR 2011 PC port.
+- Mod Maker: trio entrances from WWE '13 / WWE 2K14-2K17 (The Shield, The New Day...) now come as trios, with both partners, in the trios' list of Create an Entrance (pick a 3-member team, then TRIO). Thanks to Jay for the suggestion.
+- Known limit: a 3-member team can't edit its 2-man (TAG) entrance in Create an Entrance: the game goes back to the menu. Remove the 3rd member while you edit it, then add them back.
