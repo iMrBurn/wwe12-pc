@@ -2597,6 +2597,32 @@ extern "C" REX_FUNC(sub_829F9F90) {
   }
 }
 
+// CREATE AN ENTRANCE's preview of a team's 2-man entrance, the team having 3 members or more: the game went back to
+// the menus (Slater & Gabriel + Barrett, the user 2026-12-11; a 2-member team and the 3-man entrance were fine). The
+// preview's match (sub_829E9F28) places 2 superstars (3 for a trio's) but hands the match the whole team file
+// (sub_82A35850(match, 0, copy) - a 296-byte copy: members u16 at +2..+10, 512 = none), whose member count shapes the
+// match. Members past the 2nd emptied in that copy only, for that call only (lr 0x829EA0A4), when the editor's message
+// ([0x8324E1D4]: +8 mode, 3 = a team; +16 = 1 the trio's entrance) asks for the 2-man one. The save is untouched.
+// docs/etude_entrees_trios_2_0.md (5).
+REX_EXTERN(__imp__sub_82A35850);
+
+extern "C" REX_FUNC(sub_82A35850) {
+  if (u32(ctx.lr) == 0x829EA0A4 && ctx.r5.u32) {
+    const u32 msg = bd::mem::load<u32>(0x8324E1D4), team = ctx.r5.u32;
+    if (msg && bd::mem::load<u32>(msg + 8) == 3 && bd::mem::load<u32>(msg + 16) != 1) {
+      int emptied = 0;
+      for (u32 at = 6; at <= 10; at += 2)
+        if (bd::mem::load<u16>(team + at) != 512) {
+          bd::mem::store<u16>(team + at, 512);
+          ++emptied;
+        }
+      if (emptied)
+        REXLOG_INFO("[entrance list] team preview: 2-man entrance, {} member(s) past the 2nd left out", emptied);
+    }
+  }
+  __imp__sub_82A35850(ctx, base);
+}
+
 // The title belt worn at the waist (study, 2026-11-03): sub_828C5878(this, belt) bends the belt model's bones
 // (L_bone01..12, R_bone01..12, found by name) round the wearer; its length is scaled by 1 + (v - 3.8) * 0.25 when
 // v = |this+24 + this+272| * 0.1 is over 3.8 (with this+1892 set), else 1.0. Probe: those fields, once per value.
