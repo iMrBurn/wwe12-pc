@@ -137,6 +137,11 @@ REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_universe_rumble_mystery, 0, "WWE12",
                      "Universe: Royal Rumble mystery entrants: 0-30 of its entrants shown as \"???\" until the match "
                      "(those of no weekly show first; the line-up is the game's) (0 = the game's).");
+// (2.0: its code is with MATCHES PER SHOW's templates; a line of UNIVERSE OPTIONS; PPVs: their Divas title matches)
+REXCVAR_DEFINE_INT32(wwe12_universe_women_matches, 0, "WWE12",
+                     "Universe: women's matches on each RAW / SmackDown card, 1-3 (0 = the game's: its card templates "
+                     "have one at most). Ordinary men's matches become women's singles matches; the main event and the "
+                     "#1 contender's matches stay. PPVs: 1 = a Divas title match on each, 2-3 = both Divas titles.");
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 2 = a match "
                      "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
@@ -2609,6 +2614,22 @@ const LegendWords &TeamsWords() {
   return kWords[CurrentLang()];
 }
 
+// UNIVERSE OPTIONS' women's matches line (2.0): WOMEN'S MATCHES PER SHOW
+const LegendWords &WomenWords() {
+  static const LegendWords kWords[5] = {
+      {"WOMEN'S MATCHES PER SHOW", "Women's matches per show: %s.\nOrdinary men's matches become women's matches; at "
+                                   "the PPVs, the Divas titles (2 or 3 = both)."},
+      {"MATCHS DE FEMMES PAR SHOW", "Matchs de femmes par show : %s.\nDes matchs d'hommes ordinaires deviennent des "
+                                    "matchs de femmes ; aux PPV, les titres Divas (2 ou 3 = les deux)."},
+      {"FRAUENMATCHES PRO SHOW", "Frauenmatches pro Show: %s.\nGew\xC3\xB6hnliche M\xC3\xA4nnermatches werden zu "
+                                 "Frauenmatches; bei den PPVs die Divas-Titel (2 oder 3 = beide)."},
+      {"COMBATES FEMENINOS POR SHOW", "Combates femeninos por show: %s.\nCombates masculinos normales pasan a ser "
+                                      "femeninos; en los PPV, los t\xC3\xADtulos Divas (2 o 3 = ambos)."},
+      {"INCONTRI FEMMINILI PER SHOW", "Incontri femminili per show: %s.\nIncontri maschili normali diventano "
+                                      "femminili; ai PPV, i titoli Divas (2 o 3 = entrambi)."}};
+  return kWords[CurrentLang()];
+}
+
 void SaveUniverseOption(const char *key, const std::string &value) {
   rex::cvar::SetFlagByName(key, value);
   const std::filesystem::path toml = rex::filesystem::GetExecutableFolder() / "wwe12.toml";
@@ -2642,11 +2663,19 @@ std::vector<std::string> OptionLines() {
           std::string(TeamsWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_min_teams) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 1, 6))
-                   : std::string(o.off))};
+                   : std::string(o.off)),
+          std::string(WomenWords().label) + ":  " +
+              (REXCVAR_GET(wwe12_universe_women_matches) > 0
+                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_women_matches), 1, 3))
+                   : std::string(o.levels[0]))};
 }
 // the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
 // (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2}, {3, 6, 7}, {4, 5}};
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7}, {4, 5}};
+const char *BackWord() {
+  static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
+  return kBack[CurrentLang()];
+}
 const char *OptionGroupName(size_t g) {
   static const char *const kNames[5][3] = {
       {"MATCHES AND TITLES", "SUPERSTARS AND ROYAL RUMBLE", "STORIES"},
@@ -2672,6 +2701,8 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
            std::vector<std::string> shown;
            for (const size_t i : kOptionGroups[g])
              shown.push_back(lines[i]);
+           if (shown.size() == 4)
+             shown.push_back(BackWord());  // (with 4 lines the game lays the box out in two columns)
            Choose(in, base, OptionGroupName(g), shown, [g](const PPCContext &in, u8 *base, size_t k) {
              if (k < kOptionGroups[g].size())
                OptionChosen(in, base, kOptionGroups[g][k]);
@@ -2681,7 +2712,19 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
 
 void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
            const OptionWords &o = OWords();
-           if (i == 7) {
+           if (i == 8) {
+             // (4 values and BACK: one column)
+             Choose(in, base, WomenWords().label, {o.levels[0], "1", "2", "3", BackWord()},
+                    [](const PPCContext &in, u8 *base, size_t k) {
+                      if (k > 3)
+                        return;
+                      SaveUniverseOption("wwe12_universe_women_matches", std::to_string(k));
+                      char text[512];
+                      std::snprintf(text, sizeof(text), WomenWords().done,
+                                    k ? std::to_string(k).c_str() : OWords().levels[0]);
+                      Inform(in, base, text);
+                    });
+           } else if (i == 7) {
              // (7 lines: OFF, 1-6; short ones, two columns)
              Choose(in, base, TeamsWords().label, {o.off, "1", "2", "3", "4", "5", "6"},
                     [](const PPCContext &in, u8 *base, size_t k) {
@@ -7447,15 +7490,134 @@ u32 MatchCount(u32 slot, u32 game) {
 constexpr u32 kContenderKind = 8;
 thread_local u32 t_regular_template = 0;  // the weekly template this booker call picked (0x826F1690)
 
+// Women's matches per weekly card (2.0, a player's suggestion of 2026-12-11). The game has no cap in its code: its 32
+// weekly card templates (table 13) have one kind 3 match at most (sub_826EA830: kind 3 = the show's Divas title, booker
+// +16; its places "n-th of that title's ranking", slot code 0 with the rank at +22), 7 of them none. So, with the
+// setting, ordinary men's matches of the card (kinds 1, 19, 4 first, then the tag match 2; never the main event, never
+// a #1 contender's match, kind 8) take women's singles templates of ours: a copy of a game's kind 3 singles template
+// with other ranks (after the ranks the card's own Divas match uses: 1 v 2, then 3 v 4, 5 v 6). Read in the code: no
+// card rule (0x8203E680, card-level rules 6, 21, 23) drops a second match of a kind; a match nobody can fill is repaired
+// by rule 22 (sub_826F09D0) as a singles match of the show's minor title's ranking (men), as any other.
+thread_local u32 t_weekly_total = 0;   // the weekly card's number of matches (ours or the game's)
+thread_local u32 t_weekly_women = 0;   // women's matches wanted on it (0: the game's)
+thread_local u32 t_weekly_booker = 0;  // the weekly booker booking its matches (sub_826F15E8's r3)
+constexpr u32 kDivaKind = 3;
+
+namespace {
+// the template index (in its group) the weekly booker's match i gets: the game's, or our mapping below
+u32 WeeklyIndex(u32 table, u32 group, u32 i) {
+  const u32 n = t_weekly_matches, d = t_weekly_default;
+  const u32 g = table + 8 + group * 508, count = bd::mem::load<u16>(g + 2);
+  if (!n)
+    return i;
+  if (d >= 2 && count >= d) {
+    if (i + 1 == n)
+      return d - 1;
+    if (i < d - 1)
+      return i;
+    std::vector<u32> plain;
+    for (u32 k = 0; k + 1 < d; ++k)
+      if (bd::mem::load<u32>(g + 4 + k * 84 + 4) != kContenderKind)
+        plain.push_back(k);
+    const u32 extra = i - (d - 1);
+    return plain.empty() ? extra % (d - 1) : plain[extra % plain.size()];
+  }
+  if (count && i >= count)
+    return i + 1 == n ? count - 1 : count >= 2 ? i % (count - 1) : 0;
+  return i;
+}
+
+// our women's singles template q (0-2) after the card's own Divas ranks (base 0-3): ranks base+1+2q v base+2+2q
+u32 WomenTemplate(u32 table, u32 base, u32 q) {
+  static std::mutex s_lock;
+  static u32 s_made[4][3] = {};
+  std::lock_guard<std::mutex> lock(s_lock);
+  base = std::min<u32>(base, 3), q = std::min<u32>(q, 2);
+  if (s_made[base][q])
+    return s_made[base][q];
+  u32 source = 0;  // a game's kind 3 singles template (format 1) of this table
+  const u32 groups = bd::mem::load<u32>(table + 4);
+  for (u32 g = 0; g < groups && g < 64 && !source; ++g) {
+    const u32 at = table + 8 + g * 508, count = std::min<u32>(bd::mem::load<u16>(at + 2), 6);
+    for (u32 k = 0; k < count && !source; ++k)
+      if (bd::mem::load<u32>(at + 4 + k * 84 + 4) == kDivaKind && bd::mem::load<u32>(at + 4 + k * 84 + 12) == 1)
+        source = at + 4 + k * 84;
+  }
+  if (!source)
+    return 0;
+  const u32 t = REX_KERNEL_MEMORY()->SystemHeapAlloc(84, 0x10);
+  if (!t)
+    return 0;
+  std::memcpy(bd::mem::at<u8>(t), bd::mem::at<u8>(source), 84);
+  for (u32 slot = 0; slot < 10; ++slot) {  // {u8 code, u8, u16 rank}: two places of the Divas ranking, no others
+    bd::mem::store<u8>(t + 20 + slot * 4, slot < 2 ? 0 : 255);
+    bd::mem::store<u8>(t + 21 + slot * 4, 0);
+    bd::mem::store<u16>(t + 22 + slot * 4, slot < 2 ? u16(base + 1 + 2 * q + slot) : u16(0xFFFF));
+  }
+  s_made[base][q] = t;
+  return t;
+}
+
+// the women's template the weekly booker's match i takes (0: its own)
+u32 WomenPick(u32 table, u32 group, u32 i) {
+  const u32 want = std::min<u32>(t_weekly_women, 3), total = std::min<u32>(t_weekly_total, 8);
+  const u32 booker = t_weekly_booker;
+  if (!want || total < 2 || i + 1 >= total || !booker || bd::mem::load<u32>(booker + 16) >= 23)
+    return 0;  // (the main event stays; a show without a Divas title: none)
+  const u32 g = table + 8 + group * 508, count = bd::mem::load<u16>(g + 2);
+  if (!count || count > 6)
+    return 0;
+  std::vector<u32> kinds;
+  u32 have = 0, base = 0;
+  for (u32 j = 0; j + 1 < total; ++j) {
+    const u32 t = g + 4 + std::min<u32>(WeeklyIndex(table, group, j), count - 1) * 84;
+    kinds.push_back(bd::mem::load<u32>(t + 4));
+    if (kinds.back() != kDivaKind)
+      continue;
+    ++have;
+    for (u32 slot = 0; slot < 10; ++slot)
+      if (bd::mem::load<u8>(t + 20 + slot * 4) == 0 && bd::mem::load<u16>(t + 22 + slot * 4) != 0xFFFF)
+        base = std::max<u32>(base, bd::mem::load<u16>(t + 22 + slot * 4));
+  }
+  if (have >= want)
+    return 0;
+  std::vector<u32> pick;  // singles first, then the tag match
+  for (u32 pass = 0; pass < 2; ++pass)
+    for (u32 j = 0; j < kinds.size() && pick.size() < want - have; ++j)
+      if (pass == 0 ? kinds[j] == 1 || kinds[j] == 19 || kinds[j] == 4 : kinds[j] == 2)
+        pick.push_back(j);
+  const auto it = std::find(pick.begin(), pick.end(), i);
+  return it == pick.end() ? 0 : WomenTemplate(table, base, u32(it - pick.begin()));
+}
+}  // namespace
+
 REX_EXTERN(__imp__sub_826DC6E8);
 extern "C" REX_FUNC(sub_826DC6E8) {
   const u32 table = ctx.r3.u32, group = ctx.r4.u32 & 0xFFFF, i = ctx.r5.u32 & 0xFFFF;
   const u32 n = t_weekly_matches, d = t_weekly_default;
+  if (!n && t_weekly_women && ctx.lr == 0x826F1690 && table && group < bd::mem::load<u32>(table + 4)) {
+    if (const u32 w = WomenPick(table, group, i)) {  // (the game's number of matches: only the women's matches)
+      BD_INFO("[univers] women: match {} of {} becomes a women's match (template {:08X}, group {})", i,
+              t_weekly_total, w, group);
+      ctx.r3.u64 = w;
+      t_regular_template = w;
+      return;
+    }
+  }
   // only the weekly booker's picks (sub_826F15E8), with our number of matches
   if (n && ctx.lr > 0x826F15E8 && ctx.lr < 0x826F1948 && table &&
       group < bd::mem::load<u32>(table + 4)) {
     const u32 count = bd::mem::load<u16>(table + 8 + group * 508 + 2);
     const auto kind = [&](u32 k) { return bd::mem::load<u32>(table + 8 + group * 508 + 4 + k * 84 + 4); };
+    if (ctx.lr == 0x826F1690 && t_weekly_women) {
+      if (const u32 w = WomenPick(table, group, i)) {
+        BD_INFO("[univers] women: match {} of {} becomes a women's match (template {:08X}, group {})", i,
+                t_weekly_total, w, group);
+        ctx.r3.u64 = w;
+        t_regular_template = w;
+        return;
+      }
+    }
     if (ctx.lr == 0x826F1690 && d >= 2 && count >= d) {
       // the game's template d - 1 is its main event (the 4th of RAW's 4): only our last match takes it; the extra
       // ones (d - 1 .. n - 2) take the other templates that aren't #1 contender's matches, in turn
@@ -7504,6 +7666,7 @@ extern thread_local bool t_chaos_story;  // ("ultimate" Universe: a story's matc
 extern "C" REX_FUNC(sub_826F15E8) {
   const PPCContext in = ctx;
   t_chaos_story = bd::mem::try_load<u32>(in.r3.u32 + 11100 + 4 * (in.r5.u32 & 0xFFFF)) != 0xFFFFFFFFu;
+  t_weekly_booker = in.r3.u32;  // (the women's matches: its Divas title)
   __imp__sub_826F15E8(ctx, base);
   t_chaos_story = false;
   const u32 entry = in.r4.u32, i = in.r5.u32 & 0xFFFF;
@@ -7719,6 +7882,8 @@ extern "C" REX_FUNC(sub_826F19E0) {  // RAW / SmackDown: 4
     ctx.r3.u64 = MatchCount(slot, ctx.r3.u32);
     t_weekly_matches = g_matches[slot] ? ctx.r3.u32 : 0;
     t_weekly_card = t_weekly_matches || REXCVAR_GET(wwe12_universe_rested_repair) ? ctx.r3.u32 : 0;
+    t_weekly_total = ctx.r3.u32;
+    t_weekly_women = u32(std::clamp<int32_t>(REXCVAR_GET(wwe12_universe_women_matches), 0, 3));
   }
 }
 
@@ -7731,14 +7896,99 @@ extern "C" REX_FUNC(sub_82E05C90) {  // Superstars: 3 (shared with other classes
     ctx.r3.u64 = MatchCount(2, ctx.r3.u32);
     t_weekly_matches = g_matches[2] ? ctx.r3.u32 : 0;
     t_weekly_card = t_weekly_matches || REXCVAR_GET(wwe12_universe_rested_repair) ? ctx.r3.u32 : 0;
+    t_weekly_total = ctx.r3.u32;
+    t_weekly_women = 0;  // (Superstars' templates have no women's match)
   }
 }
 
 REX_EXTERN(__imp__sub_826F1EF8);
+thread_local u32 t_ppv_total = 0;  // the PPV card's number of matches (the women's Divas title matches below)
 extern "C" REX_FUNC(sub_826F1EF8) {  // PPVs: 6
   __imp__sub_826F1EF8(ctx, base);
   if (Enabled())
     ctx.r3.u64 = MatchCount(3, ctx.r3.u32);
+  t_ppv_total = ctx.r3.u32;
+}
+
+// The PPVs' women's matches (with wwe12_universe_women_matches): a PPV's card templates (tables 0-12, 3 groups of 6)
+// have one Divas title match at most (kind 10 = RAW's Divas title, 13 = SmackDown's: sub_826EA830 ->
+// sub_826D26D8(brand, 3)), some none. The PPV booker's match i (vtable 0x8203EB44 slot 4, sub_826F1F00) takes its
+// template from sub_826EA960(booker, table, group, i). With the setting at 1, a PPV without one gets one (RAW's, or
+// SmackDown's when RAW's is missing); at 2 or 3, both. A missing one takes the place of a match without a title (not
+// the last one, the main event; not a story's match, booker +11100 + 4 i; not a Royal Rumble / Elimination Chamber,
+// kinds 30 / 31), else of its brand's minor title match (9 RAW, 12 SmackDown). Its template is a game's own singles
+// kind 10 / 13 template (the champion against a contender) of any PPV table.
+REX_EXTERN(__imp__sub_826EA960);
+REX_EXTERN(__imp__sub_826D6800);  // the card templates' table n (0-16)
+REX_EXTERN(__imp__sub_826D26D8);  // a brand's title of a kind (brand, 0 major / 1 minor / 3 Divas), 23 none
+extern "C" REX_FUNC(sub_826EA960) {
+  const PPCContext in = ctx;
+  __imp__sub_826EA960(ctx, base);
+  const u32 want = u32(std::clamp<int32_t>(REXCVAR_GET(wwe12_universe_women_matches), 0, 2));
+  if (!want || !Enabled() || !ctx.r3.u32 || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u)
+    return;
+  const u32 booker = in.r3.u32, group = in.r5.u32 & 0xFFFF, i = in.r6.u32 & 0xFFFF;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 table = Call(x, base, __imp__sub_826D6800, in.r4.u32 & 0xFFFF);
+  if (!table || group >= bd::mem::load<u32>(table + 4))
+    return;
+  const u32 g = table + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
+  const u32 total = std::min<u32>(t_ppv_total ? t_ppv_total : count, count);
+  if (total < 2 || i + 1 >= total)
+    return;
+  std::vector<u32> kinds;
+  for (u32 j = 0; j < total; ++j)
+    kinds.push_back(bd::mem::load<u32>(g + 4 + j * 84 + 4));
+  const auto has = [&](u32 k) { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); };
+  const auto titled = [&](u32 k) {  // (that brand has a Divas title)
+    return (Call(x, base, __imp__sub_826D26D8, k == 10 ? 0 : 1, 3) & 0xFFFF) < 23;
+  };
+  u32 have = u32(has(10)) + u32(has(13));
+  std::vector<u32> missing;
+  for (const u32 k : {10u, 13u})
+    if (have + missing.size() < want && !has(k) && titled(k))
+      missing.push_back(k);
+  // their places: a match without a title, else the brand's minor title match
+  std::vector<std::pair<u32, u32>> placed;  // {match, kind}
+  const auto taken = [&](u32 j) {
+    return std::any_of(placed.begin(), placed.end(), [&](const auto &p) { return p.first == j; });
+  };
+  for (const u32 k : missing) {
+    u32 at = ~0u;
+    for (u32 pass = 0; pass < 2 && at == ~0u; ++pass)
+      for (u32 j = 0; j + 1 < total && at == ~0u; ++j) {
+        if (taken(j) || bd::mem::try_load<u32>(booker + 11100 + 4 * j) != 0xFFFFFFFFu)
+          continue;
+        const u32 kind = kinds[j];
+        if (pass == 0 ? (kind < 9 || kind > 15) && kind != 30 && kind != 31 : kind == (k == 10 ? 9u : 12u))
+          at = j;
+      }
+    if (at != ~0u)
+      placed.push_back({at, k});
+  }
+  u32 kind = 0;
+  for (const auto &p : placed)
+    if (p.first == i)
+      kind = p.second;
+  if (!kind)
+    return;
+  for (u32 t = 0; t < 13; ++t) {  // a game's singles template of that kind
+    const u32 tb = Call(x, base, __imp__sub_826D6800, t);
+    if (!tb)
+      continue;
+    const u32 groups = std::min<u32>(bd::mem::load<u32>(tb + 4), 8);
+    for (u32 q = 0; q < groups; ++q) {
+      const u32 at = tb + 8 + q * 508, n = std::min<u32>(bd::mem::load<u16>(at + 2), 8);
+      for (u32 k = 0; k < n; ++k)
+        if (bd::mem::load<u32>(at + 4 + k * 84 + 4) == kind && bd::mem::load<u32>(at + 4 + k * 84 + 12) == 1) {
+          BD_INFO("[univers] women: PPV match {} of {} (kind {}) becomes the {} Divas title match (table {})", i, total,
+                  kinds[i], kind == 10 ? "RAW" : "SmackDown", t);
+          ctx.r3.u64 = at + 4 + k * 84;
+          return;
+        }
+    }
+  }
 }
 
 // SCHEDULE's cells (sub_8255C408): 28 cells (4 weeks x 7 days), each a 16-byte entry (table at
@@ -9121,7 +9371,7 @@ extern "C" REX_FUNC(sub_826EB510) {
   {  // (a weekly booker: its number read again below by the game; a PPV's: none of ours)
     const u32 v = bd::mem::try_load<u32>(in.r3.u32);
     if (v != kBookerRaw && v != kBookerSmackDown && v != kBookerSuperstars)
-      t_weekly_matches = t_weekly_card = 0;
+      t_weekly_matches = t_weekly_card = t_weekly_women = 0;
   }
   __imp__sub_826EB510(ctx, base);
   const u32 booker = in.r3.u32, n = t_weekly_card;
