@@ -76,6 +76,11 @@ Projets dont ce portage s'inspire :
   (2026-11-07), le constat de ses notes android-v0.2.4 : les réveils d'événements fusionnés bloquent l'enregistreur
   de moments forts, d'où le réveil forcé de `port/src/android/wwe12_jobwatch.cpp` (code écrit par nous). Aucun
   code repris pour l'instant ; tout code repris plus tard sera ajouté ici avec son fichier.
+  Le 2026-12-08, l'utilisateur a autorisé la reprise de son code (BSD 3 clauses, notice à garder). Repris pour la
+  table des commentateurs et les armes de la foule (`port/src/native/wwe12_announcer_table.cpp`) : des faits de ses
+  notes (`src/assets/arena_props_table.h`, `src/scene_live/desk_keys.h`). La table des commentateurs et son dessus
+  sont les objets 6 et 7 posés à (0, 0, -760), le dessus repose à y -48,25, et le numéro d'objet vaut le numéro de
+  modèle / 10. Aucune ligne de code copiée. Copyright (c) the wwe2k14-recomp authors, BSD-3-Clause.
 - **Yexclsv**, co-mainteneur de la version Android (travail donné pour le projet, crédité dans les notes
   de version) : gestionnaire de pilotes GPU (`DriverManager.java`), vérification du téléphone
   (`DeviceCheck.java`), température et avertissement de chauffe, import de sauvegardes (idée de
