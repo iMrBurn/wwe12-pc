@@ -14,9 +14,8 @@
 // So:
 //   - wwe12_announcer_log (off): the objects (kind, parked, holder, place) when they change, player 1's place about once a
 //     second when he moves;
-//   - wwe12_announcer_table (off), "way B+": the match's ordinary table (kind 5) made live and kept on the announcers'
-//     table (wwe12_announcer_table_x / _y / _z, default 0 / -55 / -760) while nobody holds it: its climb and its moves
-//     are the game's. Only in matches that load a table (an I Quit's did, an ordinary one didn't);
+//   - (the "way B+" test - an ordinary table kept on the announcers' table - was removed on the user's word, 2026-12-11:
+//     the climb is to come from WWE 2K14's own, LB to take the protection off, then LB by the table to climb it);
 //   - wwe12_crowd_weapons (off), the simple version: player 1 out of the ring, far from it (by the barrier), standing
 //     still 2 s with nothing in his hands - a parked weapon (a chair first) comes at his feet "from the crowd". No fan
 //     moves; once every 20 s at most.
@@ -25,11 +24,6 @@
 
 REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
                     "Log the match's objects and player 1's place (the announcers' table's study).");
-REXCVAR_DEFINE_BOOL(wwe12_announcer_table, false, "WWE12",
-                    "Test: the match's table (when it has one) put on the announcers' table, to climb it.");
-REXCVAR_DEFINE_DOUBLE(wwe12_announcer_table_x, 0.0, "WWE12", "Test: the table's place on the announcers' table, x.");
-REXCVAR_DEFINE_DOUBLE(wwe12_announcer_table_y, -55.0, "WWE12", "Test: the table's place, y (up is negative).");
-REXCVAR_DEFINE_DOUBLE(wwe12_announcer_table_z, -760.0, "WWE12", "Test: the table's place, z.");
 REXCVAR_DEFINE_BOOL(wwe12_crowd_weapons, false, "WWE12",
                     "Test: standing still by the barrier with empty hands, a weapon comes from the crowd.");
 
@@ -51,7 +45,6 @@ REX_EXTERN(__imp__sub_82254518);  // a parked object of a kind made live again (
 namespace {
 constexpr u32 kObjects = 0x83113630, kCount = 72, kActors = 0x8317B770;
 constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236, kHolds = 2536;
-constexpr u32 kTable = 5;
 constexpr u32 kCrowdKinds[] = {4, 102, 5, 11};  // a chair, the hammer, a table, a ladder: the first one parked
 
 float LoadF(u32 a) {
@@ -99,8 +92,6 @@ u32 MakeLive(const PPCContext &in, u8 *base, u32 kind) {
 std::string g_last_objects;
 double g_objects_t = 0, g_p1_t = 0;
 float g_p1[3] = {1e9f, 1e9f, 1e9f};
-u32 g_table = 0, g_held_logged = 0;
-double g_table_t = 0;
 
 void LogObjects() {
   const double t = Now();
@@ -139,39 +130,6 @@ void LogPlayer() {
     return;
   std::memcpy(g_p1, p, sizeof p);
   BD_INFO("[table com] catcheur 0 : x {:.1f} y {:.1f} z {:.1f}", p[0], p[1], p[2]);
-}
-
-void TryTable(const PPCContext &in, u8 *base) {
-  const float x = float(REXCVAR_GET(wwe12_announcer_table_x)), y = float(REXCVAR_GET(wwe12_announcer_table_y)),
-              z = float(REXCVAR_GET(wwe12_announcer_table_z));
-  u32 table = Find(kTable);
-  if (!table) {
-    if (Now() - g_table_t > 10.0) {
-      g_table_t = Now();
-      BD_INFO("[table com] essai : pas de table (objet 5) dans ce match");
-    }
-    return;
-  }
-  if (bd::mem::try_load<u32>(table + kParked) != 0) {
-    const u32 live = MakeLive(in, base, kTable);
-    BD_INFO("[table com] essai : table sortie ({:08X} -> {:08X})", table, live);
-    table = live;
-    if (!table)
-      return;
-  }
-  if (table != g_table) {
-    g_table = table;
-    BD_INFO("[table com] essai : table {:08X} posee sur la table des commentateurs ({:.1f} {:.1f} {:.1f})", table, x, y, z);
-  }
-  if (const u32 h = bd::mem::try_load<u32>(table + kHolder)) {  // (somebody holds it: left to the game)
-    if (h != g_held_logged) {
-      g_held_logged = h;
-      BD_INFO("[table com] essai : table tenue par {:08X}, laissee au jeu", h);
-    }
-    return;
-  }
-  g_held_logged = 0;
-  Put(table, x, y, z);
 }
 
 // The crowd's weapon: player 1 still by the barrier with empty hands.
@@ -215,8 +173,6 @@ void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base) {
     LogObjects();
     LogPlayer();
   }
-  if (REXCVAR_GET(wwe12_announcer_table))
-    TryTable(ctx, base);
   if (REXCVAR_GET(wwe12_crowd_weapons))
     TryCrowd(ctx, base);
 }
