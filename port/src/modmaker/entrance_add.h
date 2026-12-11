@@ -359,10 +359,10 @@ class Page {
     ImGui::TextWrapped("%s", fr ? "Ajoutez une entrée de vos autres jeux, sans catcheur : elle apparaît dans CRÉER UNE "
                                   "ENTRÉE (Create an Entrance) sous le nom que vous lui donnez, pour n'importe quel "
                                   "catcheur, comme son entrée ou son entrée de champion. Les entrées avec ceinture : "
-                                  "cherchez « champ »."
+                                  "cherchez « champ » ; les équipes : « tag » ou « trio »."
                                 : "Add an entrance of your other games, without a superstar: it shows in CREATE AN "
                                   "ENTRANCE under the name you give it, for any superstar, as his entrance or his "
-                                  "champion's. The belt entrances: search \"champ\".");
+                                  "champion's. The belt entrances: search \"champ\"; the teams': \"tag\" or \"trio\".");
     ImGui::Dummy(ImVec2(0, 4));
     const float h = std::max(300.0f, ImGui::GetContentRegionAvail().y - 150);
     // 1. the game
@@ -398,8 +398,14 @@ class Page {
       const std::string want = Lower(filter_);
       for (const auto &it : list_) {
         char label[160];
-        snprintf(label, sizeof(label), "%4d  %s", it.number,
-                 it.name.empty() ? (fr ? "(sans nom)" : "(no name)") : it.name.c_str());
+        // (a team's marked, and found by "tag" / "trio": the user couldn't find the trios, 2026-12-11)
+        const bool scenes = star_port::Scenes(game_);
+        const char *team = !scenes                                  ? ""
+                           : star_port::TrioEntrance(it.number)    ? "   [TRIO]"
+                           : star_port::TagEntrance(it.number)     ? "   [TAG TEAM]"
+                                                                    : "";
+        snprintf(label, sizeof(label), "%4d  %s%s", it.number,
+                 it.name.empty() ? (fr ? "(sans nom)" : "(no name)") : it.name.c_str(), team);
         if (!want.empty() && Lower(label).find(want) == std::string::npos)
           continue;
         if (ImGui::Selectable(label, it.number == pick_, porting_.valid() ? ImGuiSelectableFlags_Disabled : 0) &&
