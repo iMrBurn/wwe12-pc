@@ -203,3 +203,14 @@ chantier (données du jeu → mod, pas dans le dépôt), à décider par l'utili
   la montée sur une **table ordinaire** (genre 5, animation 15347 et suite). Piste : LB près de la table **sans dessus**
   (état 2) → on joue la montée de table ordinaire à la hauteur de la table des commentateurs. Hauteur et suite (debout,
   plongeon, descente) à vérifier. Rien de codé.
+
+### Montée sur une table ordinaire : n'existe pas non plus (2026-12-11, lecture du code)
+- WWE '12 n'a **aucune montée d'un joueur libre sur une table** (genre 5) : 664 = rebond de collision, 15347 = « courir
+  dans une table », 28500 = courir dans le milieu de la table des commentateurs et s'y retrouver allongé. Les animations
+  de table (15300-15396) sont des prises à deux. Seule animation qui monte sur une table : 27054 / 27055 / 27056
+  (`sub_823666F0`, sauter sur un adversaire allongé sur la table), hauteur de table codée en dur (~100, la table des
+  commentateurs ~48). Toutes les fonctions de table exigent le genre 5/9 et l'état 15001-15003.
+- Accroche possible pour « LB près de la table sans dessus » : `sub_8229ED00` à 0x8229EF1C / 0x8229F390 (appelée par
+  l'action ramasser `sub_822A8360`, seulement quand LB est fait).
+- **Piste pour l'import** : 2K14 a des animations de la famille « table des commentateurs » (284xx-285xx dans WWE '12)
+  que WWE '12 n'a pas : **28900-28909**. Candidates pour la montée de 2K14, à identifier (taille, une ou deux personnes).
