@@ -214,3 +214,31 @@ chantier (données du jeu → mod, pas dans le dépôt), à décider par l'utili
   l'action ramasser `sub_822A8360`, seulement quand LB est fait).
 - **Piste pour l'import** : 2K14 a des animations de la famille « table des commentateurs » (284xx-285xx dans WWE '12)
   que WWE '12 n'a pas : **28900-28909**. Candidates pour la montée de 2K14, à identifier (taille, une ou deux personnes).
+
+## Monter sur la table : WWE '13 le fait (vidéo de l'utilisateur, 2026-12-11) — étape 1 de l'import
+
+Vidéo de l'utilisateur dans WWE '13 : près de la table, « LB » s'affiche ; LB = le catcheur monte, reste debout dessus,
+puis saute au sol. Le dessus n'est pas retiré avant. Lecture du code recompilé de WWE '13 (`work/wwe13/wwe13-recomp`,
+jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
+- **Les animations de la montée sont 1400 / 1401 / 1403** (une personne ; deux variantes de gabarit, blocs
+  `00000000` / `00010000`), dans `mot01.pac` ZMOT/CA06 : 1400 monter, 1403 debout sur la table (boucle), 1401 descendre
+  (variante = côté). En plus : 1405 (soulever l'adversaire sur la table puis monter, deux personnes), 1410 / 1411
+  (attaque depuis la table sur un adversaire allongé dessus, deux personnes). 28900-28909 = prises à deux sur la table
+  (pas utiles pour monter) ; 36005 = réaction d'Irish whip près de la table.
+- **Piège de numéro** : WWE '12 a déjà une animation **1400**, mais c'est une autre (groupe CA90/900, 6 880 octets,
+  aussi présente dans WWE '13 en CA90). La montée de WWE '13 est le 1400 de CA06. À l'import, vérifier quel 1400 le
+  match lit (CA90 est peut-être une banque hors match) ou prendre un autre numéro libre et changer l'appel.
+- Code WWE '13 (adresses WWE '13) : `sub_826979E0` = test « peut monter » (sol, joueur humain, au repos ou en
+  marche, moins de 2 personnes dessus, personne allongé dessus, zone codée en dur x ±165 / z -830…-670, distance) ;
+  `sub_82698428` = la montée (1400, tourné vers la table) ; `sub_82697D90` = descendre (1401). L'état « sur la table »
+  vient d'**événements des animations** (25 = sur la table, 26 = au sol) qui passent l'octet de zone de l'acteur à 9.
+  WWE '12 ignore les événements 25-27 sans planter. Les appels viennent de scripts Lua de WWE '13 (pas retrouvés).
+- Équivalents WWE '12 : jouer une animation `sub_8247AD18` (= `sub_82374768` de WWE '13), zone de l'acteur +996
+  (WWE '13 +160), icône de bouton +2861 (WWE '13 +2325 ; posée par `sub_8234FD30`, dessinée par `sub_824EDC40`),
+  liste « peut bouger » `sub_821FA0D8` (WWE '13 y ajoute 1403).
+- **Plan (étape 2, après accord)** : ajouter 1400/1401/1403 de WWE '13 (méthode du I Quit) ; crochet sur
+  `sub_8234FD30` pour l'icône LB près de la table ; crochet sur l'action LB (`sub_822A8360` / `sub_8229ED00`) qui lance
+  1400 au lieu de retirer le dessus quand on est dans la zone ; notre propre drapeau « sur la table » (pas de zone 9
+  dans WWE '12) ; 1403 en boucle ; LB au bord = 1401. Le plongeon depuis la table = une étape à part. Option OFF.
+- **Pas prouvé** : la hauteur (doit venir de la racine des animations), marcher sur la table, la collision de la table
+  qui pourrait pousser le catcheur, l'icône LB dans WWE '12, l'IA.
