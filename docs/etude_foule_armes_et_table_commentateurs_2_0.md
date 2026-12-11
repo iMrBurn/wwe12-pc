@@ -142,3 +142,29 @@ commentateurs (le CHANGELOG ne parle que de son dessin). Indice pour la foule : 
 au premier rang qui tiennent des « armes de concession »** (CHANGELOG de Jarrod). Une foule qui tend des armes existe
 donc d'origine dans 2K14. Ce n'est pas dans les textes de placement : dans les deux jeux, il n'y a qu'un seul placement
 « public », identique. C'est donc dans le code de 2K14 ou dans d'autres données : piste pour la vraie version.
+
+## Les fans qui tiennent des armes : WWE '12 les a déjà (recherche du 2026-12-11, lecture seule)
+
+Demande de l'utilisateur : « de souvenir c'est que dans les matchs Extreme Rules […] voir dans le code de SvR 2011 ».
+Résultat : **le système existe d'origine dans WWE '12** (comme dans SvR 2011 et 2K14), seulement en **Extreme Rules**.
+Il n'y a rien à porter. Aucun de nos crochets ne touche ce chemin.
+
+- **Données** : chaque arène (`bgNN.pac`, STG/20000 et 20010) a deux textes de sièges du public : 21100 (normal) et 21101
+  (le même, avec **16 sièges marqués `(w)`** : M03-M12 et p05-p10). Vu dans bg00, 03, 05, 10, 20. SvR 2011 n'en a que 8.
+- **Code (adresses WWE '12)** :
+  - `sub_821E5A18` charge 21101 au lieu de 21100 quand l'option Extreme Rules est mise (octet +56 du match, 0x8317C850) ;
+  - `sub_821EC218` lit les sièges `(w)` et en fait des fans à arme (table des sièges ER à 0x8302B410, 16 entrées) ;
+  - `sub_822E7738` compte 120 images, puis choisit une arme au hasard avec `sub_822DD498` (ER : béquille 60, ceinture
+    réplique 15, panneaux 40-45, 87, 89 (guitare selon Kaiko), chaise 4) ;
+  - `sub_822E30A8` : si aucun catcheur n'est à moins de 200, le fan reçoit une **vraie arme du match**
+    (`sub_822DD668`, dans la table des 72 objets) et joue le mouvement 15211 (supposé : il la lève) ;
+  - `sub_821E57F0` libère l'arme ; en ER, elle reste en jeu (`sub_82250258`).
+- **Pas encore prouvé** : comment le catcheur la prend (dans la main du fan, ou le fan la lâche), si le mouvement 15211
+  est bien « lever l'arme », et surtout **si notre rendu dessine ces fans et leurs armes**. 2K14 avait justement ce
+  défaut d'affichage dans le portage de Jarrod (fans absents, armes qui flottent).
+- **Arènes portées** : les sièges `(w)` hors de M03-M12 / p05-p10 ne servent pas. Le Mod Maker devrait les écrire sur
+  ces sièges-là.
+
+**Suite proposée** : un match Extreme Rules dans une arène d'origine, avec un journal (fans à arme, objets 0x83113630
+tenus par un fan). Si les armes existent mais ne se voient pas, on corrige le rendu. L'essai « arme aux pieds »
+(`wwe12_crowd_weapons`, OFF) devient inutile : à retirer une fois le vrai système vu en jeu.
