@@ -168,3 +168,23 @@ Il n'y a rien à porter. Aucun de nos crochets ne touche ce chemin.
 **Suite proposée** : un match Extreme Rules dans une arène d'origine, avec un journal (fans à arme, objets 0x83113630
 tenus par un fan). Si les armes existent mais ne se voient pas, on corrige le rendu. L'essai « arme aux pieds »
 (`wwe12_crowd_weapons`, OFF) devient inutile : à retirer une fois le vrai système vu en jeu.
+
+## Monter sur la table des commentateurs : le code est là, l'animation manque (2026-12-11, lecture seule)
+
+Comparaison avec 2K16 (agent, lecture du code recompilé des deux jeux) :
+- WWE '12 a **déjà tout le chemin de 2K16** : enlever le dessus (`sub_8229ED00` → `sub_8221D658`, animations 31017 / 31018,
+  état 2 dans 0x8317B7C8), le gestionnaire de la table (`sub_82363F08`, état 2 = « on peut monter ») et la commande
+  `sub_82365EB0` qui joue **l'animation 1571** (variante = +1764 de la table), avec la famille 1571-1583 gérée dans
+  `sub_82280DF0` (debout, plongeon, descente).
+- Ce qui bloque : quand le dessus est enlevé, la collision n'écrit plus la case de la table, donc la commande 1571 n'est
+  jamais atteinte. 2K16 a ajouté d'autres chemins (cas 255, drapeau +1064, deux côtés). Point d'accroche possible chez
+  nous : `sub_8229ED00` à 0x8229EF1C (table de genre 6, dessus enlevé, LB près d'elle → bloc 1571 de `sub_82365EB0`).
+- **Mais** : les animations **1571 à 1583 n'existent pas dans `m.pac` de WWE '12** (5 464 animations lues dans tous les
+  groupes : 1569 puis 1670, rien entre). 31017 / 31018 / 28500 / 664 y sont. Le code de montée est un reste sans données :
+  le lancer tel quel gèlerait le catcheur (animation inconnue).
+- 2K14 : mes lectures de `mot00-02.pac` n'ont trouvé ni 1571 ni le reste (lecture partielle : 644 animations, mon outil ne
+  lit pas tout le format 2K14). 2K16 / 2K17 pas encore regardés côté données.
+
+**Conclusion** : pour monter sur la table, il faut **amener les animations 1571-1583 d'un autre jeu** (2K14 ou 2K16),
+comme on l'a fait pour le I Quit de WWE '13 (animations dans m3 / ZLIB), puis brancher le crochet. C'est un vrai
+chantier (données du jeu → mod, pas dans le dépôt), à décider par l'utilisateur.
