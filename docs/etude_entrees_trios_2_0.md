@@ -118,3 +118,14 @@ Correctif proposé, **non codé, non compilé** (un crochet, risque faible) :
 
 Si le correctif n'est pas fait : **limite connue** pour les notes de version. « Une équipe de 3 ne peut pas éditer
 son entrée à 2 (le jeu revient aux menus) : retirer le 3e membre le temps de l'éditer. »
+
+**Résultat (2026-12-11, `trios3.log` + vidéo de l'utilisateur) : le crochet ne marche pas, il est retiré (c12d57c).**
+- Avec le crochet, le jeu sort **plus tôt** : juste après le « match prepare » (aucun aperçu, aucune liste).
+- Sans le crochet (`trios2.log`), il sortait seulement après l'aperçu 720 et la liste TAG TEAM.
+- Donc vider les membres 3-5 de la copie rend la fiche incohérente pour une autre vérification. Et la vraie sortie est
+  ailleurs, après la construction des listes. Cause non trouvée.
+- Vidéo : équipes → Slater & Gabriel → fenêtre TAG / TRIO → TAG → retour à l'écran CUSTOM ENTRANCE. Une équipe à 2
+  (Otunga & McGillicutty) ouvre l'éditeur normalement.
+
+**Limite connue** (notes de version) : « A 3-member team can't edit its 2-man (TAG) entrance in Create an Entrance:
+the game goes back to the menu. Remove the 3rd member while you edit it, then add them back. »
