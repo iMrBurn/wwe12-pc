@@ -1,0 +1,102 @@
+# Limite de 512 Mo et plafond de 24 superstars ajoutées (étude, 2026-12-11)
+
+Demande de l'utilisateur via la Main : « enlever la limite de 512 Mo, c'est plus possible en 2026 ». Joueurs (Discord) :
+plantage dans l'Univers ou au chargement d'un match dès qu'il y a plus de 24 superstars ajoutées (« exactement 24, un de
+plus = crash »). Issue #96 : chargement infini avec un mod de tenue lourd.
+
+Étude **en lecture seule** : rien n'a été compilé ni lancé. Elle complète `docs/etude_limite_512mo_2_0.md` (2026-12-05),
+qui reste vraie pour la carte des adresses.
+
+Légende : **PROUVÉ** = lu dans le code ou les journaux ; *PROBABLE* = à confirmer par un test ou un journal.
+
+## En bref
+
+1. **Le plafond de 24 vient de notre propre code, pas de la Xbox.** À partir de **25** superstars ajoutées,
+   `wwe12_heap_grow` agrandit deux tas du jeu de 20 Mo en tout (tas 12 : +16 Mo, tas 15 : +4 Mo,
+   `wwe12_heap_grow_from = 25`). **PROUVÉ** (`wwe12_heap_probe.cpp`, `BeforeHeaps`). Ces 20 Mo sont pris sur le **tas 54**,
+   le dernier fait avec la place qui reste : menus, Univers, transitions d'arènes. Il passe de 31 à 11 Mo. **PROUVÉ** par
+   la note du 2026-11-05 dans ce même fichier : avec ce réglage forcé et seulement 8 superstars, le jeu a planté après un
+   match (393 Ko refusés pour la transition) et dans l'Univers (713 Ko refusés). Ce sont **les mêmes symptômes** que ceux
+   des joueurs. 24 superstars = rien n'est changé ; 25 = tas 54 réduit = plantage. *PROBABLE à 90 %* : il reste à voir un
+   journal de joueur avec 25+ (lignes à chercher plus bas).
+2. **Ce n'est pas une table de taille fixe.** Le test des copies (2026-11-17) a chargé 101, 151 puis 191 superstars ajoutées
+   à l'écran de choix (`docs/mod_maker_limites.md`). Il n'y a ni « 24 » ni « 25 » dans le code des superstars ajoutées.
+   **PROUVÉ.** (Ces copies partagent les mêmes fichiers : l'écran de choix tenait, mais ni l'Univers ni un match n'ont été
+   faits avec.)
+3. **Agrandir la mémoire « physique » au-delà de 512 Mo : toujours non.** Le jeu est en 32 bits, ses 4 Go d'adresses
+   sont pleins, et trois vues de la même mémoire physique occupent 0xA0000000-0xFFFFFFFF ; un masque 29 bits est écrit en
+   dur dans environ 500 endroits du code (étude du 2026-12-05). Une mémoire physique plus grande casserait le GPU émulé, les
+   read-backs et les adresses de textures. Plusieurs semaines de travail, risque très élevé.
+4. **Mais on peut donner plus de place au jeu sans toucher aux 512 Mo**. Le SDK a environ **1 Go de mémoire
+   « virtuelle »** (0x40000000-0x7EFFFFFF, pages de 64 Ko), à part des 512 Mo. Les tas que seul le processeur lit peuvent
+   y aller. C'est la vraie façon d'« enlever la limite » pour les mods.
+5. **L'issue #96 est une autre cause** : une tenue (Rey Mysterio 18) trop lourde pour la place des textures au chargement
+   du match. Ce n'est pas le tas 54. Les lignes « PhysicalHeap::Alloc unable… » du début de chaque journal sont normales :
+   le jeu sonde la mémoire. Nos journaux ordinaires en ont environ 446 au démarrage, puis 2 sondes de plus. Une tenue trop
+   lourde est un problème de taille des textures (alerte du Mod Maker, réduction des textures), pas de tas.
+
+## 1. Comment la mémoire du jeu est découpée (rappel, mesuré)
+
+- 512 Mo physiques = 131 072 pages de 4 Ko. Au démarrage, le jeu prend presque tout en grands blocs (sondes de 255 Mo,
+  puis 1 Mo de moins à chaque refus). Il cartographie deux régions (environ 184 et 278 Mo, `sub_821ABC28`).
+- Dans la première, `sub_8269F140` / `sub_8269F680` font 45 tas à taille fixe d'après la table **0x83073260**
+  ({tas, Ko}) : environ 153 Mo. **Le tas 54 prend le reste** de la région (31 Mo sans agrandissement).
+- Nos crochets : `wwe12_heap_probe` (journal d'un refus de `sub_827D2548` / `sub_827D3600`), `wwe12_heap_watermark` (le
+  remplissage de chaque tas), `wwe12_heap_grow` (Ko ajoutés aux tas de la table avant leur création).
+- Dans un journal ordinaire (3 superstars ajoutées) : « 64K pages 5196 of 8192 free » après les tas, et à la fin les
+  sondes du jeu tombent à 7 pages libres. Les 512 Mo sont donc vraiment pleins dans un match. **PROUVÉ** (37 journaux
+  récents).
+
+## 2. Pourquoi les tas 12 et 15 avaient été agrandis
+
+- 2026-11-04, test avec 50 superstars ajoutées : le tas 15 a refusé 148 octets au chargement du match (plantage), après
+  des refus de gros blocs dans le tas 12. Avec +16 Mo / +4 Mo, le match a chargé.
+- 2026-11-05 : on voit que ces 20 Mo sont pris au tas 54. On applique alors l'agrandissement seulement à partir de 25
+  superstars, en pensant que les joueurs n'iraient pas si loin. C'est ce seuil que les joueurs touchent aujourd'hui.
+- Le tas 12 est aussi celui des arènes ajoutées (12,5 Mo par arène, `docs/mod_maker_limites.md`). Il contient donc
+  sans doute des données lues par le GPU (modèles, textures d'arène). Le tas 15 sert à de petits blocs (148 octets) :
+  *PROBABLE* que seul le processeur le lise.
+
+## 3. Plan en phases
+
+**Phase 0 : confirmer (aucune compile).** Dans un journal de joueur qui plante avec 25 superstars ou plus, chercher :
+- `[heaps] 25 added superstar(s): the heaps grown` (ou un nombre plus grand) ;
+- `[heaps] heap 12: … KB -> … KB` ;
+- `[heaps] sub_827D2548 failed: … heap 54` (ou `sub_827D3600`).
+
+Ou bien : un joueur qui plante lance le jeu avec `--wwe12_heap_grow_from=1000` (aucun agrandissement). Si l'Univers et
+le match passent, c'est confirmé.
+
+**Phase 1 : correction rapide, risque faible (1 séance).**
+- Agrandir selon le besoin, pas en bloc : le tas 15 (+4 Mo) dès 25 superstars, le tas 12 (+16 Mo) seulement à partir de
+  45. Ou mieux : rendre au tas 54 au moins ses 31 Mo, en prenant la place ailleurs (phase 2).
+- Plus un message clair au lieu d'un chargement infini : quand `wwe12_heap_probe` voit un refus, le journal le dit déjà.
+  Un avertissement à l'écran serait une étape à part.
+- À valider par l'utilisateur : 25, puis 40 superstars ajoutées (copies), Univers (un show entier), un match, retour au
+  menu, un second match.
+
+**Phase 2 : la vraie « limite enlevée » (3 à 5 séances, risque moyen, derrière une option coupée par défaut).**
+1. Prouver dans le code que le tas 15 (puis d'autres petits tas) n'est jamais lu par le GPU : pas d'adresse de ce tas dans
+   les commandes graphiques ni dans les textures ou sommets (lecture du code généré, comme pour la 2.0).
+2. Dans notre crochet de `sub_8269F140`, créer ce tas dans la mémoire virtuelle du SDK (0x40000000+, pages de 64 Ko) au
+   lieu de la région physique. La place libérée revient au tas 54 et aux textures.
+3. Gain : 4 à plusieurs dizaines de Mo selon les tas déplacés, jusqu'à environ 1 Go pour les données du processeur.
+4. Le tas 12 (arènes) ne bouge **pas** tant qu'on ne prouve pas qu'il est sans données GPU.
+
+**Phase 3 (pour l'issue #96, session Mods).** Le Mod Maker avertit quand une tenue dépasse la taille des textures du jeu
+et propose de les réduire, comme pour les arènes.
+
+## 4. Risques
+
+- Phase 1 : un tas 12 trop petit entre 25 et 44 superstars → refus de gros blocs (le jeu y a survécu à 50). Facile à
+  défaire (`--wwe12_heap_grow_from`).
+- Phase 2 : un tas déplacé en mémoire virtuelle qui contient quand même une donnée lue par le GPU → texture fausse ou
+  plantage, parfois loin de la cause. D'où la preuve dans le code d'abord, un tas à la fois, derrière une option.
+- Aucune phase ne touche à la carte des 512 Mo physiques, au masque 29 bits ni au rendu.
+
+## 5. Ce qu'un test de l'utilisateur devrait valider
+
+1. Phase 0 : avec 25 superstars ajoutées ou plus, `--wwe12_heap_grow_from=1000` → l'Univers et un match passent-ils ?
+2. Phase 1 : 25 puis 40 superstars → Univers (un show), match, retour au menu, second match, sans plantage. Le journal
+   ne montre aucun refus `[heaps] … failed` pour le tas 54.
+3. Phase 2 : la même série, plus une arène ajoutée et une tenue lourde, avec l'option ON, puis OFF pour comparer.
