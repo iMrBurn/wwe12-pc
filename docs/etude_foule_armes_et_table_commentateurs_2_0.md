@@ -167,7 +167,7 @@ Il n'y a rien à porter. Aucun de nos crochets ne touche ce chemin.
 
 **Suite proposée** : un match Extreme Rules dans une arène d'origine, avec un journal (fans à arme, objets 0x83113630
 tenus par un fan). Si les armes existent mais ne se voient pas, on corrige le rendu. L'essai « arme aux pieds »
-(`wwe12_crowd_weapons`, OFF) devient inutile : à retirer une fois le vrai système vu en jeu.
+(`wwe12_crowd_weapons`) : **retiré le 2026-12-11**, le vrai système a été vu en jeu par l'utilisateur (fans qui donnent des objets, rendu OK).
 
 ## Monter sur la table des commentateurs : le code est là, l'animation manque (2026-12-11, lecture seule)
 

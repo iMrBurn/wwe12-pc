@@ -1,4 +1,4 @@
-// The announcers' table and the crowd's weapons (2.0, session Gameplay, 2026-12-08; study:
+// The announcers' table (2.0, session Gameplay, 2026-12-08; study:
 // docs/etude_foule_armes_et_table_commentateurs_2_0.md).
 //
 // What we know (read, not guessed):
@@ -10,24 +10,19 @@
 //     announcers' table (model 60), 7 its top (70, resting on it at y -48.25), 4 a chair (40), 5 the ordinary table (50),
 //     11 a ladder (110), 32 / 33 / 34 the steps; the table and its top stand at (0, 0, -760). The user's log of
 //     2026-12-08 (wwe12_test/table1.log) shows exactly that: 6 and 7 at (0, 0, -760), 4 chairs, no table 5 in that match.
-//   - sub_82254518(-1, kind, 0, 0) makes a parked object of a kind live again (the I Quit's microphone, wwe12_iquit.cpp).
 // So:
 //   - wwe12_announcer_log (off): the objects (kind, parked, holder, place) when they change, player 1's place about once a
 //     second when he moves;
 //   - (the "way B+" test - an ordinary table kept on the announcers' table - was removed on the user's word, 2026-12-11:
 //     the climb is to come from WWE 2K14's own, LB to take the protection off, then LB by the table to climb it);
-//   - wwe12_crowd_weapons (off), the simple version: player 1 out of the ring, far from it (by the barrier), standing
-//     still 2 s with nothing in his hands - a parked weapon (a chair first) comes at his feet "from the crowd". No fan
-//     moves; once every 20 s at most.
+//   - (the crowd's weapons test was removed, 2026-12-11: the game has its own fans with weapons in Extreme Rules, seen in
+//     game by the user).
 
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
                     "Log the match's objects and player 1's place (the announcers' table's study).");
-REXCVAR_DEFINE_BOOL(wwe12_crowd_weapons, false, "WWE12",
-                    "Test: standing still by the barrier with empty hands, a weapon comes from the crowd.");
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -40,12 +35,10 @@ REXCVAR_DEFINE_BOOL(wwe12_crowd_weapons, false, "WWE12",
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 
-REX_EXTERN(__imp__sub_82254518);  // a parked object of a kind made live again (-1, kind, 0, 0): the object, 0 if none
 
 namespace {
 constexpr u32 kObjects = 0x83113630, kCount = 72, kActors = 0x8317B770;
-constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236, kHolds = 2536;
-constexpr u32 kCrowdKinds[] = {4, 102, 5, 11};  // a chair, the hammer, a table, a ladder: the first one parked
+constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236;
 
 float LoadF(u32 a) {
   const u32 bits = bd::mem::try_load<u32>(a);
@@ -53,40 +46,9 @@ float LoadF(u32 a) {
   std::memcpy(&f, &bits, 4);
   return f;
 }
-void Put(u32 obj, float x, float y, float z) {
-  const float v[3] = {x, y, z};
-  const u32 p = bd::mem::try_load<u32>(obj + kPlaceCopy);
-  for (u32 i = 0; i < 3; ++i) {
-    u32 bits;
-    std::memcpy(&bits, &v[i], 4);
-    bd::mem::store<u32>(obj + kPlace + i * 4, bits);
-    if (p)
-      bd::mem::store<u32>(p + i * 4, bits);
-  }
-}
 double Now() {
   using namespace std::chrono;
   return duration<double>(steady_clock::now().time_since_epoch()).count();
-}
-// The first object of a kind (parked or not: wanted_parked 0 / 1, or -1 any).
-u32 Find(u32 kind, int wanted_parked = -1) {
-  for (u32 i = 0; i < kCount; ++i)
-    if (const u32 o = bd::mem::try_load<u32>(kObjects + i * 4); o && bd::mem::try_load<u32>(o + kKind) == kind) {
-      const int parked = bd::mem::try_load<u32>(o + kParked) != 0;
-      if (wanted_parked < 0 || parked == wanted_parked)
-        return o;
-    }
-  return 0;
-}
-u32 MakeLive(const PPCContext &in, u8 *base, u32 kind) {
-  PPCContext c = in;
-  c.r1.u64 = (in.r1.u32 - 1024) & ~15u;
-  c.r3.s64 = -1;
-  c.r4.u64 = kind;
-  c.r5.u64 = 0;
-  c.r6.u64 = 0;
-  __imp__sub_82254518(c, base);
-  return c.r3.u32;
 }
 
 std::string g_last_objects;
@@ -132,47 +94,15 @@ void LogPlayer() {
   BD_INFO("[table com] catcheur 0 : x {:.1f} y {:.1f} z {:.1f}", p[0], p[1], p[2]);
 }
 
-// The crowd's weapon: player 1 still by the barrier with empty hands.
-float g_still[3] = {1e9f, 1e9f, 1e9f};
-double g_still_since = 0, g_given_t = -1e9;
-void TryCrowd(const PPCContext &in, u8 *base) {
-  const u32 a = bd::mem::try_load<u32>(kActors);
-  if (!a)
-    return;
-  const double t = Now();
-  const float p[3] = {LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)};
-  const bool out = p[1] > -30.f && std::max(std::fabs(p[0]), std::fabs(p[2])) > 380.f;  // (on the floor, past the ringside)
-  const bool empty = bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu;
-  if (std::fabs(p[0] - g_still[0]) + std::fabs(p[2] - g_still[2]) > 4.f || !out || !empty) {
-    std::memcpy(g_still, p, sizeof p);
-    g_still_since = t;
-    return;
-  }
-  if (t - g_still_since < 2.0 || t - g_given_t < 20.0)
-    return;
-  g_given_t = t;
-  for (u32 kind : kCrowdKinds)
-    if (Find(kind, 1)) {
-      const u32 o = MakeLive(in, base, kind);
-      if (!o)
-        continue;
-      Put(o, p[0], 0.f, p[2]);
-      BD_INFO("[foule] arme {} donnee par le public ({:08X}) aux pieds du catcheur 0 : x {:.1f} z {:.1f}", kind, o, p[0], p[2]);
-      return;
-    }
-  BD_INFO("[foule] aucune arme rangee a donner (x {:.1f} z {:.1f})", p[0], p[2]);
-}
 }  // namespace
 
 // From the superstars' update (wwe12_match_modes.cpp, any superstar, so several times a frame: what's done here is
 // timed or idempotent).
-void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base) {
+void Wwe12AnnouncerTableTick(const PPCContext &, u8 *) {
   if (!bd::mem::ready())
     return;
   if (REXCVAR_GET(wwe12_announcer_log)) {
     LogObjects();
     LogPlayer();
   }
-  if (REXCVAR_GET(wwe12_crowd_weapons))
-    TryCrowd(ctx, base);
 }
