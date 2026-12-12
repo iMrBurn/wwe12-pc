@@ -289,3 +289,19 @@ jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
   correction des pieds `sub_823B1318` utilise -94. La hauteur -48.25 était fausse.
 - Montée 9 : on pose le catcheur à -100 à la fin de 1402, puis c'est le jeu qui le porte. On le garde seulement dans
   la boîte du dessus (celle du jeu n'a pas de bord arrière) et on note chaque correction de hauteur.
+
+### Inventaire « tout ce que fait la table dans WWE '13 » (2026-12-12, lecture du code)
+- Le code de WWE '13 ne cite directement que :
+  - 1400 (monter), 1401 (descendre), 1403 (pose debout) ;
+  - 1410 / 1411 (`sub_825F7A20` : le catcheur debout sur la table est frappé depuis le sol et en tombe ; 28501 si
+    la table est pleine) ;
+  - 27050 / 27054-27056 (sauter sur un adversaire allongé sur une table) ;
+  - 31010 / 31017 / 31018 (dessus retiré, table cassée).
+  Le reste (prises et finishers sur la table, sauts) passe par les tables de prises et la zone 9 : c'est 48 fonctions,
+  dont un groupe partagé avec le poteau (zones 4 / 5).
+- WWE '12 a déjà :
+  - 28500 (courir dans la table et s'y retrouver allongé) ;
+  - 28900-28909 (prises à deux sur la table) ;
+  - 31017 / 31018, l'état de la table (1 = dessus retiré, 2 = cassée) ;
+  - le sol à -100 sur la table et le choix des prises qui teste « sur la table » (`sub_822936C0`).
+- Limite de WWE '13 : 2 personnes sur la table au plus (`sub_826977B0`).
