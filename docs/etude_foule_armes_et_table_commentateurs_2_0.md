@@ -258,3 +258,22 @@ jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
 - Conclusion : un portage propre demanderait de reproduire ces 48 endroits dans WWE '12, sans leurs données. Ce serait
   plusieurs séances, avec beaucoup de risques de nouveaux bugs. **Montée arrêtée** : l'option `wwe12_announcer_climb`
   reste OFF, et les animations restent un mod hors dépôt.
+
+### Version « bien » demandée par l'utilisateur (2026-12-12) : bouger sur la table et sauter sur quelqu'un
+- Le test 8 a confirmé deux choses. D'une part, la tenue en hauteur marche : y entre -48 et -53, x/z à ±10 autour
+  du centre. D'autre part, -48.25 est trop bas : il est « à moitié dans la table ». La vraie hauteur doit venir de la
+  boîte de la table, que WWE '13 lit avec `sub_824F6560(objet, boîte)` dans `sub_82697840`, la fonction qui dit si on
+  est sur la table et où.
+- Dans WWE '13, la zone 9 est traitée de deux façons :
+  - comme le sol (zone 1) quand il s'agit de compter qui est dehors (`sub_823DA890` : 1 ou 9) ;
+  - comme les places en hauteur 4 / 5 (sur le poteau) dans le code de saut et d'IA (`sub_8256EA90`… : 9, 4 ou 5).
+  Le saut depuis la table reprend donc sans doute le système du saut depuis le poteau. Piste pour WWE '12 : réutiliser
+  ce système, qui y existe (zone 4).
+- 1410 / 1411 (`sub_825F7A20`) : le catcheur debout sur la table se fait frapper depuis le sol et tombe. Ce n'est pas
+  un saut.
+- Plan :
+  1. hauteur réelle (boîte de la table) ;
+  2. marcher sur la table : le jeu fait la marche, nous tenons la hauteur et les bords, et les coups sont bloqués ;
+  3. descente propre, et chute si on le frappe (1410 / 1411 à reprendre) ;
+  4. saut sur un adversaire en bas, par le système du poteau.
+  Option OFF jusqu'à validation.
