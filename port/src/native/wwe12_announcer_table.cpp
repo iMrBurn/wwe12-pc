@@ -349,15 +349,23 @@ void ClimbTick(const PPCContext &in, u8 *base) {
                            Now() - g_start[i], LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)));
         }
         if (m == kClimb) {
-          if (!g_saw[i]) {  // (where he starts from)
+          if (!g_saw[i]) {  // (where he starts from, and where on the top he ends: inside the game's box, both ways -
+                            // from an end of the table he stayed at x +-230, off the top, and dropped: the user's test 13)
             g_from[i][0] = LoadF(a + kPlace), g_from[i][2] = LoadF(a + kPlace + 8);
-            g_to[i][2] = g_side[i] > 0 ? kTopFront - 20.f : kTopBack + 20.f;
+            const u32 dk = Desk();
+            const float dxk = dk ? LoadF(dk + kPlace) : 0.f;
+            g_to[i][0] = std::clamp(g_from[i][0], dxk - kTopHalf, dxk + kTopHalf);
+            g_to[i][2] = std::clamp(g_from[i][2], kTopBack + 20.f, kTopFront - 20.f);
+            if (g_to[i][2] == g_from[i][2] && g_to[i][0] == g_from[i][0])  // (in front of / behind it: onto the edge)
+              g_to[i][2] = g_side[i] > 0 ? kTopFront - 20.f : kTopBack + 20.f;
           }
           g_saw[i] = true;
-          // (across only: the motion lifts his body itself and the game adds its -90 to his place when it ends - the
-          // user's test 12: our lift on top of it floated him high above the top, y -190 at the end)
+          // (across only, both x and z written every tick - the table's own push moved him from x -85 to -228 during
+          // a climb in test 13 -; the motion lifts his body itself and the game adds its -90 to his place when it
+          // ends - test 12: our lift on top of it floated him high above the top)
           const float k = Ease(Now() - g_start[i], 0.10, 0.70);
-          SetPlace(a, LoadF(a + kPlace), LoadF(a + kPlace + 4), g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
+          SetPlace(a, g_from[i][0] + (g_to[i][0] - g_from[i][0]) * k, LoadF(a + kPlace + 4),
+                   g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
           break;
         }
         if (!g_saw[i]) {
@@ -370,8 +378,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (Movable(in, base, a)) {
           g_from[i][0] = LoadF(a + kPlace), g_from[i][1] = LoadF(a + kPlace + 4), g_from[i][2] = LoadF(a + kPlace + 8);
           g_t0[i] = Now();
-          g_to[i][0] = g_from[i][0], g_to[i][1] = kTopY;  // (already there by the end of 1578: only what is left)
-          g_to[i][2] = std::clamp(g_from[i][2], kTopBack + 20.f, kTopFront - 20.f);
+          g_to[i][1] = kTopY;  // (x / z: where the climb took him - only what is left)
           // (no 1581 any more: WWE '13's pose on the table looked like a strike to the user, test 10 - he stands in
           // the game's own standing motion)
           // (no forced turn either: a sudden half turn; he turns by walking, as on the floor)
