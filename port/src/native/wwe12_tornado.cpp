@@ -31,13 +31,11 @@
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_tornado, true, "WWE12",
-                    "Tornado matches: 6-MAN > TORNADO TAG, ELIMINATION TORNADO and HARDCORE 3-TEAM TORNADO, HANDICAP > TWO ON THREE TORNADO.");
+                    "Tornado matches: 6-MAN > TORNADO TAG and ELIMINATION TORNADO, HANDICAP > TWO ON THREE TORNADO.");
 
-REXCVAR_DEFINE_BOOL(wwe12_tornado_hardcore, false, "WWE12",
-                    "6-MAN > HARDCORE 3-TEAM TORNADO (three teams of two, no DQ; off until tested).");
-
-REXCVAR_DEFINE_BOOL(wwe12_tag_2v2v2, false, "WWE12",
-                    "6-MAN > 2 ON 2 ON 2 TAG (trial: NORMAL TAG with three teams of two; off until tested).");
+REXCVAR_DEFINE_BOOL(wwe12_2v2v2, false, "WWE12",
+                    "6-MAN > 2 ON 2 ON 2 and 2 ON 2 ON 2 HARDCORE (SvR 2008's: three teams of two, all in the ring; "
+                    "a row of the select screen = a team; off until tested).");
 
 #include <atomic>
 #include <cstring>
@@ -65,7 +63,7 @@ struct Kind {
   u32 people, form;
   u8 num[6], team[6];
   bool hardcore;  // no DQ + extreme rules (OPT 4 / 56 locked on)
-  bool teams_only = false;  // the row's own rule kept, only its teams changed (2 on 2 on 2 trial)
+  bool rows = false;  // three teams of two: the select screen's rows are the teams (its layout's lists changed)
 };
 // Try 3 (2026-12-06). Tries 1-2 turned the tag rules 8 / 11 / 19 into tornado ones by their record and options: the
 // partners still started on the apron (user's tests), and the match never reads the live tornado / tag options
@@ -79,13 +77,11 @@ constexpr Kind kKinds[] = {
     {12, 41084, 41090, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}, false},
     {12, 41085, 43910, 11, 10, 40697, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}, false},
     {13, 41094, 43911, 19, 4, 40691, 19, 5, 15, {0, 1, 2, 3, 4, 0}, {0, 1, 0, 1, 1, 0}, false},
-    // 6-MAN > HARDCORE 3-TEAM TORNADO (2026-12-12, B1): the 3 on 3 tornado with three teams of two - places 1 / 4,
-    // 2 / 5, 3 / 6 (teams 0, 1, 2, 0, 1, 2: the engine knows teams 0-2 from the triple threat) - no DQ, extreme rules.
-    {12, 41084, 43912, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 2, 0, 1, 2}, true},
-    // 6-MAN > 2 ON 2 ON 2 TAG (2026-12-12, trial, SvR 2008's): NORMAL TAG's own rule 8 (one man of each team legal,
-    // tags), only its teams made three - places 1 / 4, 2 / 5, 3 / 6. What the engine does with a third team in a tag
-    // rule (its corner, the tags, the legal man) is what this trial shows.
-    {12, 41084, 43913, 8, 8, 0, 8, 6, 0, {}, {0, 1, 2, 0, 1, 2}, false, true},
+    // 6-MAN > 2 ON 2 ON 2 (HARDCORE) (2026-12-12, SvR 2008's: "all teams are legal and in the ring at the same time" -
+    // no tags, read in its string.pac): the 3 on 3 tornado with three teams of two, places 1+2, 3+4, 5+6 - the rows of
+    // the 6-man select screen, its layout's team lists made pairs (kRowLists) -; the hardcore one no DQ + extreme rules.
+    {12, 41084, 43913, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 0, 1, 1, 2, 2}, false, true},
+    {12, 41084, 43912, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 0, 1, 1, 2, 2}, true, true},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
@@ -93,6 +89,15 @@ std::atomic<int> g_chosen{-1};  // our row chosen in the menu (-1: another match
 u32 g_patched = 0xFFFFFFFF;     // the rule given more people now
 u8 g_saved_rule[kRuleSize] = {};
 constexpr u32 kOptBase = 12852, kOptSize = 64;
+// The character select's layouts (read 2026-12-12, docs/etude_types_de_match_2_0.md): a fixed table of the game,
+// 0x82025030, 324 bytes each (sub_8256CEB0: layout x 324): 3 words, then six boxes of 13 words - +0 used (0xE empty),
+// +8 the column (0 left, 1 middle, 2 right), +12 a list of 6 bytes: the box's own team's boxes first, then the others
+// (6-man, layout 10: 00 02 04 01 03 05 on the left), +16.. its pictures. Rows as teams: each box's list made its row's
+// pair first (00 01 02 03 04 05 for boxes 0 and 1...).
+constexpr u32 kLayouts = 0x82025030, kLayoutSize = 324, kBoxWords = 13;
+u32 g_layout_patched = 0xFFFFFFFF;
+u32 g_saved_lists[6] = {};
+u32 g_row_lists = 0;  // our three lists (guest memory, made once)
 bool g_opt_saved = false;
 u8 g_saved_opt[kOptSize] = {};
 
@@ -103,6 +108,13 @@ void Restore() {
   if (g_patched == 0xFFFFFFFF || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + g_patched * kRuleSize), g_saved_rule, kRuleSize);
+  if (g_layout_patched != 0xFFFFFFFF) {
+    const u32 lay = kLayouts + g_layout_patched * kLayoutSize;
+    for (u32 b = 0; b < 6; ++b)
+      bd::mem::store<u32>(lay + 12 + b * kBoxWords * 4 + 12, g_saved_lists[b]);
+    BD_INFO("[tornado] ecran de choix {} remis comme avant", g_layout_patched);
+    g_layout_patched = 0xFFFFFFFF;
+  }
   if (g_opt_saved)
     std::memcpy(bd::mem::at<u8>(rules + kOptBase + g_patched * kOptSize), g_saved_opt, kOptSize);
   g_opt_saved = false;
@@ -115,22 +127,6 @@ bool Patch(const Kind &k) {
   if (!rules)
     return false;
   const u32 rec = rules + k.rule * kRuleSize, size = rules + k.size_from * kRuleSize;
-  if (k.teams_only) {
-    if (bd::mem::load<u16>(rec) != k.people) {
-      BD_WARN("[tornado] regle {} : {} personnes au lieu de {}, rien change", k.rule, bd::mem::load<u16>(rec), k.people);
-      return false;
-    }
-    std::memcpy(g_saved_rule, bd::mem::at<u8>(rec), kRuleSize);
-    g_patched = k.rule;
-    for (u32 p = 0; p < k.people; ++p) {
-      BD_INFO("[tornado] regle {} place {} : numero {} equipe {} genre {} -> equipe {}", k.rule, p,
-              bd::mem::load<u8>(rec + 2 + 3 * p), bd::mem::load<u8>(rec + 3 + 3 * p), bd::mem::load<u8>(rec + 4 + 3 * p),
-              k.team[p]);
-      bd::mem::store<u8>(rec + 3 + 3 * p, k.team[p]);
-    }
-    BD_INFO("[tornado] regle {} (forme {}) : 3 equipes de 2 (essai 2 contre 2 contre 2)", k.rule, bd::mem::load<u32>(rec + 20));
-    return true;
-  }
   // (the records checked against the game's file - rule 4 / 10: 4 people, form 6, their names; the size's rule: its
   // people - so a wrong layout changes nothing)
   const u32 people = bd::mem::load<u16>(rec), form = bd::mem::load<u32>(rec + 20), name = bd::mem::load<u32>(rec + 56);
@@ -150,13 +146,37 @@ bool Patch(const Kind &k) {
   bd::mem::store<u32>(rec + 24, bd::mem::load<u32>(size + 24));  // the pads' moves between the places
   bd::mem::store<u32>(rec + 52, bd::mem::load<u32>(size + 52));  // the character select's layout
   bd::mem::store<u32>(rec + 20, k.form);
+  if (k.rows) {  // (the select screen: a row = a team)
+    const u32 layout = bd::mem::load<u32>(rec + 52), lay = kLayouts + layout * kLayoutSize;
+    bool six = layout < 13;
+    for (u32 b = 0; six && b < 6; ++b)
+      six = bd::mem::load<u32>(lay + 12 + b * kBoxWords * 4) == 0;
+    if (!g_row_lists)
+      if ((g_row_lists = REX_KERNEL_MEMORY()->SystemHeapAlloc(32, 0x10))) {
+        const u8 lists[3][6] = {{0, 1, 2, 3, 4, 5}, {2, 3, 0, 1, 4, 5}, {4, 5, 0, 1, 2, 3}};
+        for (u32 t = 0; t < 3; ++t)
+          for (u32 q = 0; q < 6; ++q)
+            bd::mem::store<u8>(g_row_lists + t * 8 + q, lists[t][q]);
+      }
+    if (six && g_row_lists) {
+      for (u32 b = 0; b < 6; ++b) {
+        const u32 at = lay + 12 + b * kBoxWords * 4 + 12;
+        g_saved_lists[b] = bd::mem::load<u32>(at);
+        bd::mem::store<u32>(at, g_row_lists + (b / 2) * 8);
+      }
+      g_layout_patched = layout;
+      BD_INFO("[tornado] ecran de choix {} : une ligne = une equipe (cases 0+1, 2+3, 4+5)", layout);
+    } else {
+      BD_WARN("[tornado] ecran de choix {} inattendu : equipes laissees", layout);
+    }
+  }
   if (k.hardcore) {  // (the rule's options, locked: no DQ (4) and extreme rules (56), as the game's EXTREME RULES)
     const u32 opt = rules + kOptBase + k.rule * kOptSize;
     std::memcpy(g_saved_opt, bd::mem::at<u8>(opt), kOptSize);
     g_opt_saved = true;
     bd::mem::store<u8>(opt + 4, 0x81);
     bd::mem::store<u8>(opt + 56, 0x81);
-    BD_INFO("[tornado] regle {} : options 4 (sans DQ) et 56 (extreme rules) mises a 1, equipes 0,1,2,0,1,2", k.rule);
+    BD_INFO("[tornado] regle {} : options 4 (sans DQ) et 56 (extreme rules) mises a 1", k.rule);
   }
   BD_INFO("[tornado] regle {} a {} : forme {}, manettes {} et ecran de choix {} de la regle {}", k.rule, k.people, k.form,
           bd::mem::load<u32>(rec + 24), bd::mem::load<u32>(rec + 52), k.size_from);
@@ -173,9 +193,9 @@ const char *Wwe12TornadoText(uint32_t id) {
   if (id == 43911)
     return "TWO ON THREE TORNADO";
   if (id == 43912)
-    return "HARDCORE 3-TEAM TORNADO";
+    return "2 ON 2 ON 2 HARDCORE";
   if (id == 43913)
-    return "2 ON 2 ON 2 TAG";
+    return "2 ON 2 ON 2";
   return nullptr;
 }
 
@@ -206,8 +226,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       continue;
     }
     for (int k = 0; k < kCount; ++k) {
-      if (kKinds[k].parent != parent || (kKinds[k].hardcore && !REXCVAR_GET(wwe12_tornado_hardcore)) ||
-          (kKinds[k].teams_only && !REXCVAR_GET(wwe12_tag_2v2v2)))
+      if (kKinds[k].parent != parent || (kKinds[k].rows && !REXCVAR_GET(wwe12_2v2v2)))
         continue;
       int src = -1;
       for (u32 i = 0; i < shown; ++i)
