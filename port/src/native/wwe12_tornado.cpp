@@ -345,13 +345,12 @@ void Wwe12TornadoSelect(uint32_t rule) {
 // picture would be 2244 + 10 = 2254 (sub_824F7C28 called with it, wwe12_recomp.124).
 extern "C" REX_FUNC(sub_824F7C28) {
   if (g_layout_patched != 0xFFFFFFFF && ctx.r6.u32) {
-    static std::vector<u32> seen;
+    static std::vector<bool> seen(65536);  // (a bit per number: cheap on every draw)
+    static int logged = 0;
     const u32 pic = bd::mem::try_load<u32>(ctx.r6.u32 + 48);
-    bool known = false;
-    for (u32 v : seen)
-      known |= v == pic;
-    if (!known && seen.size() < 400) {
-      seen.push_back(pic);
+    if (logged < 400 && pic < 65536 && !seen[pic]) {
+      seen[pic] = true;
+      ++logged;
       auto f = [](u32 a) {
         const u32 bits = a ? bd::mem::try_load<u32>(a) : 0;
         float v;
