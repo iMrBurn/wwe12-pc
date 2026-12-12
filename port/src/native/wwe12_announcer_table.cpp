@@ -39,6 +39,7 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, false, "WWE12",
                     "Test: LB by the announcers' table climbs onto it (WWE '13's motions, from a motions mod).");
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -193,6 +194,41 @@ bool Movable(const PPCContext &, u8 *, u32 actor) {
   const u16 m = Anim(actor);
   return (m >= 20100 && m < 20200) || m == 50 || m == 51;
 }
+// Where he stands while on the table (WWE '13 moves him there by its area 9, events 25 / 26 of the motions, which WWE
+// '12 ignores: the user's test 6 of 2026-12-12 - the climb played on the spot and he dropped back to the floor). Our
+// own: at the end of 1402 his root goes onto the top, smoothed over 0.15 s, and is written there every tick - his place
+// +752 and its copy (+768), as the referee is lifted onto WWE '13's ramp (wwe12_sref.cpp, Lift) - until 1401 is over;
+// then on the floor on his side of the table.
+constexpr float kTopY = -48.25f;   // (the top of the table: the game's own figure for it, sub_823666F0 - y points down)
+constexpr float kTopHalf = 130.f;  // (along the table, from its centre: WWE '13's box is +-165)
+constexpr float kDownOut = 125.f;  // (from the table's centre line, on the floor: where LB showed, z -600..-653)
+float g_from[8][3], g_to[8][3];
+double g_t0[8];
+float g_side[8];  // (+1: he came from the ring's side, z above the table's; -1: from the crowd's)
+void SetPlace(u32 actor, float x, float y, float z) {
+  const float v[3] = {x, y, z};
+  const u32 q = bd::mem::try_load<u32>(actor + kPlaceCopy);
+  for (u32 k = 0; k < 3; ++k) {
+    u32 bits;
+    std::memcpy(&bits, &v[k], 4);
+    bd::mem::store<u32>(actor + kPlace + k * 4, bits);
+    if (q)
+      bd::mem::store<u32>(q + k * 4, bits);
+  }
+}
+void HoldOnTop(int i, u32 actor) {
+  const float k = float(std::min(1.0, (Now() - g_t0[i]) / 0.15));
+  SetPlace(actor, g_from[i][0] + (g_to[i][0] - g_from[i][0]) * k, g_from[i][1] + (g_to[i][1] - g_from[i][1]) * k,
+           g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
+}
+void AimTop(int i, float x, float z) {  // (where his climb from (x, z) ends: on the top, on his side of the centre)
+  const u32 desk = Desk();
+  const float dxk = desk ? LoadF(desk + kPlace) : 0.f, dzk = desk ? LoadF(desk + kPlace + 8) : -760.f;
+  g_side[i] = z > dzk ? 1.f : -1.f;
+  g_to[i][0] = dxk + std::clamp(x - dxk, -kTopHalf, kTopHalf);
+  g_to[i][1] = kTopY;
+  g_to[i][2] = dzk;
+}
 void Line(const std::string &s) {
   if (g_lines++ < 200)
     BD_INFO("[table com] {}", s);
@@ -258,6 +294,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             __imp__sub_821CFB58(c, base);
             Play(in, base, a, kClimb, 0);
             g_state[i] = kClimbing;
+            AimTop(i, x, z);
             Line(fmt::format("catcheur {} : monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
           }
         }
@@ -268,28 +305,53 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (m == kClimb)
           break;
         if (Movable(in, base, a) && Wwe12MotionReady(in, base, kStand)) {
+          g_from[i][0] = LoadF(a + kPlace), g_from[i][1] = LoadF(a + kPlace + 4), g_from[i][2] = LoadF(a + kPlace + 8);
+          g_t0[i] = Now();
           Play(in, base, a, kStand, 0);
+          {  // (facing the ring's side, the side he came from: an actor faces (-sin h, -cos h); +z -> h = pi)
+            PPCContext c = in;
+            c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+            c.r3.u64 = a;
+            c.f1.f64 = g_side[i] > 0 ? 3.14159265358979 : 0.0;
+            __imp__sub_821CFB58(c, base);
+          }
+          HoldOnTop(i, a);
           g_state[i] = kOnTable;
-          Line(fmt::format("catcheur {} sur la table (y {:.1f}), {} -> {}", i, LoadF(a + kPlace + 4), m, kStand));
+          Line(fmt::format("catcheur {} sur la table : avant x {:.1f} y {:.1f} z {:.1f} -> dessus x {:.1f} y {:.1f} z {:.1f}, "
+                           "tourne vers {} ; {} -> {}",
+                           i, g_from[i][0], g_from[i][1], g_from[i][2], g_to[i][0], g_to[i][1], g_to[i][2],
+                           g_side[i] > 0 ? "le ring" : "le public", m, kStand));
         } else {
           g_state[i] = kNone;
           Line(fmt::format("catcheur {} : montee interrompue par la motion {}", i, m));
         }
         break;
       case kOnTable:
-        if (m == kStand)
+        if (m == kStand) {
+          HoldOnTop(i, a);
           break;
+        }
         if (Movable(in, base, a)) {
           Play(in, base, a, kStand, 0);
+          HoldOnTop(i, a);
         } else {
           g_state[i] = kNone;
-          Line(fmt::format("catcheur {} quitte la table par la motion {} (y {:.1f})", i, m, LoadF(a + kPlace + 4)));
+          Line(fmt::format("catcheur {} quitte la table par la motion {} (x {:.1f} y {:.1f} z {:.1f})", i, m,
+                           LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)));
         }
         break;
       case kGettingDown:
-        if (m != kDown) {
+        if (m == kDown) {
+          HoldOnTop(i, a);  // (1401 starts from the top: his root stays there until it is over)
+          break;
+        }
+        {
+          const float bx = LoadF(a + kPlace), by = LoadF(a + kPlace + 4), bz = LoadF(a + kPlace + 8);
+          const float gz = g_to[i][2] + g_side[i] * kDownOut;
+          SetPlace(a, g_to[i][0], 0.f, gz);
           g_state[i] = kNone;
-          Line(fmt::format("catcheur {} descendu (motion {}, y {:.1f})", i, m, LoadF(a + kPlace + 4)));
+          Line(fmt::format("catcheur {} descendu (motion {}) : avant x {:.1f} y {:.1f} z {:.1f} -> sol x {:.1f} y 0 z {:.1f}",
+                           i, m, bx, by, bz, g_to[i][0], gz));
         }
         break;
       default:
@@ -395,6 +457,7 @@ extern "C" REX_FUNC(sub_8229ED00) {
           __imp__sub_821CFB58(c, base);
           Play(ctx, base, actor, kClimb, 0);
           g_state[i] = kClimbing;
+          AimTop(i, x, z);
           Line(fmt::format("catcheur {} : LB pres de la table (x {:.1f} z {:.1f}, objet {}) -> {}", i, x, z, kind, kClimb));
           ctx.r3.u64 = 1;
           return;
