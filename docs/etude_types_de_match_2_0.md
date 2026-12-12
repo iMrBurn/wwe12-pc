@@ -492,3 +492,12 @@ Kaiko, le décompte finit le match lui-même en tag / triple threat).
     (`wwe12_tag_2v2v2`) ne correspond pas à SvR 2008 : il reste coupé.
 - Le vrai blocage est l'écran de choix. Dans WWE '12, aucune règle n'a 3 équipes de 2 (lecture de la table RUL :
   seulement des chacun-pour-soi, équipes 0..n-1), donc aucun écran de choix à 3 équipes à reprendre.
+- **Nos propres écrans de choix** (souhait de l'utilisateur, 2026-12-12 : 3 équipes de 2 maintenant, 8 ou 10
+  catcheurs plus tard) : première piste.
+  - `sub_828AE798` copie la mise en page de la règle (RUL +52) dans l'écran de choix (+1588).
+  - Une dizaine de fonctions la lisent. Dans l'une d'elles, `sub_824F7C28` reçoit « mise en page + 2244 », sans doute
+    le numéro d'un élément d'affichage dans les données des menus.
+  - Si c'est bien ça, une mise en page à nous se fait par les données : copier celle du 6-man et changer les cases
+    (équipes, couleurs, places), comme nos lignes de menu.
+  - À étudier en une séance, avant toute promesse. 8 ou 10 catcheurs dépendent en plus de la limite des 6 places
+    (`docs/etude_plus_de_6_catcheurs.md`, en pause).
