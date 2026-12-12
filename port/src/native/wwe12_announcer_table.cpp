@@ -27,7 +27,7 @@
 //       test of 2026-12-12) while his superstar is on the floor in the box round the table, hands empty, standing or
 //       walking -> LB hidden from the game, turned toward the table, 1402 (the game's own pick-up target on the table
 //       or its top climbs too, from the sub_8229ED00 hook, if that path is ever taken);
-//       1402 over -> 1403, kept while the game would only stand / walk him (sub_821FA0D8: a movable motion);
+//       1402 over -> 1403, kept while the game would only stand / walk him (Movable: 201xx, 50, 51);
 //       LB again on the table -> 1401; anything else he does (a hit, a move) -> left to the game.
 //     The numbers are added to the match's motion directory (Wwe12AnnouncerTableDirectory, from wwe12_iquit.cpp's hook)
 //     and asked ahead (Wwe12MotionReady). The "LB" prompt: actor + 2861 = 1 near the table (WWE '13's + 2325).
@@ -55,7 +55,6 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, false, "WWE12",
 REX_EXTERN(__imp__sub_8229ED00);  // the pick-up action on an object (r3 its context, actor at + 256; r4 the object)
 REX_EXTERN(__imp__sub_8247AD18);  // play a motion on an actor
 REX_EXTERN(__imp__sub_821CFB58);  // an actor's heading (f1, radians)
-REX_EXTERN(__imp__sub_821FA0D8);  // the actor in a movable motion (stand, walk, run): 1
 bool Wwe12MotionReady(const PPCContext &in, u8 *base, u32 motion);  // wwe12_iquit.cpp
 
 
@@ -187,12 +186,12 @@ void Play(const PPCContext &in, u8 *base, u32 actor, u32 motion, u32 x) {
   c.f1.f64 = LoadF(0x82000AD8);  // (the float the game passes, lfs f1,2776 of 0x82000000)
   __imp__sub_8247AD18(c, base);
 }
-bool Movable(const PPCContext &in, u8 *base, u32 actor) {
-  PPCContext c = in;
-  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
-  c.r3.u64 = actor;
-  __imp__sub_821FA0D8(c, base);
-  return c.r3.u32 != 0;
+// Standing or walking, free (not a move, not hit): the motions of 201xx (20152 = standing, user's log of 2026-12-12)
+// and 50 / 51 (walk / run). (sub_821FA0D8, first taken for "movable", is a short list of nine motions - 53, 56, 58,
+// 220, 234, 932, 7030, 15051, 23121 - without 20152: the climb was always refused, user's test 5.)
+bool Movable(const PPCContext &, u8 *, u32 actor) {
+  const u16 m = Anim(actor);
+  return (m >= 20100 && m < 20200) || m == 50 || m == 51;
 }
 void Line(const std::string &s) {
   if (g_lines++ < 200)
@@ -226,7 +225,8 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         const float dx = desk ? LoadF(a + kPlace) - LoadF(desk + kPlace) : 0.f,
                     dz = desk ? LoadF(a + kPlace + 8) - LoadF(desk + kPlace + 8) : 0.f;
         Line(fmt::format("LB vu : catcheur {} (manette {} lue a +1760 : {}), etat {}, table {}, ecart x {:.1f} z {:.1f} "
-                         "(zone : x 270, z 160), y {:.1f}, mains vides {}, quelqu'un dessus {}, bouge {}, motion {} -> peut monter {}",
+                         "(zone : x 270, z 160), y {:.1f} (sol : plus de -30), mains vides {}, quelqu'un dessus {}, debout ou en marche {} "
+                         "(motion {} : 201xx, 50 ou 51) -> peut monter {}",
                          i, u, bd::mem::try_load<u32>(a + kPadNumber), int(g_state[i]), desk != 0, dx, dz,
                          LoadF(a + kPlace + 4), bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu, AnyoneOn(),
                          Movable(in, base, a), m, can_climb));
