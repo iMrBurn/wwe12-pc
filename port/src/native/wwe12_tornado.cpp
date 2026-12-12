@@ -37,6 +37,12 @@ REXCVAR_DEFINE_BOOL(wwe12_2v2v2, false, "WWE12",
                     "6-MAN > 2 ON 2 ON 2 and 2 ON 2 ON 2 HARDCORE (SvR 2008's: three teams of two, all in the ring; "
                     "a row of the select screen = a team; off until tested).");
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include <atomic>
 #include <cstring>
 #include <vector>
@@ -98,6 +104,26 @@ constexpr u32 kLayouts = 0x82025030, kLayoutSize = 324, kBoxWords = 13;
 u32 g_layout_patched = 0xFFFFFFFF;
 u32 g_saved_lists[6] = {};
 u32 g_row_lists = 0;  // our three lists (guest memory, made once)
+// The layouts sit in the image's read-only data (the user's test of 2026-12-12: our first write there crashed the
+// game): the host page(s) are made writable once, as wwe12_arena_pages.cpp does; if that fails, no change.
+bool LayoutsWritable() {
+  static int state = 0;  // 0 not tried, 1 writable, -1 no
+  if (state == 0) {
+    state = 1;
+#ifdef _WIN32
+    for (u32 va = kLayouts & ~0xFFFu; va < kLayouts + 13 * kLayoutSize; va += 0x1000) {
+      DWORD old = 0;
+      if (!VirtualProtect(bd::mem::at<u8>(va), 0x1000, PAGE_READWRITE, &old)) {
+        BD_WARN("[tornado] page {:08X} des ecrans de choix pas modifiable : ecran laisse", va);
+        state = -1;
+      }
+    }
+#else
+    state = -1;
+#endif
+  }
+  return state > 0;
+}
 bool g_opt_saved = false;
 u8 g_saved_opt[kOptSize] = {};
 
@@ -158,7 +184,7 @@ bool Patch(const Kind &k) {
           for (u32 q = 0; q < 6; ++q)
             bd::mem::store<u8>(g_row_lists + t * 8 + q, lists[t][q]);
       }
-    if (six && g_row_lists) {
+    if (six && g_row_lists && LayoutsWritable()) {
       for (u32 b = 0; b < 6; ++b) {
         const u32 at = lay + 12 + b * kBoxWords * 4 + 12;
         g_saved_lists[b] = bd::mem::load<u32>(at);
