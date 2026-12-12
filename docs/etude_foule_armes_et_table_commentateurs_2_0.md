@@ -242,3 +242,19 @@ jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
   dans WWE '12) ; 1403 en boucle ; LB au bord = 1401. Le plongeon depuis la table = une étape à part. Option OFF.
 - **Pas prouvé** : la hauteur (doit venir de la racine des animations), marcher sur la table, la collision de la table
   qui pourrait pousser le catcheur, l'icône LB dans WWE '12, l'IA.
+
+### Montée « comme WWE '13 » : faisabilité (2026-12-12, lecture du code)
+- Tests 6 à 8 : écrire la position à chaque tick pose le catcheur, mais il reste un catcheur « au sol » pour le jeu.
+  Il se retrouve coincé dans la table et frappe tout seul. L'utilisateur : « c'est bugué, ça me plaît pas ».
+- La montée de WWE '13 (`sub_82698428`) fait peu de choses elle-même :
+  - elle vérifie la zone (+160 = 1, le sol), les mains et moins de 2 personnes dessus (`sub_826977B0`) ;
+  - elle calcule la place sur la table (`sub_82697840`) ;
+  - elle joue 1400, avec un demi-tour si besoin (`sub_826A6C10`) ;
+  - elle appelle `sub_825237F8(a, 5)` et `sub_82377F90(a, 8, 0, 54, f)`.
+  C'est ensuite **la zone 9** (« sur la table »), posée par l'événement 25 de l'animation, qui fait tout le reste.
+- Zones comparées par le code (lbz +996 dans WWE '12, +160 dans WWE '13) : WWE '12 a les zones 0 à 8 et 16.
+  **WWE '13 ajoute la zone 9 : 68 tests dans 48 fonctions** (hauteur du sol, collisions, coups permis, IA, chutes,
+  caméra, nombre de gens dessus…), et une zone 13 (10 tests).
+- Conclusion : un portage propre demanderait de reproduire ces 48 endroits dans WWE '12, sans leurs données. Ce serait
+  plusieurs séances, avec beaucoup de risques de nouveaux bugs. **Montée arrêtée** : l'option `wwe12_announcer_climb`
+  reste OFF, et les animations restent un mod hors dépôt.
