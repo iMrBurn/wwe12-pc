@@ -259,9 +259,10 @@ void AimTop(int i, float x, float z) {  // (where his climb from (x, z) ends: on
 }
 // The climb's and the getting down's height, ours: WWE '13 raises his root through the motion while its area 9 says
 // "on the table" (event 25); WWE '12 keeps the root on the floor until the box of the top (z <= -670) - the user's
-// test 10: nothing moved during 1578, then he jumped onto the top; and his legs looked wrong getting down (held at
-// -100, then dropped). So during 1578 his root goes up 0 -> -100 and across onto the top's edge, during 1582 down
-// -100 -> 0, eased (smoothstep) over the part of the motion where WWE '13 lifts him.
+// test 10: nothing moved during 1578, then he jumped onto the top. The motions lift / lower his body themselves and
+// the game adds their -90 / +90 to his place when they end (test 12: our own lift on top floated him at -190, our own
+// lowering sank him into the floor). So during 1578 his root only goes across onto the top's edge (eased); during
+// 1582 it stays on the top; the ends' -90 / +90 are made -100 / 0.
 float Ease(double t, double from, double to) {
   const double k = std::clamp((t - from) / (to - from), 0.0, 1.0);
   return float(k * k * (3.0 - 2.0 * k));
@@ -353,8 +354,10 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             g_to[i][2] = g_side[i] > 0 ? kTopFront - 20.f : kTopBack + 20.f;
           }
           g_saw[i] = true;
+          // (across only: the motion lifts his body itself and the game adds its -90 to his place when it ends - the
+          // user's test 12: our lift on top of it floated him high above the top, y -190 at the end)
           const float k = Ease(Now() - g_start[i], 0.10, 0.70);
-          SetPlace(a, LoadF(a + kPlace), kTopY * k, g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
+          SetPlace(a, LoadF(a + kPlace), LoadF(a + kPlace + 4), g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
           break;
         }
         if (!g_saw[i]) {
@@ -419,8 +422,9 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (m == kDown)
           g_saw[i] = true;
         if (m == kDown || (!g_saw[i] && Now() - g_start[i] < 0.5)) {
-          const float k = m == kDown ? Ease(Now() - g_start[i], 0.25, 1.00) : 0.f;  // (down, eased)
-          SetPlace(a, LoadF(a + kPlace), kTopY * (1.f - k), LoadF(a + kPlace + 8));
+          // (held on the top: the motion brings his body down itself and the game adds its +90 at the end - our own
+          // lowering on top of it sank him into the floor, the user's test 12)
+          SetPlace(a, LoadF(a + kPlace), kTopY, LoadF(a + kPlace + 8));
           if (Now() - g_trace[i] >= 0.2) {
             g_trace[i] = Now();
             Line(fmt::format("catcheur {} descente : motion {} a {:.1f} s (x {:.1f} y {:.1f} z {:.1f})", i, m,
@@ -433,6 +437,8 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           // (1582 brings him down itself - y 0, z -600 to -640 in the user's test 10: left where he is; only if still
           // up, onto the floor on his side)
           const bool up = by < -20.f;
+          if (!up && std::fabs(by) > 1.f)  // (the motion's +90 added at its end: y -10 - onto the floor)
+            SetPlace(a, bx, 0.f, bz);
           const u32 dk = Desk();
           const float gz = up ? (dk ? LoadF(dk + kPlace + 8) : -760.f) + g_side[i] * kDownOut : bz;
           if (up)
