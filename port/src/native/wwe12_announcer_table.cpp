@@ -149,6 +149,16 @@ u32 Desk() {
       return o;
   return 0;
 }
+// The top still on the table (an object of kind 7, not parked, held by nobody). The user's rule of 2026-12-12: the
+// climb only once the top is off - with it on, LB is the game's (it takes the top off).
+bool TopOn() {
+  for (u32 i = 0; i < kCount; ++i)
+    if (const u32 o = bd::mem::try_load<u32>(kObjects + i * 4);
+        o && bd::mem::try_load<u32>(o + kKind) == 7 && bd::mem::try_load<u32>(o + kParked) == 0 &&
+        bd::mem::try_load<u32>(o + kHolder) == 0)
+      return true;
+  return false;
+}
 // In the box round the table, on the floor: the point of the table he faces (x, z), else false.
 // (the box is only for the prompt: the climb itself takes the game's own choice - LB aimed at the table or its top, as
 // for taking the top off, the user's word of 2026-12-12. With `any`, no box: only on the floor, and where to face.)
@@ -204,7 +214,16 @@ constexpr float kTopHalf = 130.f;  // (along the table, from its centre: WWE '13
 constexpr float kDownOut = 125.f;  // (from the table's centre line, on the floor: where LB showed, z -600..-653)
 float g_from[8][3], g_to[8][3];
 double g_t0[8];
-float g_side[8];  // (+1: he came from the ring's side, z above the table's; -1: from the crowd's)
+float g_side[8];
+// (Play only asks for the motion: the actor's motion still reads the old one in the same tick - the user's test 7 of
+// 2026-12-12: "montee interrompue par la motion 20152" in the very millisecond of the climb. So an end counts only once
+// the motion was seen playing; never seen within 0.5 s -> refused by the game.)
+bool g_saw[8];
+double g_start[8], g_trace[8];
+void Started(int i) {
+  g_saw[i] = false;
+  g_start[i] = g_trace[i] = Now();
+}  // (+1: he came from the ring's side, z above the table's; -1: from the crowd's)
 void SetPlace(u32 actor, float x, float y, float z) {
   const float v[3] = {x, y, z};
   const u32 q = bd::mem::try_load<u32>(actor + kPlaceCopy);
@@ -252,7 +271,8 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     u32 pad = bd::mem::try_load<u32>(a + kPadNumber);
     if (pad >= 4 && i < 2 && i == 0)  // (no pad number there: the first superstar is the first pad's, as the I Quit reads it)
       pad = 0;
-    const bool can_climb = g_state[i] == kNone && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
+    const bool top_on = TopOn();
+    const bool can_climb = g_state[i] == kNone && !top_on && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
                            NearDesk(a, &tx, &tz) && !AnyoneOn() && Movable(in, base, a);
     for (u32 u = 0; u < 4; ++u)
       if (g_lb_seen[u] && (pad == u || (u == 0 && i == 0))) {
@@ -262,10 +282,10 @@ void ClimbTick(const PPCContext &in, u8 *base) {
                     dz = desk ? LoadF(a + kPlace + 8) - LoadF(desk + kPlace + 8) : 0.f;
         Line(fmt::format("LB vu : catcheur {} (manette {} lue a +1760 : {}), etat {}, table {}, ecart x {:.1f} z {:.1f} "
                          "(zone : x 270, z 160), y {:.1f} (sol : plus de -30), mains vides {}, quelqu'un dessus {}, debout ou en marche {} "
-                         "(motion {} : 201xx, 50 ou 51) -> peut monter {}",
+                         "(motion {} : 201xx, 50 ou 51), dessus encore la {} -> peut monter {}",
                          i, u, bd::mem::try_load<u32>(a + kPadNumber), int(g_state[i]), desk != 0, dx, dz,
                          LoadF(a + kPlace + 4), bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu, AnyoneOn(),
-                         Movable(in, base, a), m, can_climb));
+                         Movable(in, base, a), m, top_on, can_climb));
       }
     if (can_climb && bd::mem::try_load<u8>(a + kPrompt) == 0)
       bd::mem::store<u8>(a + kPrompt, 1);  // (the LB prompt, as WWE '13's)
@@ -281,6 +301,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (g_state[i] == kOnTable && Wwe12MotionReady(in, base, kDown)) {
           Play(in, base, a, kDown, 0);
           g_state[i] = kGettingDown;
+          Started(i);
           Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
         } else if (can_climb) {
           if (!Wwe12MotionReady(in, base, kClimb)) {
@@ -294,6 +315,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             __imp__sub_821CFB58(c, base);
             Play(in, base, a, kClimb, 0);
             g_state[i] = kClimbing;
+            Started(i);
             AimTop(i, x, z);
             Line(fmt::format("catcheur {} : monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
           }
@@ -302,12 +324,29 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     }
     switch (g_state[i]) {
       case kClimbing:
-        if (m == kClimb)
+        if (Now() - g_trace[i] >= 0.2) {  // (what he plays during the climb, every 0.2 s)
+          g_trace[i] = Now();
+          Line(fmt::format("catcheur {} montee : motion {} a {:.1f} s (x {:.1f} y {:.1f} z {:.1f})", i, m,
+                           Now() - g_start[i], LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)));
+        }
+        if (m == kClimb) {
+          g_saw[i] = true;
           break;
-        if (Movable(in, base, a) && Wwe12MotionReady(in, base, kStand)) {
+        }
+        if (!g_saw[i]) {
+          if (Now() - g_start[i] < 0.5)
+            break;
+          g_state[i] = kNone;
+          Line(fmt::format("catcheur {} : {} jamais jouee (motion {} apres 0.5 s)", i, kClimb, m));
+          break;
+        }
+        if (Movable(in, base, a)) {
           g_from[i][0] = LoadF(a + kPlace), g_from[i][1] = LoadF(a + kPlace + 4), g_from[i][2] = LoadF(a + kPlace + 8);
           g_t0[i] = Now();
-          Play(in, base, a, kStand, 0);
+          if (Wwe12MotionReady(in, base, kStand))
+            Play(in, base, a, kStand, 0);
+          else
+            Line(fmt::format("catcheur {} : motion {} pas lue, debout sur la table sans elle", i, kStand));
           {  // (facing the ring's side, the side he came from: an actor faces (-sin h, -cos h); +z -> h = pi)
             PPCContext c = in;
             c.r1.u64 = (in.r1.u32 - 512) & ~15u;
@@ -332,7 +371,8 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           break;
         }
         if (Movable(in, base, a)) {
-          Play(in, base, a, kStand, 0);
+          if (Wwe12MotionReady(in, base, kStand))
+            Play(in, base, a, kStand, 0);
           HoldOnTop(i, a);
         } else {
           g_state[i] = kNone;
@@ -341,7 +381,9 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         }
         break;
       case kGettingDown:
-        if (m == kDown) {
+        if (m == kDown)
+          g_saw[i] = true;
+        if (m == kDown || (!g_saw[i] && Now() - g_start[i] < 0.5)) {
           HoldOnTop(i, a);  // (1401 starts from the top: his root stays there until it is over)
           break;
         }
@@ -440,11 +482,12 @@ extern "C" REX_FUNC(sub_8229ED00) {
       if (g_state[i] == kOnTable && Wwe12MotionReady(ctx, base, kDown)) {
         Play(ctx, base, actor, kDown, 0);
         g_state[i] = kGettingDown;
+        Started(i);
         Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
         ctx.r3.u64 = 1;
         return;
       }
-      if (g_state[i] == kNone && !AnyoneOn() && bd::mem::try_load<u32>(actor + kHolds) == 0xFFFFFFFFu &&
+      if (g_state[i] == kNone && !TopOn() && !AnyoneOn() && bd::mem::try_load<u32>(actor + kHolds) == 0xFFFFFFFFu &&
           NearDesk(actor, &tx, &tz, true)) {
         if (!Wwe12MotionReady(ctx, base, kClimb)) {
           Line(fmt::format("catcheur {} : LB pres de la table, motion {} pas encore lue (mod present ?)", i, kClimb));
@@ -457,6 +500,7 @@ extern "C" REX_FUNC(sub_8229ED00) {
           __imp__sub_821CFB58(c, base);
           Play(ctx, base, actor, kClimb, 0);
           g_state[i] = kClimbing;
+          Started(i);
           AimTop(i, x, z);
           Line(fmt::format("catcheur {} : LB pres de la table (x {:.1f} z {:.1f}, objet {}) -> {}", i, x, z, kind, kClimb));
           ctx.r3.u64 = 1;
