@@ -31,7 +31,10 @@
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_tornado, true, "WWE12",
-                    "Tornado matches: 6-MAN > TORNADO TAG and ELIMINATION TORNADO, HANDICAP > TWO ON THREE TORNADO.");
+                    "Tornado matches: 6-MAN > TORNADO TAG, ELIMINATION TORNADO and HARDCORE 3-TEAM TORNADO, HANDICAP > TWO ON THREE TORNADO.");
+
+REXCVAR_DEFINE_BOOL(wwe12_tornado_hardcore, false, "WWE12",
+                    "6-MAN > HARDCORE 3-TEAM TORNADO (three teams of two, no DQ; off until tested).");
 
 #include <atomic>
 #include <cstring>
@@ -58,6 +61,7 @@ struct Kind {
   u32 size_from;     // a game's rule of that many people: its pads' table (+24) and select layout (+52)
   u32 people, form;
   u8 num[6], team[6];
+  bool hardcore;  // no DQ + extreme rules (OPT 4 / 56 locked on)
 };
 // Try 3 (2026-12-06). Tries 1-2 turned the tag rules 8 / 11 / 19 into tornado ones by their record and options: the
 // partners still started on the apron (user's tests), and the match never reads the live tornado / tag options
@@ -68,15 +72,21 @@ struct Kind {
 // Yuke's own: rule 94 (a 3 on 3 tornado: form 6, numbers 0,1,2,3,1,2, teams 0,1,0,1,0,1) and rule 111 (a 2 on 3
 // tornado: form 15, numbers 0..4, teams 0,1,0,1,1). Their options stay the tornado rule's own.
 constexpr Kind kKinds[] = {
-    {12, 41084, 41090, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}},
-    {12, 41085, 43910, 11, 10, 40697, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}},
-    {13, 41094, 43911, 19, 4, 40691, 19, 5, 15, {0, 1, 2, 3, 4, 0}, {0, 1, 0, 1, 1, 0}},
+    {12, 41084, 41090, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}, false},
+    {12, 41085, 43910, 11, 10, 40697, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 0, 1, 0, 1}, false},
+    {13, 41094, 43911, 19, 4, 40691, 19, 5, 15, {0, 1, 2, 3, 4, 0}, {0, 1, 0, 1, 1, 0}, false},
+    // 6-MAN > HARDCORE 3-TEAM TORNADO (2026-12-12, B1): the 3 on 3 tornado with three teams of two - places 1 / 4,
+    // 2 / 5, 3 / 6 (teams 0, 1, 2, 0, 1, 2: the engine knows teams 0-2 from the triple threat) - no DQ, extreme rules.
+    {12, 41084, 43912, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 2, 0, 1, 2}, true},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
 std::atomic<int> g_chosen{-1};  // our row chosen in the menu (-1: another match)
 u32 g_patched = 0xFFFFFFFF;     // the rule given more people now
 u8 g_saved_rule[kRuleSize] = {};
+constexpr u32 kOptBase = 12852, kOptSize = 64;
+bool g_opt_saved = false;
+u8 g_saved_opt[kOptSize] = {};
 
 bool On() { return REXCVAR_GET(wwe12_tornado) && bd::mem::ready(); }
 
@@ -85,6 +95,9 @@ void Restore() {
   if (g_patched == 0xFFFFFFFF || !rules)
     return;
   std::memcpy(bd::mem::at<u8>(rules + g_patched * kRuleSize), g_saved_rule, kRuleSize);
+  if (g_opt_saved)
+    std::memcpy(bd::mem::at<u8>(rules + kOptBase + g_patched * kOptSize), g_saved_opt, kOptSize);
+  g_opt_saved = false;
   BD_INFO("[tornado] regle {} remise comme avant", g_patched);
   g_patched = 0xFFFFFFFF;
 }
@@ -113,6 +126,14 @@ bool Patch(const Kind &k) {
   bd::mem::store<u32>(rec + 24, bd::mem::load<u32>(size + 24));  // the pads' moves between the places
   bd::mem::store<u32>(rec + 52, bd::mem::load<u32>(size + 52));  // the character select's layout
   bd::mem::store<u32>(rec + 20, k.form);
+  if (k.hardcore) {  // (the rule's options, locked: no DQ (4) and extreme rules (56), as the game's EXTREME RULES)
+    const u32 opt = rules + kOptBase + k.rule * kOptSize;
+    std::memcpy(g_saved_opt, bd::mem::at<u8>(opt), kOptSize);
+    g_opt_saved = true;
+    bd::mem::store<u8>(opt + 4, 0x81);
+    bd::mem::store<u8>(opt + 56, 0x81);
+    BD_INFO("[tornado] regle {} : options 4 (sans DQ) et 56 (extreme rules) mises a 1, equipes 0,1,2,0,1,2", k.rule);
+  }
   BD_INFO("[tornado] regle {} a {} : forme {}, manettes {} et ecran de choix {} de la regle {}", k.rule, k.people, k.form,
           bd::mem::load<u32>(rec + 24), bd::mem::load<u32>(rec + 52), k.size_from);
   return true;
@@ -127,6 +148,8 @@ const char *Wwe12TornadoText(uint32_t id) {
     return "ELIMINATION TORNADO";
   if (id == 43911)
     return "TWO ON THREE TORNADO";
+  if (id == 43912)
+    return "HARDCORE 3-TEAM TORNADO";
   return nullptr;
 }
 
@@ -157,7 +180,7 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       continue;
     }
     for (int k = 0; k < kCount; ++k) {
-      if (kKinds[k].parent != parent)
+      if (kKinds[k].parent != parent || (kKinds[k].hardcore && !REXCVAR_GET(wwe12_tornado_hardcore)))
         continue;
       int src = -1;
       for (u32 i = 0; i < shown; ++i)
