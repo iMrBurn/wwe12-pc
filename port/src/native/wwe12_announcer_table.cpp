@@ -245,7 +245,7 @@ void SetPlace(u32 actor, float x, float y, float z) {
   }
 }
 void HoldOnTop(int i, u32 actor) {
-  const float k = float(std::min(1.0, (Now() - g_t0[i]) / 0.15));
+  const float k = float(std::min(1.0, (Now() - g_t0[i]) / 0.25));
   SetPlace(actor, g_from[i][0] + (g_to[i][0] - g_from[i][0]) * k, g_from[i][1] + (g_to[i][1] - g_from[i][1]) * k,
            g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
 }
@@ -255,7 +255,7 @@ void AimTop(int i, float x, float z) {  // (where his climb from (x, z) ends: on
   g_side[i] = z > dzk ? 1.f : -1.f;
   g_to[i][0] = dxk + std::clamp(x - dxk, -kTopHalf, kTopHalf);
   g_to[i][1] = kTopY;
-  g_to[i][2] = dzk;
+  g_to[i][2] = dzk;  // (the centre line; the end of 1578 brings it nearer, below)
 }
 void Line(const std::string &s) {
   if (g_lines++ < 200)
@@ -352,6 +352,9 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (Movable(in, base, a)) {
           g_from[i][0] = LoadF(a + kPlace), g_from[i][1] = LoadF(a + kPlace + 4), g_from[i][2] = LoadF(a + kPlace + 8);
           g_t0[i] = Now();
+          // (onto the top's edge on his side, not its centre: the user's test 10 - 1578 ends at z -590 or so, the
+          // centre made him slide back 170 at once)
+          g_to[i][2] = std::clamp(g_from[i][2], kTopBack + 20.f, kTopFront - 20.f);
           if (Wwe12MotionReady(in, base, kStand))
             Play(in, base, a, kStand, 0);
           else
@@ -376,7 +379,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         break;
       case kOnTable: {  // (his own moves allowed - a strike from up there, the user's wish of 2026-12-12 - as long as
                         // the game keeps him up; down on the floor -> over)
-        if (Now() - g_t0[i] < 0.15) {  // (onto the top)
+        if (Now() - g_t0[i] < 0.25) {  // (onto the top)
           HoldOnTop(i, a);
           break;
         }
@@ -391,8 +394,10 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           Line(fmt::format("catcheur {} quitte la table par la motion {} (x {:.1f} y {:.1f} z {:.1f})", i, m, x, y, z));
           break;
         }
-        if (m != kStand && !Movable(in, base, a))
-          break;  // (a strike or a hit: the game's, not held)
+        // (walking, standing, running - 45006 ran him off the top at y -100, floating, in the user's test 10 - kept
+        // on it; a strike or a hit is the game's)
+        if (m != kStand && !Movable(in, base, a) && !(m >= 45000 && m < 45100))
+          break;
         const u32 desk = Desk();
         const float dxk = desk ? LoadF(desk + kPlace) : 0.f;
         const float cx = std::clamp(x, dxk - kTopHalf, dxk + kTopHalf), cz = std::clamp(z, kTopBack, kTopFront);
@@ -414,8 +419,13 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         }
         {
           const float bx = LoadF(a + kPlace), by = LoadF(a + kPlace + 4), bz = LoadF(a + kPlace + 8);
-          const float gz = g_to[i][2] + g_side[i] * kDownOut;
-          SetPlace(a, bx, 0.f, gz);
+          // (1582 brings him down itself - y 0, z -600 to -640 in the user's test 10: left where he is; only if still
+          // up, onto the floor on his side)
+          const bool up = by < -20.f;
+          const u32 dk = Desk();
+          const float gz = up ? (dk ? LoadF(dk + kPlace + 8) : -760.f) + g_side[i] * kDownOut : bz;
+          if (up)
+            SetPlace(a, bx, 0.f, gz);
           g_state[i] = kNone;
           Line(fmt::format("catcheur {} descendu (motion {}) : avant x {:.1f} y {:.1f} z {:.1f} -> sol x {:.1f} y 0 z {:.1f}",
                            i, m, bx, by, bz, bx, gz));
