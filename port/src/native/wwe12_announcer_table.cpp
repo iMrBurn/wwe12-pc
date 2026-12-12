@@ -20,8 +20,7 @@
 //   - wwe12_announcer_climb (off): WWE '13's climb onto the announcers' table (user's video of 2026-12-11; WWE '13's code
 //     read: sub_826979E0 the check, sub_82698428 the climb, sub_82697D90 getting down). Its motions come from the player's
 //     own WWE '13 as a motions mod (mods\.svrmods\Motions\announce_table_wwe13, made by tools/dev/w13_motions_convert.cpp,
-//     into=CA07/9): WWE '13's 1400 (climb; WWE '12 has another 1400, so it is 1402 here), 1401 (get down), 1403 (stand on
-//     the table, played again and again). One person each; WWE '12 ignores their events 25 / 26 (WWE '13's "on the
+//     into=CA07/9): WWE '13's 1400 (climb), 1401 (get down), 1403 (stand on the table), as 1578, 1582, 1581 here. One person each; WWE '12 ignores their events 25 / 26 (WWE '13's "on the
 //     table" / "on the floor"), so "on the table" is our own state:
 //       LB read on the pad (Wwe12AnnouncerTablePad; the game's pick-up action sub_8229ED00 was never called in the user's
 //       test of 2026-12-12) while his superstar is on the floor in the box round the table, hands empty, standing or
@@ -63,7 +62,9 @@ namespace {
 constexpr u32 kObjects = 0x83113630, kCount = 72, kActors = 0x8317B770;
 constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236, kHolds = 2536, kAnim = 680,
               kPrompt = 2861;
-constexpr u32 kClimb = 1402, kStand = 1403, kDown = 1401;
+// (numbers no game has and no WWE '12 code tests - 1401 is the game's own: sub_821F8B20 "in 1401" -> sub_8233C180
+// plays 1410, the user's test 9: frozen, then walking on air; 1402 / 1403 are read by code too)
+constexpr u32 kClimb = 1578, kStand = 1581, kDown = 1582;
 
 float LoadF(u32 a) {
   const u32 bits = bd::mem::try_load<u32>(a);
@@ -373,7 +374,8 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           Line(fmt::format("catcheur {} : montee interrompue par la motion {}", i, m));
         }
         break;
-      case kOnTable: {
+      case kOnTable: {  // (his own moves allowed - a strike from up there, the user's wish of 2026-12-12 - as long as
+                        // the game keeps him up; down on the floor -> over)
         if (Now() - g_t0[i] < 0.15) {  // (onto the top)
           HoldOnTop(i, a);
           break;
@@ -384,11 +386,13 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           Line(fmt::format("catcheur {} sur la table : motion {}, x {:.1f} y {:.1f} z {:.1f}, etat de la table {}, "
                            "corrections {}", i, m, x, y, z, DeskState(), g_fixes));
         }
-        if (m != kStand && !Movable(in, base, a)) {  // (hit, or a move of the game's: his own from here on)
+        if (y > -20.f) {  // (knocked or jumped down: the floor's)
           g_state[i] = kNone;
           Line(fmt::format("catcheur {} quitte la table par la motion {} (x {:.1f} y {:.1f} z {:.1f})", i, m, x, y, z));
           break;
         }
+        if (m != kStand && !Movable(in, base, a))
+          break;  // (a strike or a hit: the game's, not held)
         const u32 desk = Desk();
         const float dxk = desk ? LoadF(desk + kPlace) : 0.f;
         const float cx = std::clamp(x, dxk - kTopHalf, dxk + kTopHalf), cz = std::clamp(z, kTopBack, kTopFront);
