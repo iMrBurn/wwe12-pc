@@ -23,8 +23,10 @@
 //     into=CA07/9): WWE '13's 1400 (climb; WWE '12 has another 1400, so it is 1402 here), 1401 (get down), 1403 (stand on
 //     the table, played again and again). One person each; WWE '12 ignores their events 25 / 26 (WWE '13's "on the
 //     table" / "on the floor"), so "on the table" is our own state:
-//       LB (the game's pick-up action, sub_8229ED00) aimed by the game itself at the table or its top - where it would
-//       take the top off (the user's word, 2026-12-12) -, on the floor, hands empty -> turned toward the table, 1402;
+//       LB read on the pad (Wwe12AnnouncerTablePad; the game's pick-up action sub_8229ED00 was never called in the user's
+//       test of 2026-12-12) while his superstar is on the floor in the box round the table, hands empty, standing or
+//       walking -> LB hidden from the game, turned toward the table, 1402 (the game's own pick-up target on the table
+//       or its top climbs too, from the sub_8229ED00 hook, if that path is ever taken);
 //       1402 over -> 1403, kept while the game would only stand / walk him (sub_821FA0D8: a movable motion);
 //       LB again on the table -> 1401; anything else he does (a hit, a move) -> left to the game.
 //     The numbers are added to the match's motion directory (Wwe12AnnouncerTableDirectory, from wwe12_iquit.cpp's hook)
@@ -37,6 +39,7 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, false, "WWE12",
                     "Test: LB by the announcers' table climbs onto it (WWE '13's motions, from a motions mod).");
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -120,6 +123,13 @@ void LogPlayer() {
 // ---- the climb ----
 enum State { kNone, kClimbing, kOnTable, kGettingDown };
 State g_state[8] = {};
+// LB read on the pad itself (the user's test of 2026-12-12: the prompt showed, LB did nothing and the pick-up hook was
+// never called - the game's action does not go through sub_8229ED00 there). Per pad: LB pressed (not yet taken), and
+// whether LB is ours now (his superstar by the table and free, or on it): then it is hidden from the game.
+std::atomic<bool> g_lb_pressed[4] = {}, g_lb_ours[4] = {};
+std::atomic<double> g_lb_ours_t[4] = {};  // (when it was last said: after a match, LB is the game's again)
+constexpr u16 kPadLb = 0x0100;  // (XINPUT_GAMEPAD_LEFT_SHOULDER)
+constexpr u32 kPadNumber = 1760;  // (an actor's pad, 0-3; the computer's 6: wwe12_tag_switch.cpp)
 int g_lines = 0;
 u16 Anim(u32 actor) {
   const u32 st = actor ? bd::mem::try_load<u32>(actor + kAnim) : 0;
@@ -203,9 +213,41 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     }
     const u16 m = Anim(a);
     float tx, tz;
-    if (i < 2 && g_state[i] == kNone && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu && NearDesk(a, &tx, &tz) &&
-        !AnyoneOn() && bd::mem::try_load<u8>(a + kPrompt) == 0)
+    const u32 pad = bd::mem::try_load<u32>(a + kPadNumber);
+    const bool can_climb = g_state[i] == kNone && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
+                           NearDesk(a, &tx, &tz) && !AnyoneOn() && Movable(in, base, a);
+    if (can_climb && bd::mem::try_load<u8>(a + kPrompt) == 0)
       bd::mem::store<u8>(a + kPrompt, 1);  // (the LB prompt, as WWE '13's)
+    if (pad < 4) {
+      g_lb_ours[pad] = can_climb || g_state[i] == kOnTable;
+      g_lb_ours_t[pad] = Now();
+      if (g_lb_pressed[pad].exchange(false)) {
+        Line(fmt::format("LB manette {} catcheur {} : etat {}, peut monter {}, mains vides {}, quelqu'un dessus {}, "
+                         "bouge {}, x {:.1f} y {:.1f} z {:.1f}, motion {}",
+                         pad, i, int(g_state[i]), can_climb, bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu,
+                         AnyoneOn(), Movable(in, base, a), LoadF(a + kPlace), LoadF(a + kPlace + 4),
+                         LoadF(a + kPlace + 8), m));
+        if (g_state[i] == kOnTable && Wwe12MotionReady(in, base, kDown)) {
+          Play(in, base, a, kDown, 0);
+          g_state[i] = kGettingDown;
+          Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
+        } else if (can_climb) {
+          if (!Wwe12MotionReady(in, base, kClimb)) {
+            Line(fmt::format("catcheur {} : motion {} pas encore lue (mod present ?)", i, kClimb));
+          } else {
+            const float x = LoadF(a + kPlace), z = LoadF(a + kPlace + 8);
+            PPCContext c = in;
+            c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+            c.r3.u64 = a;
+            c.f1.f64 = std::atan2(-(tx - x), -(tz - z));  // (an actor faces (-sin h, -cos h): measured for the I Quit)
+            __imp__sub_821CFB58(c, base);
+            Play(in, base, a, kClimb, 0);
+            g_state[i] = kClimbing;
+            Line(fmt::format("catcheur {} : monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
+          }
+        }
+      }
+    }
     switch (g_state[i]) {
       case kClimbing:
         if (m == kClimb)
@@ -255,6 +297,20 @@ void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base) {
     ClimbTick(ctx, base);
 }
 
+// From the XInputGetState hook (wwe12_match_modes.cpp, Wwe12MatchPad): LB, when it is ours, hidden from the game.
+u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons) {
+  static u16 s_buttons[4] = {};
+  if (user >= 4 || !REXCVAR_GET(wwe12_announcer_climb))
+    return 0;
+  const u16 newly = u16(buttons & ~s_buttons[user]);
+  s_buttons[user] = buttons;
+  if (!g_lb_ours[user] || Now() - g_lb_ours_t[user].load() > 0.5)
+    return 0;
+  if (newly & kPadLb)
+    g_lb_pressed[user] = true;
+  return kPadLb;
+}
+
 // The match's motion directory (wwe12_iquit.cpp's hook of sub_8246E3B0, slot 1, the bitmap of the numbers it reads).
 void Wwe12AnnouncerTableDirectory(u32 bitmap) {
   if (!REXCVAR_GET(wwe12_announcer_climb) || !bitmap)
@@ -269,6 +325,12 @@ void Wwe12AnnouncerTableDirectory(u32 bitmap) {
 
 // LB with the table (or its top) as the target: the climb, or getting down.
 extern "C" REX_FUNC(sub_8229ED00) {
+  if (REXCVAR_GET(wwe12_announcer_climb)) {
+    static int s_calls = 0;
+    if (s_calls++ < 30)
+      Line(fmt::format("action ramasser (sub_8229ED00) : contexte {:08X} objet {:08X} genre {}", ctx.r3.u32, ctx.r4.u32,
+                       ctx.r4.u32 ? bd::mem::try_load<u32>(ctx.r4.u32 + kKind) : 0));
+  }
   if (REXCVAR_GET(wwe12_announcer_climb) && bd::mem::ready() && ctx.r3.u32 && ctx.r4.u32) {
     const u32 actor = bd::mem::try_load<u32>(ctx.r3.u32 + 256), kind = bd::mem::try_load<u32>(ctx.r4.u32 + kKind);
     const int i = PlaceOf(actor);
