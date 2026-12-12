@@ -45,6 +45,7 @@ struct Known {
   Can entrances = Can::kYes;
   bool ps2 = false;
   const char *serials = nullptr;  // (PS2: its discs' serials, Europe first, then USA)
+  bool dlc_only = false;          // (no disc to read: its DLC only - WWE All Stars' jumbotrons)
 };
 
 inline constexpr Known kKnown[] = {
@@ -63,6 +64,10 @@ inline constexpr Known kKnown[] = {
     {0x545408B6, "WWE 2K15", Can::kYes, Can::kYes},
     {0x315A07D2, "WWE 2K16", Can::kYes, Can::kYes},
     {0x545408BA, "WWE 2K17", Can::kYes, Can::kYes},
+    // (Unreal Engine 3: nothing of the game converts, but its DLC's 13 jumbotrons - phase<n>/<nnn>_JumboTron.bik, Bink
+    // 1, 512 x 512 - are entrance videos as they are; after Kaiko's Mod Maker, docs/OTHER_GAMES.md of the SvR 2011 PC
+    // port, MIT, KaikoClanworth1 and contributors; the user 2026-12-12)
+    {0x54510866, "WWE All Stars", Can::kNo, Can::kNo, Can::kNo, false, nullptr, true},
     // PlayStation 2 (serials as Kaiko's disc_list.cpp)
     {0x50320001, "WWF SmackDown! Just Bring It (PS2)", Can::kNo, Can::kYes, Can::kYes, true,
      "SLES_504.77 SLUS_203.16 SLUS_202.69 SLUS_201.22"},
@@ -167,6 +172,7 @@ class Discs {
     std::ifstream f(file);
     std::string line;
     fs::path dlc_root;
+    std::vector<std::pair<uint32_t, fs::path>> own;
     while (std::getline(f, line)) {
       while (!line.empty() && (line.back() == '\r' || line.back() == ' '))  // (a file saved with Windows line ends)
         line.pop_back();
@@ -178,6 +184,12 @@ class Discs {
         dlc_root = fs::path(std::u8string(u.begin(), u.end()));
         continue;
       }
+      if (line.compare(0, 4, "DLC ") == 0) {  // (a game's own: "DLC <title id>|path")
+        const std::string u = line.substr(bar + 1);
+        own.push_back({uint32_t(strtoul(line.substr(4, bar - 4).c_str(), nullptr, 16)),
+                       fs::path(std::u8string(u.begin(), u.end()))});
+        continue;
+      }
       Disc d;
       d.title = uint32_t(strtoul(line.substr(0, bar).c_str(), nullptr, 16));
       const std::string u = line.substr(bar + 1);
@@ -186,6 +198,8 @@ class Discs {
         list_.push_back(d);
     }
     dlc_.Scan(dlc_root);
+    for (const auto &[t, p] : own)
+      dlc_.Add(t, p);
   }
 
   // A game's DLC put over its disc (GameDisc::on_open, set by the Mod Maker): the game told by its disc's path.
@@ -326,7 +340,7 @@ class Discs {
     }
     // The DLC folder, for all the games.
     ImGui::Dummy(ImVec2(0, 4));
-    if (ImGui::Button(fr ? "Dossier des DLC..." : "DLC folder...")) {
+    if (ImGui::Button(fr ? "Dossier commun des DLC (facultatif)..." : "Common DLC folder (optional)...")) {
       const fs::path p = Pick(fr, true);
       if (!p.empty()) {
         dlc_.Scan(p);
@@ -343,8 +357,8 @@ class Discs {
     }
     ImGui::SameLine();
     if (dlc_.Root().empty())
-      ImGui::TextDisabled("%s", fr ? "(aucun : les DLC de vos jeux, paquets de la console ou déjà extraits)"
-                                   : "(none: your games' DLC, the console's packages or extracted ones)");
+      ImGui::TextDisabled("%s", fr ? "(aucun ; plus simple : le bouton « + DLC » de chaque jeu, là où sont ses DLC)"
+                                   : "(none; easier: each game's \"+ DLC\" button, where its DLC is)");
     else
       ImGui::TextUnformatted(U8(dlc_.Root()).c_str());
     if (!note_.empty())
@@ -384,8 +398,12 @@ class Discs {
             ImGui::TextDisabled("%s", c == Can::kSoon ? (fr ? "bientôt" : "coming") : "-");
         }
         ImGui::TableNextColumn();
+        ImGui::PushID(int(k.title) ^ 0x5A5A);
         if (const auto g = ps2 ? nullptr : dlc_.For(k.title)) {
-          ImGui::Text(fr ? "%d catcheur(s), %d arène(s)" : "%d superstar(s), %d arena(s)", g->Superstars(), g->Arenas());
+          if (k.dlc_only)
+            ImGui::Text(fr ? "%d paquet(s)" : "%d package(s)", int(g->Packs().size()));
+          else
+            ImGui::Text(fr ? "%d catcheur(s), %d arène(s)" : "%d superstar(s), %d arena(s)", g->Superstars(), g->Arenas());
           if (ImGui::IsItemHovered()) {
             ImGui::BeginTooltip();
             for (const auto &pk : g->Packs())
@@ -395,8 +413,67 @@ class Discs {
         } else {
           ImGui::TextDisabled("-");
         }
+        // (its DLC where the player keeps it, no folder to make: the user 2026-12-12)
+        if (!ps2) {
+          if (ImGui::SmallButton(fr ? "+ DLC" : "+ DLC"))
+            ImGui::OpenPopup("dlc_add");
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", fr ? "Ajoutez les DLC de ce jeu, là où ils sont : les fichiers des paquets (console) "
+                                         "ou leurs dossiers (déjà extraits, Xenia...)."
+                                       : "Add this game's DLC where it is: the packages' files (console) or their "
+                                         "folders (already extracted, Xenia...).");
+          if (ImGui::BeginPopup("dlc_add")) {
+            int got = -1;
+            if (ImGui::Selectable(fr ? "Des fichiers de paquets..." : "Package files...")) {
+              got = 0;
+              for (const auto &f : PickFiles(fr))
+                got += dlc_.Add(k.title, f);
+            }
+            if (ImGui::Selectable(fr ? "Un dossier..." : "A folder...")) {
+              const fs::path d = Pick(fr, true);
+              got = d.empty() ? -1 : dlc_.Add(k.title, d);
+            }
+            const bool any = std::any_of(dlc_.Extras().begin(), dlc_.Extras().end(),
+                                         [&](const auto &e) { return e.first == k.title; });
+            if (any && ImGui::Selectable(fr ? "Retirer les DLC ajoutés ici" : "Remove the DLC added here")) {
+              dlc_.Clear(k.title);
+              Save();
+            }
+            if (got >= 0) {
+              Save();
+              char b[160];
+              snprintf(b, sizeof(b), fr ? "%s : %d paquet(s) de DLC ajouté(s)." : "%s: %d DLC package(s) added.", k.name,
+                       got);
+              note_ = b;
+              note_ok_ = got > 0;
+            }
+            ImGui::EndPopup();
+          }
+          if (k.dlc_only && dlc_.For(k.title)) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(fr ? "Jumbotrons..." : "Jumbotrons...")) {
+              const fs::path to = Pick(fr, true);
+              if (!to.empty()) {
+                const int n = SaveJumbotrons(to);
+                char b[200];
+                snprintf(b, sizeof(b),
+                         fr ? "%d vidéo(s) enregistrée(s) : prenez-en une dans VIDÉOS D'ENTRÉE (Vidéo ou image...)."
+                            : "%d movie(s) saved: pick one in ENTRANCE VIDEOS (Video or picture...).",
+                         n);
+                note_ = b;
+                note_ok_ = n > 0;
+              }
+            }
+          }
+        }
+        ImGui::PopID();
         ImGui::TableNextColumn();
         std::error_code ec;
+        if (k.dlc_only) {
+          ImGui::TextDisabled("%s", fr ? "pas de disque : ses DLC seulement (+ DLC)" : "no disc: its DLC only (+ DLC)");
+          ImGui::TableNextColumn();
+          continue;
+        }
         if (p.empty())
           ImGui::TextDisabled("%s", fr ? "non réglé" : "not set");
         else if (!fs::exists(p, ec))
@@ -453,6 +530,11 @@ class Discs {
     }
     if (!dlc_.Root().empty())
       f << "DLC|" << U8(dlc_.Root()) << '\n';
+    for (const auto &[title, p] : dlc_.Extras()) {
+      char t[16];
+      snprintf(t, sizeof(t), "%08X", title);
+      f << "DLC " << t << '|' << U8(p) << '\n';
+    }
   }
 
   static fs::path Pick(bool fr, bool folder) {
@@ -483,6 +565,61 @@ class Discs {
     }
     dlg->Release();
     return picked;
+  }
+
+  // DLC packages (files, several at once).
+  static std::vector<fs::path> PickFiles(bool fr) {
+    std::vector<fs::path> out;
+    IFileOpenDialog *dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
+      return out;
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT);
+    dlg->SetTitle(fr ? L"Les paquets de DLC de ce jeu" : L"This game's DLC packages");
+    if (SUCCEEDED(dlg->Show(GetActiveWindow()))) {
+      IShellItemArray *items = nullptr;
+      if (SUCCEEDED(dlg->GetResults(&items))) {
+        DWORD n = 0;
+        items->GetCount(&n);
+        for (DWORD i = 0; i < n; ++i) {
+          IShellItem *item = nullptr;
+          PWSTR q = nullptr;
+          if (SUCCEEDED(items->GetItemAt(i, &item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &q))) {
+            out.push_back(q);
+            CoTaskMemFree(q);
+          }
+          if (item)
+            item->Release();
+        }
+        items->Release();
+      }
+    }
+    dlg->Release();
+    return out;
+  }
+
+  // WWE All Stars' jumbotrons (its DLC's *_JumboTron.bik) copied to a folder: how many.
+  int SaveJumbotrons(const fs::path &to) const {
+    const auto g = dlc_.For(0x54510866);
+    if (!g)
+      return 0;
+    int n = 0;
+    std::error_code ec;
+    for (const auto &f : g->Files()) {
+      const std::string low = dlc::Lower(f);
+      if (low.size() < 4 || low.compare(low.size() - 4, 4, ".bik") != 0)
+        continue;
+      std::vector<uint8_t> b;
+      const std::string name = f.substr(f.find_last_of('/') + 1);
+      const fs::path out = to / fs::path(std::u8string(name.begin(), name.end()));
+      if (fs::exists(out, ec) || !g->Read(f, b) || b.empty())
+        continue;
+      std::ofstream o(out, std::ios::binary);
+      o.write(reinterpret_cast<const char *>(b.data()), std::streamsize(b.size()));
+      n += o.good() ? 1 : 0;
+    }
+    return n;
   }
 
   struct ScanState {

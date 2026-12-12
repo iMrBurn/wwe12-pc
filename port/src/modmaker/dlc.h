@@ -1,4 +1,5 @@
-// Mod Maker: the player's DLC of the other WWE games, from one folder (My game discs): every content package under it
+// Mod Maker: the player's DLC of the other WWE games, picked on each game's row of My game discs where the player keeps
+// them (files or folders, 2026-12-12), or from one common folder as before: every content package under it
 // (stfs.h: "LIVE" / "CON " files, as the console keeps them in <title id>\00000002\) and every package already
 // extracted (a folder holding info\catalog.dlc, as an emulator installs them: ...\<title id>\00000002\<package>\).
 // Each game's packages are added over its disc (disc::GameDisc layers): its pages then list and read the DLC's
@@ -64,6 +65,13 @@ class Game : public disc::GameDisc::Layer {
   }
 
   const std::vector<Pack> &Packs() const { return packs_; }
+  // Every file its packages hold (as a package writes it, once).
+  std::vector<std::string> Files() const {
+    std::vector<std::string> out;
+    for (const auto &[low, ats] : files_)
+      out.push_back(ats.front().path);
+    return out;
+  }
   int Superstars() const {
     int n = 0;
     for (const auto &k : packs_)
@@ -175,8 +183,58 @@ class Game : public disc::GameDisc::Layer {
 class Library {
  public:
   void Scan(const fs::path &root) {
-    games_.clear();
     root_ = root;
+    Rebuild();
+  }
+
+  // A game's own DLC, where the player keeps it (2026-12-12, the user: no special folder to make): package files or
+  // folders picked on its row of My game discs, any number. A package goes to its own game (its header's title id);
+  // an extracted package's folder (info\catalog.dlc) to `title`, wherever it is. Returns how many packages it brought.
+  int Add(uint32_t title, const fs::path &p) {
+    if (std::find(extras_.begin(), extras_.end(), std::make_pair(title, p)) == extras_.end())
+      extras_.push_back({title, p});
+    const int before = Count();
+    AddOne(title, p);
+    return Count() - before;
+  }
+  void Clear(uint32_t title) {
+    extras_.erase(std::remove_if(extras_.begin(), extras_.end(), [&](const auto &e) { return e.first == title; }),
+                  extras_.end());
+    Rebuild();
+  }
+  const std::vector<std::pair<uint32_t, fs::path>> &Extras() const { return extras_; }
+  int Count() const {
+    int n = 0;
+    for (const auto &[t, g] : games_)
+      n += int(g->Packs().size());
+    return n;
+  }
+
+ private:
+  void Rebuild() {
+    games_.clear();
+    ScanFolder(root_, 0);
+    for (const auto &[t, p] : extras_)
+      AddOne(t, p);
+  }
+
+  void AddOne(uint32_t title, const fs::path &p) {
+    std::error_code ec;
+    if (fs::is_regular_file(p, ec)) {
+      auto pkg = std::make_unique<stfs::Package>();
+      if (pkg->Open(p) && pkg->ContentType() == 2 && !pkg->Files().empty()) {
+        const uint32_t t = pkg->Title();
+        Of(t).AddPackage(p, std::move(pkg));
+      }
+    } else if (fs::exists(p / "info" / "catalog.dlc", ec)) {
+      Of(title).AddFolder(p);
+    } else {
+      ScanFolder(p, title);
+    }
+  }
+
+  // Every package under `root` (`title`: an extracted one's game when its path doesn't name it; 0: by its path only).
+  void ScanFolder(const fs::path &root, uint32_t title) {
     std::error_code ec;
     if (root.empty() || !fs::is_directory(root, ec))
       return;
@@ -203,15 +261,17 @@ class Library {
       const uint32_t title = pkg->Title();
       Of(title).AddPackage(p, std::move(pkg));
     }
-    // (an extracted package: ...\<title id>\00000002\<package>\info\catalog.dlc)
+    // (an extracted package: ...\<title id>\00000002\<package>\info\catalog.dlc; else the row's game)
     for (const auto &d : folders) {
       const std::string t = pathutil::Utf8(d.parent_path().parent_path().filename());
-      if (t.size() != 8 || !std::all_of(t.begin(), t.end(), [](char c) { return isxdigit(static_cast<unsigned char>(c)); }))
-        continue;
-      Of(uint32_t(strtoul(t.c_str(), nullptr, 16))).AddFolder(d);
+      if (t.size() == 8 && std::all_of(t.begin(), t.end(), [](char c) { return isxdigit(static_cast<unsigned char>(c)); }))
+        Of(uint32_t(strtoul(t.c_str(), nullptr, 16))).AddFolder(d);
+      else if (title)
+        Of(title).AddFolder(d);
     }
   }
 
+ public:
   const fs::path &Root() const { return root_; }
   // A game's packages (null: none).
   std::shared_ptr<const Game> For(uint32_t title) const {
@@ -228,6 +288,7 @@ class Library {
   }
 
   fs::path root_;
+  std::vector<std::pair<uint32_t, fs::path>> extras_;  // (each game's own, Add)
   std::map<uint32_t, std::shared_ptr<Game>> games_;
 };
 

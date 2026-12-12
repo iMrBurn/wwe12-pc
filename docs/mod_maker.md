@@ -74,7 +74,7 @@ Fichiers du jeu (`Documents\wwe12`) : `arena_slots\` (+ `cache.txt`), `arena_mov
 `entrance_slots\` (+ `cache.txt`), `pack_movies\`, `menu_background\`, `added_videos\` + `added_videos.txt`,
 `superstar_slots.txt`, `superstar_movies.txt`, `belts.txt`, `moves_mods.txt`, `moves_applied.txt`, `mods_warning.txt`,
 `SaveBackups\` (10 copies), `WWE12PCMODS\wwe12pc_stars.txt` et `wwe12pc_stamp.txt`. Mod Maker : `modmaker_discs.txt`
-(lignes de disques, `DLC|chemin`), `modmaker_bink2.txt`. Test sans risque : `tools/dev/lancer_isole.bat`
+(lignes de disques, `DLC|chemin` pour le dossier commun, `DLC <titre>|chemin` pour les DLC d'un jeu), `modmaker_bink2.txt`. Test sans risque : `tools/dev/lancer_isole.bat`
 (`--user_data_root %USERPROFILE%\Documents\wwe12_test`).
 
 ## 4. Pages du Mod Maker
@@ -89,7 +89,7 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 
 - **MES DISQUES** : autres jeux du joueur (ISO ou dossier), reconnus par le numéro de titre du `default.xex` (SvR 2011
   5451085D, WWE '13 545108B4, 2K14 545408B2, 2K15 545408B6, 2K16 315A07D2, 2K17 545408BA ; SvR 2007-2010 : voir
-  `docs/plan_svr_anciens.md`) ; « Chercher mes disques » (3 niveaux) ; « Dossier des DLC... » (`dlc.h`, `stfs.h` :
+  `docs/plan_svr_anciens.md`) ; « Chercher mes disques » (3 niveaux) ; « + DLC » sur la ligne de chaque jeu (2026-12-12, demande de l'utilisateur : plus de dossier spécial à faire ; des fichiers de paquets ou des dossiers, là où ils sont, autant qu'on veut ; un paquet va à son jeu d'après son en-tête, un dossier extrait au jeu de la ligne) et toujours le « Dossier commun des DLC (facultatif)... » (`dlc.h`, `stfs.h` :
   paquets « LIVE » / « CON » ou extraits ; DLC lus comme le disque, `Read` le disque d'abord, `ReadAll` toutes les
   copies). Rien n'est copié.
   **PS2 (2.0, d'après Kaiko, MIT)** : bloc « PlayStation 2 » (10 jeux, de Just Bring It à SvR 2011 PS2), ISO 9660 ou dossier, reconnus par le numéro de série de `SYSTEM.CNF` (identifiants à nous `5032000N`) ; « non réglé » / « Choisir... » par ligne ; recherche en arrière-plan avec barre. Ce qui vient d'un disque PS2 reste à usage perso, jamais partagé. Ce qu'on peut en tirer : voir `docs/etude_sources_ps2_mod_maker_2_0.md`.
@@ -557,3 +557,14 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   verts dans leurs propres fichiers.
 
 Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parties_2026-11-12.md
+
+## WWE All Stars (2026-12-12, demande de l'utilisateur, d'après le Mod Maker de Kaiko)
+
+- Ligne « WWE All Stars » (54510866) dans MES DISQUES, **sans disque** (Unreal Engine 3 : rien du jeu ne se convertit).
+- Ses DLC via « + DLC » ; puis « Jumbotrons... » enregistre les 13 vidéos des DLC (`Phase<n>/<nnn>_JumboTron.bik`, Bink 1,
+  512 × 512, même nom dans plusieurs phases = une fois) dans un dossier choisi. On les prend ensuite dans VIDÉOS
+  D'ENTRÉE (« Vidéo ou image... »).
+- Testé hors jeu sur les DLC du PC : All Stars 3 paquets → 31 fichiers .bik, 13 noms ; 2K15 8 paquets (51 catcheurs,
+  15 arènes) ; 2K16 6 paquets (38, 6).
+- Crédit : idée et liste des fichiers d'après `docs/OTHER_GAMES.md` / `disc_list.cpp` du portage SvR 2011 de Kaiko
+  (MIT, déjà dans THIRD_PARTY_NOTICES).
