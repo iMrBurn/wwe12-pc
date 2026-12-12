@@ -501,3 +501,24 @@ Kaiko, le décompte finit le match lui-même en tag / triple threat).
     (équipes, couleurs, places), comme nos lignes de menu.
   - À étudier en une séance, avant toute promesse. 8 ou 10 catcheurs dépendent en plus de la limite des 6 places
     (`docs/etude_plus_de_6_catcheurs.md`, en pause).
+- **Étude de l'écran de choix (2026-12-12, lecture seule).**
+  - La mise en page de la règle (RUL +52) est un numéro dans une table fixe du jeu : 0x82025030, 13 fiches de
+    324 octets (`sub_8256CEB0` : mise en page x 324).
+  - Une fiche = 3 numéros d'en-tête, puis **6 cases** de 13 mots :
+    - mot 0 : 0 = case utilisée, 0xE = vide ;
+    - mot 2 : la colonne (0 gauche, 1 milieu, 2 droite) ;
+    - mot 3 : un pointeur vers la liste des cases de la même équipe (octets, 0xFF à la fin) ;
+    - mots 4, 7, 8, 11 : les numéros des images de la case (cadre, portrait…), chacune à une place fixe ;
+    - mots 6, 9, 10 : des décalages en flottants.
+  - Exemples :
+    - 6-man, mise en page 10 : colonnes 0, 2, 0, 2, 0, 2 (gauche = cases 0, 2, 4) ;
+    - 2 contre 3, mise en page 11 : 0, 2, 0, 2, 2 ;
+    - mise en page 4 : 1, 0, 2, 0, 2 (une case au milieu).
+  - L'image « 2244 + mise en page » (`sub_824F7C28`) est dessinée en plus (sans doute le fond / le « VS »).
+  - **3 équipes de 2** : changer, le temps de notre ligne, la fiche 10 (copie sauvegardée, remise après, comme les
+    règles). Les listes d'équipes deviennent des paires (une ligne = une équipe : cases 0+1, 2+3, 4+5, face à face),
+    avec RUL équipes 0, 0, 1, 1, 2, 2. Les images restent celles du 6-man, donc l'écran affiche toujours 2 colonnes.
+    Inconnu : les couleurs / « TEAM A-B » par colonne. 1 séance d'essai, puis 1 de finition.
+  - **8 ou 10 catcheurs** : la fiche n'a que 6 cases et les images sont fixes. Il faudrait de nouvelles images de
+    cases dans les fichiers des menus et du code qui boucle au-delà de 6, en plus de la limite des 6 places du match.
+    Très gros (L-XL), à part.
