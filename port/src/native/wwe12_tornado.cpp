@@ -50,6 +50,8 @@ REXCVAR_DEFINE_BOOL(wwe12_2v2v2, false, "WWE12",
 #include <rex/runtime.h>
 
 #include "svr_hook.h"
+
+REX_EXTERN(__imp__sub_824F7C28);  // a 2D picture drawn (this, ?, place floats, {+0 / +4 floats, +48 picture number}, r7)
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 
@@ -336,4 +338,29 @@ void Wwe12TornadoSelect(uint32_t rule) {
   if (!On() || k < 0 || kKinds[k].rule != rule)
     return;
   Patch(kKinds[k]);
+}
+
+// Step 1 of the 2v2v2 select screen (2026-12-12): which picture is the central "VS". While our rows' layout is on,
+// every different picture number this draw gets is logged once (with its place), nothing changed. Layout 10's own
+// picture would be 2244 + 10 = 2254 (sub_824F7C28 called with it, wwe12_recomp.124).
+extern "C" REX_FUNC(sub_824F7C28) {
+  if (g_layout_patched != 0xFFFFFFFF && ctx.r6.u32) {
+    static std::vector<u32> seen;
+    const u32 pic = bd::mem::try_load<u32>(ctx.r6.u32 + 48);
+    bool known = false;
+    for (u32 v : seen)
+      known |= v == pic;
+    if (!known && seen.size() < 400) {
+      seen.push_back(pic);
+      auto f = [](u32 a) {
+        const u32 bits = a ? bd::mem::try_load<u32>(a) : 0;
+        float v;
+        std::memcpy(&v, &bits, 4);
+        return v;
+      };
+      BD_INFO("[tornado] image ecran de choix : numero {} (r7 {:08X}) place {:.1f} {:.1f} / {:.1f} {:.1f}, appel {:08X}", pic,
+              ctx.r7.u32, f(ctx.r5.u32), f(ctx.r5.u32 + 4), f(ctx.r6.u32), f(ctx.r6.u32 + 4), u32(ctx.lr));
+    }
+  }
+  __imp__sub_824F7C28(ctx, base);
 }
