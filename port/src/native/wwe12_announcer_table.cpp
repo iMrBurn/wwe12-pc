@@ -127,7 +127,8 @@ State g_state[8] = {};
 // never called - the game's action does not go through sub_8229ED00 there). Per pad: LB pressed (not yet taken), and
 // whether LB is ours now (his superstar by the table and free, or on it): then it is hidden from the game.
 std::atomic<bool> g_lb_pressed[4] = {}, g_lb_ours[4] = {};
-std::atomic<double> g_lb_ours_t[4] = {};  // (when it was last said: after a match, LB is the game's again)
+std::atomic<double> g_lb_ours_t[4] = {};
+std::atomic<bool> g_lb_seen[4] = {};  // (LB seen on the pad, whoever has it: for the log)  // (when it was last said: after a match, LB is the game's again)
 constexpr u16 kPadLb = 0x0100;  // (XINPUT_GAMEPAD_LEFT_SHOULDER)
 constexpr u32 kPadNumber = 1760;  // (an actor's pad, 0-3; the computer's 6: wwe12_tag_switch.cpp)
 int g_lines = 0;
@@ -213,9 +214,23 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     }
     const u16 m = Anim(a);
     float tx, tz;
-    const u32 pad = bd::mem::try_load<u32>(a + kPadNumber);
+    u32 pad = bd::mem::try_load<u32>(a + kPadNumber);
+    if (pad >= 4 && i < 2 && i == 0)  // (no pad number there: the first superstar is the first pad's, as the I Quit reads it)
+      pad = 0;
     const bool can_climb = g_state[i] == kNone && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
                            NearDesk(a, &tx, &tz) && !AnyoneOn() && Movable(in, base, a);
+    for (u32 u = 0; u < 4; ++u)
+      if (g_lb_seen[u] && (pad == u || (u == 0 && i == 0))) {
+        g_lb_seen[u] = false;
+        const u32 desk = Desk();
+        const float dx = desk ? LoadF(a + kPlace) - LoadF(desk + kPlace) : 0.f,
+                    dz = desk ? LoadF(a + kPlace + 8) - LoadF(desk + kPlace + 8) : 0.f;
+        Line(fmt::format("LB vu : catcheur {} (manette {} lue a +1760 : {}), etat {}, table {}, ecart x {:.1f} z {:.1f} "
+                         "(zone : x 270, z 160), y {:.1f}, mains vides {}, quelqu'un dessus {}, bouge {}, motion {} -> peut monter {}",
+                         i, u, bd::mem::try_load<u32>(a + kPadNumber), int(g_state[i]), desk != 0, dx, dz,
+                         LoadF(a + kPlace + 4), bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu, AnyoneOn(),
+                         Movable(in, base, a), m, can_climb));
+      }
     if (can_climb && bd::mem::try_load<u8>(a + kPrompt) == 0)
       bd::mem::store<u8>(a + kPrompt, 1);  // (the LB prompt, as WWE '13's)
     if (pad < 4) {
@@ -303,7 +318,17 @@ u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons) {
   if (user >= 4 || !REXCVAR_GET(wwe12_announcer_climb))
     return 0;
   const u16 newly = u16(buttons & ~s_buttons[user]);
+  static double s_logged = 0;
+  if (buttons != s_buttons[user] && Now() - s_logged > 1.0) {  // (which buttons arrive at all: the user's test 4 logged none)
+    s_logged = Now();
+    BD_INFO("[table com] manette {} : boutons {:04X}", user, buttons);
+  }
   s_buttons[user] = buttons;
+  if (newly & kPadLb) {
+    g_lb_seen[user] = true;
+    BD_INFO("[table com] LB presse (manette {}) : a nous {} (dit il y a {:.2f} s)", user, g_lb_ours[user].load(),
+            Now() - g_lb_ours_t[user].load());
+  }
   if (!g_lb_ours[user] || Now() - g_lb_ours_t[user].load() > 0.5)
     return 0;
   if (newly & kPadLb)
