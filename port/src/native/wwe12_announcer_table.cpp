@@ -23,8 +23,9 @@
 //     into=CA07/9): WWE '13's 1400 (climb; WWE '12 has another 1400, so it is 1402 here), 1401 (get down), 1403 (stand on
 //     the table, played again and again). One person each; WWE '12 ignores their events 25 / 26 (WWE '13's "on the
 //     table" / "on the floor"), so "on the table" is our own state:
-//       LB (the game's pick-up action, sub_8229ED00, with the table or its top as the target) on the floor in WWE '13's
-//       box round the table (x +-165, z +-90 from its centre), hands empty -> turned toward the table, 1402;
+//       LB (the game's pick-up action, sub_8229ED00, with the table or its top as the target) on the floor in a box round
+//       the table (x +-270, z +-160 from its centre: WWE '12's table stops a man farther than WWE '13's box), hands
+//       empty -> turned toward the table, 1402;
 //       1402 over -> 1403, kept while the game would only stand / walk him (sub_821FA0D8: a movable motion);
 //       LB again on the table -> 1401; anything else he does (a hit, a move) -> left to the game.
 //     The numbers are added to the match's motion directory (Wwe12AnnouncerTableDirectory, from wwe12_iquit.cpp's hook)
@@ -138,16 +139,18 @@ u32 Desk() {
       return o;
   return 0;
 }
-// In WWE '13's box round the table, on the floor: the point of the table he faces (x, z), else false.
+// In the box round the table, on the floor: the point of the table he faces (x, z), else false.
 bool NearDesk(u32 actor, float *tx, float *tz) {
   const u32 desk = Desk();
   if (!actor || !desk)
     return false;
   const float x = LoadF(actor + kPlace), y = LoadF(actor + kPlace + 4), z = LoadF(actor + kPlace + 8);
   const float dx = x - LoadF(desk + kPlace), dz = z - LoadF(desk + kPlace + 8);
-  if (y < -30.f || std::fabs(dx) > 165.f || std::fabs(dz) > 90.f)
+  // (WWE '13's box is x +-165, z +-90; WWE '12's table stops a man about 110 in front of its centre and 220 at its ends -
+  // the user's test of 2026-12-12: z -600..-653 in front, x -220..-250 at an end -, so the box is that plus a margin)
+  if (y < -30.f || std::fabs(dx) > 270.f || std::fabs(dz) > 160.f)
     return false;
-  if (std::fabs(dz) / 90.f > std::fabs(dx) / 165.f)  // (in front or behind: straight at it)
+  if (std::fabs(dz) / 110.f > std::fabs(dx) / 220.f)  // (in front or behind: straight at it)
     *tx = x, *tz = LoadF(desk + kPlace + 8);
   else  // (at an end)
     *tx = LoadF(desk + kPlace), *tz = z;
@@ -268,8 +271,22 @@ extern "C" REX_FUNC(sub_8229ED00) {
   if (REXCVAR_GET(wwe12_announcer_climb) && bd::mem::ready() && ctx.r3.u32 && ctx.r4.u32) {
     const u32 actor = bd::mem::try_load<u32>(ctx.r3.u32 + 256), kind = bd::mem::try_load<u32>(ctx.r4.u32 + kKind);
     const int i = PlaceOf(actor);
+    if (i >= 0 && i < 2 && kind != 6 && kind != 7) {
+      static int s_other = 0;
+      if (s_other++ < 20)
+        Line(fmt::format("LB catcheur {} : cible objet {} (pas la table)", i, kind));
+    }
     if (i >= 0 && i < 2 && (kind == 6 || kind == 7)) {
       float tx, tz;
+      {  // (why he climbs or not: the user's first test gave no line at all)
+        const bool empty = bd::mem::try_load<u32>(actor + kHolds) == 0xFFFFFFFFu, near = NearDesk(actor, &tx, &tz);
+        const u32 desk = Desk();
+        Line(fmt::format("LB catcheur {} cible objet {} : etat {}, mains vides {}, quelqu'un dessus {}, pres {} (x {:.1f} y {:.1f} "
+                         "z {:.1f}, table {:.0f},{:.0f}), motion {}",
+                         i, kind, int(g_state[i]), empty, AnyoneOn(), near, LoadF(actor + kPlace), LoadF(actor + kPlace + 4),
+                         LoadF(actor + kPlace + 8), desk ? LoadF(desk + kPlace) : 0.f, desk ? LoadF(desk + kPlace + 8) : 0.f,
+                         Anim(actor)));
+      }
       if (g_state[i] == kOnTable && Wwe12MotionReady(ctx, base, kDown)) {
         Play(ctx, base, actor, kDown, 0);
         g_state[i] = kGettingDown;
