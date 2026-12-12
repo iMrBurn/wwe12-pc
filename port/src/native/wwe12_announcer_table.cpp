@@ -17,11 +17,25 @@
 //     the climb is to come from WWE 2K14's own, LB to take the protection off, then LB by the table to climb it);
 //   - (the crowd's weapons test was removed, 2026-12-11: the game has its own fans with weapons in Extreme Rules, seen in
 //     game by the user).
+//   - wwe12_announcer_climb (off): WWE '13's climb onto the announcers' table (user's video of 2026-12-11; WWE '13's code
+//     read: sub_826979E0 the check, sub_82698428 the climb, sub_82697D90 getting down). Its motions come from the player's
+//     own WWE '13 as a motions mod (mods\.svrmods\Motions\announce_table_wwe13, made by tools/dev/w13_motions_convert.cpp,
+//     into=CA07/9): WWE '13's 1400 (climb; WWE '12 has another 1400, so it is 1402 here), 1401 (get down), 1403 (stand on
+//     the table, played again and again). One person each; WWE '12 ignores their events 25 / 26 (WWE '13's "on the
+//     table" / "on the floor"), so "on the table" is our own state:
+//       LB (the game's pick-up action, sub_8229ED00, with the table or its top as the target) on the floor in WWE '13's
+//       box round the table (x +-165, z +-90 from its centre), hands empty -> turned toward the table, 1402;
+//       1402 over -> 1403, kept while the game would only stand / walk him (sub_821FA0D8: a movable motion);
+//       LB again on the table -> 1401; anything else he does (a hit, a move) -> left to the game.
+//     The numbers are added to the match's motion directory (Wwe12AnnouncerTableDirectory, from wwe12_iquit.cpp's hook)
+//     and asked ahead (Wwe12MotionReady). The "LB" prompt: actor + 2861 = 1 near the table (WWE '13's + 2325).
 
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
                     "Log the match's objects and player 1's place (the announcers' table's study).");
+REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, false, "WWE12",
+                    "Test: LB by the announcers' table climbs onto it (WWE '13's motions, from a motions mod).");
 
 #include <chrono>
 #include <cmath>
@@ -35,10 +49,18 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 
+REX_EXTERN(__imp__sub_8229ED00);  // the pick-up action on an object (r3 its context, actor at + 256; r4 the object)
+REX_EXTERN(__imp__sub_8247AD18);  // play a motion on an actor
+REX_EXTERN(__imp__sub_821CFB58);  // an actor's heading (f1, radians)
+REX_EXTERN(__imp__sub_821FA0D8);  // the actor in a movable motion (stand, walk, run): 1
+bool Wwe12MotionReady(const PPCContext &in, u8 *base, u32 motion);  // wwe12_iquit.cpp
+
 
 namespace {
 constexpr u32 kObjects = 0x83113630, kCount = 72, kActors = 0x8317B770;
-constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236;
+constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked = 3236, kHolds = 2536, kAnim = 680,
+              kPrompt = 2861;
+constexpr u32 kClimb = 1402, kStand = 1403, kDown = 1401;
 
 float LoadF(u32 a) {
   const u32 bits = bd::mem::try_load<u32>(a);
@@ -94,15 +116,186 @@ void LogPlayer() {
   BD_INFO("[table com] catcheur 0 : x {:.1f} y {:.1f} z {:.1f}", p[0], p[1], p[2]);
 }
 
+
+// ---- the climb ----
+enum State { kNone, kClimbing, kOnTable, kGettingDown };
+State g_state[8] = {};
+int g_lines = 0;
+u16 Anim(u32 actor) {
+  const u32 st = actor ? bd::mem::try_load<u32>(actor + kAnim) : 0;
+  return st ? bd::mem::try_load<u16>(st) : 0xFFFF;
+}
+int PlaceOf(u32 actor) {
+  for (int i = 0; i < 8; ++i)
+    if (actor && bd::mem::try_load<u32>(kActors + u32(i) * 4) == actor)
+      return i;
+  return -1;
+}
+u32 Desk() {
+  for (u32 i = 0; i < kCount; ++i)
+    if (const u32 o = bd::mem::try_load<u32>(kObjects + i * 4);
+        o && bd::mem::try_load<u32>(o + kKind) == 6 && bd::mem::try_load<u32>(o + kParked) == 0)
+      return o;
+  return 0;
+}
+// In WWE '13's box round the table, on the floor: the point of the table he faces (x, z), else false.
+bool NearDesk(u32 actor, float *tx, float *tz) {
+  const u32 desk = Desk();
+  if (!actor || !desk)
+    return false;
+  const float x = LoadF(actor + kPlace), y = LoadF(actor + kPlace + 4), z = LoadF(actor + kPlace + 8);
+  const float dx = x - LoadF(desk + kPlace), dz = z - LoadF(desk + kPlace + 8);
+  if (y < -30.f || std::fabs(dx) > 165.f || std::fabs(dz) > 90.f)
+    return false;
+  if (std::fabs(dz) / 90.f > std::fabs(dx) / 165.f)  // (in front or behind: straight at it)
+    *tx = x, *tz = LoadF(desk + kPlace + 8);
+  else  // (at an end)
+    *tx = LoadF(desk + kPlace), *tz = z;
+  return true;
+}
+bool AnyoneOn() {
+  for (State s : g_state)
+    if (s != kNone)
+      return true;
+  return false;
+}
+void Play(const PPCContext &in, u8 *base, u32 actor, u32 motion, u32 x) {
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  c.r3.u64 = actor;
+  c.r4.u64 = motion;
+  c.r5.u64 = x;
+  c.r6.u64 = 0;
+  c.r7.u64 = 0;
+  c.r8.u64 = 1;
+  c.r9.u64 = 0;
+  c.f1.f64 = LoadF(0x82000AD8);  // (the float the game passes, lfs f1,2776 of 0x82000000)
+  __imp__sub_8247AD18(c, base);
+}
+bool Movable(const PPCContext &in, u8 *base, u32 actor) {
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  c.r3.u64 = actor;
+  __imp__sub_821FA0D8(c, base);
+  return c.r3.u32 != 0;
+}
+void Line(const std::string &s) {
+  if (g_lines++ < 200)
+    BD_INFO("[table com] {}", s);
+}
+
+void ClimbTick(const PPCContext &in, u8 *base) {
+  static double s_asked = 0;
+  if (Now() - s_asked > 1.0 && Desk()) {  // (the three motions kept read: the game's queue drops unasked ones)
+    s_asked = Now();
+    for (u32 m : {kClimb, kStand, kDown})
+      Wwe12MotionReady(in, base, m);
+  }
+  for (int i = 0; i < 8; ++i) {
+    const u32 a = bd::mem::try_load<u32>(kActors + u32(i) * 4);
+    if (!a) {
+      g_state[i] = kNone;
+      continue;
+    }
+    const u16 m = Anim(a);
+    float tx, tz;
+    if (i < 2 && g_state[i] == kNone && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu && NearDesk(a, &tx, &tz) &&
+        !AnyoneOn() && bd::mem::try_load<u8>(a + kPrompt) == 0)
+      bd::mem::store<u8>(a + kPrompt, 1);  // (the LB prompt, as WWE '13's)
+    switch (g_state[i]) {
+      case kClimbing:
+        if (m == kClimb)
+          break;
+        if (Movable(in, base, a) && Wwe12MotionReady(in, base, kStand)) {
+          Play(in, base, a, kStand, 0);
+          g_state[i] = kOnTable;
+          Line(fmt::format("catcheur {} sur la table (y {:.1f}), {} -> {}", i, LoadF(a + kPlace + 4), m, kStand));
+        } else {
+          g_state[i] = kNone;
+          Line(fmt::format("catcheur {} : montee interrompue par la motion {}", i, m));
+        }
+        break;
+      case kOnTable:
+        if (m == kStand)
+          break;
+        if (Movable(in, base, a)) {
+          Play(in, base, a, kStand, 0);
+        } else {
+          g_state[i] = kNone;
+          Line(fmt::format("catcheur {} quitte la table par la motion {} (y {:.1f})", i, m, LoadF(a + kPlace + 4)));
+        }
+        break;
+      case kGettingDown:
+        if (m != kDown) {
+          g_state[i] = kNone;
+          Line(fmt::format("catcheur {} descendu (motion {}, y {:.1f})", i, m, LoadF(a + kPlace + 4)));
+        }
+        break;
+      default:
+        break;
+    }
+  }
+}
 }  // namespace
 
 // From the superstars' update (wwe12_match_modes.cpp, any superstar, so several times a frame: what's done here is
 // timed or idempotent).
-void Wwe12AnnouncerTableTick(const PPCContext &, u8 *) {
+void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base) {
   if (!bd::mem::ready())
     return;
   if (REXCVAR_GET(wwe12_announcer_log)) {
     LogObjects();
     LogPlayer();
   }
+  if (REXCVAR_GET(wwe12_announcer_climb))
+    ClimbTick(ctx, base);
+}
+
+// The match's motion directory (wwe12_iquit.cpp's hook of sub_8246E3B0, slot 1, the bitmap of the numbers it reads).
+void Wwe12AnnouncerTableDirectory(u32 bitmap) {
+  if (!REXCVAR_GET(wwe12_announcer_climb) || !bitmap)
+    return;
+  for (u32 n : {kClimb, kStand, kDown}) {
+    const u32 w = bitmap + (n >> 5) * 4;
+    bd::mem::store<u32>(w, bd::mem::try_load<u32>(w) | (1u << (n & 31)));
+  }
+  std::fill(std::begin(g_state), std::end(g_state), kNone);
+  BD_INFO("[table com] motions {} {} {} ajoutees au repertoire du match", kClimb, kStand, kDown);
+}
+
+// LB with the table (or its top) as the target: the climb, or getting down.
+extern "C" REX_FUNC(sub_8229ED00) {
+  if (REXCVAR_GET(wwe12_announcer_climb) && bd::mem::ready() && ctx.r3.u32 && ctx.r4.u32) {
+    const u32 actor = bd::mem::try_load<u32>(ctx.r3.u32 + 256), kind = bd::mem::try_load<u32>(ctx.r4.u32 + kKind);
+    const int i = PlaceOf(actor);
+    if (i >= 0 && i < 2 && (kind == 6 || kind == 7)) {
+      float tx, tz;
+      if (g_state[i] == kOnTable && Wwe12MotionReady(ctx, base, kDown)) {
+        Play(ctx, base, actor, kDown, 0);
+        g_state[i] = kGettingDown;
+        Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
+        ctx.r3.u64 = 1;
+        return;
+      }
+      if (g_state[i] == kNone && !AnyoneOn() && bd::mem::try_load<u32>(actor + kHolds) == 0xFFFFFFFFu &&
+          NearDesk(actor, &tx, &tz)) {
+        if (!Wwe12MotionReady(ctx, base, kClimb)) {
+          Line(fmt::format("catcheur {} : LB pres de la table, motion {} pas encore lue (mod present ?)", i, kClimb));
+        } else {
+          const float x = LoadF(actor + kPlace), z = LoadF(actor + kPlace + 8);
+          PPCContext c = ctx;
+          c.r1.u64 = (ctx.r1.u32 - 512) & ~15u;
+          c.r3.u64 = actor;
+          c.f1.f64 = std::atan2(-(tx - x), -(tz - z));  // (an actor faces (-sin h, -cos h): measured for the I Quit)
+          __imp__sub_821CFB58(c, base);
+          Play(ctx, base, actor, kClimb, 0);
+          g_state[i] = kClimbing;
+          Line(fmt::format("catcheur {} : LB pres de la table (x {:.1f} z {:.1f}, objet {}) -> {}", i, x, z, kind, kClimb));
+          ctx.r3.u64 = 1;
+          return;
+        }
+      }
+    }
+  }
+  __imp__sub_8229ED00(ctx, base);
 }

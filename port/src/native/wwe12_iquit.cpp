@@ -1312,10 +1312,13 @@ extern "C" REX_FUNC(sub_82967DA8) {
 REXCVAR_DEFINE_BOOL(wwe12_iquit_added_motions, false, "WWE12",
                     "I Quit match: let the game load motions 13115-13199 added by a motions mod (WWE '13's, test).");
 REX_EXTERN(__imp__sub_8246E3B0);
+void Wwe12AnnouncerTableDirectory(u32 bitmap);  // wwe12_announcer_table.cpp
 extern "C" REX_FUNC(sub_8246E3B0) {
   const u32 bitmap = ctx.r4.u32, slot = ctx.r5.u32;
   if (slot == 1)
     Wwe12MotionGuardDirectoryMade();  // (wwe12_motion_guard.cpp: the last match's missing numbers forgotten)
+  if (bitmap && slot == 1 && bd::mem::try_load<u32>(ctx.r3.u32 + (slot + 188) * 4) == 0)
+    Wwe12AnnouncerTableDirectory(bitmap);  // (wwe12_announcer_table.cpp: the climb's motions, when it is on)
   if (REXCVAR_GET(wwe12_iquit_added_motions) || REXCVAR_GET(wwe12_iquit_wwe13_motions)) {
     const bool made = bd::mem::try_load<u32>(ctx.r3.u32 + (slot + 188) * 4) != 0;
     static std::atomic<int> s_calls{0};
