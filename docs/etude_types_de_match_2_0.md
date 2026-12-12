@@ -485,3 +485,10 @@ Kaiko, le décompte finit le match lui-même en tag / triple threat).
     si ça tient ;
   - risque fort : le coin de la 3e équipe, le relais, le juge du catcheur légal. Repli possible : la version tornado
     seulement.
+- **Lu dans SvR 2008** (2026-12-12, `string.pac` du disque 360 de l'utilisateur, extrait dans le dossier temporaire) :
+  - son 2 on 2 on 2 n'a **pas de relais** : « all teams are legal and in the ring at the same time » ;
+  - il existe en 4 versions : normal (premier tombé), table, échelle, et une élimination à 3 contre 3 à part ;
+  - c'est donc la recette de la Hardcore 3-Team Tornado sans le hardcore. L'essai « relais à 3 équipes »
+    (`wwe12_tag_2v2v2`) ne correspond pas à SvR 2008 : il reste coupé.
+- Le vrai blocage est l'écran de choix. Dans WWE '12, aucune règle n'a 3 équipes de 2 (lecture de la table RUL :
+  seulement des chacun-pour-soi, équipes 0..n-1), donc aucun écran de choix à 3 équipes à reprendre.
