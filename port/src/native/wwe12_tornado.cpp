@@ -36,6 +36,9 @@ REXCVAR_DEFINE_BOOL(wwe12_tornado, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_tornado_hardcore, false, "WWE12",
                     "6-MAN > HARDCORE 3-TEAM TORNADO (three teams of two, no DQ; off until tested).");
 
+REXCVAR_DEFINE_BOOL(wwe12_tag_2v2v2, false, "WWE12",
+                    "6-MAN > 2 ON 2 ON 2 TAG (trial: NORMAL TAG with three teams of two; off until tested).");
+
 #include <atomic>
 #include <cstring>
 #include <vector>
@@ -62,6 +65,7 @@ struct Kind {
   u32 people, form;
   u8 num[6], team[6];
   bool hardcore;  // no DQ + extreme rules (OPT 4 / 56 locked on)
+  bool teams_only = false;  // the row's own rule kept, only its teams changed (2 on 2 on 2 trial)
 };
 // Try 3 (2026-12-06). Tries 1-2 turned the tag rules 8 / 11 / 19 into tornado ones by their record and options: the
 // partners still started on the apron (user's tests), and the match never reads the live tornado / tag options
@@ -78,6 +82,10 @@ constexpr Kind kKinds[] = {
     // 6-MAN > HARDCORE 3-TEAM TORNADO (2026-12-12, B1): the 3 on 3 tornado with three teams of two - places 1 / 4,
     // 2 / 5, 3 / 6 (teams 0, 1, 2, 0, 1, 2: the engine knows teams 0-2 from the triple threat) - no DQ, extreme rules.
     {12, 41084, 43912, 8, 4, 40691, 8, 6, 6, {0, 1, 2, 3, 1, 2}, {0, 1, 2, 0, 1, 2}, true},
+    // 6-MAN > 2 ON 2 ON 2 TAG (2026-12-12, trial, SvR 2008's): NORMAL TAG's own rule 8 (one man of each team legal,
+    // tags), only its teams made three - places 1 / 4, 2 / 5, 3 / 6. What the engine does with a third team in a tag
+    // rule (its corner, the tags, the legal man) is what this trial shows.
+    {12, 41084, 43913, 8, 8, 0, 8, 6, 0, {}, {0, 1, 2, 0, 1, 2}, false, true},
 };
 constexpr int kCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
@@ -107,6 +115,22 @@ bool Patch(const Kind &k) {
   if (!rules)
     return false;
   const u32 rec = rules + k.rule * kRuleSize, size = rules + k.size_from * kRuleSize;
+  if (k.teams_only) {
+    if (bd::mem::load<u16>(rec) != k.people) {
+      BD_WARN("[tornado] regle {} : {} personnes au lieu de {}, rien change", k.rule, bd::mem::load<u16>(rec), k.people);
+      return false;
+    }
+    std::memcpy(g_saved_rule, bd::mem::at<u8>(rec), kRuleSize);
+    g_patched = k.rule;
+    for (u32 p = 0; p < k.people; ++p) {
+      BD_INFO("[tornado] regle {} place {} : numero {} equipe {} genre {} -> equipe {}", k.rule, p,
+              bd::mem::load<u8>(rec + 2 + 3 * p), bd::mem::load<u8>(rec + 3 + 3 * p), bd::mem::load<u8>(rec + 4 + 3 * p),
+              k.team[p]);
+      bd::mem::store<u8>(rec + 3 + 3 * p, k.team[p]);
+    }
+    BD_INFO("[tornado] regle {} (forme {}) : 3 equipes de 2 (essai 2 contre 2 contre 2)", k.rule, bd::mem::load<u32>(rec + 20));
+    return true;
+  }
   // (the records checked against the game's file - rule 4 / 10: 4 people, form 6, their names; the size's rule: its
   // people - so a wrong layout changes nothing)
   const u32 people = bd::mem::load<u16>(rec), form = bd::mem::load<u32>(rec + 20), name = bd::mem::load<u32>(rec + 56);
@@ -150,6 +174,8 @@ const char *Wwe12TornadoText(uint32_t id) {
     return "TWO ON THREE TORNADO";
   if (id == 43912)
     return "HARDCORE 3-TEAM TORNADO";
+  if (id == 43913)
+    return "2 ON 2 ON 2 TAG";
   return nullptr;
 }
 
@@ -180,7 +206,8 @@ void Wwe12TornadoMenu(PPCContext &ctx) {
       continue;
     }
     for (int k = 0; k < kCount; ++k) {
-      if (kKinds[k].parent != parent || (kKinds[k].hardcore && !REXCVAR_GET(wwe12_tornado_hardcore)))
+      if (kKinds[k].parent != parent || (kKinds[k].hardcore && !REXCVAR_GET(wwe12_tornado_hardcore)) ||
+          (kKinds[k].teams_only && !REXCVAR_GET(wwe12_tag_2v2v2)))
         continue;
       int src = -1;
       for (u32 i = 0; i < shown; ++i)
