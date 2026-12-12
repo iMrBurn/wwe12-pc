@@ -257,6 +257,15 @@ void AimTop(int i, float x, float z) {  // (where his climb from (x, z) ends: on
   g_to[i][1] = kTopY;
   g_to[i][2] = dzk;  // (the centre line; the end of 1578 brings it nearer, below)
 }
+// The climb's and the getting down's height, ours: WWE '13 raises his root through the motion while its area 9 says
+// "on the table" (event 25); WWE '12 keeps the root on the floor until the box of the top (z <= -670) - the user's
+// test 10: nothing moved during 1578, then he jumped onto the top; and his legs looked wrong getting down (held at
+// -100, then dropped). So during 1578 his root goes up 0 -> -100 and across onto the top's edge, during 1582 down
+// -100 -> 0, eased (smoothstep) over the part of the motion where WWE '13 lifts him.
+float Ease(double t, double from, double to) {
+  const double k = std::clamp((t - from) / (to - from), 0.0, 1.0);
+  return float(k * k * (3.0 - 2.0 * k));
+}
 void Line(const std::string &s) {
   if (g_lines++ < 200)
     BD_INFO("[table com] {}", s);
@@ -339,7 +348,13 @@ void ClimbTick(const PPCContext &in, u8 *base) {
                            Now() - g_start[i], LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)));
         }
         if (m == kClimb) {
+          if (!g_saw[i]) {  // (where he starts from)
+            g_from[i][0] = LoadF(a + kPlace), g_from[i][2] = LoadF(a + kPlace + 8);
+            g_to[i][2] = g_side[i] > 0 ? kTopFront - 20.f : kTopBack + 20.f;
+          }
           g_saw[i] = true;
+          const float k = Ease(Now() - g_start[i], 0.10, 0.70);
+          SetPlace(a, LoadF(a + kPlace), kTopY * k, g_from[i][2] + (g_to[i][2] - g_from[i][2]) * k);
           break;
         }
         if (!g_saw[i]) {
@@ -352,26 +367,17 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (Movable(in, base, a)) {
           g_from[i][0] = LoadF(a + kPlace), g_from[i][1] = LoadF(a + kPlace + 4), g_from[i][2] = LoadF(a + kPlace + 8);
           g_t0[i] = Now();
-          // (onto the top's edge on his side, not its centre: the user's test 10 - 1578 ends at z -590 or so, the
-          // centre made him slide back 170 at once)
+          g_to[i][0] = g_from[i][0], g_to[i][1] = kTopY;  // (already there by the end of 1578: only what is left)
           g_to[i][2] = std::clamp(g_from[i][2], kTopBack + 20.f, kTopFront - 20.f);
-          if (Wwe12MotionReady(in, base, kStand))
-            Play(in, base, a, kStand, 0);
-          else
-            Line(fmt::format("catcheur {} : motion {} pas lue, debout sur la table sans elle", i, kStand));
-          {  // (facing the ring's side, the side he came from: an actor faces (-sin h, -cos h); +z -> h = pi)
-            PPCContext c = in;
-            c.r1.u64 = (in.r1.u32 - 512) & ~15u;
-            c.r3.u64 = a;
-            c.f1.f64 = g_side[i] > 0 ? 3.14159265358979 : 0.0;
-            __imp__sub_821CFB58(c, base);
-          }
+          // (no 1581 any more: WWE '13's pose on the table looked like a strike to the user, test 10 - he stands in
+          // the game's own standing motion)
+          // (no forced turn either: a sudden half turn; he turns by walking, as on the floor)
           HoldOnTop(i, a);
           g_state[i] = kOnTable;
-          Line(fmt::format("catcheur {} sur la table : avant x {:.1f} y {:.1f} z {:.1f} -> dessus x {:.1f} y {:.1f} z {:.1f}, "
-                           "tourne vers {} ; {} -> {}",
-                           i, g_from[i][0], g_from[i][1], g_from[i][2], g_to[i][0], g_to[i][1], g_to[i][2],
-                           g_side[i] > 0 ? "le ring" : "le public", m, kStand));
+          Line(fmt::format("catcheur {} sur la table : fin de {} a x {:.1f} y {:.1f} z {:.1f} -> dessus x {:.1f} y {:.1f} "
+                           "z {:.1f} (cote {}), motion {}",
+                           i, kClimb, g_from[i][0], g_from[i][1], g_from[i][2], g_to[i][0], g_to[i][1], g_to[i][2],
+                           g_side[i] > 0 ? "ring" : "public", m));
         } else {
           g_state[i] = kNone;
           Line(fmt::format("catcheur {} : montee interrompue par la motion {}", i, m));
@@ -413,8 +419,13 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (m == kDown)
           g_saw[i] = true;
         if (m == kDown || (!g_saw[i] && Now() - g_start[i] < 0.5)) {
-          if (LoadF(a + kPlace + 4) > kTopY + 6.f)  // (1401 starts from the top: his root stays there until it is over)
-            SetPlace(a, LoadF(a + kPlace), kTopY, LoadF(a + kPlace + 8));
+          const float k = m == kDown ? Ease(Now() - g_start[i], 0.25, 1.00) : 0.f;  // (down, eased)
+          SetPlace(a, LoadF(a + kPlace), kTopY * (1.f - k), LoadF(a + kPlace + 8));
+          if (Now() - g_trace[i] >= 0.2) {
+            g_trace[i] = Now();
+            Line(fmt::format("catcheur {} descente : motion {} a {:.1f} s (x {:.1f} y {:.1f} z {:.1f})", i, m,
+                             Now() - g_start[i], LoadF(a + kPlace), LoadF(a + kPlace + 4), LoadF(a + kPlace + 8)));
+          }
           break;
         }
         {
