@@ -467,3 +467,21 @@ NORMAL / LMS / SUBMISSION ; un 1 contre 1 NORMAL, règle 0). Options vivantes en
 repris avant le juge `sub_82263440`, nom du match (40687) « 3 STAGES OF HELL 1-0 (FCA) », journal [3stages]. Non
 prouvé : que le juge soit appelé en 1 contre 1 normal comme en gauntlet, et la fin d'une manche LAST MAN STANDING (chez
 Kaiko, le décompte finit le match lui-même en tag / triple threat).
+
+## Étude : 2 contre 2 contre 2 et 6-Man Hardcore Triple Threat Tornado Tag (2026-12-12, lecture seule)
+- Le moteur connaît plus de 2 équipes. Le triple threat a les équipes 0, 1, 2 ; le Lumberjack de SvR 2011 a 0, 1, 2,
+  3, 3, 3, et `sub_82225D68` décide qui combat (notes de Kaiko). Notre Tornado (`wwe12_tornado.cpp`) écrit déjà
+  l'équipe de chaque place dans une règle agrandie à 6.
+- **Hardcore Triple Threat Tornado** (3 équipes de 2, tout le monde dans le ring, sans disqualification) :
+  - la recette : la ligne 6-MAN > TORNADO TAG avec les équipes 0, 0, 1, 1, 2, 2 et les options sans DQ / extreme rules ;
+  - **1 à 2 séances** ;
+  - risques :
+    - l'écran de choix du 6-man montre 3 contre 3 (il faut prendre les places dans l'ordre) ;
+    - l'écran de victoire avec une équipe de 2 parmi 3 ;
+    - les partenaires de l'IA.
+- **2 contre 2 contre 2** (SvR 2008, un seul catcheur de chaque équipe dans le ring, relais) :
+  - incertain : les relais et l'attente sur le tablier sont faits pour 2 équipes, avec 2 coins ;
+  - une séance d'essai d'abord (une règle tag à 6 avec 3 équipes, regarder ce que fait le moteur), puis 2 à 4 séances
+    si ça tient ;
+  - risque fort : le coin de la 3e équipe, le relais, le juge du catcheur légal. Repli possible : la version tornado
+    seulement.
