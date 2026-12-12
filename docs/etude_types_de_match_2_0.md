@@ -522,3 +522,17 @@ Kaiko, le décompte finit le match lui-même en tag / triple threat).
   - **8 ou 10 catcheurs** : la fiche n'a que 6 cases et les images sont fixes. Il faudrait de nouvelles images de
     cases dans les fichiers des menus et du code qui boucle au-delà de 6, en plus de la limite des 6 places du match.
     Très gros (L-XL), à part.
+- **Test du 2v2v2 (2026-12-12, 22:51)** : la mise en page « une ligne = une équipe » a bien été appliquée (journal :
+  « ecran de choix 10 : une ligne = une equipe »), mais l'écran ressemble toujours à un 3 contre 3 : 1P / COM / COM à
+  gauche, COM / COM / COM à droite, le « VS » au milieu.
+  - La liste d'équipe d'une case ne change pas le dessin : les images sont fixes.
+  - Piste pour masquer le VS : l'image propre à la mise en page (n° 2244 + 10, dessinée par `sub_824F7C28`) est sans
+    doute ce VS. Un crochet sur `sub_824F7C28` sauterait cette image le temps de notre ligne. Il faut d'abord prouver
+    que c'est bien elle (journal des numéros dessinés sur cet écran).
+- **Idée de l'utilisateur pour 7 à 10 catcheurs** (plus tard, rien de codé) :
+  - réduire la taille des portraits et des rendus des catcheurs choisis, pour tout faire tenir ;
+  - au besoin, remplacer la grille de portraits du bas (3 rangées de 21) par une liste, pour gagner la place des
+    cases.
+  - À étudier avec les écrans à nous : les images des cases ont des places fixes (table 0x82025030), donc réduire ou
+    déplacer veut dire toucher à leur dessin (échelle et position dans `sub_824F7C28`, ou les données de l'écran
+    dans les fichiers des menus).
