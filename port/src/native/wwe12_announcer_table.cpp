@@ -182,12 +182,15 @@ bool NearDesk(u32 actor, float *tx, float *tz, bool any = false) {
     *tx = LoadF(desk + kPlace), *tz = z;
   return true;
 }
-bool AnyoneOn() {
-  for (State s : g_state)
-    if (s != kNone)
-      return true;
-  return false;
+// How many are on the table (climbing, on it, getting down): two at most, as WWE '13 (sub_826977B0: "< 2"); the
+// user's wish of 2026-12-12, A1.
+int CountOn() {
+  int n = 0;
+  for (State st : g_state)
+    n += st != kNone;
+  return n;
 }
+bool AnyoneOn() { return CountOn() >= 2; }  // (the table is full)
 void Play(const PPCContext &in, u8 *base, u32 actor, u32 motion, u32 x) {
   PPCContext c = in;
   c.r1.u64 = (in.r1.u32 - 512) & ~15u;
@@ -300,7 +303,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         const float dx = desk ? LoadF(a + kPlace) - LoadF(desk + kPlace) : 0.f,
                     dz = desk ? LoadF(a + kPlace + 8) - LoadF(desk + kPlace + 8) : 0.f;
         Line(fmt::format("LB vu : catcheur {} (manette {} lue a +1760 : {}), etat {}, table {}, ecart x {:.1f} z {:.1f} "
-                         "(zone : x 270, z 160), y {:.1f} (sol : plus de -30), mains vides {}, quelqu'un dessus {}, debout ou en marche {} "
+                         "(zone : x 270, z 160), y {:.1f} (sol : plus de -30), mains vides {}, table pleine (2) {}, debout ou en marche {} "
                          "(motion {} : 201xx, 50 ou 51), dessus encore la {} (etat de la table {} : 1 = dessus retire) -> peut monter {}",
                          i, u, bd::mem::try_load<u32>(a + kPadNumber), int(g_state[i]), desk != 0, dx, dz,
                          LoadF(a + kPlace + 4), bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu, AnyoneOn(),
@@ -312,7 +315,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
       g_lb_ours[pad] = can_climb || g_state[i] == kOnTable;
       g_lb_ours_t[pad] = Now();
       if (g_lb_pressed[pad].exchange(false)) {
-        Line(fmt::format("LB manette {} catcheur {} : etat {}, peut monter {}, mains vides {}, quelqu'un dessus {}, "
+        Line(fmt::format("LB manette {} catcheur {} : etat {}, peut monter {}, mains vides {}, table pleine (2) {}, "
                          "bouge {}, x {:.1f} y {:.1f} z {:.1f}, motion {}",
                          pad, i, int(g_state[i]), can_climb, bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu,
                          AnyoneOn(), Movable(in, base, a), LoadF(a + kPlace), LoadF(a + kPlace + 4),
@@ -358,6 +361,17 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             g_to[i][2] = std::clamp(g_from[i][2], kTopBack + 20.f, kTopFront - 20.f);
             if (g_to[i][2] == g_from[i][2] && g_to[i][0] == g_from[i][0])  // (in front of / behind it: onto the edge)
               g_to[i][2] = g_side[i] > 0 ? kTopFront - 20.f : kTopBack + 20.f;
+            for (int o = 0; o < 8; ++o)  // (the other one up there: not onto him - 90 apart along the table)
+              if (o != i && g_state[o] != kNone)
+                if (const u32 b = bd::mem::try_load<u32>(kActors + u32(o) * 4)) {
+                  const float ox = LoadF(b + kPlace);
+                  if (std::fabs(g_to[i][0] - ox) < 90.f) {
+                    float nx = g_to[i][0] < ox ? ox - 90.f : ox + 90.f;
+                    if (nx < dxk - kTopHalf || nx > dxk + kTopHalf)
+                      nx = g_to[i][0] < ox ? ox + 90.f : ox - 90.f;
+                    g_to[i][0] = std::clamp(nx, dxk - kTopHalf, dxk + kTopHalf);
+                  }
+                }
           }
           g_saw[i] = true;
           // (across only, both x and z written every tick - the table's own push moved him from x -85 to -228 during
@@ -532,7 +546,7 @@ extern "C" REX_FUNC(sub_8229ED00) {
       {  // (why he climbs or not: the user's first test gave no line at all)
         const bool empty = bd::mem::try_load<u32>(actor + kHolds) == 0xFFFFFFFFu, near = NearDesk(actor, &tx, &tz);
         const u32 desk = Desk();
-        Line(fmt::format("LB catcheur {} cible objet {} : etat {}, mains vides {}, quelqu'un dessus {}, pres (invite) {} (x {:.1f} y {:.1f} "
+        Line(fmt::format("LB catcheur {} cible objet {} : etat {}, mains vides {}, table pleine (2) {}, pres (invite) {} (x {:.1f} y {:.1f} "
                          "z {:.1f}, table {:.0f},{:.0f}), motion {}",
                          i, kind, int(g_state[i]), empty, AnyoneOn(), near, LoadF(actor + kPlace), LoadF(actor + kPlace + 4),
                          LoadF(actor + kPlace + 8), desk ? LoadF(desk + kPlace) : 0.f, desk ? LoadF(desk + kPlace + 8) : 0.f,
