@@ -26,7 +26,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 
 #include <rex/cvar.h>
@@ -63,6 +65,27 @@ bool g_unbound = false;  // the block was put in virtual memory at boot (the win
 std::atomic<uint32_t> g_overflows{0};
 std::atomic<uint64_t> g_overflow_bytes{0};
 std::atomic<uint64_t> g_seen{0};
+
+// (the measure asked 2026-12-13: how much physical memory - the GPU's - a match really takes. At most every 10 s, on a GPU
+// allocation: the 4 KB-page physical heap's free pages and the lowest seen.)
+void LogPhysicalUse() {
+  static std::atomic<int64_t> last{0};
+  static std::atomic<uint32_t> lowest{0xFFFFFFFFu};
+  const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  int64_t was = last.load();
+  if (now - was < 10 || !last.compare_exchange_strong(was, now))
+    return;
+  auto *h = REX_KERNEL_MEMORY()->LookupHeapByType(true, 4096);
+  if (!h)
+    return;
+  const uint32_t free_pages = h->GetUnreservedPageCount(), total = h->GetTotalPageCount();
+  uint32_t low = lowest.load();
+  while (free_pages < low && !lowest.compare_exchange_weak(low, free_pages)) {
+  }
+  REXLOG_INFO("[memunbound] physical memory free: {} MB of {} MB (lowest {} MB); GPU windows overflowed {} times ({} KB)",
+              uint64_t(free_pages) * 4096 >> 20, uint64_t(total) * 4096 >> 20, uint64_t(std::min(low, free_pages)) * 4096 >> 20,
+              g_overflows.load(), g_overflow_bytes.load() >> 10);
+}
 
 PPCContext Call(PPCContext &ctx) {
   PPCContext c = ctx;
@@ -119,6 +142,8 @@ extern "C" REX_FUNC(sub_821ABC28) {
 extern "C" REX_FUNC(sub_821AC190) {
   const u32 size = ctx.r3.u32, attrs = ctx.r4.u32;
   __imp__sub_821AC190(ctx, base);
+  if (g_unbound)
+    LogPhysicalUse();
   if (ctx.r3.u32 || !g_unbound || !size)
     return;  // the window held it (or the console layout)
   const u32 lo = bd::mem::load<u32>(kPoolStart), pool = bd::mem::load<u32>(kPoolSize);
