@@ -147,9 +147,13 @@ class Page {
                   : "No manifest.txt: not a mod (the launcher doesn't see it).");
         continue;
       }
-      if (Value(text, "game") != "wwe12")
-        add(2, fr ? "Mod d'un autre jeu (game=wwe12 manque) : WWE '12 ne le lira pas comme il faut."
-                  : "A mod for another game (no game=wwe12): WWE '12 won't read it right.", off, disable());
+      // (a mod with no game= line is an old WWE '12 one made with our own tools: only a game that says another game is wrong)
+      if (const std::string game = Value(text, "game"); game.empty())
+        add(0, fr ? "Ancien format (pas de ligne game=wwe12) : il est lu comme un mod WWE '12, rien à faire."
+                  : "Old format (no game=wwe12 line): read as a WWE '12 mod, nothing to do.");
+      else if (game != "wwe12")
+        add(2, fr ? "Mod d'un autre jeu (game=" + game + ") : WWE '12 ne le lira pas comme il faut."
+                  : "A mod for another game (game=" + game + "): WWE '12 won't read it right.", off, disable());
       const bool on = !fs::exists(dir / "disabled", ec);
       if (!on) {
         add(0, fr ? "Désactivé : le jeu ne le voit pas." : "Turned off: the game doesn't see it.",
