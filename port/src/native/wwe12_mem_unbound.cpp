@@ -141,7 +141,24 @@ extern "C" REX_FUNC(sub_821ABC28) {
     extra_mb = 0;
   if (extra_mb > 512)
     extra_mb = 512;
-  const u32 bytes = block + u32(extra_mb) * 0x100000u;
+  // (sized on the heaps as they will be cut: wwe12_heap_grow - Jay's settings, a player's toml - has already grown the
+  // size table 0x83073260 {heap, KB} x 45 (wwe12_heap_probe.cpp, BeforeHeaps, before this call); heap 54 takes what is
+  // left, the game's ~31 MB at least. 2026-12-13: +136 MB of grown heaps in a 248 MB block ran the last heaps below the
+  // block - a write at 0x3E7E2A08 at start-up.)
+  uint64_t heaps_kb = 0;
+  for (u32 i = 0; i < 45; ++i)
+    heaps_kb += bd::mem::load<u32>(0x83073260u + i * 8 + 4);
+  constexpr uint64_t kRestKb = 32u * 1024u;  // (heap 54's room in the game: 31 MB)
+  const uint64_t need = (heaps_kb + kRestKb) * 1024u;
+  const uint64_t want = std::max<uint64_t>(block, need) + uint64_t(extra_mb) * 0x100000u;
+  if (want > 0x30000000u) {
+    REXLOG_WARN("[memunbound] the console layout kept: the grown heaps want {} MB", want >> 20);
+    __imp__sub_821ABC28(ctx, base);
+    return;
+  }
+  const u32 bytes = u32((want + 0xFFFFu) & ~uint64_t(0xFFFF));
+  REXLOG_INFO("[memunbound] heaps 0-53 {} MB as cut (game ~153 MB), heap 54 gets the rest of {} MB", heaps_kb >> 10,
+              bytes >> 20);
   rex::memory::BaseHeap *heap = REX_KERNEL_MEMORY()->LookupHeapByType(false, 0x10000);
   u32 virt = 0;
   if (!heap ||
