@@ -74,8 +74,27 @@ Projets dont ce portage s'inspire :
   jour. Idées Android étudiées dans `docs/android_optimisation_jarrod.md` (cadence 90/120 Hz, résolution
   dynamique, SGSR, cœurs rapides, copies GPU), correction de la ceinture à 60 fps (méthode) et, pour Android
   (2026-11-07), le constat de ses notes android-v0.2.4 : les réveils d'événements fusionnés bloquent l'enregistreur
-  de moments forts, d'où le réveil forcé de `port/src/android/wwe12_jobwatch.cpp` (code écrit par nous). Aucun
-  code repris pour l'instant ; tout code repris plus tard sera ajouté ici avec son fichier.
+  de moments forts, d'où le réveil forcé de `port/src/android/wwe12_jobwatch.cpp` (code écrit par nous).
+  **Code repris (2026-12-13, accord de l'utilisateur « t'as le droit de prendre du code de Jarrod, on le crédite »)** :
+  `port/src/native/wwe12_mem_unbound.cpp` reprend sa méthode et la forme de son code « 512 MB memory limit gone »
+  (v0.5.0 : `src/mem_unbound.h`, `src/mem_unbound_core.h`, `src/gpu_window_overflow.h`, `_core.h`, `.hooks.cpp`),
+  adaptée aux fonctions de WWE '12 : bloc des tas en mémoire virtuelle, repli des fenêtres GPU pleines sur toute la
+  zone. Licence de ce code :
+
+  > BSD 3-Clause License. Copyright (c) 2026, Jarrod (github.com/Jarrodfeng). Redistribution and use in source and binary forms, with or
+  > without modification, are permitted provided that the following conditions are met: 1. Redistributions of
+  > source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+  > 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+  > following disclaimer in the documentation and/or other materials provided with the distribution. 3. Neither
+  > the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+  > derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE
+  > COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+  > TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+  > SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+  > OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
+  > USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  > CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+  > THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   Le 2026-12-08, l'utilisateur a autorisé la reprise de son code (BSD 3 clauses, notice à garder). Repris pour la
   table des commentateurs et les armes de la foule (`port/src/native/wwe12_announcer_table.cpp`) : des faits de ses
   notes (`src/assets/arena_props_table.h`, `src/scene_live/desk_keys.h`). La table des commentateurs et son dessus

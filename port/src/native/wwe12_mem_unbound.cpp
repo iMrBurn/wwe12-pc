@@ -1,0 +1,179 @@
+// WWE '12 PC: the game's heap block out of the 512 MB (wwe12_mem_unbound, OFF until tested).
+//
+// After Jarrodfeng's WWE 2K14 recomp (github.com/Jarrodfeng/wwe2k14-recomp, BSD-3-Clause, v0.5.0 "the 512 MB memory limit is
+// gone": src/mem_unbound.h, src/mem_unbound_core.h, src/gpu_window_overflow.h / _core.h / .hooks.cpp). Its method, carried
+// over to WWE '12's own functions (same Yuke's engine; docs/etude_limite_memoire_512mo_2_0.md sections 8 bis and 9):
+//
+//   Copyright (c) 2026, Jarrod (github.com/Jarrodfeng). Redistribution and use in source and binary forms, with or without modification, are permitted
+//   provided that the conditions of the BSD 3-Clause License are met (see THIRD_PARTY.md for the full notice).
+//
+// - sub_821ABC28 (r3 = the memory config, r4 = out {+0 the heap block's address, +4 its size}; called once by sub_8269F140) puts
+//   the GPU span [0x1FC00000 - [cfg + 20], 0x1FC00000) and asks the heap block of [cfg + 24] bytes right under it (0x10A20000
+//   = 266 MB and 0x0B800000 = 184 MB: WWE 2K14's 260 / 189 MB). The block holds the game's heaps 0-54 (CPU data only: every GPU
+//   resource is allocated with the physical bit, attrs bit 31, which sub_821AC5E8 -> sub_821AE240 sends to the GPU windows).
+//   Here: the block asked is 64 KB (a stub the game reserves and never uses), the span takes the block's room (266 -> ~450 MB,
+//   no page below the block's old bottom touched), and the real block comes from the SDK's 64 KB-page virtual heap
+//   (0x40000000+), written into the out block before sub_8269F140 cuts the heaps from it. It may be larger than the game's
+//   (wwe12_mem_unbound_extra_mb): the heap made last, 54 (menus, the Universe, transitions), takes the rest.
+// - sub_821AC190 (r3 size, r4 attrs -> r3 block or 0) serves a GPU allocation from its window ([0x83111858 + 60 id] +4 / +8; the
+//   id: the per-allocator word at 0x8310F060 + 40 x attrs byte 1, or the thread's current heap, sub_827D1F18). A full window
+//   gave 0 (a big superstar's model: "BaseHeap::Alloc failed to find contiguous range"). Here: that request is asked once more
+//   over the whole span ([0x8310F038] + [0x8310F040], written by sub_821ABC28), with the original's alignment (sub_821AB5B8),
+//   protect word (0x8302B0F8 + attrs bits 28-29 x 4), address check (29-bit address >= the range's start) and zeroing (attrs
+//   bit 30: sub_821AE4C8, or sub_82A76590 when attrs bits 28-29 are 1). Everything later goes by the block's address (free,
+//   size), as in WWE 2K14.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+
+#include <atomic>
+#include <cstdint>
+
+#include <rex/cvar.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
+
+#include "core/logging.h"
+#include "core/memory_helpers.h"
+#include "svr_hook.h"
+
+REXCVAR_DEFINE_BOOL(wwe12_mem_unbound, false, "WWE12",
+                    "The game's heaps (184 MB) in virtual memory, out of the 512 MB: the GPU's room grows from 266 to ~450 MB "
+                    "and a full GPU window takes room from the whole span (after Jarrodfeng's WWE 2K14 recomp). Off until tested.");
+REXCVAR_DEFINE_INT32(wwe12_mem_unbound_extra_mb, 64, "WWE12",
+                     "With wwe12_mem_unbound: MB added to the game's heap block (heap 54, the last one, takes them).");
+
+REX_EXTERN(__imp__sub_821ABC28);
+REX_EXTERN(__imp__sub_821AC190);
+REX_EXTERN(__imp__sub_821AB5B8);  // the alignment of an allocation's attributes
+REX_EXTERN(__imp__sub_821AE1B0);  // MmAllocatePhysicalMemoryEx (size, min, max, align, protect)
+REX_EXTERN(__imp__sub_821AE228);  // its free
+REX_EXTERN(__imp__sub_821AE220);  // MmQueryAllocationSize
+REX_EXTERN(__imp__sub_821AE4C8);  // vector memset (dest, 0, bytes)
+REX_EXTERN(__imp__sub_82A76590);  // memset (dest, 0, bytes)
+REX_EXTERN(__imp__sub_827D1F18);  // the current thread's heap id
+
+namespace {
+constexpr u32 kGameSpan = 0x10A20000u, kGameBlock = 0x0B800000u, kSpanTop = 0x1FC00000u, kStub = 0x10000u;
+constexpr u32 kPoolStart = 0x8310F038u, kPoolSize = 0x8310F040u;  // written by sub_821ABC28 (+0 base, +4 end, +8 size)
+constexpr u32 kIdWindow = 0x8310F060u, kIdStride = 40u, kWindows = 0x83111858u, kWindowSize = 60u;
+constexpr u32 kProtectWords = 0x8302B0F8u;
+
+bool g_unbound = false;  // the block was put in virtual memory at boot (the window overflow follows it)
+std::atomic<uint32_t> g_overflows{0};
+std::atomic<uint64_t> g_overflow_bytes{0};
+std::atomic<uint64_t> g_seen{0};
+
+PPCContext Call(PPCContext &ctx) {
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  return c;
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_821ABC28) {
+  const u32 cfg = ctx.r3.u32, out = ctx.r4.u32;
+  if (!REXCVAR_GET(wwe12_mem_unbound) || !cfg || !out) {
+    __imp__sub_821ABC28(ctx, base);
+    return;
+  }
+  const u32 span = bd::mem::load<u32>(cfg + 20), block = bd::mem::load<u32>(cfg + 24);
+  if (span != kGameSpan || block != kGameBlock) {
+    REXLOG_WARN("[memunbound] the console layout kept: config words {:08X} / {:08X} are not the game's", span, block);
+    __imp__sub_821ABC28(ctx, base);
+    return;
+  }
+  int64_t extra_mb = REXCVAR_GET(wwe12_mem_unbound_extra_mb);
+  if (extra_mb < 0)
+    extra_mb = 0;
+  if (extra_mb > 512)
+    extra_mb = 512;
+  const u32 bytes = block + u32(extra_mb) * 0x100000u;
+  rex::memory::BaseHeap *heap = REX_KERNEL_MEMORY()->LookupHeapByType(false, 0x10000);
+  u32 virt = 0;
+  if (!heap ||
+      !heap->Alloc(bytes, 0x10000, rex::memory::kMemoryAllocationReserve | rex::memory::kMemoryAllocationCommit,
+                   rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite, false, &virt) ||
+      !virt) {
+    REXLOG_WARN("[memunbound] the console layout kept: no {} MB of guest virtual memory for the heap block", bytes >> 20);
+    __imp__sub_821ABC28(ctx, base);
+    return;
+  }
+  // (the span takes the block's room minus the stub: its new base is the old block's bottom + 64 KB, the stub just under it)
+  const u32 new_span = span + block - kStub;
+  bd::mem::store<u32>(cfg + 24, kStub);
+  bd::mem::store<u32>(cfg + 20, new_span);
+  __imp__sub_821ABC28(ctx, base);
+  const u32 stub = bd::mem::load<u32>(out), stub_bytes = bd::mem::load<u32>(out + 4);
+  bd::mem::store<u32>(out, virt);
+  bd::mem::store<u32>(out + 4, bytes);
+  bd::mem::store<u32>(cfg + 24, block);  // (the config as the game had it, for anyone reading it later)
+  bd::mem::store<u32>(cfg + 20, span);
+  g_unbound = true;
+  REXLOG_INFO("[memunbound] heap block {} MB at guest virtual {:08X} (game {} MB + {} MB; the physical stub {:08X}+{}K unused); "
+              "GPU span {:08X} + {} MB (game {} MB)",
+              bytes >> 20, virt, block >> 20, extra_mb, stub, stub_bytes >> 10, bd::mem::load<u32>(kPoolStart),
+              bd::mem::load<u32>(kPoolSize) >> 20, span >> 20);
+}
+
+extern "C" REX_FUNC(sub_821AC190) {
+  const u32 size = ctx.r3.u32, attrs = ctx.r4.u32;
+  __imp__sub_821AC190(ctx, base);
+  if (ctx.r3.u32 || !g_unbound || !size)
+    return;  // the window held it (or the console layout)
+  const u32 lo = bd::mem::load<u32>(kPoolStart), pool = bd::mem::load<u32>(kPoolSize);
+  if (!pool || lo >= 0x20000000u || pool > 0x20000000u - lo)
+    return;
+  const u32 hi = lo + pool;
+  PPCContext c = Call(ctx);
+  c.r3.u64 = attrs;
+  __imp__sub_821AB5B8(c, base);
+  const u32 align = c.r3.u32;
+  c = Call(ctx);
+  c.r3.u64 = size;
+  c.r4.u64 = lo;
+  c.r5.u64 = hi;
+  c.r6.u64 = align;
+  c.r7.u64 = bd::mem::load<u32>(kProtectWords + ((attrs >> 26) & 12u));
+  __imp__sub_821AE1B0(c, base);
+  u32 block = c.r3.u32;
+  if (block && (block & 0x1FFFFFFFu) < lo) {  // (the original's check)
+    c = Call(ctx);
+    c.r3.u64 = block;
+    __imp__sub_821AE228(c, base);
+    block = 0;
+  }
+  if (!block) {
+    REXLOG_WARN("[memunbound] GPU allocation of {} KB (attrs {:08X}) refused by its window and by the whole span", size >> 10, attrs);
+    return;
+  }
+  if (attrs & 0x40000000u) {  // (the original's zeroing)
+    c = Call(ctx);
+    c.r3.u64 = block;
+    __imp__sub_821AE220(c, base);
+    const u32 bytes = c.r3.u32;
+    c = Call(ctx);
+    c.r3.u64 = block;
+    c.r4.u64 = 0;
+    c.r5.u64 = bytes;
+    if (((attrs >> 28) & 3u) == 1u)
+      __imp__sub_82A76590(c, base);
+    else
+      __imp__sub_821AE4C8(c, base);
+  }
+  const u32 n = g_overflows.fetch_add(1) + 1;
+  const uint64_t total = g_overflow_bytes.fetch_add(size) + size;
+  const u32 id = (attrs >> 16) & 0xFFu;
+  u32 window = bd::mem::load<u32>(kIdWindow + kIdStride * id);
+  if (window == 0xFFFFFFFFu) {
+    c = Call(ctx);
+    __imp__sub_827D1F18(c, base);
+    window = c.r3.u32;
+  }
+  const uint64_t bit = uint64_t(1) << (window < 63u ? window : 63u);
+  if (!(g_seen.fetch_or(bit) & bit))
+    REXLOG_INFO("[memunbound] GPU window {} (allocator {}) full: {} KB served from the span {:08X}-{:08X} at {:08X} (its first "
+                "overflow; {} overflows, {} KB so far)",
+                window, id, size >> 10, lo, hi, block, n, total >> 10);
+  ctx.r3.u64 = block;
+}
