@@ -409,6 +409,9 @@ public class LauncherActivity extends Activity {
         dbg.addView(toggle("Empty the game's cache at each start", "wwe12_fresh_cache", false));
         dbg.addView(toggle("Log the replay file's reads and writes", "replay_io_log", false));
         dbg.addView(toggle("Decode compressed textures on the CPU (Mali GPUs get it on their own)", "wwe12_bc_decode", false));
+        // Test (2.0): the game's heaps move to virtual memory, more room for graphics. OFF on Android until tested
+        // (the toml value overrides the built-in default, so no game code is involved). Needs a phone with 8 GB or more.
+        dbg.addView(toggle("Memory beyond 512 MB (test, phones with 8 GB or more)", "wwe12_mem_unbound", false));
         dbg.addView(text("Then play until the problem, and send the log with SHARE LAST LOG.",
                 12, Color.GRAY, false));
 
