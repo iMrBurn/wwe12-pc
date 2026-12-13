@@ -202,3 +202,68 @@ de ~1,08 Mo échoue quel que soit le réglage (« BaseHeap::Alloc failed to find
   (section 3) : plusieurs semaines, risque très élevé, non recommandé.
 - **Ce qu'on peut faire du catcheur de test de Jay** : utile pour la pile de l'échec et pour mesurer la phase 2. Il
   reste chez nous (données d'un jeu 2K : jamais sur GitHub ni dans un zip).
+
+### 8 bis. Ce qu'ont fait Jarrod (WWE 2K14) et Kaiko (SvR 2011) (2026-12-13, lecture seule)
+
+**Jarrod a bien enlevé la limite de 512 Mo** (v0.5.0, `Desktop\WWE 2K14\CHANGELOG.md` l. 392-400 ; code public BSD-3,
+`github.com/Jarrodfeng/wwe2k14-recomp`, lu via `gh api`, copie de lecture dans le dossier temporaire). Il ne grandit pas
+la mémoire physique : il fait notre phase 2, en entier.
+- **Le bloc des tas du jeu passe en mémoire virtuelle** (`src/mem_unbound.h`, `Boot`, crochet de `sub_8225F0F0` ; le plan
+  est dans `src/mem_unbound_core.h`). Le bloc fait 0x0BD00000 = 189 Mo : ce sont les tas 0-55 « CYMem », le même découpage
+  que nos tas 0-54 (~184 Mo). Il est pris dans le tas à pages de 64 Ko du SDK, à 0x40000000+.
+  - Sa preuve que ce bloc est CPU seulement : toutes les données GPU (textures, sommets, index, shaders, ring) sont
+    allouées par la bibliothèque D3D avec le bit physique (bit 31 des attributs), que `sub_8225FB30` envoie aux
+    « fenêtres » physiques (`sub_8225F650`). Sans ce bit, elles vont aux tas.
+- **La mémoire GPU passe de 260 à 480 Mo** : la place rendue par le bloc va au « pool 1 », les fenêtres GPU.
+- **Une fenêtre GPU pleine** est redemandée sur tout le pool (`src/gpu_window_overflow.h`, crochet de `sub_8225F650`).
+  C'est le cas du corps de Jay : son « BaseHeap::Alloc failed to find contiguous range ».
+- **Un tas plein** est redemandé dans des tas de débordement 56-63, en mémoire virtuelle (`src/cpu_heap_overflow.h`,
+  crochets de `sub_82C2F718`, `sub_82C2D8C0`, des re-découpes `sub_82C2EA70` / `sub_82C2F000`).
+- Exceptions gardées à la taille du jeu (son `Exempt`) : le tas 2 (listes de commandes du rendu), le tas 13 (cache du
+  chargeur de fichiers), le tas 43 et les fenêtres 22-33 / 54 (composition des tenues).
+- Option `--wwe2k14_mem_unbound` (ON chez lui, OFF = disposition de la console).
+- Limites qui restent :
+  - 65 535 sommets par maille (le format du jeu : couper les cheveux en plusieurs mailles) ;
+  - ~480 Mo de données GPU.
+- Vu en jeu chez lui : un match à 6, Créer une superstar, une entrée, même avec une mémoire volontairement serrée.
+
+**Kaiko n'enlève pas la limite** (`github.com/KaikoClanworth1/wwe-svr2011-pc`, `port/src/model_mem.cpp`, MIT). Il rend
+les échecs propres :
+- un bloc dont la fenêtre physique est pleine est replacé ailleurs dans la mémoire physique (`sub_8215A380`) ;
+- les fenêtres du tas de blocs du match sont tenues libres ;
+- le cache du chargeur de fichiers ne tourne plus en boucle ;
+- après 90 s de chargement sans rien, message « out of game memory ».
+Ses gros catcheurs passent parce qu'ils restent dans les 512 Mo (73 Mo libres dans son exemple), pas parce que la limite
+est partie.
+
+**Est-ce que la méthode de Jarrod s'applique à WWE '12 ?** *Très probablement oui, c'est le même moteur Yuke's* :
+- même « CYMem » (tas 0-54 / 55, table de tailles, descripteurs de 36 octets) ;
+- même partage : un bloc de tas (~184 Mo) et une région GPU (~278 Mo), comme ses 189 + 260 Mo ;
+- même façon d'allouer les données D3D avec le bit physique.
+
+Pour WWE '12, il reste à trouver les fonctions qui correspondent :
+- la configuration mémoire (son `sub_8225F0F0`) : chez nous, autour de `sub_821ABC28`, qui cartographie les deux
+  régions ;
+- le découpage des tas (`sub_827FE8A8`) : chez nous `sub_8269F140` / `sub_8269F680` ;
+- l'allocation GPU par fenêtres (son `sub_8225FB30` / `sub_8225F650`) ;
+- l'allocateur des tas (son `sub_82C2F718`) : chez nous `sub_827D2548` / `sub_827D3600`, tas courant `sub_827D1F18`.
+
+Ensuite :
+- vérifier dans notre code que rien ne lit un bloc de tas par adresse physique : notre rendu, les read-backs, la
+  « cuisson » des tenues et nos propres crochets qui supposent une adresse de tas sous 0x40000000 ;
+- puis reprendre son code, BSD-3, avec crédit (THIRD_PARTY.md, docs, notes de version).
+
+**Ce que ça change pour la demande de Jay** :
+- avec le bloc des tas hors des 512 Mo, la mémoire GPU passerait d'environ 278 à environ 460 Mo ;
+- les tas débordent au lieu de planter, et une fenêtre GPU pleine se replie sur tout le pool ;
+- **8 Mo de corps et 8 Mo de cheveux deviennent plausibles** pour les catcheurs d'un match, dans les ~460 Mo, avec la
+  limite de 65 535 sommets par maille. L'estimation du § 8 (« 2 à 3 Mo ») est donc trop prudente ;
+- cela règle aussi le plafond des 25+ superstars ajoutées et les gros mods d'arènes.
+
+**Coût (révisé)** :
+- 1 à 2 séances pour trouver nos fonctions et vérifier les adresses physiques (lecture + journal) ;
+- 2 à 3 séances pour porter les trois morceaux (bloc virtuel, débordement des fenêtres GPU, puis débordement des
+  tas), derrière une option OFF ;
+- 2 séances de tests : 6 catcheurs, Univers, Créer une superstar, entrées, gros catcheur de Jay, arènes ajoutées ;
+- total environ 5 à 7 séances. Risque moyen, mais la méthode est prouvée sur un jeu jumeau. Le piège principal : une
+  donnée GPU allouée sans le bit physique, à chercher dans notre code avant de déplacer le bloc.
