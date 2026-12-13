@@ -45,6 +45,10 @@ REXCVAR_DEFINE_BOOL(wwe12_mem_unbound, false, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_mem_unbound_extra_mb, 64, "WWE12",
                      "With wwe12_mem_unbound: MB added to the game's heap block (heap 54, the last one, takes them).");
 
+REXCVAR_DEFINE_INT32(wwe12_mem_unbound_test_window_kb, 0, "WWE12",
+                     "Test (with wwe12_mem_unbound): GPU allocations of this many KB or more skip their window and are "
+                     "served by the window overflow, as a model too big for its window would be (0: off).");
+
 REX_EXTERN(__imp__sub_821ABC28);
 REX_EXTERN(__imp__sub_821AC190);
 REX_EXTERN(__imp__sub_821AB5B8);  // the alignment of an allocation's attributes
@@ -141,7 +145,11 @@ extern "C" REX_FUNC(sub_821ABC28) {
 
 extern "C" REX_FUNC(sub_821AC190) {
   const u32 size = ctx.r3.u32, attrs = ctx.r4.u32;
-  __imp__sub_821AC190(ctx, base);
+  const int64_t test_kb = REXCVAR_GET(wwe12_mem_unbound_test_window_kb);
+  if (g_unbound && test_kb > 0 && size >= uint64_t(test_kb) * 1024)
+    ctx.r3.u64 = 0;  // (the test: as if the window were full)
+  else
+    __imp__sub_821AC190(ctx, base);
   if (g_unbound)
     LogPhysicalUse();
   if (ctx.r3.u32 || !g_unbound || !size)
