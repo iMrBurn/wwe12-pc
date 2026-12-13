@@ -313,3 +313,48 @@ ne suffit pas. Ce qui bloque encore :
 - l'écran de choix à 6 cases (table 0x82025030) ;
 - l'étude en pause `docs/etude_plus_de_6_catcheurs.md`.
 C'est un projet à part, mais il devient possible côté mémoire.
+
+## 10. Mémoire façon Jarrod : codée et testée (2026-12-13, séances 2-3)
+
+Code : `port/src/native/wwe12_mem_unbound.cpp`, option `wwe12_mem_unbound` (OFF par défaut, sans clé toml). Code de
+Jarrod repris (BSD-3, notice complète dans THIRD_PARTY.md).
+
+**Ce que fait l'option**
+- Le bloc des tas du jeu (184 Mo + `wwe12_mem_unbound_extra_mb`, 64 par défaut, pour le tas 54) va en mémoire
+  virtuelle 0x40000000+ (crochet de `sub_821ABC28`).
+- Les fenêtres graphiques restent découpées exactement comme sans l'option (les 266 Mo du jeu, en haut).
+- Une fenêtre pleine prend sa place dans la plage de **repli** (crochet de `sub_821AC190`) : les 184 Mo de l'ancien
+  bloc des tas, qu'aucune fenêtre ne couvre.
+- Journal : ligne `[memunbound]` au démarrage, mémoire physique libre toutes les 10 s, chaque fenêtre qui déborde et
+  où atterrit son bloc.
+
+**Leçon (déformations)** : la première version découpait les fenêtres dans toute la zone agrandie et servait le repli
+dans toute cette zone. Ses blocs tombaient donc dans la plage d'autres fenêtres. Avec le repli forcé, les catcheurs
+ajoutés étaient déformés (lames et pointes). Avec le repli dans sa propre plage, le même test est normal. La cause
+exacte (quelle fenêtre suppose sa plage à elle seule) n'est pas prouvée. La construction l'évite.
+
+**Tests de l'utilisateur (Vulkan, Documents\wwe12_test)**
+
+| Test | Résultat |
+|---|---|
+| Menu + match à 6, option ON | normal ; 450 Mo libres de mémoire graphique |
+| 30 copies de catcheur, match à 6 avec 3 copies | normal ; 376 Mo libres au plus bas, repli jamais utilisé |
+| 46 copies, tas des modèles (18-23, 30-35) et des cheveux (24-26) à +8 Mo chacun (+120 Mo ; avant l'option, +20 Mo plantait au démarrage) | normal (le 1er essai avait planté : tas 15 plein, faute du lanceur qui écrasait le réglage par défaut 12/15) |
+| Le même avec toute allocation graphique ≥ 256 Ko forcée dans le repli (simule un corps trop gros) | déformé avec la 1re version, **normal** avec le repli dans sa propre plage |
+
+Les 446 refus « contiguous range » au démarrage sont identiques avec l'option OFF : le jeu sonde la plus grande taille
+libre. C'est normal.
+
+**Coût en RAM du PC** : le SDK réserve déjà les 512 Mo physiques au démarrage (`xmemory.cpp` l. 221). L'option ajoute
+248 Mo de mémoire virtuelle, que Windows remplit à l'usage. Au pire ~+250 Mo, en pratique proche d'avant. Non mesuré.
+
+**Reste avant ON par défaut**
+- sauvegarde Univers (sauver, quitter, recharger) ;
+- D3D12 et D3D11 (`tools/dev/lancer_test_memoire_univers.bat [d3d12|d3d11]`) ;
+- Android : à faire tester par sa session (même code).
+- Jay pourra alors agrandir les tas 18-26 / 30-35 (`wwe12_heap_grow`) bien au-delà de 20 Mo en tout, et un corps trop
+  gros pour sa fenêtre passera par le repli. Son catcheur de test reste la vraie preuve.
+
+**Plus de 6 catcheurs par match** : côté mémoire, la place existe maintenant (~375 Mo libres en match, plus 184 Mo de
+repli). Ce qui bloque encore : les 6 places du moteur (règles, tableaux, tas et fenêtres par place) et l'écran de
+choix à 6 cases. C'est un projet à part (`docs/etude_plus_de_6_catcheurs.md`).
