@@ -1,4 +1,4 @@
-// WWE '12 PC: the game's heap block out of the 512 MB (wwe12_mem_unbound, OFF until tested).
+// WWE '12 PC: the game's heap block out of the 512 MB (wwe12_mem_unbound, ON by default on PC).
 //
 // After Jarrodfeng's WWE 2K14 recomp (github.com/Jarrodfeng/wwe2k14-recomp, BSD-3-Clause, v0.5.0 "the 512 MB memory limit is
 // gone": src/mem_unbound.h, src/mem_unbound_core.h, src/gpu_window_overflow.h / _core.h / .hooks.cpp). Its method, carried
@@ -39,9 +39,17 @@
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 
-REXCVAR_DEFINE_BOOL(wwe12_mem_unbound, false, "WWE12",
+// (ON by default on PC since 2026-12-13: user tests on Vulkan, D3D12 and D3D11, a Universe save and reload, 46 added
+// superstars, the model and hair heaps at +8 MB each and the forced window overflow all normal. Android / Apple: OFF until
+// their own test.)
+#if defined(__ANDROID__) || defined(__APPLE__)
+#define WWE12_MEM_UNBOUND_DEFAULT false
+#else
+#define WWE12_MEM_UNBOUND_DEFAULT true
+#endif
+REXCVAR_DEFINE_BOOL(wwe12_mem_unbound, WWE12_MEM_UNBOUND_DEFAULT, "WWE12",
                     "The game's heaps (184 MB) in virtual memory, out of the 512 MB: the GPU's room grows from 266 to ~450 MB "
-                    "and a full GPU window takes room from the old heap block's room (after Jarrodfeng's WWE 2K14 recomp). Off until tested.");
+                    "and a full GPU window takes room from the old heap block's room (after Jarrodfeng's WWE 2K14 recomp).");
 REXCVAR_DEFINE_INT32(wwe12_mem_unbound_extra_mb, 64, "WWE12",
                      "With wwe12_mem_unbound: MB added to the game's heap block (heap 54, the last one, takes them).");
 

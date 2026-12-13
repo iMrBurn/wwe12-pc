@@ -348,10 +348,17 @@ libre. C'est normal.
 **Coût en RAM du PC** : le SDK réserve déjà les 512 Mo physiques au démarrage (`xmemory.cpp` l. 221). L'option ajoute
 248 Mo de mémoire virtuelle, que Windows remplit à l'usage. Au pire ~+250 Mo, en pratique proche d'avant. Non mesuré.
 
-**Reste avant ON par défaut**
-- sauvegarde Univers (sauver, quitter, recharger) ;
-- D3D12 et D3D11 (`tools/dev/lancer_test_memoire_univers.bat [d3d12|d3d11]`) ;
-- Android : à faire tester par sa session (même code).
+**ON par défaut sur PC (2026-12-13)**, après les derniers tests de l'utilisateur :
+- Univers sous Vulkan : avancer d'un show, sauver, quitter, recharger : « oui nickel » ;
+- D3D12 et D3D11 : menu + match, aucune violation dans les journaux.
+
+Android et Apple restent OFF (`#if` dans le fichier) jusqu'à leur propre test.
+
+Risques restants :
+- la cause exacte des déformations de la 1re version n'est pas prouvée (la construction l'évite) ;
+- un corps réel trop gros (Jay) n'a pas encore été chargé : seule la simulation forcée l'a été ;
+- la RAM réelle n'est pas mesurée sur une machine à 8 Go ;
+- le repli n'a que 184 Mo : au-delà, refus propre dans le journal, puis comportement du jeu d'origine.
 - Jay pourra alors agrandir les tas 18-26 / 30-35 (`wwe12_heap_grow`) bien au-delà de 20 Mo en tout, et un corps trop
   gros pour sa fenêtre passera par le repli. Son catcheur de test reste la vraie preuve.
 
