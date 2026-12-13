@@ -267,3 +267,49 @@ Ensuite :
 - 2 séances de tests : 6 catcheurs, Univers, Créer une superstar, entrées, gros catcheur de Jay, arènes ajoutées ;
 - total environ 5 à 7 séances. Risque moyen, mais la méthode est prouvée sur un jeu jumeau. Le piège principal : une
   donnée GPU allouée sans le bit physique, à chercher dans notre code avant de déplacer le bloc.
+
+## 9. Mémoire façon Jarrod dans WWE '12 : séance 1 de recherche (2026-12-13, GO de l'utilisateur, lecture seule)
+
+Les équivalents dans notre code (code généré `port/generated/default`), face aux fonctions de 2K14 :
+
+| Rôle | WWE 2K14 (Jarrod) | WWE '12 (nous) |
+|---|---|---|
+| Configuration mémoire de démarrage (pose le bloc des tas sous la zone GPU) | `sub_8225F0F0`, config +24 zone GPU 0x10400000, +28 bloc 0x0BD00000 | **`sub_821ABC28`** (r3 config, r4 sortie {+0 adresse, +4 taille du bloc}). Config sur la pile de `sub_8269F140` : **+20 zone GPU 0x10A20000 (266 Mo)**, **+24 bloc 0x0B800000 (184 Mo)**, haut de la zone 0x1FC00000. Elle réserve la zone, cherche le bloc juste en dessous (64 Ko de moins à chaque refus : les « sondes » des journaux), puis libère la réserve. |
+| Découpe des tas du bloc | `sub_82C2E2F8` (table de paires) | appelée par **`sub_8269F140`** juste après (`sub_827D2978`), table {tas, Ko} 0x83073260 (déjà crochetée : `BeforeHeaps`) |
+| Allocation « XMemAlloc » qui trie selon le bit physique | `sub_8225FB30` (bit 31 → fenêtres GPU) | **`sub_821AC5E8`** (r3 taille, r4 attributs ; octet 1 = l'allocateur, 135 = la bibliothèque D3D) → **`sub_821AE240`** teste le bit 31 (`rlwinm. r11,r4,0,0,0`) |
+| Fenêtre GPU du tas courant | `sub_8225F650` | **`sub_821AC190`** : tas courant `sub_827D1F18`, fenêtres de 60 octets à 0x83111864, allocation par plage `sub_821AE1B0`, puis contrôle « adresse & 0x1FFFFFFF ≥ début de fenêtre » |
+| Allocation physique par plage / libération | `sub_822616C0` / `sub_82261738` | `sub_821AE1B0` (MmAllocatePhysicalMemoryEx) / `sub_821AE228` |
+
+**Même moteur, même disposition** : un bloc de tas posé sous une zone GPU qui finit à 0x1FC00000, 266 Mo de zone GPU contre
+260 dans 2K14, 184 Mo de bloc contre 189, et un XMemAlloc qui trie selon le bit 31. La méthode de Jarrod se transpose donc
+presque ligne pour ligne.
+
+**Plan de code (séances 2-3, option `wwe12_mem_unbound`, OFF par défaut, sans clé toml)**, en reprenant
+`src/mem_unbound.h` / `mem_unbound_core.h` de Jarrod (BSD-3, son en-tête gardé, crédit dans THIRD_PARTY.md) :
+1. Crochet de `sub_821ABC28` :
+   - avant l'original : config +24 (bloc) = 64 Ko, que le jeu « réserve » sans s'en servir, et config +20 (zone GPU)
+     agrandie vers le bas, jusqu'au-dessus du bloc de rendu du SDK (même calcul que son `kPoolFloor`) ;
+   - après l'original : un bloc de 184 Mo pris dans le tas virtuel à pages de 64 Ko (0x40000000+), son adresse et sa
+     taille écrites dans la sortie (r4 +0 / +4) avant que `sub_8269F140` découpe les tas.
+2. Débordement des fenêtres GPU (son `gpu_window_overflow`) : crochet de `sub_821AC190`. Un 0 est redemandé sur toute la
+   zone GPU. Ça règle le corps de Jay (« contiguous range ») et les fenêtres de sommets trop petites.
+3. Plus tard, si besoin : débordement des tas (son `cpu_heap_overflow`, tas de secours en mémoire virtuelle) pour les
+   tas pleins, au lieu d'agrandir à la main (`wwe12_heap_grow`).
+
+**À vérifier en séance 2, avant d'activer** :
+- nos propres crochets qui supposent qu'un bloc de tas est sous 0x40000000 ou dans 0xA0000000+ (heap_probe et ses
+  journaux, arena_pages, copies de tenues) ;
+- tout code du jeu qui donnerait l'adresse physique d'un bloc de tas au GPU ou au son (XMA). Chez Jarrod, le moteur
+  jumeau tourne avec le bloc en virtuel (6 catcheurs, entrées, créations), donc c'est peu probable.
+
+**Le corps de Jay** : dans 2K14, la catcheur de la place s du match charge ses données de modèle dans le tas 22 + s (1088 Ko)
+et ses sommets dans la fenêtre GPU 34 + s (864 Ko). Ses 1088 Ko sont exactement les ~1,08 Mo de corps que voit Jay. Chez
+nous, ses tas 18-23 / 30-35 / 24-26 sont la même idée. Avec le bloc en virtuel, ces tas pourront grandir sans retirer de
+place au reste, et la zone GPU, ~266 → ~440 Mo, nourrira les fenêtres de sommets.
+
+**Plus de 6 catcheurs par match (question de l'utilisateur)** : la mémoire libérée aide (place pour 7-10 modèles), mais
+ne suffit pas. Ce qui bloque encore :
+- les 6 places du moteur (règles RUL à 6 places, tableaux par place, tas et fenêtres par place 22-27 / 34-39 chez 2K14) ;
+- l'écran de choix à 6 cases (table 0x82025030) ;
+- l'étude en pause `docs/etude_plus_de_6_catcheurs.md`.
+C'est un projet à part, mais il devient possible côté mémoire.
