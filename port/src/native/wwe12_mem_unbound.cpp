@@ -91,6 +91,19 @@ void LogPhysicalUse() {
               g_overflows.load(), g_overflow_bytes.load() >> 10);
 }
 
+// The window whose range holds a block (sub_821AC0D0's walk: [0x8310F038 + 12] windows, 29-bit address in [+4, +8)),
+// or -1. (2026-12-13: models deformed with the forced overflow; where the overflow blocks land is the first question.)
+int WindowOf(u32 block) {
+  const u32 a = block & 0x1FFFFFFFu, count = bd::mem::load<u32>(kPoolStart + 12);
+  for (u32 i = 0; i < count && i < 64; ++i) {
+    const u32 rec = kWindows + i * kWindowSize;
+    if (bd::mem::load<u32>(rec + 4) <= a && a < bd::mem::load<u32>(rec + 8))
+      return int(i);
+  }
+  return -1;
+}
+std::atomic<uint64_t> g_landed_seen[64];
+
 PPCContext Call(PPCContext &ctx) {
   PPCContext c = ctx;
   c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
@@ -202,6 +215,16 @@ extern "C" REX_FUNC(sub_821AC190) {
     c = Call(ctx);
     __imp__sub_827D1F18(c, base);
     window = c.r3.u32;
+  }
+  const int landed = WindowOf(block);
+  {
+    const uint64_t lbit = uint64_t(1) << (landed < 0 ? 63 : (landed < 63 ? landed : 62));
+    if (!(g_landed_seen[window < 63u ? window : 63u].fetch_or(lbit) & lbit)) {
+      const u32 rec = kWindows + u32(landed < 0 ? 0 : landed) * kWindowSize;
+      REXLOG_INFO("[memunbound] overflow of window {} landed in window {} ({:08X}-{:08X}): {} KB at {:08X}, attrs {:08X}", window,
+                  landed, landed < 0 ? 0u : bd::mem::load<u32>(rec + 4), landed < 0 ? 0u : bd::mem::load<u32>(rec + 8),
+                  size >> 10, block, attrs);
+    }
   }
   const uint64_t bit = uint64_t(1) << (window < 63u ? window : 63u);
   if (!(g_seen.fetch_or(bit) & bit))
