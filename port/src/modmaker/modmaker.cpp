@@ -1065,6 +1065,43 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_fr = g_toml.GetInt("user_language", 1) == 4;
   g_disc.Open(ExeDir());
   g_mods.Init(ExeDir() / "mods");
+  // Without a window, for the launcher's traffic light on PLAY: --check-mods <result file> [--lang fr]. The mod doctor
+  // runs and writes "mods<TAB>n" then one "level<TAB>mod<TAB>text" line per problem, then the program ends.
+  {
+    int argc = 0;
+    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    fs::path result;
+    bool fr = false, open_doctor = false;
+    for (int i = 1; argv && i < argc; ++i) {
+      const std::wstring a = argv[i];
+      if (a == L"--check-mods" && i + 1 < argc)
+        result = argv[++i];
+      else if (a == L"--lang" && i + 1 < argc)
+        fr = std::wstring(argv[++i]) == L"fr";
+      else if (a == L"--page=check")
+        open_doctor = true;
+    }
+    if (argv)
+      LocalFree(argv);
+    if (!result.empty()) {
+      mod_doctor::Page doctor;
+      doctor.Check(fr, g_disc, ExeDir() / "mods", UserRoot());
+      std::ofstream out(result, std::ios::binary | std::ios::trunc);
+      out << "mods\t" << doctor.Read() << "\n";
+      for (const mod_doctor::Problem &p : doctor.Problems()) {
+        std::string t = p.text, m = p.mod;
+        for (std::string *s : {&t, &m})
+          for (char &c : *s)
+            if (c == '\t' || c == '\n' || c == '\r')
+              c = ' ';
+        out << p.level << "\t" << m << "\t" << t << "\n";
+      }
+      out << "end\n";
+      return out ? 0 : 1;
+    }
+    if (open_doctor)
+      g_page = kDoctor;
+  }
   g_discs.Load(ExeDir() / "modmaker_discs.txt");
   // (each other game opened from My game discs gets its DLC over its disc)
   disc::GameDisc::on_open = [](disc::GameDisc &g, const fs::path &p) { g_discs.Attach(g, p); };

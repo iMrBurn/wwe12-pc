@@ -161,7 +161,11 @@ class Page {
       }
       const std::string type = Value(text, "type");
       if (type == "superstar") {
-        superstar_ids.insert(Value(text, "id").empty() ? id : Value(text, "id"));
+        const std::string sid = Value(text, "id").empty() ? id : Value(text, "id");
+        if (!superstar_ids.insert(sid).second)  // the same id twice: the two mods share one slot
+          add(1, (fr ? "Même identifiant (" : "The same id (") + sid +
+                     (fr ? ") qu'un autre catcheur ajouté : ils se disputent le même numéro. Retirez-en un."
+                         : ") as another added superstar: they fight for one number. Remove one."));
         CheckSuperstar(fr, disc, dir, text, add, off, disable());
       } else if (type == "attire" && fs::exists(dir / "attire" / "attire.pac", ec)) {
         const std::string key = Value(text, "superstar") + "/" + Value(text, "attire");
@@ -257,6 +261,7 @@ class Page {
   }
 
   const std::vector<Problem> &Problems() const { return problems_; }
+  int Read() const { return read_; }  // how many mods the last Check read
 
  private:
   using Add = std::function<void(int, const std::string &, const std::string &, std::function<bool()>)>;

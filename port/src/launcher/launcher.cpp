@@ -37,6 +37,7 @@
 #include "keybinds.h"
 #include "mods.h"
 #include "discovery.h"
+#include "mod_check.h"
 #include "dlc_add.h"
 #include "benchmark_run.h"
 #include "machine_profile.h"
@@ -724,6 +725,10 @@ VulkanCheck g_vulkan;
 std::string g_changelog;  // CHANGELOG.md next to the exe (the notes of this version), prepared
 
 std::string BuildDiagnostics();  // (defined with the ABOUT page)
+void DrawModLight(bool fr);      // the traffic light on PLAY (defined after BuildDiagnostics)
+void DrawModsCrashBanner(bool fr);
+void DrawModsReportButton(bool fr);
+void ModCheckTick();
 int g_diag_msg = 0;              // 1 copied, 2 failed
 bool g_deck = false;             // Steam Deck (SteamDeck=1): bigger controls, window kept inside the screen
 
@@ -794,6 +799,7 @@ void PagePlay() {
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 4));
   }
+  DrawModsCrashBanner(fr);
   switch (g_vulkan.GetState()) {
   case VulkanCheck::State::Ok:
     {
@@ -822,6 +828,7 @@ void PagePlay() {
   default:
     break;
   }
+  DrawModLight(fr);
   ImGui::Dummy(ImVec2(0, 20));
   if (BigButton(t.play_button, ImVec2(340, 90), kGold, IM_COL32(20, 20, 20, 255)))
     g_launch = true;
@@ -1586,6 +1593,7 @@ void PageMods() {
                                                                                    "textures...");
   if (!g_modmaker_error.empty())
     ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", g_modmaker_error.c_str());
+  DrawModsReportButton(fr);
   if (!ImGui::BeginTabBar("modtabs"))
     return;
   if (ImGui::BeginTabItem(fr ? "Mods installés" : "Installed mods")) {
@@ -1851,6 +1859,180 @@ std::string BuildDiagnostics() {
   return r;
 }
 
+// ---------------------------------------------------------------------------------------------
+// The traffic light on PLAY, the "game stopped with mods" banner, and the mods report (docs/etude_mods_sans_problemes_launcher_2_0.md).
+modcheck::Runner g_modcheck;
+std::string g_modcheck_sig;     // the installed mods (ids, on / off, versions) the last check was started for
+ULONGLONG g_modcheck_changed = 0;
+bool g_modcheck_dirty = false, g_modcheck_open = false;
+int g_modreport_msg = 0;        // 1 copied, 2 failed
+
+// Runs a check a moment after the mods changed (and once at start when there are mods). Never while the game runs.
+void ModCheckTick() {
+  std::string sig;
+  for (const auto &m : g_mods.List())
+    sig += m.id + (m.on ? "+" : "-") + m.version + ";";
+  if (sig != g_modcheck_sig) {
+    g_modcheck_sig = sig;
+    g_modcheck_changed = GetTickCount64();
+    g_modcheck_dirty = true;
+  }
+  if (!g_modcheck_dirty || g_modcheck.Running() || GetTickCount64() - g_modcheck_changed < 1500)
+    return;
+  if (sig.empty() || !g_modcheck.Available(ExeDir()) || game::IsRunning()) {
+    if (sig.empty() || !g_modcheck.Available(ExeDir()))
+      g_modcheck_dirty = false;
+    return;
+  }
+  g_modcheck_dirty = false;
+  g_modcheck.Start(ExeDir(), g_s.language == 4);
+}
+
+std::string BuildModsReport() {
+  std::string r = BuildDiagnostics() + "\nInstalled mods:\n";
+  for (const auto &m : g_mods.List())
+    r += (m.on ? "  on   " : "  off  ") + m.type + "  " + m.name + "  (" + m.id + " v" + m.version + ", " + m.author + ", " +
+         std::to_string(m.files) + " files)\n";
+  if (g_mods.List().empty())
+    r += "  none\n";
+  r += "\n" + modcheck::Runner::AsText(g_modcheck.Get());
+  return r;
+}
+
+void DrawModsReportButton(bool fr) {
+  if (ImGui::Button(fr ? "Copier le rapport des mods" : "Copy mods report"))
+    g_modreport_msg = diag::CopyToClipboard(BuildModsReport()) ? 1 : 2;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", fr ? "Copie les infos de diagnostic, la liste des mods et les avertissements du contrôle, à coller dans un ticket GitHub ou sur Discord."
+                               : "Copies the diagnostic info, the list of mods and the mod check's warnings, to paste in a GitHub issue or on Discord.");
+  if (g_modreport_msg == 1)
+    ImGui::SameLine(), ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "%s", fr ? "Copié. Collez-le dans votre message." : "Copied. Paste it in your message.");
+  else if (g_modreport_msg == 2)
+    ImGui::SameLine(), ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", fr ? "Impossible de copier." : "Could not copy.");
+}
+
+void DrawModLight(bool fr) {
+  const modcheck::Snapshot s = g_modcheck.Get();
+  if (g_mods.List().empty() || (s.state == modcheck::Snapshot::Unavailable && !g_modcheck.Running()))
+    return;  // no mods (nothing to say), or the check cannot run (no Mod Maker next to the launcher)
+  const ImVec4 red(1.0f, 0.45f, 0.35f, 1.0f), orange(1.0f, 0.65f, 0.2f, 1.0f), green(0.45f, 0.85f, 0.45f, 1.0f),
+      grey(0.6f, 0.6f, 0.65f, 1.0f);
+  const int bad = s.Count(2), maybe = s.Count(1);
+  const bool running = g_modcheck.Running() || s.state == modcheck::Snapshot::Running;
+  const ImVec4 col = running ? grey : bad ? red : maybe ? orange : green;
+  ImGui::Dummy(ImVec2(0, 4));
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float r = ImGui::GetTextLineHeight() * 0.45f;
+  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + r, p.y + ImGui::GetTextLineHeight() * 0.5f), r, ImGui::GetColorU32(col));
+  ImGui::Dummy(ImVec2(r * 2.0f + 4.0f, ImGui::GetTextLineHeight()));
+  ImGui::SameLine();
+  std::string text;
+  if (running)
+    text = fr ? "Contrôle des mods..." : "Checking your mods...";
+  else if (bad)
+    text = fr ? std::to_string(bad) + " problème(s) dans vos mods : le jeu risque de mal marcher ou de planter"
+              : std::to_string(bad) + " problem(s) in your mods: the game may misbehave or crash";
+  else if (maybe)
+    text = fr ? std::to_string(maybe) + " avertissement(s) sur vos mods" : std::to_string(maybe) + " warning(s) about your mods";
+  else
+    text = fr ? std::to_string(s.mods) + " mod(s) : rien à signaler" : std::to_string(s.mods) + " mod(s): all good";
+  ImGui::TextColored(col, "%s", text.c_str());
+  if (!running && (bad || maybe || s.Count(0))) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton(g_modcheck_open ? (fr ? "Masquer" : "Hide") : (fr ? "Détails" : "Details")))
+      g_modcheck_open = !g_modcheck_open;
+  }
+  if (!running && g_modcheck_open) {
+    ImGui::Dummy(ImVec2(0, 2));
+    ImGui::BeginChild("modcheck_list", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * float(std::min<size_t>(s.items.size() + 2, 9))),
+                      ImGuiChildFlags_Borders);
+    std::string last;
+    for (const modcheck::Item &i : s.items) {
+      if (i.mod != last) {
+        ImGui::TextUnformatted(i.mod.c_str());
+        last = i.mod;
+      }
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(i.level == 2 ? red : i.level == 1 ? orange : grey, "   - %s", i.text.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::EndChild();
+    if (ImGui::Button(fr ? "Ouvrir VÉRIFIER LES MODS (réparer)" : "Open CHECK MODS (fix)")) {
+      std::wstring cmd = L"\"" + (ExeDir() / L"WWE12 Mod Maker.exe").wstring() + L"\" --page=check";
+      STARTUPINFOW si{sizeof(si)};
+      PROCESS_INFORMATION pi{};
+      if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, ExeDir().wstring().c_str(), &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(fr ? "Contrôler de nouveau" : "Check again"))
+      g_modcheck.Start(ExeDir(), fr);
+    ImGui::SameLine();
+    DrawModsReportButton(fr);
+    if (bad || maybe) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextDisabled("%s", fr ? "Pour savoir si un mod est la cause d'un problème : « Jouer sans mods » (votre sauvegarde est remise comme avant)."
+                                   : "To find out whether a mod is the cause of a problem: \"Play without mods\" (your save is put back as it was).");
+      ImGui::PopTextWrapPos();
+    }
+  }
+}
+
+// The game stopped last time (a crash or hang trace newer than the one already seen) and mods are on: offer the check once.
+long long NewestTraceTime() {
+  long long newest = 0;
+  for (const char *name : {"crash_trace.txt", "hang_trace.txt"}) {
+    std::error_code ec;
+    const fs::path p = DocumentsDir() / "wwe12" / "logs" / name;
+    if (fs::exists(p, ec))
+      newest = std::max<long long>(newest, fs::last_write_time(p, ec).time_since_epoch().count());
+  }
+  return newest;
+}
+long long g_trace_time = -1;  // read once at start
+long long g_trace_seen = 0;   // the trace already handled (mods_crash_seen.txt next to the launcher: not a wwe12.toml key)
+
+void DrawModsCrashBanner(bool fr) {
+  const fs::path flag = ExeDir() / "mods_crash_seen.txt";
+  if (g_trace_time < 0) {
+    g_trace_time = NewestTraceTime();
+    std::ifstream in(flag);
+    if (!(in >> g_trace_seen)) {
+      g_trace_seen = g_trace_time;  // first run with this feature: an old trace is not news
+      std::ofstream(flag, std::ios::trunc) << g_trace_seen << "\n";
+    }
+  }
+  if (g_trace_time <= g_trace_seen)
+    return;
+  bool any_on = false;
+  for (const auto &m : g_mods.List())
+    any_on |= m.on;
+  if (!any_on)
+    return;
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
+                     fr ? "La dernière fois, le jeu s'est arrêté alors que des mods étaient actifs. Lancer le contrôle des mods ?"
+                        : "The game stopped last time with mods on. Run the mod check?");
+  ImGui::PopTextWrapPos();
+  auto done = [&] {
+    g_trace_seen = g_trace_time;
+    std::ofstream(flag, std::ios::trunc) << g_trace_seen << "\n";
+  };
+  if (ImGui::Button(fr ? "Contrôler mes mods" : "Check my mods")) {
+    g_modcheck_open = true;
+    g_modcheck.Start(ExeDir(), fr);
+    done();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(fr ? "Non merci" : "No thanks"))
+    done();
+  ImGui::SameLine();
+  ImGui::TextDisabled("%s", fr ? "(ou « Jouer sans mods » pour voir si un mod est en cause)" : "(or \"Play without mods\" to see if a mod is the cause)");
+  ImGui::Dummy(ImVec2(0, 4));
+}
+
 // REPORT A PROBLEM: one zip on the Desktop with what a bug report needs: the machine and settings (the diagnostics
 // text), the installed mods, the game's 3 latest logs (the logs folder next to the exe) and its crash / hang traces
 // (Documents\wwe12\logs). No game data. Returns the zip, or empty if it could not be written.
@@ -2083,6 +2265,7 @@ void DrawUi() {
     g_capture_idx = -1;  // never keep waiting for a key on another page
   ImGui::SetCursorPos(ImVec2(kSide + 40, 30));
   ImGui::BeginChild("page", ImVec2(W - kSide - 70, H - 60), ImGuiChildFlags_NavFlattened);  // (flattened: the pad can reach its buttons)
+  ModCheckTick();
   switch (g_page) {
   case kPlay: PagePlay(); break;
   case kSettings: PageSettings(); break;
