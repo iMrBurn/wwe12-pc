@@ -156,3 +156,49 @@ modèles ou de textures.
 **Coût.** Étape 1 : 1 séance. Étape 2 : 1 à 2 séances par tas (lecture + sonde). Étape 3 : 1 séance pour le mécanisme,
 puis quelques minutes par tas prouvé. **Gain** : de quelques Mo (tas 15 seul) à plusieurs dizaines de Mo rendus au tas 54
 et aux textures, selon les tas prouvés.
+
+## 8. Demande de Jay (MMC) : corps et cheveux jusqu'à 8 Mo par catcheur (étude, 2026-12-13, lecture seule)
+
+Contexte (Discord, relayé par la Main) : outil de conversion des catcheurs 2K22-2K26. Aujourd'hui, environ 1,08 Mo de
+corps et 2,3 Mo de cheveux passent ; 2,55 Mo de cheveux plantent à l'écran de choix. Ses meilleurs réglages ajoutent
+environ 20 Mo : tas 18-23 et 30-35 à +1 Mo, tas 24-26 à +2,5 Mo. Au-delà, le jeu plante au démarrage. Un corps de plus
+de ~1,08 Mo échoue quel que soit le réglage (« BaseHeap::Alloc failed to find contiguous range »).
+
+**1. Le plafond de ~20 Mo au démarrage : pas une limite à nous.** **PROUVÉ** (`wwe12_heap_probe.cpp`, `BeforeHeaps`)
+- Notre `wwe12_heap_grow` ajoute seulement des Ko dans la table 0x83073260 ; le code ne fixe aucun maximum.
+- Mais les 45 tas fixes sont taillés dans une région physique de taille fixe (~184 Mo). Le **tas 54** prend ce qui
+  reste : 31 Mo. Tout Mo ajouté à un tas est retiré au tas 54.
+- 12 x 1 Mo + 3 x 2,5 Mo = 19,5 Mo, donc il reste ~11 Mo au tas 54. Le démarrage et les menus en ont besoin (la note du
+  2026-11-05 montre des refus dès 11 Mo). Au-delà, plantage au démarrage.
+- On ne peut donc que déplacer de la place entre les tas, pas en créer : le total est fixé par les 512 Mo physiques,
+  presque pleins dans un match (7 pages libres à la fin des sondes).
+
+**2. L'échec du corps au-delà de ~1,08 Mo : pas un tas du jeu.**
+- Le message vient du SDK (`recomp/rexglue-sdk/src/system/xmemory.cpp`, `BaseHeap::Alloc`) : une demande de pages au
+  « noyau » qui ne trouve pas de suite de pages libres. Un tas plein du jeu ne donne pas ce message, mais
+  `[heaps] sub_827D2548 failed`. Agrandir des tas n'y peut donc rien, et l'agrandissement retire même de la place au
+  pool.
+- *PROBABLE* : le corps (sommets, index, peut-être ses textures) est lu par le GPU. Il va dans de la mémoire physique
+  demandée à part, et ~1 Mo de suite libre, c'est ce qui reste dans les 512 Mo à ce moment-là.
+- À prouver avec un journal du catcheur de test de Jay : la pile de l'appel qui échoue. On peut l'ajouter au crochet
+  existant, option OFF, sans changer le jeu.
+- Le scinder ou le placer ailleurs : non pour une donnée GPU (un tampon de sommets doit être d'un seul tenant, en
+  mémoire physique). Le faire échouer proprement : oui (message clair au lieu d'un plantage). C'est une petite séance
+  une fois la pile connue.
+
+**3. Estimation réaliste.**
+- **8 Mo de corps + 8 Mo de cheveux par catcheur : hors de portée.** À 6 catcheurs, c'est jusqu'à ~96 Mo de mémoire GPU
+  en plus, dans des 512 Mo déjà pleins.
+- **Phase 1 (1 séance, sans risque)** : rien à gagner en place totale. On peut :
+  - mieux répartir pour un usage précis : les réglages de Jay le font déjà, à la main ;
+  - mettre un message clair au lieu d'un plantage ;
+  - dans le Mod Maker et pour son outil, une alerte au-delà de ~1 Mo de corps et ~2,3 Mo de cheveux. Dans son outil,
+    le plus efficace est de réduire les textures et le nombre de triangles, souvent la plus grosse part.
+- **Phase 2 (section 7 : 3 à 5 séances, puis 1 à 2 par tas)** : déplacer en mémoire virtuelle les tas que seul le
+  processeur lit. On récupère quelques Mo à quelques dizaines de Mo dans les 512 Mo, rendus au tas 54 et au pool. De
+  quoi permettre plutôt **2 à 3 Mo** par corps ou cheveux pour les catcheurs du match, pas 8. Le chiffre exact dépend
+  des tas prouvés.
+- **Au-delà** : seule une mémoire physique plus grande que 512 Mo le permettrait. Masque 29 bits dans ~500 endroits
+  (section 3) : plusieurs semaines, risque très élevé, non recommandé.
+- **Ce qu'on peut faire du catcheur de test de Jay** : utile pour la pile de l'échec et pour mesurer la phase 2. Il
+  reste chez nous (données d'un jeu 2K : jamais sur GitHub ni dans un zip).
