@@ -362,6 +362,23 @@ Risques restants :
 - Jay pourra alors agrandir les tas 18-26 / 30-35 (`wwe12_heap_grow`) bien au-delà de 20 Mo en tout, et un corps trop
   gros pour sa fenêtre passera par le repli. Son catcheur de test reste la vraie preuve.
 
+**Catcheur de test de Jay « BRIE BIG TEST » (2026-12-13, Vulkan) : réussi.**
+- Le fichier : EPK8 de 2 tenues EMD (00010102 / 00010104) ; décompressés, corps 3,62 Mo, cheveux 5,02 Mo, carte
+  normale 3,76 Mo, couleur 1,40 Mo. C'est bien au-delà des limites d'avant (corps ~1,08 Mo, cheveux ~2,3 Mo).
+- Installé en mod privé dans le dossier de dev (base Brie Bella n° 64), tas des modèles et cheveux à +8 Mo.
+- Écran de choix, match, entrée Royal Rumble : modèle complet, cheveux, tenue, visage. Aucun plantage, 418-425 Mo libres.
+- Le repli a servi pour son vrai modèle : 27 fois (3,7 Mo), fenêtres 30 (écran de choix) et 18 (sa place en
+  match), avec les mêmes attributs que le jeu (B2800000), sans déformation.
+- Quelques bords irréguliers sur le liseré du haut et à la taille du pantalon, et des cheveux en mèches fines. Un
+  défaut de mémoire (bloc mal servi) donne des lames et des pointes sur tout le modèle (la 1re version), pas des
+  bords de texture. Ces détails viennent très probablement du modèle converti (transparence des bords, maillage).
+  À confirmer par Jay sur sa propre installation.
+- Deux pièges réglés en chemin :
+  - le bloc des tas doit grandir avec `wwe12_heap_grow` (+136 Mo de tas dans 248 Mo plantait au démarrage). Le
+    bloc se taille maintenant tout seul : db4c6ea ;
+  - un pack maison qui garde des catcheurs dont le mod a disparu n'accepte pas de nouveau catcheur. Le pack de test
+    a été mis de côté dans `Documents\wwe12_test\SaveBackups\pack_avant_test_jay_2026-12-13`.
+
 **Plus de 6 catcheurs par match** : côté mémoire, la place existe maintenant (~375 Mo libres en match, plus 184 Mo de
 repli). Ce qui bloque encore : les 6 places du moteur (règles, tableaux, tas et fenêtres par place) et l'écran de
 choix à 6 cases. C'est un projet à part (`docs/etude_plus_de_6_catcheurs.md`).
