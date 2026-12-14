@@ -7992,9 +7992,14 @@ extern "C" REX_FUNC(sub_826F1EF8) {  // PPVs: 6
   t_ppv_cut.keep = keep;
   ctx.r3.u64 = n;
   t_ppv_total = n;
-  BD_INFO("[univers] one brand: PPV {} hosted by {} only: {} matches (table {} layout {}; other brand's kinds{} "
-          "dropped)",
-          ppv, raw ? "RAW" : "SmackDown", n, table, group, dropped);
+  // (sub_826F1EF8 is asked often: logged once per card)
+  static thread_local std::string s_last;
+  std::string line = fmt::format("PPV {} hosted by {} only: {} matches (table {} layout {}; other brand's kinds{} "
+                                 "dropped)",
+                                 ppv, raw ? "RAW" : "SmackDown", n, table, group, dropped);
+  if (line != s_last)
+    BD_INFO("[univers] one brand: {}", line);
+  s_last = std::move(line);
 }
 
 // The PPVs' women's matches (with wwe12_universe_women_matches): a PPV's card templates (tables 0-12, 3 groups of 6)
@@ -8014,11 +8019,19 @@ extern "C" REX_FUNC(sub_826EA960) {
     PPCContext x = ctx;
     x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
     const u32 table = ctx.r4.u32 & 0xFFFF, i = ctx.r6.u32 & 0xFFFF;
-    ctx.r5.u64 = SurvivorGroup(x, base, table, ctx.r5.u32 & 0xFFFF, i == 0);
-    if (t_ppv_cut.table == table && t_ppv_cut.group == (ctx.r5.u32 & 0xFFFF) && i < t_ppv_cut.keep.size()) {
+    const u32 g0 = ctx.r5.u32 & 0xFFFF, g1 = SurvivorGroup(x, base, table, g0, i == 0);
+    ctx.r5.u64 = g1;
+    if (t_ppv_cut.table == table && t_ppv_cut.group == g1 && i < t_ppv_cut.keep.size()) {
       BD_INFO("[univers] one brand: PPV match {} takes template {}", i, t_ppv_cut.keep[i]);
       ctx.r6.u64 = t_ppv_cut.keep[i];
       cut = true;
+    } else if (g1 != g0) {
+      // Survivor Series' 3 on 3 (its layouts' template 0) as the main event (a player's wish, 2026-12-14): the card's
+      // last match; the others move up one (the stories' matches are the card's places, not the templates')
+      const u32 n = t_ppv_total ? t_ppv_total : 6;
+      ctx.r6.u64 = i + 1 < n ? i + 1 : 0;
+      if (i + 1 == n)
+        BD_INFO("[univers] survivor: the 3 on 3 is the main event (match {} of {})", i, n);
     }
   }
   const PPCContext in = ctx;
@@ -8061,7 +8074,8 @@ extern "C" REX_FUNC(sub_826EA960) {
         if (taken(j) || bd::mem::try_load<u32>(booker + 11100 + 4 * j) != 0xFFFFFFFFu)
           continue;
         const u32 kind = kinds[j];
-        if (pass == 0 ? (kind < 9 || kind > 15) && kind != 30 && kind != 31 : kind == (k == 10 ? 9u : 12u))
+        if (pass == 0 ? (kind < 9 || kind > 15) && kind != 30 && kind != 31 && kind != 5  // (5: RAW v SmackDown)
+                      : kind == (k == 10 ? 9u : 12u))
           at = j;
       }
     if (at != ~0u)
