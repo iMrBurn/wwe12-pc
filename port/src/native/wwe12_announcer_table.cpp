@@ -223,7 +223,9 @@ void Play(const PPCContext &in, u8 *base, u32 actor, u32 motion, u32 x) {
 // 220, 234, 932, 7030, 15051, 23121 - without 20152: the climb was always refused, user's test 5.)
 bool Movable(const PPCContext &, u8 *, u32 actor) {
   const u16 m = Anim(actor);
-  return (m >= 20100 && m < 20200) || m == 50 || m == 51;
+  // (200xx too: 20050 is another superstar's standing - the user's test of 2026-12-14, player 2's LB refused nine
+  // times with it; his superstar stands in 20050 where the first one stands in 20150 / 20152)
+  return (m >= 20000 && m < 20200) || m == 50 || m == 51;
 }
 // Standing on the table: WWE '12 has it already, left from the shared engine (2026-12-12 reading). The desk's state
 // byte 0x8317B7C8 (sub_8246D458: 1 = its top taken off, sub_823F10F0; 2 = broken, with 31018) and an actor above
@@ -321,7 +323,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
                     dz = desk ? LoadF(a + kPlace + 8) - LoadF(desk + kPlace + 8) : 0.f;
         Line(fmt::format("LB vu : catcheur {} (manette {} lue a +1760 : {}), etat {}, table {}, ecart x {:.1f} z {:.1f} "
                          "(zone : x 270, z 160), y {:.1f} (sol : plus de -30), mains vides {}, table pleine (2) {}, debout ou en marche {} "
-                         "(motion {} : 201xx, 50 ou 51), dessus encore la {} (etat de la table {} : 1 = dessus retire) -> peut monter {}",
+                         "(motion {} : 200xx-201xx, 50 ou 51), dessus encore la {} (etat de la table {} : 1 = dessus retire) -> peut monter {}",
                          i, u, bd::mem::try_load<u32>(a + kPadNumber), int(g_state[i]), desk != 0, dx, dz,
                          LoadF(a + kPlace + 4), bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu, AnyoneOn(),
                          Movable(in, base, a), m, top_on, DeskState(), can_climb));
