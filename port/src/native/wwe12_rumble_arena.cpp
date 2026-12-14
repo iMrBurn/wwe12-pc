@@ -12,8 +12,10 @@
 //    (sub_82A39A38 only uses +40 for 300 = no pick; sub_827AD690, which forces it when +36 >= 2, is the Universe
 //    calendar's - left alone, as are sub_827AD8C0's checks).
 // Ours, for the Royal Rumble rules (20-23: 10, 20, 30, 40 men) only: the row not greyed, and at those two list calls an
-// arena a one-on-one (rule 0) may play in is allowed too. With no pick the Rumble keeps its own arena (13).
-// The Elimination Chamber is left locked: its structure (pods, the raised steel floor) belongs to its arena.
+// arena a one-on-one (rule 0) may play in is allowed too. With no pick the Rumble keeps its own arena (22).
+// misc.pac's RUL / OPT (read 2026-12-14): Rumbles 20-23 mode 4 arena 22; the Elimination Chamber (39, 40, 93) mode 4
+// arena 21 - the structure itself is stage 21 (bg21.pac), which mode 1 refuses to every other match: a Chamber in
+// another arena would have no Chamber at all, so it is left locked. (Backstage rules: arena 78.)
 // Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors (MIT) - the idea and the approach; THIRD_PARTY.md.
 #include <rex/cvar.h>
 
