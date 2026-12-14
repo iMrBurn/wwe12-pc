@@ -444,13 +444,29 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           Line(fmt::format("catcheur {} quitte la table par la motion {} (x {:.1f} y {:.1f} z {:.1f})", i, m, x, y, z));
           break;
         }
-        // (walking, standing, running - 45006 ran him off the top at y -100, floating, in the user's test 10 - kept
-        // on it; a strike or a hit is the game's)
-        if (m != kStand && !Movable(in, base, a) && !(m >= 45000 && m < 45100))
+        // (the table broken: its own fall, the game's - 50133 in the user's test of 2026-12-14)
+        if (DeskState() == 2)
           break;
+        const bool free_move = m == kStand || Movable(in, base, a) || (m >= 45000 && m < 45100);
         const u32 desk = Desk();
         const float dxk = desk ? LoadF(desk + kPlace) : 0.f;
         const float cx = std::clamp(x, dxk - kTopHalf, dxk + kTopHalf), cz = std::clamp(z, kTopBack, kTopFront);
+        // A move (a grapple between the two up there, a strike, a hit) is kept on the top too, its height the game's:
+        // the user's test of 2026-12-14 - 54003 between the two on the table, the game set them both down beside the
+        // table (x -62 z -750 -> x -297 z -559 in 0.4 s) at the top's height, the move played in the air. Taken that
+        // far (more than 80 off the top), he is put on the floor there instead: never in the air beside the table.
+        if (!free_move) {
+          const float off = std::max(std::fabs(cx - x), std::fabs(cz - z));
+          if (off > 80.f) {
+            SetPlace(a, x, 0.f, z);
+            g_state[i] = kNone;
+            Line(fmt::format("catcheur {} emmene hors du dessus par la motion {} ({:.0f} : x {:.1f} z {:.1f}) -> au sol",
+                             i, m, off, x, z));
+          } else if (off > 0.f) {
+            SetPlace(a, cx, y, cz);
+          }
+          break;
+        }
         const bool sank = y > kTopY + 6.f;
         if (cx != x || cz != z || sank) {  // (kept on the top: to get down, LB)
           SetPlace(a, cx, sank ? kTopY : y, cz);
