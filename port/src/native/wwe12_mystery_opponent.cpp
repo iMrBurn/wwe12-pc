@@ -48,10 +48,12 @@ constexpr u32 kSetupPtr = 0x8324DEFC, kInUniverseFlag = 0x8324E51C;
 constexpr u32 kLabel = 43940;
 std::atomic<bool> g_chosen{false};  // the match being set up is a MYSTERY OPPONENT one
 std::atomic<bool> g_random[6] = {};  // the places confirmed with RANDOM in the character select
+int g_last_place = -1;               // the place of the last sub_82597D50 call (the select's thread only)
+int g_log_takes = 0;
 std::mt19937 g_rng{std::random_device{}()};
 int g_lines = 0;
 void Line(const std::string &t) {
-  if (g_lines++ < 200)
+  if (g_lines++ < 1000)
     BD_INFO("[mystery opponent] {}", t);
 }
 
@@ -76,6 +78,7 @@ const char *Wwe12MysteryOpponentText(uint32_t id) {
 void Wwe12MysteryOpponentChosen(bool mystery) {
   for (auto &r : g_random)
     r = false;
+  g_last_place = -1;
   if (g_chosen.exchange(mystery) != mystery)
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
@@ -83,10 +86,12 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
 // The character select takes the cell under a place's cursor (read 2026-12-14): sub_8259CFD0 calls sub_82597D50
 // (panel; the place is its + 284), which returns 5 when the cell holds no superstar (the RANDOM cell: sub_828B6740
 // gives 512), 3 / 1 for a superstar's cell, 4 for the cell taken last time again, 6 for a Universe card's "???" place
-// and 2 when nothing is done. A place whose last cell was RANDOM is a mystery one in a MYSTERY OPPONENT match (user,
-// 2026-12-14: "RANDOM = mystery", one to five as he likes); a superstar's cell taken after it clears it.
-// (sub_8259C630(panel, 5 or 6 ? 1 : 0), called after it, is called again with 0 at each frame of the RANDOM
-// roulette by another state of sub_8259CFD0: the user's test of 2026-12-14 lost the mark that way.)
+// and 2 when nothing is done. A place taken on RANDOM is a mystery one in a MYSTERY OPPONENT match (user, 2026-12-14:
+// "RANDOM = mystery", one to five as he likes).
+// The user's tests of 2026-12-14: after RANDOM, the game's roulette takes the same place again on the superstar it
+// stops on (3 / 1), and sub_8259C630 is called again with 0 at each of its frames: neither may clear the mark. So the
+// mark is cleared only when that place is taken on a superstar after the select has been on another place (the
+// player came back to it: B, or CHANGE PARTICIPANTS).
 extern "C" REX_FUNC(sub_82597D50) {
   const u32 panel = ctx.r3.u32;
   __imp__sub_82597D50(ctx, base);
@@ -95,11 +100,23 @@ extern "C" REX_FUNC(sub_82597D50) {
       bd::mem::try_load<u32>(kInUniverseFlag) == 1)
     return;
   const u32 place = bd::mem::try_load<u32>(panel + 284);
-  if (place >= 6 || (got != 5 && got != 3 && got != 1))
+  if (place >= 6)
     return;
-  const bool random = got == 5;
-  if (g_random[place].exchange(random) != random)
-    Line(fmt::format("select: place {} {}", place, random ? "on RANDOM: mystery" : "on a superstar: not mystery"));
+  const bool back = g_last_place != int(place);
+  g_last_place = int(place);
+  const bool was = g_random[place].load();
+  if (got == 5)
+    g_random[place] = true;
+  else if ((got == 3 || got == 1) && back)
+    g_random[place] = false;
+  if (g_log_takes++ < 300) {
+    const u32 setup = bd::mem::try_load<u32>(kSetupPtr);
+    const u32 idx = setup ? bd::mem::try_load<u32>(setup + 15960) : 0;
+    const u32 id = setup && idx <= 16 ? bd::mem::try_load<u32>(setup + idx * 1596 + 124 + 244 * place) : 0;
+    Line(fmt::format("select: place {} took a cell, code {} (state {}, superstar {}{}): mark {} -> {}", place, got,
+                     bd::mem::try_load<u32>(panel + 6460), id & 0x7FFFFFFF, back ? ", came to this place" : "",
+                     was ? 1 : 0, g_random[place].load() ? 1 : 0));
+  }
 }
 
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
