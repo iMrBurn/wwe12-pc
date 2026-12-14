@@ -4,8 +4,9 @@
 // screen opens (sub_82575688, wwe12_rumble_arena.cpp's hook calls Wwe12MysteryOpponentReady), the opponent's place
 // gets a superstar drawn at random and is shown as "???" until the match.
 //
-// What the game does (read 2026-12-14, with the Universe session): a Universe card's mystery is only a display flag
-// (the place keeps its real superstar); the match select puts a superstar in a place with sub_828A9E50(setup, place,
+// What the game does (read 2026-12-14, with the Universe session): in a Universe card, the booker record's +21 (card
+// place +6) makes the place "???", and its +28 (card place bit 0x40) has someone drawn at random from the whole
+// roster (sub_826E26A8 / sub_826E1D68); here we draw ourselves. The match select puts a superstar in a place with sub_828A9E50(setup, place,
 // id) and draws it as "???" / the silhouette with sub_828AAFC8(setup, place, 0) - the Universe's Royal Rumble
 // mystery entrants use the same two calls (validated in the game, 2026-11-29). Setup = [0x8324DEFC]; its places at
 // setup + [setup + 15960] * 1596 + 124 + 244 p (+0 id, bit 31 a flag; +44 the pad, 255 = the computer).
