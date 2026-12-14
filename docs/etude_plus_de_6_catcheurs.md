@@ -653,3 +653,15 @@ cases 7-8 (tas de l'acteur, `sub_821A0000(14928)`, `sub_822C5FA0`, méthode + 4 
 remis). Chaque pointeur est vérifié avant. Journal : « [eight] fight part: ».
 Pas réglés (pas simples ni sûrs sans lecture de plus) : l'arbitre absent de la liste dans le 6-pack, et les équipes des
 cases 7-8 (2 et 5, comme les cases 2 et 5) : le numéro d'équipe sert sans doute aussi d'index dans des tables à 6.
+
+**Résultat de l'essai B (2026-12-14, 6-pack joué par iMrBurn)** : la pièce de combat est bien fabriquée pour les cases
+7-8 (`+3400` rempli, même objet que celui que voit le composant, aucun plantage), elles ont une cible (la 7 vise la
+case 0, la 8 vise la 7) et un programme d'IA, et leur cerveau tourne (≈ 600 mises à jour). Elles restent pourtant au
+repos 20150 tout le match. [PROUVÉ, journal]
+
+**Bilan et PAUSE (2026-12-14)** : trois murs « < 6 » sont maintenant franchis pour les cases 7-8 (table des programmes,
+« dans le match », pièce de combat) et chacun ne fait que découvrir le suivant. Le prochain n'est pas lisible
+simplement : la pièce elle-même (classe de 14 928 octets) ou le cerveau peuvent encore tester le numéro `+1764` < 6, et
+le jeu a environ 125 fonctions qui comparent avec 6. Le reste se fera avec la Régénération (2.x), en traitant les
+bornes « < 6 / < 9 » dans le code généré plutôt qu'une à une. Les options de dev restent dans le code, coupées par
+défaut.
