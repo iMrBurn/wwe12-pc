@@ -41,8 +41,8 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
                     "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
 // (2.0, 2026-12-14, A3 of the table's list: WWE '13's sub_825F7A20 - a grapple from the floor on a man standing on the
 // table knocks him off, 1410 / 1411 - read; WWE '12's same function sub_8228A7D8 has everything but that part)
-REXCVAR_DEFINE_BOOL(wwe12_announcer_cpu_climb, false, "WWE12",
-                    "Test: the computer's superstars climb onto the announcers' table now and then (one at a time, the "
+REXCVAR_DEFINE_BOOL(wwe12_announcer_cpu_climb, true, "WWE12",
+                    "The computer's superstars climb onto the announcers' table now and then (one at a time, the "
                     "top off, an opponent near) and get down a few seconds later.");
 REXCVAR_DEFINE_BOOL(wwe12_dive_trace, false, "WWE12",
                     "Dev: log the motions played by and on a superstar on a turnbuckle (area 4 / 5) and who asks for "
