@@ -98,8 +98,10 @@ static u32 SetupEntry(u32 setup) {
 }
 
 REX_EXTERN(__imp__sub_82575688);
+void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t flags);  // wwe12_mystery_opponent.cpp
 extern "C" REX_FUNC(sub_82575688) {
   const u32 flags = ctx.r4.u32;
+  Wwe12MysteryOpponentReady(ctx, base, flags);  // (MYSTERY OPPONENT: the opponent drawn, before the screen is built)
   if (REXCVAR_GET(wwe12_rumble_any_arena) && bd::mem::ready() && (flags & 1) && !(flags & 4) &&
       bd::mem::try_load<u32>(kInUniverseFlag) != 1) {
     const u32 entry = SetupEntry(bd::mem::try_load<u32>(kSetupPtr));
