@@ -3552,7 +3552,7 @@ void Wwe12ForgetAddedRelations(const PPCContext &ctx, uint8_t *base);  // wwe12_
 void Wwe12DiscordUniverseMenu();  // wwe12_discord.cpp (Rich Presence: a Universe match is over)
 void FillGameHolder(u32 u);
 void Twists(const PPCContext &x, u8 *base, u32 record, u32 places, u32 winner_side);  // ("ultimate" Universe)
-void ChaosMystery(u32 rec);  // (two Money in the Bank briefcases, below)
+void ChaosMystery(const PPCContext &in, u8 *base, u32 rec);  // (two Money in the Bank briefcases, below)
 // ("ultimate" Universe, 2026-11-13, at the end of the file: rivalry news, surprise returns, rematch clause, RIVALRY
 // MATCH header)
 bool UltimateBooking(const PPCContext &in, u8 *base, u32 booker, u32 i);  // (true: a match changed)
@@ -9076,7 +9076,7 @@ extern "C" REX_FUNC(sub_826EAEB0) {
     // ("ultimate" Universe, before the entry is written: a rematch, a surprise return, a mystery opponent)
     const bool ours = entry && i < 8 && bd::mem::load<u32>(kInUniverseFlag) == 1;
     if (ours && !UltimateBooking(in, base, booker, i))
-      ChaosMystery(booker + 20 + i * 1320);
+      ChaosMystery(in, base, booker + 20 + i * 1320);
   }
   __imp__sub_826EAEB0(ctx, base);
   if (entry && i < 8 && bd::mem::load<u32>(kInUniverseFlag) == 1)
@@ -10567,9 +10567,45 @@ void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m) {
 
 // mystery: before the card entry is written (sub_826EAEB0's hook), from the booker's record (1320 bytes: +12 title
 // flag, +16 places, +28 story, places at +40 + 32 k: +0 id, +28 = 1 "???")
-void ChaosMystery(u32 rec) {
-  if (!rec || bd::mem::load<u32>(rec + 12) || bd::mem::load<u32>(rec + 28) || bd::mem::load<u32>(rec + 16) != 2 ||
-      !ChaosRoll(kChaosMystery))
+// Title matches (2.0, wwe12_universe_mystery_titles): the record's +12 is the title match flag (sub_826EAEB0 hands it
+// to sub_826D4DD8; 0 on every weekly card in the card probes of 2026-11-12, so the PPVs' and stories' title matches,
+// our weekly title defenses being made after this). Hidden there: the challenger, never the champion of the title
+// (+4); never a vacant title's match. The "???" is only the place's display flag (+28): the place keeps its real
+// Superstar, so the result and the title change are the game's as for any title match. The game's own weekly cards
+// already put a mystery opponent against the champion (table 13 groups 5, 23, 26, 30: main event, code 23 v rank 1).
+REXCVAR_DEFINE_INT32(wwe12_universe_mystery_titles, 0, "WWE12",
+                     "Universe: chance (percent) that a singles title match gets a mystery challenger (\"???\" until "
+                     "the match; the champion stays known) (0 = the game's: never).");
+void ChaosMystery(const PPCContext &in, u8 *base, u32 rec) {
+  if (!rec || bd::mem::load<u32>(rec + 28) || bd::mem::load<u32>(rec + 16) != 2)
+    return;
+  if (bd::mem::load<u32>(rec + 12)) {
+    const int32_t pct = std::clamp<int32_t>(REXCVAR_GET(wwe12_universe_mystery_titles), 0, 100);
+    if (pct <= 0)
+      return;
+    {
+      std::lock_guard<std::mutex> lock(g_chaos_lock);
+      if (int(g_chaos_rng() % 100) >= pct)
+        return;
+    }
+    const u32 title = bd::mem::load<u32>(rec + 4);
+    if (title >= 23)
+      return;
+    PPCContext x = in;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    const u32 champ = Call(x, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF;
+    const u32 id0 = bd::mem::load<u32>(rec + 40), id1 = bd::mem::load<u32>(rec + 72);
+    const u32 k = champ == id0 ? 1 : champ == id1 ? 0 : 2;
+    if (champ >= 512 || k == 2)
+      return;
+    const u32 place = rec + 40 + 32 * k, id = bd::mem::load<u32>(place);
+    if (id >= 512 || bd::mem::load<u32>(place + 28))
+      return;
+    bd::mem::store<u32>(place + 28, 1);
+    BD_INFO("[univers] mystery title match: {} is a mystery challenger for title {} (champion {})", id, title, champ);
+    return;
+  }
+  if (!ChaosRoll(kChaosMystery))
     return;
   const u32 k = ChaosRand(2), place = rec + 40 + 32 * k;
   const u32 id = bd::mem::load<u32>(place);
