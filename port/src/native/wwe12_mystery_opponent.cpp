@@ -77,13 +77,17 @@ const char *Wwe12MysteryOpponentText(uint32_t id) {
 
 // wwe12_match_modes.cpp: a match chosen in PLAY's lists (mystery = its MYSTERY OPPONENT row), or a higher menu (false)
 void Wwe12MysteryOpponentChosen(bool mystery) {
-  for (auto &r : g_random)
-    r = false;
-  g_last_place = -1;
-  for (auto &c : g_last_code)
-    c = 0;
-  if (g_chosen.exchange(mystery) != mystery)
+  // (the marks are reset only when the stipulation is newly chosen: the menus' decide comes again for the same row
+  // on the way to the ready screen - the user's test n. 4 of 2026-12-14 lost place 3's mark there; a place gone to
+  // again in the select clears its own mark, sub_82597D50 below)
+  if (g_chosen.exchange(mystery) != mystery) {
+    for (auto &r : g_random)
+      r = false;
+    g_last_place = -1;
+    for (auto &c : g_last_code)
+      c = 0;
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
+  }
 }
 
 // The character select takes the cell under a place's cursor (read 2026-12-14): sub_8259CFD0 calls sub_82597D50
@@ -112,7 +116,7 @@ extern "C" REX_FUNC(sub_82597D50) {
   const u32 before = g_last_code[place];
   if (got == 1 && (before == 5 || (before == 1 && was)))
     g_random[place] = true;
-  else if (got == 3 || got == 5)
+  else if (got == 3 || got == 5 || (back && got != 1))  // (back: the select comes to this place again)
     g_random[place] = false;
   if (got == 1 || got == 3 || got == 5)
     g_last_code[place] = got;
@@ -129,7 +133,7 @@ extern "C" REX_FUNC(sub_82597D50) {
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
 // people at + 0, team of place p at + 3 + 3p - as wwe12_tornado.cpp / wwe12_sref.cpp read it), the player's = the
 // first place with a pad (+44 != 255), else place 0; mystery = a computer place confirmed with RANDOM in the select
-// (never the player's place nor another human's: user, 2026-12-14).
+// (never a human's place - pad +44 != 255 - and with no human at all any place may be one: user, 2026-12-14).
 struct Places {
   u32 setup = 0, list = 0, people = 0, player = 0;
   u32 ids[6] = {}, pads[6] = {}, teams[6] = {};
@@ -161,7 +165,7 @@ bool ReadPlaces(Places &pl) {
       break;
     }
   for (u32 p = 0; p < pl.people; ++p)
-    pl.mystery[p] = g_random[p].load() && p != pl.player && pl.pads[p] == 255;  // (never the player, nor a human)
+    pl.mystery[p] = g_random[p].load() && pl.pads[p] == 255;  // (never a human's place; with no human, any place)
   return true;
 }
 
@@ -186,6 +190,13 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     Line("ready screen: the match's places could not be read: nothing done");
     return;
   }
+  const bool human = pl.pads[pl.player] != 255;
+  if (!human || pl.mystery[pl.player])
+    for (u32 p = 0; p < pl.people; ++p)
+      if (!pl.mystery[p]) {
+        pl.player = p;  // (no human: the gender of the first place kept)
+        break;
+      }
   const u32 me = pl.ids[pl.player];
   if (me < 50 || me >= 373) {
     Line(fmt::format("ready screen: the player's superstar {} (place {}) is not one of the game's: nothing done", me,
@@ -227,9 +238,14 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     done += fmt::format(" | place {} (team {}): {} -> {}", p, pl.teams[p], pl.ids[p], pick);
   }
   std::string marks;
-  for (u32 p = 0; p < 6; ++p)
+  for (u32 p = 0; p < pl.people; ++p)
     marks += g_random[p].load() ? '1' : '0';
-  Line(fmt::format("ready screen: {} people, player {} (place {}, team {}, {}), mystery row on, RANDOM marks {}{}",
-                   pl.people, me, pl.player, pl.teams[pl.player], woman ? "women" : "men", marks,
+  std::string pads;
+  for (u32 p = 0; p < pl.people; ++p)
+    pads += pl.pads[p] == 255 ? 'C' : 'H';
+  Line(fmt::format("ready screen: {} people (H = human, C = computer: {}), reference {} (place {}, {}, team {}, {}), "
+                   "mystery row on, RANDOM marks {}{}",
+                   pl.people, pads, me, pl.player, human ? "human" : "computer", pl.teams[pl.player],
+                   woman ? "women" : "men", marks,
                    done.empty() ? " | no mystery place" : done));
 }
