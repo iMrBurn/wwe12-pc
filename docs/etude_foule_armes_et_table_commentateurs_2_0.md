@@ -318,3 +318,12 @@ jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
   sens) passe sans doute par la grosse fonction `sub_82220020`, qui n'a pas été lue.
 - Décision (utilisateur, via la Main) : pas de relevé en jeu, pas de chaîne de tests. Ce n'est pas tranché, donc le saut
   est mis de côté. Le journal de diagnostic `wwe12_dive_trace` (OFF) reste dans le code pour une reprise.
+
+## État final pour la 2.0 (2026-12-14)
+- Dans le jeu par défaut (animations de WWE '13 dans `port/res/iquit13.bin`) :
+  - la montée sur la table et la descente avec LB (A1), deux catcheurs dessus au plus ;
+  - la chute quand on reçoit une prise depuis le sol (A3), ou quand des coups poussent au bord (`wwe12_announcer_climb` et `wwe12_announcer_knockoff`, tous deux ON) ;
+  - les prises et finishers sur la table, gardés sur le dessus (RKO vu par l'utilisateur) ;
+  - une prise recalée à côté de la table pose les catcheurs au sol ; quand la table casse, c'est le jeu qui fait tout.
+- Mis de côté : A4, le saut depuis la table avec X. La lecture n'a pas tranché, le journal `wwe12_dive_trace` (OFF) est gardé pour une reprise.
+- Option OFF, non validée : A6, l'ordinateur qui monte (`wwe12_announcer_cpu_climb`). L'utilisateur ne la teste pas.
