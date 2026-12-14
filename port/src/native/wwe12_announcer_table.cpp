@@ -41,8 +41,8 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
                     "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
 // (2.0, 2026-12-14, A3 of the table's list: WWE '13's sub_825F7A20 - a grapple from the floor on a man standing on the
 // table knocks him off, 1410 / 1411 - read; WWE '12's same function sub_8228A7D8 has everything but that part)
-REXCVAR_DEFINE_BOOL(wwe12_announcer_knockoff, false, "WWE12",
-                    "Test: a grapple from the floor on a superstar standing on the announcers' table knocks him off "
+REXCVAR_DEFINE_BOOL(wwe12_announcer_knockoff, true, "WWE12",
+                    "A grapple from the floor, or blows to its edge, knock a superstar standing on the announcers' table off "
                     "(WWE '13's motions 1410 / 1411, in the exe).");
 
 #include <algorithm>
@@ -536,7 +536,11 @@ void ClimbTick(const PPCContext &in, u8 *base) {
           if (!up && std::fabs(by) > 1.f)  // (the motion's +90 added at its end: y -10 - onto the floor)
             SetPlace(a, bx, 0.f, bz);
           const u32 dk = Desk();
-          const float gz = up ? (dk ? LoadF(dk + kPlace + 8) : -760.f) + g_side[i] * kDownOut : bz;
+          // (already off the top - a fall takes him well past it, x -300 at an end in the user's test of 2026-12-14 -:
+          // where he is; the side's line only when he is still above the top - it snapped him 100 sideways)
+          const float dkx = dk ? LoadF(dk + kPlace) : 0.f;
+          const bool over_top = std::fabs(bx - dkx) <= kTopHalf + 15.f && bz <= kTopFront + 15.f && bz >= kTopBack - 15.f;
+          const float gz = up && over_top ? (dk ? LoadF(dk + kPlace + 8) : -760.f) + g_side[i] * kDownOut : bz;
           if (up)
             SetPlace(a, bx, 0.f, gz);
           g_state[i] = kNone;
