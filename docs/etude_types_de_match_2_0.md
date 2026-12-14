@@ -536,3 +536,18 @@ Kaiko, le décompte finit le match lui-même en tag / triple threat).
   - À étudier avec les écrans à nous : les images des cases ont des places fixes (table 0x82025030), donc réduire ou
     déplacer veut dire toucher à leur dessin (échelle et position dans `sub_824F7C28`, ou les données de l'écran
     dans les fichiers des menus).
+
+## Royal Rumble dans toutes les arènes, Elimination Chamber verrouillé (2026-12-14, validé en jeu)
+
+- **Royal Rumble** (`wwe12_rumble_any_arena`, ON depuis le 2026-12-14, `port/src/native/wwe12_rumble_arena.cpp`, idée
+  de Kaiko) : l'écran prêt-à-jouer de l'exhibition est la classe `sub_82575688` (la même que l'écran de match de
+  l'Univers). Le bit 4 SELECT ARENA est ajouté hors Univers pour les règles 20-23. La liste est celle d'un match
+  normal (`sub_82A31AD8` avec la règle 0, sauf pendant le tirage au hasard `sub_828AB980`). Le choix est gardé par
+  `sub_828AC150` à 0x8257622C, le mode +36 lu 1 le temps de l'appel. Sans choix, le Rumble garde son arène 22.
+  Utilisateur : « nickel, ça fonctionne ! ».
+- **Elimination Chamber : reste verrouillé.** Lu dans `misc.pac` (RUL / OPT) : ses règles 39, 40 et 93 sont en mode 4,
+  arène **21**, et le mode 1 des matchs normaux refuse l'arène 21. L'arène 21 (`bg21.pac`) **est** la structure du
+  Chamber, chargée comme une arène (la 14 n'est que la salle de la soirée Elimination Chamber). Un Chamber ailleurs
+  n'aurait pas de Chamber : il faudrait mélanger deux arènes, c'est un autre chantier. Kaiko l'a laissé verrouillé
+  lui aussi. Les objets de match (`bgEtc.pac` : CAGE, CELL, CASK, CHAI, échelles, SNCE) sont chargés à part par
+  `sub_823C00A0` ; CHAI n'est pas le Chamber (règles par équipes 9-12).

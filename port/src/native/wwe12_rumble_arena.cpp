@@ -19,9 +19,9 @@
 // Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors (MIT) - the idea and the approach; THIRD_PARTY.md.
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, false, "WWE12",
-                    "Royal Rumble: the match set-up's ARENA row opens, every arena a normal match may use (off until "
-                    "tested)");
+REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
+                    "Royal Rumble: the match set-up's ARENA row opens, every arena a normal match may use (validated "
+                    "2026-12-14)");
 
 #include <algorithm>
 #include <atomic>
