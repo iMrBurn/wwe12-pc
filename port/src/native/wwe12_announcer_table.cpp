@@ -41,6 +41,9 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
                     "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
 // (2.0, 2026-12-14, A3 of the table's list: WWE '13's sub_825F7A20 - a grapple from the floor on a man standing on the
 // table knocks him off, 1410 / 1411 - read; WWE '12's same function sub_8228A7D8 has everything but that part)
+REXCVAR_DEFINE_BOOL(wwe12_announcer_cpu_climb, false, "WWE12",
+                    "Test: the computer's superstars climb onto the announcers' table now and then (one at a time, the "
+                    "top off, an opponent near) and get down a few seconds later.");
 REXCVAR_DEFINE_BOOL(wwe12_dive_trace, false, "WWE12",
                     "Dev: log the motions played by and on a superstar on a turnbuckle (area 4 / 5) and who asks for "
                     "them (the dive from the announcers' table's study, A4).");
@@ -295,6 +298,39 @@ void Line(const std::string &s) {
 }
 
 double g_push_t[8];  // (since when a blow holds him at the top's edge)
+
+// ---- A6: the computer climbs (2026-12-14). WWE '13 has no computer climb: its check sub_826979E0 wants a human
+// player. Ours, kept simple: a superstar the computer plays (his method + 92, as wwe12_tag_switch.cpp reads it),
+// free, hands empty, in the box round the table, the top off, nobody on the table, an opponent on the floor within
+// 450: a 1-in-8 chance a second. On the table: down again (1582) after 4 to 8 s when free; blows and grapples are the
+// game's (and the falls above). ----
+u32 IsComputer(const PPCContext &in, u8 *base, u32 actor) {
+  const u32 vt = bd::mem::try_load<u32>(actor), fn = vt ? bd::mem::try_load<u32>(vt + 92) : 0;
+  PPCFunc *f = fn ? rex::runtime::ResolveIndirectFunction(fn) : nullptr;
+  if (!f)
+    return 0;
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  c.r3.u64 = actor;
+  c.r4.u64 = 0;
+  f(c, base);
+  return c.r3.u32 != 0 && c.r3.u32 != 0xFFFFFFFF;
+}
+double g_cpu_roll[8], g_cpu_stay[8];
+u32 g_rand = 0x2545F491;
+float Rand01() {
+  g_rand ^= g_rand << 13, g_rand ^= g_rand >> 17, g_rand ^= g_rand << 5;
+  return float(g_rand & 0xFFFF) / 65535.f;
+}
+bool OpponentNear(u32 a) {
+  for (int o = 0; o < 8; ++o)
+    if (const u32 b = bd::mem::try_load<u32>(kActors + u32(o) * 4); b && b != a && LoadF(b + kPlace + 4) > -30.f) {
+      const float dx = LoadF(b + kPlace) - LoadF(a + kPlace), dz = LoadF(b + kPlace + 8) - LoadF(a + kPlace + 8);
+      if (dx * dx + dz * dz < 450.f * 450.f)
+        return true;
+    }
+  return false;
+}
 // Off the table's edge (dx, dz: which way, from the top's edge): turned that way, the fall (1583 = WWE '13's 1410: he
 // lands in front of him - the user's test of 2026-12-14, toward the attacker on the ring's side; 1584 = 1411, the
 // crowd's side). False when the motions are not there.
@@ -392,6 +428,33 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             Line(fmt::format("catcheur {} : monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
           }
         }
+      }
+    }
+    if (REXCVAR_GET(wwe12_announcer_cpu_climb) && Now() - g_cpu_roll[i] >= 1.0) {
+      g_cpu_roll[i] = Now();
+      if (g_state[i] == kNone && CountOn() == 0 && !top_on && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
+          NearDesk(a, &tx, &tz) && Movable(in, base, a) && OpponentNear(a) && Rand01() < 0.125f &&
+          IsComputer(in, base, a) && Wwe12MotionReady(in, base, kClimb)) {
+        const float x = LoadF(a + kPlace), z = LoadF(a + kPlace + 8);
+        PPCContext c = in;
+        c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+        c.r3.u64 = a;
+        c.f1.f64 = std::atan2(-(tx - x), -(tz - z));
+        __imp__sub_821CFB58(c, base);
+        Play(in, base, a, kClimb, 0);
+        g_state[i] = kClimbing;
+        Started(i);
+        AimTop(i, x, z);
+        g_cpu_stay[i] = 4.0 + 4.0 * Rand01();
+        Line(fmt::format("ordinateur : catcheur {} monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
+      } else if (g_state[i] == kOnTable && g_cpu_stay[i] > 0 && Now() - g_t0[i] > g_cpu_stay[i] &&
+                 Movable(in, base, a) && Wwe12MotionReady(in, base, kDown)) {
+        Play(in, base, a, kDown, 0);
+        g_state[i] = kGettingDown;
+        g_down_motion[i] = kDown;
+        g_cpu_stay[i] = 0;
+        Started(i);
+        Line(fmt::format("ordinateur : catcheur {} descend de la table -> {}", i, kDown));
       }
     }
     switch (g_state[i]) {
@@ -502,7 +565,11 @@ void ClimbTick(const PPCContext &in, u8 *base) {
             if (!g_push_t[i])
               g_push_t[i] = Now();
             SetPlace(a, cx, y, cz);
-            if ((off > 25.f || Now() - g_push_t[i] >= 0.3) && REXCVAR_GET(wwe12_announcer_knockoff) &&
+            // (only strikes and their reactions - 36xxx-45xxx in the user's tests: 38004 / 38005, 42034 -, never a
+            // grapple or a finisher between the two up there - 50xxx-54xxx, the RKO the user did on the table: kept
+            // on the top, the game's own)
+            if ((off > 25.f || Now() - g_push_t[i] >= 0.3) && m >= 30000 && m < 50000 &&
+                REXCVAR_GET(wwe12_announcer_knockoff) &&
                 FallOff(in, base, i, a, x - cx, z - cz, m, off))
               g_push_t[i] = 0;
           }
