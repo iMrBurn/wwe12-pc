@@ -656,16 +656,24 @@ bool RefPanel(u32 panel) {
          bd::mem::try_load<u32>(panel + 284) == g_rows[size_t(g_cur)].fighters;
 }
 }  // namespace
+bool Wwe12MysteryOpponentPanel(uint32_t place);  // wwe12_mystery_opponent.cpp: this place reads "???"
+thread_local bool t_mystery_label = false;
 extern "C" REX_FUNC(sub_82596848) {
   t_label = RefPanel(ctx.r3.u32);
+  t_mystery_label = !t_label && ctx.r3.u32 && Wwe12MysteryOpponentPanel(bd::mem::try_load<u32>(ctx.r3.u32 + 284));
   __imp__sub_82596848(ctx, base);
   t_label = false;
+  t_mystery_label = false;
 }
 extern "C" REX_FUNC(sub_825962D0) {
   t_label = RefPanel(ctx.r3.u32);
+  t_mystery_label = !t_label && ctx.r3.u32 && Wwe12MysteryOpponentPanel(bd::mem::try_load<u32>(ctx.r3.u32 + 284));
   __imp__sub_825962D0(ctx, base);
   t_label = false;
+  t_mystery_label = false;
 }
+// (MYSTERY OPPONENT: the opponent's place label "COM" / "2P"... reads "???")
+bool Wwe12MysteryLabel(uint32_t id) { return t_mystery_label && (id == 40355 || (id >= 40357 && id <= 40360)); }
 bool Wwe12SrefLabel(uint32_t id) { return t_label && (id == 40355 || (id >= 40357 && id <= 40360)); }
 
 // ---- 1 on 1: the referee in the middle (as WWE '13's select and match card; user, 2026-11-16) ----

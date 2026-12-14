@@ -72,6 +72,13 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
 
+// The character select's place panels (wwe12_sref.cpp's hooks): the opponent's place (1) reads "???" in a MYSTERY
+// OPPONENT match - he is picked as usual, then drawn again at the ready screen.
+bool Wwe12MysteryOpponentPanel(uint32_t place) {
+  return place == 1 && REXCVAR_GET(wwe12_mystery_opponent) && g_chosen.load() &&
+         bd::mem::try_load<u32>(kInUniverseFlag) != 1;
+}
+
 // The ready screen opens (sub_82575688, before the game's code builds it).
 void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t flags) {
   if (!REXCVAR_GET(wwe12_mystery_opponent) || !g_chosen.load() || !bd::mem::ready() || !(flags & 1) ||

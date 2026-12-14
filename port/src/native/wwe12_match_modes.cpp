@@ -549,6 +549,7 @@ thread_local u32 g_damage_id = 0;
 bool Wwe12DamagePageOpen();                   // our DAMAGE page is being set up
 
 bool Wwe12SrefLabel(uint32_t id);  // wwe12_sref.cpp: this text is the label of the referee's place being set now
+bool Wwe12MysteryLabel(uint32_t id);  // wwe12_sref.cpp: this text is the MYSTERY OPPONENT place's label
 u32 Wwe12MatchModesGameText(u32 id) {
   g_iquit_text = false;
   g_iquit_check = false;
@@ -568,6 +569,10 @@ u32 Wwe12MatchModesGameText(u32 id) {
   if (Wwe12SrefLabel(id)) {
     g_asked = id;
     return 40775;
+  }
+  if (Wwe12MysteryLabel(id)) {  // (MYSTERY OPPONENT: the opponent's place reads "???", wwe12_sref.cpp's panel hooks)
+    g_tornado_text = "???";
+    return id;
   }
   if (IQuitText(id)) {
     g_iquit_text = true;
