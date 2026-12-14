@@ -3253,10 +3253,13 @@ extern "C" REX_FUNC(sub_825AAD38) {
 
 // Y on a layout screen (button 0x40; X, 0x80, is DEFAULT on a Superstar's page): on a
 // Superstar's page in the Universe, the attire box.
-// ---- Mystery places chosen by the player (2.0, MATCH CARDS' Y) ----------------------------------
+// ---- Mystery places chosen by the player (2.0, MATCH CARDS' LB) ---------------------------------
 //
-// MATCH CARDS (panel C, its screen S = C + 28, vtable 0x82023358; X SIMULATE, RB EDIT; its Y slot +40 is
-// empty, 823F8270, read in image.bin 2026-12-14): Y opens a box of the match's places (the one under the
+// A layout screen's buttons go through sub_824D1AF0 (Y, 0x40), sub_824D1B68 (X, 0x80), sub_824D1BE0 (LB,
+// 0x100), sub_824D1D48 (RB, 0x200)...: each reads its screen's vtable at a "may" slot (+84, +88, +92, +104)
+// and an action slot (+32, +36, +40, +52). MATCH CARDS (panel C, its screen S = C + 28, vtable 0x82023358,
+// read in image.bin 2026-12-14): Y = the game's interference box (+32 825565D8; Y was ours for an hour,
+// user: "Y is the interference"), X SIMULATE, RB EDIT, LB nothing (+40 823F8270). LB opens a box of the match's places (the one under the
 // cursor: C + 552 its row, C + 4100 + 4 * row the card match), each "NAME" or "NAME: ???"; A turns one
 // over, the last line closes. A mystery place = byte +6 of the card entry's place (entry + 16 + 12 p,
 // the entry from sub_826D0930(view, match)): MATCH CARDS draws it as the silhouette (sub_82555A38), the
@@ -3324,7 +3327,7 @@ void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
          0);
   (void)cursor;
 }
-// Y on MATCH CARDS (true: handled)
+// LB on MATCH CARDS (true: handled)
 bool MatchMysteryButton(const PPCContext &in, u8 *base, u32 screen) {
   if (!Enabled() || g_step != Step::kIdle || bd::mem::try_load<u32>(screen) != kMatchCardsVtbl ||
       bd::mem::load<u32>(kInUniverseFlag) != 1)
@@ -3336,7 +3339,7 @@ bool MatchMysteryButton(const PPCContext &in, u8 *base, u32 screen) {
   g_mystery_match = match;
   const u32 entry = match < 8 ? MysteryEntry(in, base, match) : 0;
   const u32 places = entry ? bd::mem::load<u8>(entry + 2) : 0;
-  BD_INFO("[univers] mystery mark: Y on row {} = card match {} (entry {:08X}, {} places)", row, int(match), entry,
+  BD_INFO("[univers] mystery mark: LB on row {} = card match {} (entry {:08X}, {} places)", row, int(match), entry,
           places);
   if (!entry || places < 2 || places > 6 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
     return false;  // (no match, or a Royal Rumble: its own mysteries)
@@ -3344,10 +3347,15 @@ bool MatchMysteryButton(const PPCContext &in, u8 *base, u32 screen) {
   return true;
 }
 
+REX_EXTERN(__imp__sub_824D1BE0);  // layout screens: button 0x100 (LB)
+extern "C" REX_FUNC(sub_824D1BE0) {
+  if (MatchMysteryButton(ctx, base, ctx.r3.u32))
+    return;
+  __imp__sub_824D1BE0(ctx, base);
+}
+
 extern "C" REX_FUNC(sub_824D1AF0) {
   const u32 screen = ctx.r3.u32;
-  if (MatchMysteryButton(ctx, base, screen))
-    return;
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kSuperstarPageVtbl &&
       bd::mem::load<u32>(kInUniverseFlag) == 1) {
     const u32 id = Call(ctx, base, __imp__sub_82DEA3A8, 0);
