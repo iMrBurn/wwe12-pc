@@ -3253,8 +3253,101 @@ extern "C" REX_FUNC(sub_825AAD38) {
 
 // Y on a layout screen (button 0x40; X, 0x80, is DEFAULT on a Superstar's page): on a
 // Superstar's page in the Universe, the attire box.
+// ---- Mystery places chosen by the player (2.0, MATCH CARDS' Y) ----------------------------------
+//
+// MATCH CARDS (panel C, its screen S = C + 28, vtable 0x82023358; X SIMULATE, RB EDIT; its Y slot +40 is
+// empty, 823F8270, read in image.bin 2026-12-14): Y opens a box of the match's places (the one under the
+// cursor: C + 552 its row, C + 4100 + 4 * row the card match), each "NAME" or "NAME: ???"; A turns one
+// over, the last line closes. A mystery place = byte +6 of the card entry's place (entry + 16 + 12 p,
+// the entry from sub_826D0930(view, match)): MATCH CARDS draws it as the silhouette (sub_82555A38), the
+// match's load makes it unknown in the select and the VS screen (sub_826BE900 -> sub_828AAFC8(M, p, 0)),
+// the match learns it the same way (sub_826C0910, sub_828AAFE8), our card news skip it. Nobody is drawn:
+// never the place's bit 0x40 (a random draw by sub_826E26A8) nor +2 (a draw at the match's load); the
+// Superstar stays, so a simulation's result is his.
+REX_EXTERN(__imp__sub_826D0930);  // Universe view: today's card entry of a match (view, match)
+REX_EXTERN(__imp__sub_82A2FA18);  // a match type: 1 = Royal Rumble
+REX_EXTERN(__imp__sub_82A32618);  // a Superstar's name
+constexpr u32 kMatchCardsVtbl = 0x82023358;
+u32 g_mystery_match = ~0u;  // the card match whose places the box shows
+const char *MysteryDoneWord() {
+  static const char *const kDone[5] = {"DONE", "TERMIN\xC3\x89", "FERTIG", "LISTO", "FATTO"};
+  return kDone[CurrentLang()];
+}
+const char *MysteryQuestion() {
+  static const char *const kText[5] = {
+      "MYSTERY\nA Superstar set to ??? stays hidden until his entrance.",
+      "MYST\xC3\x88RE\nUn Superstar mis en ??? reste cach\xC3\xA9 jusqu'\xC3\xA0 son entr\xC3\xA9" "e.",
+      "GEHEIM\nEin auf ??? gesetzter Superstar bleibt bis zu seinem Einzug verborgen.",
+      "MISTERIO\nUn Superstar en ??? queda oculto hasta su entrada.",
+      "MISTERO\nUna Superstar messa su ??? resta nascosta fino al suo ingresso."};
+  return kText[CurrentLang()];
+}
+// The card entry of a match today (0: none), by a view of our own (as sub_826C63D8 does).
+u32 MysteryEntry(const PPCContext &in, u8 *base, u32 match) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const u32 entry = Call(x, base, __imp__sub_826D0930, view, match);
+  Call(x, base, __imp__sub_826CE098, view);
+  return entry;
+}
+void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
+  const u32 entry = MysteryEntry(in, base, g_mystery_match);
+  if (!entry)
+    return;
+  const u32 places = std::min<u32>(bd::mem::load<u8>(entry + 2), 6);
+  std::vector<std::string> lines;
+  for (u32 p = 0; p < places; ++p) {
+    const u32 at = entry + 16 + 12 * p, id = bd::mem::load<u16>(at);
+    const u32 name = id < 512 ? Call(in, base, __imp__sub_82A32618, id) : 0;
+    std::string line = name ? std::string(bd::mem::at<char>(name)) : "-";
+    if (bd::mem::load<u8>(at + 6) & 1)
+      line += ":  ???";
+    lines.push_back(line);
+  }
+  lines.push_back(MysteryDoneWord());
+  Choose(in, base, MysteryQuestion(), lines,
+         [places](const PPCContext &in, u8 *base, size_t k) {
+           if (k >= places)
+             return;
+           const u32 entry = MysteryEntry(in, base, g_mystery_match);
+           if (!entry || k >= std::min<u32>(bd::mem::load<u8>(entry + 2), 6))
+             return;
+           const u32 at = entry + 16 + 12 * u32(k), id = bd::mem::load<u16>(at);
+           const u8 now = u8(bd::mem::load<u8>(at + 6) ^ 1);
+           bd::mem::store<u8>(at + 6, now);
+           BD_INFO("[univers] mystery mark: card match {} place {} ({}) {}", g_mystery_match, k, id,
+                   now & 1 ? "shown as ???" : "shown again");
+           MysteryBox(in, base, k);
+         },
+         0);
+  (void)cursor;
+}
+// Y on MATCH CARDS (true: handled)
+bool MatchMysteryButton(const PPCContext &in, u8 *base, u32 screen) {
+  if (!Enabled() || g_step != Step::kIdle || bd::mem::try_load<u32>(screen) != kMatchCardsVtbl ||
+      bd::mem::load<u32>(kInUniverseFlag) != 1)
+    return false;
+  const u32 c = screen - 28, row = bd::mem::load<u32>(c + 552);
+  if (row >= 8)
+    return false;
+  const u32 match = bd::mem::load<u32>(c + 4100 + 4 * row);
+  g_mystery_match = match;
+  const u32 entry = match < 8 ? MysteryEntry(in, base, match) : 0;
+  const u32 places = entry ? bd::mem::load<u8>(entry + 2) : 0;
+  BD_INFO("[univers] mystery mark: Y on row {} = card match {} (entry {:08X}, {} places)", row, int(match), entry,
+          places);
+  if (!entry || places < 2 || places > 6 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
+    return false;  // (no match, or a Royal Rumble: its own mysteries)
+  MysteryBox(in, base, 0);
+  return true;
+}
+
 extern "C" REX_FUNC(sub_824D1AF0) {
   const u32 screen = ctx.r3.u32;
+  if (MatchMysteryButton(ctx, base, screen))
+    return;
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kSuperstarPageVtbl &&
       bd::mem::load<u32>(kInUniverseFlag) == 1) {
     const u32 id = Call(ctx, base, __imp__sub_82DEA3A8, 0);
@@ -7166,8 +7259,20 @@ extern "C" REX_FUNC(sub_82548F80) {
                         : bd::mem::load<u32>(card + 20) == 1
                             ? Call(ctx, base, __imp__sub_826BAF28, card)
                             : bd::mem::load<u8>(card + 32);
+      // (the mystery places chosen with Y: kept for the Superstars still in the match)
+      std::set<u32> hidden;
+      if (const u32 e = MysteryEntry(ctx, base, match))
+        for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
+          if (bd::mem::load<u8>(e + 16 + 12 * p + 6) & 1)
+            hidden.insert(bd::mem::load<u16>(e + 16 + 12 * p));
       Call(ctx, base, __imp__sub_826C63D8, bd::mem::load<u32>(kCardOwner), match, m);
       BD_INFO("[univers] match edit: SAVE, card match {} written", match);
+      if (const u32 e = hidden.empty() ? 0 : MysteryEntry(ctx, base, match))
+        for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
+          if (hidden.count(bd::mem::load<u16>(e + 16 + 12 * p)) && !(bd::mem::load<u8>(e + 16 + 12 * p + 6) & 1)) {
+            bd::mem::store<u8>(e + 16 + 12 * p + 6, 1);
+            BD_INFO("[univers] mystery mark: place {} of card match {} kept after SAVE", p, match);
+          }
     }
     bd::mem::store<u32>(screen + 20, 0);  // back to the card, as with B
   }
