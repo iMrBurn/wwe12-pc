@@ -49,6 +49,7 @@ constexpr u32 kLabel = 43940;
 std::atomic<bool> g_chosen{false};  // the match being set up is a MYSTERY OPPONENT one
 std::atomic<bool> g_random[6] = {};  // the places confirmed with RANDOM in the character select
 int g_last_place = -1;               // the place of the last sub_82597D50 call (the select's thread only)
+u32 g_last_code[6] = {};             // each place's last sub_82597D50 code (the select's thread only)
 int g_log_takes = 0;
 std::mt19937 g_rng{std::random_device{}()};
 int g_lines = 0;
@@ -79,6 +80,8 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
   for (auto &r : g_random)
     r = false;
   g_last_place = -1;
+  for (auto &c : g_last_code)
+    c = 0;
   if (g_chosen.exchange(mystery) != mystery)
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
@@ -88,10 +91,11 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
 // gives 512), 3 / 1 for a superstar's cell, 4 for the cell taken last time again, 6 for a Universe card's "???" place
 // and 2 when nothing is done. A place taken on RANDOM is a mystery one in a MYSTERY OPPONENT match (user, 2026-12-14:
 // "RANDOM = mystery", one to five as he likes).
-// The user's tests of 2026-12-14: after RANDOM, the game's roulette takes the same place again on the superstar it
-// stops on (3 / 1), and sub_8259C630 is called again with 0 at each of its frames: neither may clear the mark. So the
-// mark is cleared only when that place is taken on a superstar after the select has been on another place (the
-// player came back to it: B, or CHANGE PARTICIPANTS).
+// It is called for each cell the cursor goes over (state 4), not only when A is pressed (the user's test n. 3 of
+// 2026-12-14: going over RANDOM marked the player's own place). Pressing A on RANDOM starts the game's roulette: the
+// select goes to its list ([panel + 25188] != 0) and the calls give 1, one per superstar of the roulette (50, 51,
+// 52... in that log). So a place is a mystery one when a 1 follows a 5 (A pressed on RANDOM); it stays one through
+// the roulette (1 after 1), and a grid cell gone over again (3 or 5: the player came back to that place) clears it.
 extern "C" REX_FUNC(sub_82597D50) {
   const u32 panel = ctx.r3.u32;
   __imp__sub_82597D50(ctx, base);
@@ -105,10 +109,13 @@ extern "C" REX_FUNC(sub_82597D50) {
   const bool back = g_last_place != int(place);
   g_last_place = int(place);
   const bool was = g_random[place].load();
-  if (got == 5)
+  const u32 before = g_last_code[place];
+  if (got == 1 && (before == 5 || (before == 1 && was)))
     g_random[place] = true;
-  else if ((got == 3 || got == 1) && back)
+  else if (got == 3 || got == 5)
     g_random[place] = false;
+  if (got == 1 || got == 3 || got == 5)
+    g_last_code[place] = got;
   if (g_log_takes++ < 300) {
     const u32 setup = bd::mem::try_load<u32>(kSetupPtr);
     const u32 idx = setup ? bd::mem::try_load<u32>(setup + 15960) : 0;
@@ -121,7 +128,8 @@ extern "C" REX_FUNC(sub_82597D50) {
 
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
 // people at + 0, team of place p at + 3 + 3p - as wwe12_tornado.cpp / wwe12_sref.cpp read it), the player's = the
-// first place with a pad (+44 != 255), else place 0; mystery = a place confirmed with RANDOM in the select.
+// first place with a pad (+44 != 255), else place 0; mystery = a computer place confirmed with RANDOM in the select
+// (never the player's place nor another human's: user, 2026-12-14).
 struct Places {
   u32 setup = 0, list = 0, people = 0, player = 0;
   u32 ids[6] = {}, pads[6] = {}, teams[6] = {};
@@ -153,7 +161,7 @@ bool ReadPlaces(Places &pl) {
       break;
     }
   for (u32 p = 0; p < pl.people; ++p)
-    pl.mystery[p] = g_random[p].load();
+    pl.mystery[p] = g_random[p].load() && p != pl.player && pl.pads[p] == 255;  // (never the player, nor a human)
   return true;
 }
 
