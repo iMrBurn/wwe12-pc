@@ -7902,12 +7902,99 @@ extern "C" REX_FUNC(sub_82E05C90) {  // Superstars: 3 (shared with other classes
 }
 
 REX_EXTERN(__imp__sub_826F1EF8);
+REX_EXTERN(__imp__sub_826D6800);  // the card templates' table n (0-16)
 thread_local u32 t_ppv_total = 0;  // the PPV card's number of matches (the women's Divas title matches below)
+
+// Survivor Series (PPV 21, table 11): its groups 1 and 2 open with RAW against SmackDown, 3 on 3 (kind 5, category 16,
+// format 7: slots code 9 ranks 3-5 v code 13 ranks 3-5; group 0 has none). A PPV's record keeps group 0 (+902, all
+// PPVs at 0 in the "show records" logs of 2026-11-30 .. 2026-12-14: only the weekly shows' advance, sub_826CC020), so
+// the game never booked it. With wwe12_universe_survivor_teams, a card of group 0 there takes group 1 or 2 (by year).
+REXCVAR_DEFINE_BOOL(wwe12_universe_survivor_teams, false, "WWE12",
+                    "Universe: Survivor Series opens with the game's RAW v SmackDown 3-on-3 match (its other card "
+                    "layouts) (false = the game's: its first layout, without it).");
+// PPVs of one brand (2.0): EDIT CALENDAR's HOST (RAW / SMACKDOWN / BOTH) writes the PPV record's brands (+929 RAW, +930
+// SmackDown), but the game reads them only for its Royal Rumble (rule 21, sub_826EFBA0 -> sub_826D0598) and its stories
+// (sub_826E9338): a PPV's card templates (tables 0-12) are the titles of both brands (kinds 9 / 10 / 11 RAW's minor /
+// Divas / major, 12 / 13 / 14 SmackDown's, 15 the tag titles; 5 = RAW v SmackDown). With wwe12_universe_ppv_one_brand,
+// a PPV hosted by one brand drops the other brand's title matches and the RAW v SmackDown match: a shorter card (the
+// booker's count, sub_826F1EF8, and its match i -> the kept template, sub_826EA960). Stories' and special matches stay.
+REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_one_brand, false, "WWE12",
+                    "Universe: a PPV hosted by RAW or SmackDown only (EDIT CALENDAR) has only that brand's title "
+                    "matches, the tag titles and its special matches: a shorter card (false = the game's: both "
+                    "brands' titles whatever the host).");
+struct PpvCut {
+  u32 table = ~0u, group = ~0u;
+  std::vector<u32> keep;  // card match i -> the group's template
+};
+thread_local PpvCut t_ppv_cut;
+u32 SurvivorGroup(const PPCContext &in, u8 *base, u32 table, u32 group, bool log) {
+  if (!REXCVAR_GET(wwe12_universe_survivor_teams) || table != 11 || group != 0)
+    return group;
+  const u32 u = UniverseBlock(in, base);
+  const u32 g = 1 + (u ? bd::mem::load<u32>(u + kUniverseDay) / 336 % 2 : 0);
+  if (log)
+    BD_INFO("[univers] survivor: Survivor Series card takes layout {} (RAW v SmackDown, 3 on 3)", g);
+  return g;
+}
+
 extern "C" REX_FUNC(sub_826F1EF8) {  // PPVs: 6
+  const PPCContext in = ctx;
   __imp__sub_826F1EF8(ctx, base);
   if (Enabled())
     ctx.r3.u64 = MatchCount(3, ctx.r3.u32);
   t_ppv_total = ctx.r3.u32;
+  t_ppv_cut = {};
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_ppv_one_brand) || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u ||
+      bd::mem::load<u32>(kInUniverseFlag) != 1)
+    return;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 u = UniverseBlock(x, base);
+  if (!u)
+    return;
+  // the PPV whose card is made: this week's, else next week's (U + 0xDDD0, month * 4 + week)
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), now = (day / 28) % 12 * 4 + (day / 7) % 4;
+  u32 ppv = bd::mem::load<u8>(u + kPpvTable + now);
+  if (ppv < 10 || ppv > 22)
+    ppv = bd::mem::load<u8>(u + kPpvTable + (now + 1) % 48);
+  if (ppv < 10 || ppv > 22)
+    return;
+  const u32 r = u + kShowRecords + ppv * kShowRecordSize;
+  const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
+  if (raw == sd)
+    return;  // both (or neither): the game's
+  const u32 table = bd::mem::load<u16>(r + 900);
+  const u32 group = SurvivorGroup(x, base, table, bd::mem::load<u16>(r + 902) & 0xFF, false);
+  const u32 tb = table < 13 ? Call(x, base, __imp__sub_826D6800, table) : 0;
+  if (!tb || group >= bd::mem::load<u32>(tb + 4))
+    return;
+  const u32 g = tb + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
+  std::vector<u32> keep;
+  std::string dropped;
+  for (u32 j = 0; j < count; ++j) {
+    const u32 kind = bd::mem::load<u32>(g + 4 + j * 84 + 4);
+    const bool other = raw ? kind >= 12 && kind <= 14 : kind >= 9 && kind <= 11;
+    if (other || kind == 5)
+      dropped += fmt::format(" {}", kind);
+    else
+      keep.push_back(j);
+  }
+  if (keep.size() < 2 || dropped.empty())
+    return;
+  const u32 n = std::min<u32>(ctx.r3.u32, u32(keep.size()));
+  if (n < keep.size()) {  // fewer matches asked (MATCHES PER SHOW): the first ones and the main event
+    const u32 last = keep.back();
+    keep.resize(n);
+    keep.back() = last;
+  }
+  t_ppv_cut.table = table;
+  t_ppv_cut.group = group;
+  t_ppv_cut.keep = keep;
+  ctx.r3.u64 = n;
+  t_ppv_total = n;
+  BD_INFO("[univers] one brand: PPV {} hosted by {} only: {} matches (table {} layout {}; other brand's kinds{} "
+          "dropped)",
+          ppv, raw ? "RAW" : "SmackDown", n, table, group, dropped);
 }
 
 // The PPVs' women's matches (with wwe12_universe_women_matches): a PPV's card templates (tables 0-12, 3 groups of 6)
@@ -7921,28 +8008,24 @@ extern "C" REX_FUNC(sub_826F1EF8) {  // PPVs: 6
 REX_EXTERN(__imp__sub_826EA960);
 REX_EXTERN(__imp__sub_826D6800);  // the card templates' table n (0-16)
 REX_EXTERN(__imp__sub_826D26D8);  // a brand's title of a kind (brand, 0 major / 1 minor / 3 Divas), 23 none
-// Survivor Series (PPV 21, table 11): its groups 1 and 2 open with RAW against SmackDown, 3 on 3 (kind 5, category 16,
-// format 7: slots code 9 ranks 3-5 v code 13 ranks 3-5; group 0 has none). A PPV's record keeps group 0 (+902, all
-// PPVs at 0 in the "show records" logs of 2026-11-30 .. 2026-12-14: only the weekly shows' advance, sub_826CC020), so
-// the game never booked it. With wwe12_universe_survivor_teams, a card of group 0 there takes group 1 or 2 (by year).
-REXCVAR_DEFINE_BOOL(wwe12_universe_survivor_teams, false, "WWE12",
-                    "Universe: Survivor Series opens with the game's RAW v SmackDown 3-on-3 match (its other card "
-                    "layouts) (false = the game's: its first layout, without it).");
 extern "C" REX_FUNC(sub_826EA960) {
-  if (REXCVAR_GET(wwe12_universe_survivor_teams) && Enabled() && (ctx.r4.u32 & 0xFFFF) == 11 &&
-      (ctx.r5.u32 & 0xFFFF) == 0 && bd::mem::try_load<u32>(ctx.r3.u32) == 0x8203EB44u) {
+  bool cut = false;
+  if (Enabled() && bd::mem::try_load<u32>(ctx.r3.u32) == 0x8203EB44u) {
     PPCContext x = ctx;
     x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
-    const u32 u = UniverseBlock(x, base);
-    const u32 group = 1 + (u ? bd::mem::load<u32>(u + kUniverseDay) / 336 % 2 : 0);
-    if ((ctx.r6.u32 & 0xFFFF) == 0)
-      BD_INFO("[univers] survivor: Survivor Series card takes layout {} (RAW v SmackDown, 3 on 3)", group);
-    ctx.r5.u64 = group;
+    const u32 table = ctx.r4.u32 & 0xFFFF, i = ctx.r6.u32 & 0xFFFF;
+    ctx.r5.u64 = SurvivorGroup(x, base, table, ctx.r5.u32 & 0xFFFF, i == 0);
+    if (t_ppv_cut.table == table && t_ppv_cut.group == (ctx.r5.u32 & 0xFFFF) && i < t_ppv_cut.keep.size()) {
+      BD_INFO("[univers] one brand: PPV match {} takes template {}", i, t_ppv_cut.keep[i]);
+      ctx.r6.u64 = t_ppv_cut.keep[i];
+      cut = true;
+    }
   }
   const PPCContext in = ctx;
   __imp__sub_826EA960(ctx, base);
   const u32 want = u32(std::clamp<int32_t>(REXCVAR_GET(wwe12_universe_women_matches), 0, 2));
-  if (!want || !Enabled() || !ctx.r3.u32 || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u)
+  // (a PPV of one brand: its kept templates as they are, the women's setting not mixed with them)
+  if (cut || !want || !Enabled() || !ctx.r3.u32 || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u)
     return;
   const u32 booker = in.r3.u32, group = in.r5.u32 & 0xFFFF, i = in.r6.u32 & 0xFFFF;
   PPCContext x = in;
