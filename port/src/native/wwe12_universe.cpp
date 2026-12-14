@@ -142,10 +142,6 @@ REXCVAR_DEFINE_INT32(wwe12_universe_women_matches, 0, "WWE12",
                      "Universe: women's matches on each RAW / SmackDown card, 1-3 (0 = the game's: its card templates "
                      "have one at most). Ordinary men's matches become women's singles matches; the main event and the "
                      "#1 contender's matches stay. PPVs: 1 = a Divas title match on each, 2-3 = both Divas titles.");
-// (2.0: its code is ChaosMystery's; a line of UNIVERSE OPTIONS: OFF 0, SOMETIMES 33, ALWAYS 100)
-REXCVAR_DEFINE_INT32(wwe12_universe_mystery_titles, 0, "WWE12",
-                     "Universe: chance (percent) that a singles title match hides its challenger (the game's own, shown "
-                     "\"???\" until the match, no random draw; the champion stays known) (0 = the game's: never).");
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 2 = a match "
                      "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
@@ -2618,32 +2614,6 @@ const LegendWords &TeamsWords() {
   return kWords[CurrentLang()];
 }
 
-// UNIVERSE OPTIONS' mystery title matches line (2.0): MYSTERY TITLE MATCHES (OFF / SOMETIMES / ALWAYS)
-struct MysteryWords {
-  const char *label, *done, *sometimes, *always;
-};
-const MysteryWords &MysteryTitleWords() {
-  static const MysteryWords kWords[5] = {
-      {"MYSTERY TITLE MATCHES", "Mystery title matches: %s.\nThe challenger of a singles title match shows as ??? "
-                                "until the match (one of the title's own contenders).", "SOMETIMES", "ALWAYS"},
-      {"MATCHS DE TITRE MYST\xC3\x88RE", "Matchs de titre myst\xC3\xA8re : %s.\nLe challenger d'un match simple pour "
-                                         "un titre s'affiche en ??? jusqu'au match (un pr\xC3\xA9tendant de ce titre).",
-       "PARFOIS", "TOUJOURS"},
-      {"GEHEIME TITELMATCHES", "Geheime Titelmatches: %s.\nDer Herausforderer eines Einzel-Titelmatches erscheint bis "
-                               "zum Match als ??? (einer der Herausforderer dieses Titels).", "MANCHMAL", "IMMER"},
-      {"COMBATES POR T\xC3\x8DTULO MISTERIOSOS", "Combates por t\xC3\xADtulo misteriosos: %s.\nEl aspirante de un "
-                                                 "combate individual por un t\xC3\xADtulo aparece como ??? hasta el "
-                                                 "combate (un aspirante de ese t\xC3\xADtulo).", "A VECES", "SIEMPRE"},
-      {"INCONTRI TITOLATI MISTERIOSI", "Incontri titolati misteriosi: %s.\nLo sfidante di un incontro singolo per un "
-                                       "titolo appare come ??? fino all'incontro (uno sfidante di quel titolo).",
-       "A VOLTE", "SEMPRE"}};
-  return kWords[CurrentLang()];
-}
-const char *MysteryTitleValue() {
-  const int32_t pct = REXCVAR_GET(wwe12_universe_mystery_titles);
-  return pct <= 0 ? OWords().off : pct >= 100 ? MysteryTitleWords().always : MysteryTitleWords().sometimes;
-}
-
 // UNIVERSE OPTIONS' women's matches line (2.0): WOMEN'S MATCHES PER SHOW
 const LegendWords &WomenWords() {
   static const LegendWords kWords[5] = {
@@ -2697,12 +2667,11 @@ std::vector<std::string> OptionLines() {
           std::string(WomenWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_women_matches) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_women_matches), 1, 3))
-                   : std::string(o.levels[0])),
-          std::string(MysteryTitleWords().label) + ":  " + MysteryTitleValue()};
+                   : std::string(o.levels[0]))};
 }
 // the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
 // (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8, 9}, {3, 6, 7}, {4, 5}};
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7}, {4, 5}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
@@ -2758,18 +2727,7 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
 
 void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
            const OptionWords &o = OWords();
-           if (i == 9) {
-             const MysteryWords &m = MysteryTitleWords();
-             Choose(in, base, m.label, {o.off, m.sometimes, m.always}, [](const PPCContext &in, u8 *base, size_t k) {
-               static const int kPct[3] = {0, 33, 100};  // (SOMETIMES: about one title match in three)
-               if (k > 2)
-                 return;
-               SaveUniverseOption("wwe12_universe_mystery_titles", std::to_string(kPct[k]));
-               char text[512];
-               std::snprintf(text, sizeof(text), MysteryTitleWords().done, MysteryTitleValue());
-               Inform(in, base, text);
-             });
-           } else if (i == 8) {
+           if (i == 8) {
              // (4 values and BACK: one column)
              Choose(in, base, WomenWords().label, {o.levels[0], "1", "2", "3", BackWord()},
                     [](const PPCContext &in, u8 *base, size_t k) {
@@ -10808,6 +10766,9 @@ void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m) {
 // (+4); never a vacant title's match. The "???" is only the place's display flag (+28): the place keeps its real
 // Superstar, so the result and the title change are the game's as for any title match. The game's own weekly cards
 // already put a mystery opponent against the champion (table 13 groups 5, 23, 26, 30: main event, code 23 v rank 1).
+REXCVAR_DEFINE_INT32(wwe12_universe_mystery_titles, 0, "WWE12",
+                     "Universe: chance (percent) that a singles title match hides its challenger (the game's own, shown "
+                     "\"???\" until the match, no random draw; the champion stays known) (0 = the game's: never).");
 void ChaosMystery(const PPCContext &in, u8 *base, u32 rec) {
   if (!rec || bd::mem::load<u32>(rec + 28) || bd::mem::load<u32>(rec + 16) != 2)
     return;

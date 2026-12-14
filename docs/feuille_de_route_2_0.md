@@ -180,7 +180,6 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 - Universe: a PPV hosted by one brand only (EDIT CALENDAR > HOST) now only books that brand's titles, the tag titles and its special matches: a shorter card with no superstar of the other brand. Thanks to Kaiko for the idea (SvR 2011 PC port).
 - Universe: UNIVERSE OPTIONS > MATCHES AND TITLES is readable again (pages of 3 lines with MORE...).
 - Universe: SCHEDULE no longer skips a month without a PPV, and its empty days no longer show another month's logo.
-- Universe: title matches can now have a hidden mystery challenger, shown as ??? until the match (one of the title's own contenders, so never a man for a women's title): choose OFF, SOMETIMES or ALWAYS in UNIVERSE OPTIONS > MATCHES AND TITLES. Thanks to Kaiko for the idea (SvR 2011 PC port).
 - New 6-MAN rows: 2 ON 2 ON 2 and 2 ON 2 ON 2 HARDCORE (three teams of two, from SvR 2008); on the choice screen the two superstars on the same row are a team.
 - Announcers' table: press LB next to it to climb onto it (LB again to get down), up to two superstars at once; moves on the table and the table breaking work as in the game. The climb motions come from WWE '13, built into the game, no mod needed.
 - Announcers' table: a grapple from the floor on a superstar standing on the table, or blows that drive him to its edge, knock him off it (WWE '13's falls, built into the game); a grapple that would carry both off the top in mid-air sets them down on the floor instead. The computer can climb onto the table too.

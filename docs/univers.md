@@ -1602,12 +1602,6 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   et la carte du PPV n'a pas montré de « ??? ». **Piste future** : trouver la fonction qui tire le mystère au moment du
   match et la limiter (même sexe, même marque que le champion), puis voir pourquoi MATCH CARDS n'affiche pas le « ??? »
   d'un match pour un titre.
-- **Adversaire mystère pour un titre, refait** (8658bd6, puis ligne de menu) : la place reçoit le record +21 = 1 (place
-  de la carte +6 : silhouette dans MATCH CARDS, « ??? » à la sélection et au VS), jamais +28 (bit 0x40 : `sub_826E26A8`
-  la remplace par un tirage au hasard `sub_826E1D68` dans tout le roster, d'où 176 → 101) ni +12 (tirage au chargement,
-  `sub_828AB0F8`). Le challenger reste celui du jeu pour ce titre. « ??? » vu au test du 2026-12-14 (tous les matchs
-  pour un titre à 100 %). Ligne MYSTERY TITLE MATCHES (OFF 0 / SOMETIMES 33 / ALWAYS 100 %) dans MATCHES AND TITLES,
-  page 2 ; enregistrée dans wwe12.toml comme les autres lignes. Par défaut : OFF.
 - **UNIVERSE OPTIONS en pages** : une boîte de plus de 3 lignes passe dans notre mise en page à 2 colonnes, où les
   longues lignes se chevauchent (MATCHES AND TITLES à 4 réglages + BACK). Chaque groupe s'affiche maintenant par pages de
   3 lignes au plus : 2 réglages + MORE..., la dernière page jusqu'à 3 réglages.
