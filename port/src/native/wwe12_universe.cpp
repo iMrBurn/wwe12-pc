@@ -3259,19 +3259,23 @@ extern "C" REX_FUNC(sub_825AAD38) {
 // 0x100), sub_824D1D48 (RB, 0x200)...: each reads its screen's vtable at a "may" slot (+84, +88, +92, +104)
 // and an action slot (+32, +36, +40, +52). MATCH CARDS (panel C, its screen S = C + 28, vtable 0x82023358,
 // read in image.bin 2026-12-14): Y = the game's interference box (+32 825565D8; Y was ours for an hour,
-// user: "Y is the interference"), X SIMULATE, RB EDIT, LB nothing (+40 823F8270). LB opens a box of the match's places (the one under the
+// user: "Y is the interference"), X SIMULATE (ours first: the winner), RB EDIT, LB (+40 empty in the game) ours,
+// read from S + 64 by our per-frame code before any dispatch: MATCH OPTIONS (TITLE AT STAKE / MYSTERY / BACK, since
+// LB was TITLE AT STAKE alone). MYSTERY opens a box of the match's places (the one under the
 // cursor: C + 552 its row, C + 4100 + 4 * row the card match), each "NAME" or "NAME: ???"; A turns one
 // over, the last line closes. A mystery place = byte +6 of the card entry's place (entry + 16 + 12 p,
-// the entry from sub_826D0930(view, match)): MATCH CARDS draws it as the silhouette (sub_82555A38), the
+// the entry: today's card list, sub_826CCC38(view, show) + 4, + 104 * match): MATCH CARDS draws it as the silhouette (sub_82555A38), the
 // match's load makes it unknown in the select and the VS screen (sub_826BE900 -> sub_828AAFC8(M, p, 0)),
 // the match learns it the same way (sub_826C0910, sub_828AAFE8), our card news skip it. Nobody is drawn:
 // never the place's bit 0x40 (a random draw by sub_826E26A8) nor +2 (a draw at the match's load); the
 // Superstar stays, so a simulation's result is his.
-REX_EXTERN(__imp__sub_826D0930);  // Universe view: today's card entry of a match (view, match)
+REX_EXTERN(__imp__sub_826D0840);  // Universe view: the show of today
+REX_EXTERN(__imp__sub_826CCC38);  // Universe view: a show's card (view, show; +4 its matches, 104 bytes each)
 REX_EXTERN(__imp__sub_82A2FA18);  // a match type: 1 = Royal Rumble
 REX_EXTERN(__imp__sub_82A32618);  // a Superstar's name
 constexpr u32 kMatchCardsVtbl = 0x82023358;
 u32 g_mystery_match = ~0u;  // the card match whose places the box shows
+u32 g_mystery_copy = 0;      // the card screen's copy of its entry (0: none)
 const char *MysteryDoneWord() {
   static const char *const kDone[5] = {"DONE", "TERMIN\xC3\x89", "FERTIG", "LISTO", "FATTO"};
   return kDone[CurrentLang()];
@@ -3291,9 +3295,12 @@ u32 MysteryEntry(const PPCContext &in, u8 *base, u32 match) {
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
   const u32 view = x.r1.u32 + 0x800;
   Call(x, base, __imp__sub_826CDC48, view);
-  const u32 entry = Call(x, base, __imp__sub_826D0930, view, match);
+  // (as TITLE AT STAKE: today's show, its card list, 104 bytes a match)
+  const u32 show = Call(x, base, __imp__sub_826D0840, view);
+  const u32 card = Call(x, base, __imp__sub_826CCC38, view, show);
+  const u32 list = card ? bd::mem::load<u32>(card + 4) : 0;
   Call(x, base, __imp__sub_826CE098, view);
-  return entry;
+  return list && match < 8 ? list + match * 104 : 0;
 }
 void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
   const u32 entry = MysteryEntry(in, base, g_mystery_match);
@@ -3320,6 +3327,8 @@ void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
            const u32 at = entry + 16 + 12 * u32(k), id = bd::mem::load<u16>(at);
            const u8 now = u8(bd::mem::load<u8>(at + 6) ^ 1);
            bd::mem::store<u8>(at + 6, now);
+           if (g_mystery_copy && bd::mem::load<u16>(g_mystery_copy + 16 + 12 * u32(k)) == id)
+             bd::mem::store<u8>(g_mystery_copy + 16 + 12 * u32(k) + 6, now);
            BD_INFO("[univers] mystery mark: card match {} place {} ({}) {}", g_mystery_match, k, id,
                    now & 1 ? "shown as ???" : "shown again");
            MysteryBox(in, base, k);
@@ -3327,31 +3336,17 @@ void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
          0);
   (void)cursor;
 }
-// LB on MATCH CARDS (true: handled)
-bool MatchMysteryButton(const PPCContext &in, u8 *base, u32 screen) {
-  if (!Enabled() || g_step != Step::kIdle || bd::mem::try_load<u32>(screen) != kMatchCardsVtbl ||
-      bd::mem::load<u32>(kInUniverseFlag) != 1)
-    return false;
-  const u32 c = screen - 28, row = bd::mem::load<u32>(c + 552);
-  if (row >= 8)
-    return false;
-  const u32 match = bd::mem::load<u32>(c + 4100 + 4 * row);
+// MATCH OPTIONS > MYSTERY (TitleButton's box, below): the box of card match `match`; `copy` = the card screen's
+// copy of its entry (C + 3248 + row * 104: what MATCH CARDS draws, so a silhouette shows at once), 0 = none.
+void MatchMysteryOpen(const PPCContext &in, u8 *base, u32 match, u32 copy) {
   g_mystery_match = match;
+  g_mystery_copy = copy;
   const u32 entry = match < 8 ? MysteryEntry(in, base, match) : 0;
   const u32 places = entry ? bd::mem::load<u8>(entry + 2) : 0;
-  BD_INFO("[univers] mystery mark: LB on row {} = card match {} (entry {:08X}, {} places)", row, int(match), entry,
-          places);
+  BD_INFO("[univers] mystery mark: card match {} (entry {:08X}, {} places)", int(match), entry, places);
   if (!entry || places < 2 || places > 6 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
-    return false;  // (no match, or a Royal Rumble: its own mysteries)
+    return;  // (no match, or a Royal Rumble: its own mysteries)
   MysteryBox(in, base, 0);
-  return true;
-}
-
-REX_EXTERN(__imp__sub_824D1BE0);  // layout screens: button 0x100 (LB)
-extern "C" REX_FUNC(sub_824D1BE0) {
-  if (MatchMysteryButton(ctx, base, ctx.r3.u32))
-    return;
-  __imp__sub_824D1BE0(ctx, base);
 }
 
 extern "C" REX_FUNC(sub_824D1AF0) {
@@ -8444,9 +8439,47 @@ const char *NoTitleText() {
   return kText[CurrentLang()];
 }
 
+bool TitleBox(const PPCContext &in, u8 *base, u32 screen);
+const char *MatchOptionsWord(size_t k) {
+  static const char *const kWords[5][3] = {
+      {"MATCH OPTIONS", "TITLE AT STAKE", "MYSTERY"},
+      {"OPTIONS DU MATCH", "TITRE EN JEU", "MYST\xC3\x88RE"},
+      {"MATCH-OPTIONEN", "TITEL STEHT AUF DEM SPIEL", "GEHEIM"},
+      {"OPCIONES DEL COMBATE", "T\xC3\x8DTULO EN JUEGO", "MISTERIO"},
+      {"OPZIONI INCONTRO", "TITOLO IN PALIO", "MISTERO"}};
+  return kWords[CurrentLang()][k];
+}
+// LB on MATCH CARDS: MATCH OPTIONS, on a match still to play that is no Royal Rumble.
 bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
-  if (!REXCVAR_GET(wwe12_universe_choose_title) || !(bd::mem::load<u32>(screen + 64) & kLB))
+  if (!(bd::mem::load<u32>(screen + 64) & kLB))
     return false;
+  const u32 card = screen - 28, row = bd::mem::load<u32>(card + 552);
+  if (row >= 8)
+    return false;
+  const u32 match = bd::mem::load<u32>(card + 4100 + 4 * row);
+  const u32 entry = match < 8 ? MysteryEntry(in, base, match) : 0;
+  if (!entry || bd::mem::load<u8>(entry + 3) != 1 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
+    return false;
+  const bool title = REXCVAR_GET(wwe12_universe_choose_title);
+  bd::mem::store<u32>(screen + 64, 0);
+  g_screen = screen;
+  BD_INFO("[univers] match options: row {} = card match {}", row, match);
+  std::vector<std::string> lines;
+  if (title)
+    lines.push_back(MatchOptionsWord(1));
+  lines.push_back(MatchOptionsWord(2));
+  lines.push_back(BackWord());
+  Choose(in, base, MatchOptionsWord(0), lines, [screen, card, row, match, title](const PPCContext &in, u8 *base, size_t k) {
+    if (title && k == 0)
+      TitleBox(in, base, screen);
+    else if (k == (title ? 1u : 0u))
+      MatchMysteryOpen(in, base, match, card + 3248 + row * 104);
+  });
+  return true;
+}
+
+// MATCH OPTIONS > TITLE AT STAKE
+bool TitleBox(const PPCContext &in, u8 *base, u32 screen) {
   const u32 card = screen - 28;
   const u32 row = bd::mem::load<u32>(card + 552);
   if (row >= 8)
@@ -8500,7 +8533,6 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   Call(x, base, __imp__sub_826CE098, view);
   if (!record || bd::mem::load<u8>(record + 3) != 1)
     return false;
-  bd::mem::store<u32>(screen + 64, 0);
   options.push_back(NoTitleText());
   g_title_choices.push_back(0xFF);
   g_screen = screen;
