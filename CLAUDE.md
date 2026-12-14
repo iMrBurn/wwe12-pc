@@ -20,8 +20,14 @@ releases sont en anglais (plus FR/DE/ES/IT pour les readmes de `port/dist`).
   WWE '13 (`port/res/iquit13.bin`, dans le dépôt et dans l'exe, décision du 2026-11-15 : « on s'en fout du
   DMCA, je prends le risque », pour que tous les joueurs aient le mode sans mod), ainsi que ce dont le
   Special Guest Referee a besoin dans WWE '13 (animations, images ; décision du 2026-11-16 : « je t'autorise
-  à prendre tout ce que t'as besoin dans wwe 13 pour mettre dans le 12 (comme pour le i quit) »). Aucune
-  autre donnée sans son accord explicite.
+  à prendre tout ce que t'as besoin dans wwe 13 pour mettre dans le 12 (comme pour le i quit) »), ainsi que
+  les animations de la montée sur la table des commentateurs (1400 / 1403 / 1401 de WWE '13, renumérotées
+  1578 / 1581 / 1582, ajoutées à `port/res/iquit13.bin`, dans le dépôt et dans l'exe ; décision du
+  2026-12-14 : « faut importer par défaut les données de wwe 13, comme on a fait pour le i quit et special
+  guest ») ; il a ajouté le même jour que cela vaut aussi pour les autres jeux WWE (« et même dans d'autres
+  jeux WWE »), toujours au cas par cas, pour une fonction précise et en le notant ici. Notées jusqu'ici :
+  chute de la table des commentateurs (1410 / 1411 de WWE '13 → 1583 / 1584 dans `port/res/iquit13.bin`,
+  2026-12-14). Aucune autre donnée sans son accord explicite.
 - **Rien n'est poussé sur GitHub sans le « go » explicite de l'utilisateur.** Les releases sont créées
   par l'utilisateur sur le site ; `gh` est installé et sert à lire / répondre aux issues (réponses simples
 déléguées à la Main par l'utilisateur), jamais à publier une release sans son go.
