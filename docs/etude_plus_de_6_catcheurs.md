@@ -627,3 +627,22 @@ pour la Régénération / 2.0. Pour 10-20 plus tard, d'abord mesurer ; si besoin
 - **Décision (Main, 2026-12-14)** : la lecture ne montre pas la cause clairement, donc **pause** de nouveau, renvoi à la
   Régénération / 2.x. Si on reprend : un essai journal seul qui note `+2984` des 9 acteurs dans un 6-pack challenge,
   puis, s'il vaut 0 pour les cases 7-8, leur donner une cible.
+
+### Piste 1 (2026-12-14, journal seul, 6-pack challenge joué par iMrBurn) : la cause trouvée
+
+- **Les cases 7-8 ont bien une cible** (`+2984`) : la 7 vise les cases 0 / 1, la 8 vise la 7. La déduction « pas de
+  cible » était fausse. [PROUVÉ, journal]
+- **La vraie différence : `+3400`**, rempli pour les cases 0-5 (un objet hors de la liste), **vide pour les cases 7-8**,
+  pendant tout le match. [PROUVÉ, journal]
+- **Pourquoi** : `+3400` est une pièce de 14 928 octets (`sub_822C5FA0(objet, acteur, [[acteur+32]+132])`, ajoutée au
+  composant de l'acteur `acteur+1696`). Elle est fabriquée par 4 fonctions de mise en place (`sub_821E1D80`,
+  `sub_821E2B98`, `sub_821E3238`, `sub_821E4340`, table vers 0x8213E590). Chacune parcourt les 9 acteurs de
+  0x8317B770, et pour les catcheurs ne la fait **que si `[acteur+1764]` < 6** (`cmpwi r11,6 ; bge`). `+1764` est le
+  numéro de l'acteur (7 / 8 pour nos cases). C'est un vrai « < 6 » du jeu. [PROUVÉ, lecture]
+- **Correctif possible** : après la fonction du jeu, fabriquer cette pièce pour les cases 7-8 avec la même suite d'appels
+  (tas de l'acteur `+3476`, `sub_821A0000(14928)`, `sub_822C5FA0`, ajout au composant `+1696`, `+3400` relu par
+  `sub_822BB700`). **Risque non levé par la lecture** : les méthodes de cette pièce (classe de 14 928 octets) peuvent
+  utiliser le numéro `+1764` dans des tables à 6 places (écriture hors table). Un seul essai le dirait (journal +
+  plantage ou non), derrière `wwe12_dev_eight_wrestlers` coupé par défaut.
+- Remarque : dans ce 6-pack, la case 6 (arbitre) était vide dans la liste pendant tout le relevé ; les cases 7-8 ont les
+  équipes 2 et 5 (les mêmes que les cases 2 et 5) : à corriger aussi pour un chacun pour soi.
