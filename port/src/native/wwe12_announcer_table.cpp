@@ -186,7 +186,7 @@ bool TopOn() {
 // In the box round the table, on the floor: the point of the table he faces (x, z), else false.
 // (the box is only for the prompt: the climb itself takes the game's own choice - LB aimed at the table or its top, as
 // for taking the top off, the user's word of 2026-12-12. With `any`, no box: only on the floor, and where to face.)
-bool NearDesk(u32 actor, float *tx, float *tz, bool any = false) {
+bool NearDesk(u32 actor, float *tx, float *tz, bool any = false, float scale = 1.f) {
   const u32 desk = Desk();
   if (!actor || !desk)
     return false;
@@ -194,7 +194,7 @@ bool NearDesk(u32 actor, float *tx, float *tz, bool any = false) {
   const float dx = x - LoadF(desk + kPlace), dz = z - LoadF(desk + kPlace + 8);
   // (WWE '13's box is x +-165, z +-90; WWE '12's table stops a man about 110 in front of its centre and 220 at its ends -
   // the user's test of 2026-12-12: z -600..-653 in front, x -220..-250 at an end -, so the box is that plus a margin)
-  if (y < -30.f || (!any && (std::fabs(dx) > 270.f || std::fabs(dz) > 160.f)))
+  if (y < -30.f || (!any && (std::fabs(dx) > 270.f * scale || std::fabs(dz) > 160.f * scale)))
     return false;
   if (std::fabs(dz) / 110.f > std::fabs(dx) / 220.f)  // (in front or behind: straight at it)
     *tx = x, *tz = LoadF(desk + kPlace + 8);
@@ -231,7 +231,8 @@ bool Movable(const PPCContext &, u8 *, u32 actor) {
   const u16 m = Anim(actor);
   // (200xx too: 20050 is another superstar's standing - the user's test of 2026-12-14, player 2's LB refused nine
   // times with it; his superstar stands in 20050 where the first one stands in 20150 / 20152)
-  return (m >= 20000 && m < 20200) || m == 50 || m == 51;
+  // (53 too: walking - catcheur 1 crossed the top in 53, x -51 -> 101, the user's test of 2026-12-12)
+  return (m >= 20000 && m < 20200) || m == 50 || m == 51 || m == 53;
 }
 // Standing on the table: WWE '12 has it already, left from the shared engine (2026-12-12 reading). The desk's state
 // byte 0x8317B7C8 (sub_8246D458: 1 = its top taken off, sub_823F10F0; 2 = broken, with 31018) and an actor above
@@ -317,6 +318,11 @@ u32 IsComputer(const PPCContext &in, u8 *base, u32 actor) {
   return c.r3.u32 != 0 && c.r3.u32 != 0xFFFFFFFF;
 }
 double g_cpu_roll[8], g_cpu_stay[8];
+int g_cpu_lines = 0;  // (its own count: Line's 200 go to the player's lines every 0.5 s on the table)
+void CpuLine(const std::string &t) {
+  if (g_cpu_lines++ < 300)
+    BD_INFO("[table com] {}", t);
+}
 u32 g_rand = 0x2545F491;
 float Rand01() {
   g_rand ^= g_rand << 13, g_rand ^= g_rand >> 17, g_rand ^= g_rand << 5;
@@ -324,7 +330,8 @@ float Rand01() {
 }
 bool OpponentNear(u32 a) {
   for (int o = 0; o < 8; ++o)
-    if (const u32 b = bd::mem::try_load<u32>(kActors + u32(o) * 4); b && b != a && LoadF(b + kPlace + 4) > -30.f) {
+    if (const u32 b = bd::mem::try_load<u32>(kActors + u32(o) * 4); b && b != a && LoadF(b + kPlace + 4) > -30.f &&
+                                                                       g_state[o] == kNone) {  // (on the floor, standing or down)
       const float dx = LoadF(b + kPlace) - LoadF(a + kPlace), dz = LoadF(b + kPlace + 8) - LoadF(a + kPlace + 8);
       if (dx * dx + dz * dz < 450.f * 450.f)
         return true;
@@ -432,9 +439,21 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     }
     if (REXCVAR_GET(wwe12_announcer_cpu_climb) && Now() - g_cpu_roll[i] >= 1.0) {
       g_cpu_roll[i] = Now();
-      if (g_state[i] == kNone && CountOn() == 0 && !top_on && bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu &&
-          NearDesk(a, &tx, &tz) && Movable(in, base, a) && OpponentNear(a) && Rand01() < 0.125f &&
-          IsComputer(in, base, a) && Wwe12MotionReady(in, base, kClimb)) {
+      // (the user's test of 2026-12-14: never climbed, no line - why, every 5 s while the top is off: each check)
+      const bool cpu = IsComputer(in, base, a), empty = bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu;
+      const bool near = NearDesk(a, &tx, &tz, false, 1.4f), free = Movable(in, base, a), opp = OpponentNear(a);
+      static double s_why[8];
+      if (cpu && !top_on && g_state[i] == kNone && Now() - s_why[i] >= 5.0) {
+        s_why[i] = Now();
+        const u32 dk = Desk();
+        CpuLine(fmt::format("ordinateur : catcheur {} : libre {} (motion {}), mains vides {}, pres de la table {} (ecart x "
+                         "{:.0f} z {:.0f}, y {:.0f}), adversaire a moins de 450 {}, table vide {}",
+                         i, free, m, empty, near, dk ? LoadF(a + kPlace) - LoadF(dk + kPlace) : 0.f,
+                         dk ? LoadF(a + kPlace + 8) - LoadF(dk + kPlace + 8) : 0.f, LoadF(a + kPlace + 4), opp,
+                         CountOn() == 0));
+      }
+      if (g_state[i] == kNone && CountOn() == 0 && !top_on && empty && near && free && opp && cpu &&
+          Rand01() < 0.125f && Wwe12MotionReady(in, base, kClimb)) {
         const float x = LoadF(a + kPlace), z = LoadF(a + kPlace + 8);
         PPCContext c = in;
         c.r1.u64 = (in.r1.u32 - 512) & ~15u;
@@ -446,7 +465,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         Started(i);
         AimTop(i, x, z);
         g_cpu_stay[i] = 4.0 + 4.0 * Rand01();
-        Line(fmt::format("ordinateur : catcheur {} monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
+        CpuLine(fmt::format("ordinateur : catcheur {} monte sur la table (x {:.1f} z {:.1f}) -> {}", i, x, z, kClimb));
       } else if (g_state[i] == kOnTable && g_cpu_stay[i] > 0 && Now() - g_t0[i] > g_cpu_stay[i] &&
                  Movable(in, base, a) && Wwe12MotionReady(in, base, kDown)) {
         Play(in, base, a, kDown, 0);
@@ -454,7 +473,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         g_down_motion[i] = kDown;
         g_cpu_stay[i] = 0;
         Started(i);
-        Line(fmt::format("ordinateur : catcheur {} descend de la table -> {}", i, kDown));
+        CpuLine(fmt::format("ordinateur : catcheur {} descend de la table -> {}", i, kDown));
       }
     }
     switch (g_state[i]) {
