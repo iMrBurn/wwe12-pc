@@ -33,9 +33,9 @@
 REXCVAR_DEFINE_BOOL(wwe12_tornado, true, "WWE12",
                     "Tornado matches: 6-MAN > TORNADO TAG and ELIMINATION TORNADO, HANDICAP > TWO ON THREE TORNADO.");
 
-REXCVAR_DEFINE_BOOL(wwe12_2v2v2, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_2v2v2, true, "WWE12",
                     "6-MAN > 2 ON 2 ON 2 and 2 ON 2 ON 2 HARDCORE (SvR 2008's: three teams of two, all in the ring; "
-                    "a row of the select screen = a team; off until tested).");
+                    "a row of the select screen = a team).");
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
