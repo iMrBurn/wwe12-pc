@@ -291,6 +291,33 @@ void Line(const std::string &s) {
     BD_INFO("[table com] {}", s);
 }
 
+double g_push_t[8];  // (since when a blow holds him at the top's edge)
+// Off the table's edge (dx, dz: which way, from the top's edge): turned that way, the fall (1583 = WWE '13's 1410: he
+// lands in front of him - the user's test of 2026-12-14, toward the attacker on the ring's side; 1584 = 1411, the
+// crowd's side). False when the motions are not there.
+bool FallOff(const PPCContext &in, u8 *base, int i, u32 a, float dx, float dz, u16 m, float off) {
+  const bool across = std::fabs(dz) >= std::fabs(dx);
+  const u32 fall = across && dz < 0.f ? kFallCrowd : kFallRing;
+  if (!Wwe12MotionReady(in, base, fall))
+    return false;
+  // (an actor faces (-sin h, -cos h): +z h = pi, -z h = 0, +x h = -pi/2, -x h = pi/2)
+  const double h = across ? (dz > 0.f ? 3.14159265358979 : 0.0) : (dx > 0.f ? -1.5707963267949 : 1.5707963267949);
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  c.r3.u64 = a;
+  c.f1.f64 = h;
+  __imp__sub_821CFB58(c, base);
+  Play(in, base, a, fall, 0);
+  g_state[i] = kGettingDown;
+  g_down_motion[i] = fall;
+  const u32 dk = Desk();
+  g_side[i] = LoadF(a + kPlace + 8) > (dk ? LoadF(dk + kPlace + 8) : -760.f) ? 1.f : -1.f;
+  Started(i);
+  Line(fmt::format("catcheur {} pousse au bord par la motion {} ({:.0f} {}) -> chute {}", i, m, off,
+                   across ? (dz > 0.f ? "cote ring" : "cote public") : (dx > 0.f ? "bout +x" : "bout -x"), fall));
+  return true;
+}
+
 void ClimbTick(const PPCContext &in, u8 *base) {
   static double s_asked = 0;
   if (Now() - s_asked > 1.0 && Desk()) {  // (the three motions kept read: the game's queue drops unasked ones)
@@ -455,18 +482,30 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         // the user's test of 2026-12-14 - 54003 between the two on the table, the game set them both down beside the
         // table (x -62 z -750 -> x -297 z -559 in 0.4 s) at the top's height, the move played in the air. Taken that
         // far (more than 80 off the top), he is put on the floor there instead: never in the air beside the table.
+        // Pushed over the edge by blows (the user's wish of 2026-12-14: "an animation when he falls off the table
+        // after being hit to its end" - test: 38005 took him 80 past the end, put on the floor at once): the fall of A3
+        // (WWE '13's 1410 / 1411), turned toward where he goes over - more than 25 over in one go, or held at the
+        // edge 0.3 s. Set down beside the table by a grapple (more than 150 at once: 54003, ~200): on the floor.
         if (!free_move) {
           const float off = std::max(std::fabs(cx - x), std::fabs(cz - z));
-          if (off > 80.f) {
+          if (off <= 0.f) {
+            g_push_t[i] = 0;
+          } else if (off > 150.f) {
             SetPlace(a, x, 0.f, z);
             g_state[i] = kNone;
             Line(fmt::format("catcheur {} emmene hors du dessus par la motion {} ({:.0f} : x {:.1f} z {:.1f}) -> au sol",
                              i, m, off, x, z));
-          } else if (off > 0.f) {
+          } else {
+            if (!g_push_t[i])
+              g_push_t[i] = Now();
             SetPlace(a, cx, y, cz);
+            if ((off > 25.f || Now() - g_push_t[i] >= 0.3) && REXCVAR_GET(wwe12_announcer_knockoff) &&
+                FallOff(in, base, i, a, x - cx, z - cz, m, off))
+              g_push_t[i] = 0;
           }
           break;
         }
+        g_push_t[i] = 0;
         const bool sank = y > kTopY + 6.f;
         if (cx != x || cz != z || sank) {  // (kept on the top: to get down, LB)
           SetPlace(a, cx, sank ? kTopY : y, cz);
