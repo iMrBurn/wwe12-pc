@@ -2692,21 +2692,36 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i);
 void RumbleMysteryOnCard(const PPCContext &in, u8 *base);
 namespace {
 
+const char *MoreWord() {
+  static const char *const kMore[5] = {"MORE...", "PLUS...", "MEHR...", "M\xC3\x81S...", "ALTRO..."};
+  return kMore[CurrentLang()];
+}
+// A group's box: 3 lines at most, the game's own one-column layout (more than 3 = our two-column box, whose long
+// option lines lay on top of each other: MATCHES AND TITLES with 4 options + BACK, user's test of 2026-12-14). A group
+// of more than 3 options: pages of 2 options + MORE... (the last page: its options, up to 3).
+void OptionGroupPage(const PPCContext &in, u8 *base, size_t g, size_t first) {
+  const std::vector<std::string> lines = OptionLines();
+  const std::vector<size_t> &group = kOptionGroups[g];
+  const bool last = group.size() - first <= 3;
+  const size_t n = last ? group.size() - first : 2;
+  std::vector<std::string> shown;
+  for (size_t k = 0; k < n; ++k)
+    shown.push_back(lines[group[first + k]]);
+  if (!last)
+    shown.push_back(MoreWord());
+  Choose(in, base, OptionGroupName(g), shown, [g, first, n, last](const PPCContext &in, u8 *base, size_t k) {
+    if (k < n)
+      OptionChosen(in, base, kOptionGroups[g][first + k]);
+    else if (!last && k == n)
+      OptionGroupPage(in, base, g, first + n);
+  });
+}
+
 void UniverseOptions(const PPCContext &in, u8 *base) {
   Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
          [](const PPCContext &in, u8 *base, size_t g) {
-           if (g > 2)
-             return;
-           const std::vector<std::string> lines = OptionLines();
-           std::vector<std::string> shown;
-           for (const size_t i : kOptionGroups[g])
-             shown.push_back(lines[i]);
-           if (shown.size() == 4)
-             shown.push_back(BackWord());  // (with 4 lines the game lays the box out in two columns)
-           Choose(in, base, OptionGroupName(g), shown, [g](const PPCContext &in, u8 *base, size_t k) {
-             if (k < kOptionGroups[g].size())
-               OptionChosen(in, base, kOptionGroups[g][k]);
-           });
+           if (g <= 2)
+             OptionGroupPage(in, base, g, 0);
          });
 }
 
@@ -8118,6 +8133,29 @@ REX_EXTERN(__imp__sub_826CCCD8);  // Universe view: the show of a day (view, day
 REX_EXTERN(__imp__sub_824C5490);  // layout manager: element (manager, group, index)
 constexpr u32 kDummyElement = 0x1027;
 std::map<u32, std::array<u8, 240>> g_cell_original;  // cells' dummy elements we made pictures
+// Empty days' pictures (2.0): the game draws a cell (sub_8255C0D8 one, sub_8255C408 all 28) only for days with a show,
+// and after sub_8255BFD8 sets its elements' +180 (1 = hidden) itself: an empty day (our cursor stops there, our month
+// pages reach a month without a PPV) kept the logo of the same cell in the month shown before (December week 1 showed
+// October's HELL IN A CELL, user's test of 2026-12-14). After the game's drawing, an empty day's pictures (+0..+3 and
+// the chosen day's picture, cell +12) are hidden; their own +180 is put back when the day has a show again.
+std::map<u32, u32> g_cell_hidden;                           // element -> its +180 before we hid it
+thread_local std::vector<std::pair<u32, u32>> t_empty_cells;  // {layout manager, cell entry} drawn empty
+void HideEmptyCells(const PPCContext &in, u8 *base) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x200) & ~0xFu;
+  for (const auto &[manager, cell] : t_empty_cells) {
+    const u32 group = bd::mem::load<u32>(cell + 4), first = bd::mem::load<u32>(cell + 8);
+    const u32 chosen = bd::mem::load<u32>(cell + 12);
+    for (u32 n : {first, first + 1, first + 2, first + 3, chosen, chosen + 1, chosen + 2}) {
+      const u32 element = Call(x, base, __imp__sub_824C5490, manager, group, n);
+      if (!element)
+        continue;
+      g_cell_hidden.emplace(element, bd::mem::load<u32>(element + 180));
+      bd::mem::store<u32>(element + 180, 1);
+    }
+  }
+  t_empty_cells.clear();
+}
 
 extern "C" REX_FUNC(sub_8255BFD8) {
   const u32 screen = ctx.r3.u32, day = ctx.r4.u32, cell = ctx.r5.u32;
@@ -8168,6 +8206,19 @@ extern "C" REX_FUNC(sub_8255BFD8) {
         if (it != g_cell_original.end() && bd::mem::load<u32>(element) != kDummyElement)
           std::memcpy(bd::mem::at<u8>(element), it->second.data(), 240);
       };
+      // (an empty day's pictures hidden after the game's drawing, below: shown again when the day has a show)
+      if (record) {
+        for (u32 n : {first, first + 1, first + 2, first + 3, chosen, chosen + 1, chosen + 2}) {
+          const u32 element = Call(x, base, __imp__sub_824C5490, manager, group, n);
+          const auto it = element ? g_cell_hidden.find(element) : g_cell_hidden.end();
+          if (it != g_cell_hidden.end()) {
+            bd::mem::store<u32>(element + 180, it->second);
+            g_cell_hidden.erase(it);
+          }
+        }
+      } else {
+        t_empty_cells.push_back({manager, cell});
+      }
       const bool weekly = record && bd::mem::load<u8>(record + 927) < 10 && day % 7 != 6;
       if (weekly) {
         for (u32 n : {first, first + 3, first + 6, first + 7, chosen})
@@ -8189,6 +8240,30 @@ extern "C" REX_FUNC(sub_8255BFD8) {
     }
   }
   __imp__sub_8255BFD8(ctx, base);
+}
+REX_EXTERN(__imp__sub_8255C0D8);  // SCHEDULE: draw one cell
+thread_local u32 t_cell_depth = 0;  // (sub_8255C408 calls sub_8255C0D8: the outer one hides)
+extern "C" REX_FUNC(sub_8255C0D8) {
+  const PPCContext in = ctx;
+  if (!t_cell_depth++)
+    t_empty_cells.clear();
+  __imp__sub_8255C0D8(ctx, base);
+  if (!--t_cell_depth) {
+    if (Enabled())
+      HideEmptyCells(in, base);
+    t_empty_cells.clear();
+  }
+}
+extern "C" REX_FUNC(sub_8255C408) {  // SCHEDULE: draw the 28 cells
+  const PPCContext in = ctx;
+  if (!t_cell_depth++)
+    t_empty_cells.clear();
+  __imp__sub_8255C408(ctx, base);
+  if (!--t_cell_depth) {
+    if (Enabled())
+      HideEmptyCells(in, base);
+    t_empty_cells.clear();
+  }
 }
 
 // ---- choose the winner (as the latest WWE 2K games) --------------------------------------------
