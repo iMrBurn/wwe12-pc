@@ -11,7 +11,7 @@
 // roster (sub_826E26A8 / sub_826E1D68); here we draw ourselves. The match select puts a superstar in a place with sub_828A9E50(setup, place,
 // id) and draws it as "???" / the silhouette with sub_828AAFC8(setup, place, 0) - the Universe's Royal Rumble
 // mystery entrants use the same two calls (validated in the game, 2026-11-29). Setup = [0x8324DEFC]; its places at
-// setup + [setup + 15960] * 1596 + 124 + 244 p (+0 id, bit 31 a flag; +44 the pad, 255 = the computer).
+// setup + [setup + 15960] * 1596 + 124 + 244 p (+0 id, bit 31 a flag; +44 the pad, a byte: 0-3 a pad, 255 the computer).
 // The draw: numbers 50-372 whose roster record (sub_82684910) exists, unlocked (byte 247), with an overall
 // (sub_82A339B0) above 0 (not a referee, announcer or other staff); not 231 / 289 (SECURITY GUARD C / WWE DOCTOR);
 // the same gender as the player's superstar (sub_82A32DB8); not the player, not anyone in the match's places.
@@ -114,9 +114,12 @@ extern "C" REX_FUNC(sub_82597D50) {
   g_last_place = int(place);
   const bool was = g_random[place].load();
   const u32 before = g_last_code[place];
+  // (the roulette ends on its superstar's cell: one 3 right after its 1s keeps the mark - the user's test n. 5 of
+  // 2026-12-14 lost place 1's mark there; a 3 after that is the cursor moving again)
+  const bool landing = got == 3 && before == 1 && was && !back;
   if (got == 1 && (before == 5 || (before == 1 && was)))
     g_random[place] = true;
-  else if (got == 3 || got == 5 || (back && got != 1))  // (back: the select comes to this place again)
+  else if (!landing && (got == 3 || got == 5 || (back && got != 1)))  // (back: the select comes to this place again)
     g_random[place] = false;
   if (got == 1 || got == 3 || got == 5)
     g_last_code[place] = got;
@@ -132,8 +135,8 @@ extern "C" REX_FUNC(sub_82597D50) {
 
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
 // people at + 0, team of place p at + 3 + 3p - as wwe12_tornado.cpp / wwe12_sref.cpp read it), the player's = the
-// first place with a pad (+44 != 255), else place 0; mystery = a computer place confirmed with RANDOM in the select
-// (never a human's place - pad +44 != 255 - and with no human at all any place may be one: user, 2026-12-14).
+// first place with a pad (byte +44 from 0 to 3), else place 0; mystery = a computer place confirmed with RANDOM in the select
+// (never a human's place - pad byte +44 from 0 to 3 - and with no human at all any place may be one: user, 2026-12-14).
 struct Places {
   u32 setup = 0, list = 0, people = 0, player = 0;
   u32 ids[6] = {}, pads[6] = {}, teams[6] = {};
@@ -155,17 +158,17 @@ bool ReadPlaces(Places &pl) {
   pl.list = entry + 124;
   for (u32 p = 0; p < 6; ++p) {
     pl.ids[p] = bd::mem::try_load<u32>(pl.list + 244 * p) & 0x7FFFFFFF;
-    pl.pads[p] = bd::mem::try_load<u32>(pl.list + 244 * p + 44);
+    pl.pads[p] = bd::mem::try_load<u8>(pl.list + 244 * p + 44);  // (a byte, as wwe12_iquit.cpp reads it: 0-3 a pad)
     pl.teams[p] = bd::mem::try_load<u8>(rule + 3 + 3 * p);
   }
   pl.player = 0;
   for (u32 p = 0; p < pl.people; ++p)
-    if (pl.pads[p] != 255) {
+    if (pl.pads[p] < 4) {
       pl.player = p;
       break;
     }
   for (u32 p = 0; p < pl.people; ++p)
-    pl.mystery[p] = g_random[p].load() && pl.pads[p] == 255;  // (never a human's place; with no human, any place)
+    pl.mystery[p] = g_random[p].load() && pl.pads[p] >= 4;  // (never a human's place; with no human, any place)
   return true;
 }
 
@@ -190,7 +193,7 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     Line("ready screen: the match's places could not be read: nothing done");
     return;
   }
-  const bool human = pl.pads[pl.player] != 255;
+  const bool human = pl.pads[pl.player] < 4;
   if (!human || pl.mystery[pl.player])
     for (u32 p = 0; p < pl.people; ++p)
       if (!pl.mystery[p]) {
@@ -242,7 +245,7 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     marks += g_random[p].load() ? '1' : '0';
   std::string pads;
   for (u32 p = 0; p < pl.people; ++p)
-    pads += pl.pads[p] == 255 ? 'C' : 'H';
+    pads += pl.pads[p] < 4 ? 'H' : 'C';
   Line(fmt::format("ready screen: {} people (H = human, C = computer: {}), reference {} (place {}, {}, team {}, {}), "
                    "mystery row on, RANDOM marks {}{}",
                    pl.people, pads, me, pl.player, human ? "human" : "computer", pl.teams[pl.player],
