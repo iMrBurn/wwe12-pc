@@ -44,6 +44,8 @@ Projets dont ce portage s'inspire :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le
   tombé qui élimine et le dernier laissé au juge. Réécrit pour le code de WWE '12, notice MIT gardée dans le fichier :
   « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».
+  Royal Rumble dans n'importe quelle arène (`port/src/native/wwe12_rumble_arena.cpp`, 2026-12-14) d'après son « Royal
+  Rumble: SELECT ARENA » (2.2.7, `port/src/match_types.cpp`) : même verrou (fiche de règle +36 / +40), réécrit pour WWE '12.
   Three Stages of Hell (`port/src/native/wwe12_three_stages.cpp`) d'après son Three Stages of Hell
   (`port/src/three_stages.cpp`) : un seul match en deux manches gagnantes, le tombé qui ne décide pas le match compté
   puis repris, les options vivantes changées à chaque manche (seulement ce qui fait gagner, décomptes à l'extérieur

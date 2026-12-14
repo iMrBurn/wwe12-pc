@@ -1,0 +1,70 @@
+// WWE '12: the Royal Rumble in any arena (user, 2026-12-14; the idea from Kaiko's SvR 2011 PC port, 2.2.7 "Royal
+// Rumble: SELECT ARENA", MIT - his code read, the same lock found in WWE '12 and rewritten here for it).
+//
+// The lock (read 2026-12-14). Each rule's record ([0x8324E238] + rule x 108, sub_82A30590) says where it may play:
+// +36 the mode, +40 its own arena. sub_82A31AD8(r3 arena, r4 rule) answers "may this rule play in this arena":
+// mode 0 any, 1 the arena's own flag (arena info +25; arena 21 never), 2 none, 3 arena 21 only, 4 its +40 arena only.
+//  - The match set-up's ARENA row: sub_825F3EA8 asks sub_82603BD0(menu, 119) - "rule's +36 != 4" - and greys the row
+//    (sub_8260EB40 state 3 instead of 0) when it is 0. That is the one call of sub_82603BD0 (lr 0x825F4144).
+//  - The arena select's list: sub_828A98A8 walks the arenas (and 200+ for the added ones) and keeps those
+//    sub_82A31AD8 allows for the set-up's rule (lr 0x828A9904 and 0x828A999C).
+//  - Then the pick is the set-up's arena like any match's: no other reader of +36 forces +40 in an exhibition
+//    (sub_82A39A38 only uses +40 for 300 = no pick; sub_827AD690, which forces it when +36 >= 2, is the Universe
+//    calendar's - left alone, as are sub_827AD8C0's checks).
+// Ours, for the Royal Rumble rules (20-23: 10, 20, 30, 40 men) only: the row not greyed, and at those two list calls an
+// arena a one-on-one (rule 0) may play in is allowed too. With no pick the Rumble keeps its own arena (13).
+// The Elimination Chamber is left locked: its structure (pods, the raised steel floor) belongs to its arena.
+// Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors (MIT) - the idea and the approach; THIRD_PARTY.md.
+#include <rex/cvar.h>
+
+REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, false, "WWE12",
+                    "Royal Rumble: the match set-up's ARENA row opens, every arena a normal match may use (off until "
+                    "tested)");
+
+#include <atomic>
+
+#include <rex/runtime.h>
+
+#include "svr_hook.h"
+#include "core/logging.h"
+#include "core/memory_helpers.h"
+
+namespace {
+using u32 = uint32_t;
+constexpr u32 kRumbleFirst = 20, kRumbleLast = 23;
+constexpr u32 kListCall1 = 0x828A9904, kListCall2 = 0x828A999C, kRowCall = 0x825F4144;
+bool IsRumble(u32 rule) { return rule >= kRumbleFirst && rule <= kRumbleLast; }
+}  // namespace
+
+REX_EXTERN(__imp__sub_82603BD0);
+extern "C" REX_FUNC(sub_82603BD0) {
+  const u32 menu = ctx.r3.u32, what = ctx.r4.u32, lr = u32(ctx.lr);
+  __imp__sub_82603BD0(ctx, base);
+  if (ctx.r3.u32 || what != 119 || lr != kRowCall || !menu || !REXCVAR_GET(wwe12_rumble_any_arena) ||
+      !bd::mem::ready())
+    return;
+  const u32 rule = bd::mem::try_load<u32>(menu + 36);
+  if (!IsRumble(rule))
+    return;
+  ctx.r3.u64 = 1;
+  static std::atomic<int> told{0};
+  if (told.fetch_add(1) < 3)
+    BD_INFO("[rumble arena] Royal Rumble (rule {}): the ARENA row opens", rule);
+}
+
+REX_EXTERN(__imp__sub_82A31AD8);
+extern "C" REX_FUNC(sub_82A31AD8) {
+  const u32 arena = ctx.r3.u32, rule = ctx.r4.u32, lr = u32(ctx.lr);
+  const PPCContext in = ctx;
+  __imp__sub_82A31AD8(ctx, base);
+  if (ctx.r3.u32 || !IsRumble(rule) || (lr != kListCall1 && lr != kListCall2) ||
+      !REXCVAR_GET(wwe12_rumble_any_arena))
+    return;
+  PPCContext c = in;
+  c.r4.u64 = 0;  // (rule 0, a one-on-one: the arena's own flag)
+  __imp__sub_82A31AD8(c, base);
+  ctx.r3.u64 = c.r3.u32 ? 1 : 0;
+  static std::atomic<int> told{0};
+  if (ctx.r3.u32 && told.fetch_add(1) < 3)
+    BD_INFO("[rumble arena] Royal Rumble (rule {}) may play in arena {} too", rule, arena);
+}
