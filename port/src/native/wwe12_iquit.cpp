@@ -1240,7 +1240,9 @@ extern "C" REX_FUNC(sub_8225C4D8) {
 }
 
 // ---- study: who gives the referee his motions (the callers of "play a motion" for him, in an I Quit match) ----
+void Wwe12DiveTraceMotion(const PPCContext &ctx);  // wwe12_announcer_table.cpp (dev: the dive's study)
 extern "C" REX_FUNC(sub_8247AD18) {
+  Wwe12DiveTraceMotion(ctx);
   if (Wwe12IQuitMatch() && ctx.r3.u32 && ctx.r3.u32 == Actor(kReferee)) {
     static std::atomic<int> s_lines{0};
     if (s_lines.fetch_add(1) < 500)

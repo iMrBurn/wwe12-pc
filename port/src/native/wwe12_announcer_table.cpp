@@ -41,6 +41,9 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
                     "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
 // (2.0, 2026-12-14, A3 of the table's list: WWE '13's sub_825F7A20 - a grapple from the floor on a man standing on the
 // table knocks him off, 1410 / 1411 - read; WWE '12's same function sub_8228A7D8 has everything but that part)
+REXCVAR_DEFINE_BOOL(wwe12_dive_trace, false, "WWE12",
+                    "Dev: log the motions played by and on a superstar on a turnbuckle (area 4 / 5) and who asks for "
+                    "them (the dive from the announcers' table's study, A4).");
 REXCVAR_DEFINE_BOOL(wwe12_announcer_knockoff, true, "WWE12",
                     "A grapple from the floor, or blows to its edge, knock a superstar standing on the announcers' table off "
                     "(WWE '13's motions 1410 / 1411, in the exe).");
@@ -707,4 +710,43 @@ extern "C" REX_FUNC(sub_8228A7D8) {
   g_side[vi] = ring_side ? 1.f : -1.f;  // (if still up at its end: onto the floor on the attacker's side)
   Started(vi);
   ctx.r3.u64 = 0;
+}
+
+// ---- A4's study (dev, wwe12_dive_trace): a dive from the turnbuckle onto a man lying down, as the game does it ----
+// (the user's word of 2026-12-14: X on the turnbuckle dives; the same X on the table should. Which motions, asked by
+// which function - read statically, 13 functions test area 4 / 5 and start a two-man move: one dive seen in game
+// settles it.) Lines "[plongeon]": every motion asked for a superstar while he, or the one he faces, is on a
+// turnbuckle (+996 = 4 / 5) and for 3 s after, with the caller; the two-man starter sub_8221F9F8 the same.
+namespace {
+std::atomic<double> g_dive_t{0};
+std::atomic<int> g_dive_lines{0};
+bool DiveWatch(u32 actor) {
+  if (!REXCVAR_GET(wwe12_dive_trace) || !bd::mem::ready() || PlaceOf(actor) < 0)
+    return false;
+  bool high = false;
+  for (int i = 0; i < 8; ++i)
+    if (const u32 a = bd::mem::try_load<u32>(kActors + u32(i) * 4)) {
+      const u8 area = bd::mem::try_load<u8>(a + 996);
+      high |= area == 4 || area == 5;
+    }
+  if (high)
+    g_dive_t = Now();
+  return Now() - g_dive_t.load() < 3.0 && g_dive_lines.fetch_add(1) < 600;
+}
+std::string Who(u32 a) {
+  return fmt::format("catcheur {} (place {}, motion {}, y {:.1f})", PlaceOf(a), bd::mem::try_load<u8>(a + 996), Anim(a),
+                     LoadF(a + kPlace + 4));
+}
+}  // namespace
+void Wwe12DiveTraceMotion(const PPCContext &ctx) {
+  if (DiveWatch(ctx.r3.u32))
+    BD_INFO("[plongeon] motion {} sur {} (r5 {} r6 {}) demandee par {:08X}", ctx.r4.u32, Who(ctx.r3.u32), ctx.r5.u32,
+            ctx.r6.u32, u32(ctx.lr));
+}
+REX_EXTERN(__imp__sub_8221F9F8);
+extern "C" REX_FUNC(sub_8221F9F8) {
+  if (DiveWatch(ctx.r3.u32))
+    BD_INFO("[plongeon] prise a deux {} : {} sur {} (r6 {} r8 {}) demandee par {:08X}", ctx.r5.u32, Who(ctx.r3.u32),
+            Who(ctx.r4.u32), ctx.r6.u32, ctx.r8.u32, u32(ctx.lr));
+  __imp__sub_8221F9F8(ctx, base);
 }
