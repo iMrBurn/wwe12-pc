@@ -1,8 +1,10 @@
 // MYSTERY OPPONENT (2.0, session Gameplay, 2026-12-14; the user's idea, after Kaiko's SvR 2011 Universe mystery
-// opponents): PLAY > ONE ON ONE gets a MYSTERY OPPONENT row (wwe12_match_modes.cpp adds it, a copy of NORMAL's row,
-// as I QUIT is a copy of SUBMISSION's). The player picks his superstar and, for now, any opponent; when the ready
-// screen opens (sub_82575688, wwe12_rumble_arena.cpp's hook calls Wwe12MysteryOpponentReady), the opponent's place
-// gets a superstar drawn at random and is shown as "???" until the match.
+// opponents): each list of PLAY (ONE ON ONE ... HANDICAP, parents 8-14) gets a MYSTERY OPPONENT row
+// (wwe12_match_modes.cpp adds it after the list's last match, a copy of its first match's row, as I QUIT is a copy of
+// SUBMISSION's). The player picks the superstars as usual; when the ready screen opens (sub_82575688,
+// wwe12_rumble_arena.cpp's hook calls Wwe12MysteryOpponentReady), every place of another team played by the computer
+// gets a superstar drawn at random (no one twice) and is shown as "???" until the match. The player's partners and
+// the places of other human players are never touched (user, 2026-12-14: "not only 1 on 1").
 //
 // What the game does (read 2026-12-14, with the Universe session): in a Universe card, the booker record's +21 (card
 // place +6) makes the place "???", and its +28 (card place bit 0x40) has someone drawn at random from the whole
@@ -17,7 +19,9 @@
 
 #include <rex/cvar.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <random>
 #include <string>
 #include <vector>
@@ -72,36 +76,69 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
 
-// The character select's place panels (wwe12_sref.cpp's hooks): the opponent's place (1) reads "???" in a MYSTERY
-// OPPONENT match - he is picked as usual, then drawn again at the ready screen.
-bool Wwe12MysteryOpponentPanel(uint32_t place) {
-  return place == 1 && REXCVAR_GET(wwe12_mystery_opponent) && g_chosen.load() &&
-         bd::mem::try_load<u32>(kInUniverseFlag) != 1;
+// The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
+// people at + 0, team of place p at + 3 + 3p - as wwe12_tornado.cpp / wwe12_sref.cpp read it), the player's = the
+// first place with a pad (+44 != 255), else place 0; mystery = a place of another team played by the computer.
+struct Places {
+  u32 setup = 0, list = 0, people = 0, player = 0;
+  u32 ids[6] = {}, pads[6] = {}, teams[6] = {};
+  bool mystery[6] = {};
+};
+bool ReadPlaces(Places &pl) {
+  pl.setup = bd::mem::try_load<u32>(kSetupPtr);
+  if (!pl.setup)
+    return false;
+  const u32 idx = bd::mem::try_load<u32>(pl.setup + 15960);
+  if (idx > 16)
+    return false;
+  const u32 entry = pl.setup + idx * 1596, rule = bd::mem::try_load<u32>(entry + 1592);
+  if (!rule)
+    return false;
+  pl.people = bd::mem::try_load<u16>(rule);
+  if (pl.people < 2 || pl.people > 6)
+    return false;
+  pl.list = entry + 124;
+  for (u32 p = 0; p < 6; ++p) {
+    pl.ids[p] = bd::mem::try_load<u32>(pl.list + 244 * p) & 0x7FFFFFFF;
+    pl.pads[p] = bd::mem::try_load<u32>(pl.list + 244 * p + 44);
+    pl.teams[p] = bd::mem::try_load<u8>(rule + 3 + 3 * p);
+  }
+  pl.player = 0;
+  for (u32 p = 0; p < pl.people; ++p)
+    if (pl.pads[p] != 255) {
+      pl.player = p;
+      break;
+    }
+  for (u32 p = 0; p < pl.people; ++p)
+    pl.mystery[p] = p != pl.player && pl.teams[p] != pl.teams[pl.player] && pl.pads[p] == 255;
+  return true;
 }
 
-// The ready screen opens (sub_82575688, before the game's code builds it).
+// The character select's place panels (wwe12_sref.cpp's hooks): a mystery place reads "???" in a MYSTERY OPPONENT
+// match - its superstar is picked as usual, then drawn again at the ready screen.
+bool Wwe12MysteryOpponentPanel(uint32_t place) {
+  if (place >= 6 || !REXCVAR_GET(wwe12_mystery_opponent) || !g_chosen.load() ||
+      bd::mem::try_load<u32>(kInUniverseFlag) == 1)
+    return false;
+  Places pl;
+  return ReadPlaces(pl) && place < pl.people && pl.mystery[place];
+}
+
+// The ready screen opens (sub_82575688, before the game's code builds it): each mystery place gets a superstar drawn
+// at random (sub_828A9E50) and is drawn as "???" (sub_828AAFC8, known 0).
 void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t flags) {
   if (!REXCVAR_GET(wwe12_mystery_opponent) || !g_chosen.load() || !bd::mem::ready() || !(flags & 1) ||
       bd::mem::try_load<u32>(kInUniverseFlag) == 1)
     return;
-  const u32 setup = bd::mem::try_load<u32>(kSetupPtr);
-  if (!setup)
+  Places pl;
+  if (!ReadPlaces(pl)) {
+    Line("ready screen: the match's places could not be read: nothing done");
     return;
-  const u32 idx = bd::mem::try_load<u32>(setup + 15960);
-  if (idx > 16)
-    return;
-  const u32 places = setup + idx * 1596 + 124;
-  u32 ids[6], pads[6];
-  for (u32 p = 0; p < 6; ++p) {
-    ids[p] = bd::mem::try_load<u32>(places + 244 * p) & 0x7FFFFFFF;
-    pads[p] = bd::mem::try_load<u32>(places + 244 * p + 44);
   }
-  // the player's place: the first one with a pad (else place 0); the mystery: the other of the two
-  const u32 player = pads[0] != 255 ? 0 : pads[1] != 255 ? 1 : 0, other = player ^ 1;
-  const u32 me = ids[player];
+  const u32 me = pl.ids[pl.player];
   if (me < 50 || me >= 373) {
     Line(fmt::format("ready screen: the player's superstar {} (place {}) is not one of the game's: nothing done", me,
-                     player));
+                     pl.player));
     return;
   }
   const bool woman = Call(ctx, base, __imp__sub_82A32DB8, me) != 0;
@@ -110,8 +147,8 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     if (id == 231 || id == 289)
       continue;
     bool taken = false;
-    for (u32 p = 0; p < 6; ++p)
-      taken = taken || ids[p] == id;
+    for (u32 p = 0; p < pl.people; ++p)
+      taken = taken || (!pl.mystery[p] && pl.ids[p] == id);  // (the places kept: the player, his partners, humans)
     if (taken)
       continue;
     const u32 rec = Call(ctx, base, __imp__sub_82684910, id);
@@ -123,14 +160,21 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
       continue;
     pool.push_back(id);
   }
-  if (pool.empty()) {
-    Line(fmt::format("ready screen: no superstar to draw for {} ({}): the opponent stays {}", me,
-                     woman ? "woman" : "man", ids[other]));
-    return;
+  std::string done;
+  for (u32 p = 0; p < pl.people; ++p) {
+    if (!pl.mystery[p])
+      continue;
+    if (pool.empty()) {
+      done += fmt::format(" | place {}: nobody left, stays {}", p, pl.ids[p]);
+      continue;
+    }
+    const size_t k = std::uniform_int_distribution<size_t>(0, pool.size() - 1)(g_rng);
+    const u32 pick = pool[k];
+    pool.erase(pool.begin() + std::ptrdiff_t(k));
+    Call(ctx, base, __imp__sub_828A9E50, pl.setup, p, pick);
+    Call(ctx, base, __imp__sub_828AAFC8, pl.setup, p, 0);
+    done += fmt::format(" | place {} (team {}): {} -> {}", p, pl.teams[p], pl.ids[p], pick);
   }
-  const u32 pick = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(g_rng)];
-  Call(ctx, base, __imp__sub_828A9E50, setup, other, pick);
-  Call(ctx, base, __imp__sub_828AAFC8, setup, other, 0);
-  Line(fmt::format("ready screen: player {} (place {}, pad {}), place {} was {} -> {} drawn among {} ({}), shown as ???",
-                   me, player, pads[player], other, ids[other], pick, pool.size(), woman ? "women" : "men"));
+  Line(fmt::format("ready screen: {} people, player {} (place {}, team {}, {}){}", pl.people, me, pl.player,
+                   pl.teams[pl.player], woman ? "women" : "men", done.empty() ? " | no mystery place" : done));
 }
