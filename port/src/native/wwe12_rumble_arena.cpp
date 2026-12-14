@@ -54,12 +54,23 @@ extern "C" REX_FUNC(sub_82603BD0) {
     BD_INFO("[rumble arena] Royal Rumble (rule {}): the ARENA row opens", rule);
 }
 
+// The random arena (sub_828AB980(set-up)): for a rule that is not 77-80 it builds the allowed list and, with more than
+// one, picks one at random into the set-up's +88; with one, the rule's +40. With our wider list a Rumble got a random
+// arena at its VS screen (the user's test of 2026-12-14: WrestleMania XXVII shown) - so not inside it: no pick = 22.
+thread_local bool t_in_random = false;
+REX_EXTERN(__imp__sub_828AB980);
+extern "C" REX_FUNC(sub_828AB980) {
+  t_in_random = true;
+  __imp__sub_828AB980(ctx, base);
+  t_in_random = false;
+}
+
 REX_EXTERN(__imp__sub_82A31AD8);
 extern "C" REX_FUNC(sub_82A31AD8) {
   const u32 arena = ctx.r3.u32, rule = ctx.r4.u32, lr = u32(ctx.lr);
   const PPCContext in = ctx;
   __imp__sub_82A31AD8(ctx, base);
-  if (ctx.r3.u32 || !IsRumble(rule) || (lr != kListCall1 && lr != kListCall2) ||
+  if (ctx.r3.u32 || !IsRumble(rule) || t_in_random || (lr != kListCall1 && lr != kListCall2) ||
       !REXCVAR_GET(wwe12_rumble_any_arena))
     return;
   PPCContext c = in;
