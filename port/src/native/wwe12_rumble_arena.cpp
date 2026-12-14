@@ -23,6 +23,7 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, false, "WWE12",
                     "Royal Rumble: the match set-up's ARENA row opens, every arena a normal match may use (off until "
                     "tested)");
 
+#include <algorithm>
 #include <atomic>
 
 #include <rex/runtime.h>
@@ -80,4 +81,41 @@ extern "C" REX_FUNC(sub_82A31AD8) {
   static std::atomic<int> told{0};
   if (ctx.r3.u32 && told.fetch_add(1) < 3)
     BD_INFO("[rumble arena] Royal Rumble (rule {}) may play in arena {} too", rule, arena);
+}
+
+// Dev trace (wwe12_rumble_arena_trace, off): which code asks for a rule while the Rumble's ready screen opens - each
+// distinct caller of sub_82A30590 (the rule's record) and sub_82A2FA48 (is it a Rumble), once, with the rule and the
+// answer - to find what leaves SELECT ARENA out of that screen (not +36: its only other reader is sub_828AC150).
+REXCVAR_DEFINE_BOOL(wwe12_rumble_arena_trace, false, "WWE12",
+                    "Dev: log each distinct caller of the rule getters (Royal Rumble ready screen study)");
+namespace {
+std::atomic<u32> g_seen[256];
+std::atomic<u32> g_seen_n{0};
+bool FirstTime(u32 key) {
+  const u32 n = std::min<u32>(g_seen_n.load(), 256);
+  for (u32 i = 0; i < n; ++i)
+    if (g_seen[i].load() == key)
+      return false;
+  const u32 at = g_seen_n.fetch_add(1);
+  if (at >= 256)
+    return false;
+  g_seen[at].store(key);
+  return true;
+}
+}  // namespace
+
+REX_EXTERN(__imp__sub_82A30590);
+extern "C" REX_FUNC(sub_82A30590) {
+  const u32 rule = ctx.r3.u32, lr = u32(ctx.lr);
+  __imp__sub_82A30590(ctx, base);
+  if (REXCVAR_GET(wwe12_rumble_arena_trace) && IsRumble(rule) && FirstTime(lr))
+    BD_INFO("[rumble arena] trace: rule record {} asked from lr {:08X}", rule, lr);
+}
+
+REX_EXTERN(__imp__sub_82A2FA48);
+extern "C" REX_FUNC(sub_82A2FA48) {
+  const u32 lr = u32(ctx.lr);  // (no argument: the match on now, G + 0 at 0x8317C850, rules 20-23)
+  __imp__sub_82A2FA48(ctx, base);
+  if (REXCVAR_GET(wwe12_rumble_arena_trace) && ctx.r3.u32 && FirstTime(lr ^ 0x80000000u))
+    BD_INFO("[rumble arena] trace: is-Rumble = 1 asked from lr {:08X}", lr);
 }
