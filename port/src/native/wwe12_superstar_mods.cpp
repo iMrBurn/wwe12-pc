@@ -1302,7 +1302,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
         continue;
       superstar_pack::ExtraMotion x;
       x.motion = atoi(name.c_str());
-      const bool is_climb = x.motion >= 1578 && x.motion <= 1582;
+      const bool is_climb = x.motion >= 1578 && x.motion <= 1584;  // (1583 / 1584: the fall, 2026-12-14)
       if (is_climb ? !climb_motions : !iquit_motions)
         continue;
       if (x.motion <= 0 || x.motion > 0xFFFF ||

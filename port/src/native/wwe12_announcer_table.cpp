@@ -39,6 +39,11 @@ REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
 // the I Quit's; without them - no resource, a pack not made - LB by the table does nothing, Wwe12MotionReady.)
 REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
                     "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
+// (2.0, 2026-12-14, A3 of the table's list: WWE '13's sub_825F7A20 - a grapple from the floor on a man standing on the
+// table knocks him off, 1410 / 1411 - read; WWE '12's same function sub_8228A7D8 has everything but that part)
+REXCVAR_DEFINE_BOOL(wwe12_announcer_knockoff, false, "WWE12",
+                    "Test: a grapple from the floor on a superstar standing on the announcers' table knocks him off "
+                    "(WWE '13's motions 1410 / 1411, in the exe).");
 
 #include <algorithm>
 #include <atomic>
@@ -67,6 +72,12 @@ constexpr u32 kKind = 80, kHolder = 96, kPlace = 752, kPlaceCopy = 768, kParked 
 // (numbers no game has and no WWE '12 code tests - 1401 is the game's own: sub_821F8B20 "in 1401" -> sub_8233C180
 // plays 1410, the user's test 9: frozen, then walking on air; 1402 / 1403 are read by code too)
 constexpr u32 kClimb = 1578, kStand = 1581, kDown = 1582;
+// WWE '13's 1410 / 1411 (mot01.pac ZMOT/CA06, made by tools/dev/w13_motions_convert.cpp, in port/res/iquit13.bin):
+// knocked off the table by a grapple from the floor. WWE '13 (sub_825F7A20) picks 1410 when sub_824EEAA0(victim,
+// attacker, 1024) says so and turns him to a fixed heading for each (its constants could not be read: the WWE '13
+// image we have is not the recompiled one); here: turned to face the attacker, 1410 from the ring's side, 1411 from
+// the crowd's - logged, to be checked in game.
+constexpr u32 kFallRing = 1583, kFallCrowd = 1584;
 
 float LoadF(u32 a) {
   const u32 bits = bd::mem::try_load<u32>(a);
@@ -129,6 +140,7 @@ void LogPlayer() {
 // ---- the climb ----
 enum State { kNone, kClimbing, kOnTable, kGettingDown };
 State g_state[8] = {};
+u32 g_down_motion[8] = {};  // (what takes him down: kDown, or a fall)
 // LB read on the pad itself (the user's test of 2026-12-12: the prompt showed, LB did nothing and the pick-up hook was
 // never called - the game's action does not go through sub_8229ED00 there). Per pad: LB pressed (not yet taken), and
 // whether LB is ours now (his superstar by the table and free, or on it): then it is hidden from the game.
@@ -283,6 +295,9 @@ void ClimbTick(const PPCContext &in, u8 *base) {
     s_asked = Now();
     for (u32 m : {kClimb, kStand, kDown})
       Wwe12MotionReady(in, base, m);
+    if (REXCVAR_GET(wwe12_announcer_knockoff))
+      for (u32 m : {kFallRing, kFallCrowd})
+        Wwe12MotionReady(in, base, m);
   }
   for (int i = 0; i < 8; ++i) {
     const u32 a = bd::mem::try_load<u32>(kActors + u32(i) * 4);
@@ -325,6 +340,7 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         if (g_state[i] == kOnTable && Wwe12MotionReady(in, base, kDown)) {
           Play(in, base, a, kDown, 0);
           g_state[i] = kGettingDown;
+          g_down_motion[i] = kDown;
           Started(i);
           Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
         } else if (can_climb) {
@@ -442,9 +458,9 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         break;
       }
       case kGettingDown:
-        if (m == kDown)
+        if (m == g_down_motion[i])
           g_saw[i] = true;
-        if (m == kDown || (!g_saw[i] && Now() - g_start[i] < 0.5)) {
+        if (m == g_down_motion[i] || (!g_saw[i] && Now() - g_start[i] < 0.5)) {
           // (held on the top: the motion brings his body down itself and the game adds its +90 at the end - our own
           // lowering on top of it sank him into the floor, the user's test 12)
           SetPlace(a, LoadF(a + kPlace), kTopY, LoadF(a + kPlace + 8));
@@ -519,7 +535,9 @@ u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons) {
 void Wwe12AnnouncerTableDirectory(u32 bitmap) {
   if (!REXCVAR_GET(wwe12_announcer_climb) || !bitmap)
     return;
-  for (u32 n : {kClimb, kStand, kDown}) {
+  for (u32 n : {kClimb, kStand, kDown, kFallRing, kFallCrowd}) {
+    if ((n == kFallRing || n == kFallCrowd) && !REXCVAR_GET(wwe12_announcer_knockoff))
+      continue;
     const u32 w = bitmap + (n >> 5) * 4;
     bd::mem::store<u32>(w, bd::mem::try_load<u32>(w) | (1u << (n & 31)));
   }
@@ -557,6 +575,7 @@ extern "C" REX_FUNC(sub_8229ED00) {
       if (g_state[i] == kOnTable && Wwe12MotionReady(ctx, base, kDown)) {
         Play(ctx, base, actor, kDown, 0);
         g_state[i] = kGettingDown;
+        g_down_motion[i] = kDown;
         Started(i);
         Line(fmt::format("catcheur {} : LB sur la table -> {}", i, kDown));
         ctx.r3.u64 = 1;
@@ -585,4 +604,46 @@ extern "C" REX_FUNC(sub_8229ED00) {
     }
   }
   __imp__sub_8229ED00(ctx, base);
+}
+
+// A grapple's special cases (r3 the attacker, r4 the one he grapples; 0 = handled, 1 = go on): WWE '12's
+// sub_8228A7D8 = WWE '13's sub_825F7A20 without its "on the announcers' table" part (A3, read 2026-12-14). Ours: the
+// attacker on the floor, the other standing on the table (our state) -> knocked off (1410 / 1411 of WWE '13), and the
+// grapple is over. Anything else, or the motions not there: the game's.
+REX_EXTERN(__imp__sub_8228A7D8);
+extern "C" REX_FUNC(sub_8228A7D8) {
+  const u32 attacker = ctx.r3.u32, victim = ctx.r4.u32;
+  const PPCContext in = ctx;
+  __imp__sub_8228A7D8(ctx, base);
+  if (ctx.r3.u32 != 1 || !REXCVAR_GET(wwe12_announcer_climb) || !REXCVAR_GET(wwe12_announcer_knockoff) ||
+      !bd::mem::ready())
+    return;
+  const int vi = PlaceOf(victim), ai = PlaceOf(attacker);
+  if (vi < 0 || g_state[vi] != kOnTable)
+    return;
+  const float ax = LoadF(attacker + kPlace), ay = LoadF(attacker + kPlace + 4), az = LoadF(attacker + kPlace + 8);
+  const float vx = LoadF(victim + kPlace), vz = LoadF(victim + kPlace + 8);
+  const u32 desk = Desk();
+  const float dz = desk ? LoadF(desk + kPlace + 8) : -760.f;
+  const bool ring_side = az > dz;
+  const u32 fall = ring_side ? kFallRing : kFallCrowd;
+  const bool floor = (ai < 0 || g_state[ai] == kNone) && ay > -30.f;
+  const bool ready = floor && Wwe12MotionReady(in, base, fall);
+  Line(fmt::format("prise depuis {} (x {:.1f} y {:.1f} z {:.1f}, cote {}) sur catcheur {} debout sur la table -> {}", ai,
+                   ax, ay, az, ring_side ? "ring" : "public", vi,
+                   !floor ? std::string("pas au sol : au jeu") : ready ? fmt::format("chute {}", fall)
+                                                                       : fmt::format("motion {} pas prete : au jeu", fall)));
+  if (!ready)
+    return;
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 512) & ~15u;
+  c.r3.u64 = victim;
+  c.f1.f64 = std::atan2(-(ax - vx), -(az - vz));  // (facing the attacker)
+  __imp__sub_821CFB58(c, base);
+  Play(in, base, victim, fall, 0);
+  g_state[vi] = kGettingDown;
+  g_down_motion[vi] = fall;
+  g_side[vi] = ring_side ? 1.f : -1.f;  // (if still up at its end: onto the floor on the attacker's side)
+  Started(vi);
+  ctx.r3.u64 = 0;
 }
