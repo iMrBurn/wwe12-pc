@@ -305,3 +305,16 @@ jamais poussé) et de ses animations (`WWE 13/pac/mot0*.pac`) :
   - 31017 / 31018, l'état de la table (1 = dessus retiré, 2 = cassée) ;
   - le sol à -100 sur la table et le choix des prises qui teste « sur la table » (`sub_822936C0`).
 - Limite de WWE '13 : 2 personnes sur la table au plus (`sub_826977B0`).
+
+### A4, sauter depuis la table avec X : lecture du 2026-12-14 (pas tranché, mis de côté)
+- Les « 27050 / 27054-27056 » de WWE '13 ne sont pas ce saut : WWE '12 a le même code (`sub_823666F0` = `sub_82679AF8`).
+- Prise d'une fiche pendant le match : `sub_8221CE88(acteur, case)` rend le numéro de la prise (= numéro de motion), via
+  `sub_8221AF00`. La case 14 revient partout (finisher ?). Le calcul case = (octet de la fiche - 0x0A) / 2 est une
+  supposition : il mettrait les Plongeons en 165-169, le Tablier en 170-181, les Plongeons à l'extérieur en 206-209.
+- `sub_822237F0(acteur)` choisit une prise contre l'adversaire d'acteur + 2984. Il utilise les cases 168 / 169 ou
+  170 / 171 (+1 si + 2968 ≠ -1), 45040 / 45041, et 28460-28462 si la place + 996 vaut 4. Les 2846x sont des prises de
+  la table : la place 4 n'est donc peut-être pas « sur le poteau », comme on le croyait d'après WWE '13. Pas tranché.
+- Une prise à deux se lance par `sub_8221F9F8(attaquant, receveur, motion)`, mais le placement d'un plongeon (distance,
+  sens) passe sans doute par la grosse fonction `sub_82220020`, qui n'a pas été lue.
+- Décision (utilisateur, via la Main) : pas de relevé en jeu, pas de chaîne de tests. Ce n'est pas tranché, donc le saut
+  est mis de côté. Le journal de diagnostic `wwe12_dive_trace` (OFF) reste dans le code pour une reprise.
