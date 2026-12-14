@@ -41,7 +41,7 @@ REX_EXTERN(__imp__sub_82A339B0);  // its overall
 REX_EXTERN(__imp__sub_82A32DB8);  // a woman?
 REX_EXTERN(__imp__sub_828A9E50);  // match select: a place's superstar (setup, place, id)
 REX_EXTERN(__imp__sub_828AAFC8);  // match select: a place's superstar known (setup, place, known)
-REX_EXTERN(__imp__sub_8259C630);  // character select: a place confirmed (panel, special)
+REX_EXTERN(__imp__sub_82597D50);  // character select: the cell under a place's cursor taken (panel)
 
 namespace {
 constexpr u32 kSetupPtr = 0x8324DEFC, kInUniverseFlag = 0x8324E51C;
@@ -80,23 +80,26 @@ void Wwe12MysteryOpponentChosen(bool mystery) {
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
 
-// The character select confirms a place (read 2026-12-14): sub_8259CFD0 calls sub_82597D50, the cell's choice, which
-// returns 5 when the cell holds no superstar (the RANDOM cell: sub_828B6740 gives 512) and 6 for a Universe card's
-// "???" place (sub_82569880); for 5 and 6 it then calls sub_8259C630(panel, 1), else (panel, 0), which sets the
-// place's superstar and keeps that "special" flag at panel + 27092. The place is the panel's + 284. So a place
-// confirmed with RANDOM in a MYSTERY OPPONENT match becomes a mystery one (user, 2026-12-14: "RANDOM = mystery",
-// one to five of them as he likes); a place confirmed again by hand is not any more.
-extern "C" REX_FUNC(sub_8259C630) {
-  const u32 panel = ctx.r3.u32, special = ctx.r4.u32;
-  __imp__sub_8259C630(ctx, base);
+// The character select takes the cell under a place's cursor (read 2026-12-14): sub_8259CFD0 calls sub_82597D50
+// (panel; the place is its + 284), which returns 5 when the cell holds no superstar (the RANDOM cell: sub_828B6740
+// gives 512), 3 / 1 for a superstar's cell, 4 for the cell taken last time again, 6 for a Universe card's "???" place
+// and 2 when nothing is done. A place whose last cell was RANDOM is a mystery one in a MYSTERY OPPONENT match (user,
+// 2026-12-14: "RANDOM = mystery", one to five as he likes); a superstar's cell taken after it clears it.
+// (sub_8259C630(panel, 5 or 6 ? 1 : 0), called after it, is called again with 0 at each frame of the RANDOM
+// roulette by another state of sub_8259CFD0: the user's test of 2026-12-14 lost the mark that way.)
+extern "C" REX_FUNC(sub_82597D50) {
+  const u32 panel = ctx.r3.u32;
+  __imp__sub_82597D50(ctx, base);
+  const u32 got = ctx.r3.u32;
   if (!REXCVAR_GET(wwe12_mystery_opponent) || !g_chosen.load() || !panel ||
       bd::mem::try_load<u32>(kInUniverseFlag) == 1)
     return;
   const u32 place = bd::mem::try_load<u32>(panel + 284);
-  if (place >= 6)
+  if (place >= 6 || (got != 5 && got != 3 && got != 1))
     return;
-  g_random[place] = special == 1;
-  Line(fmt::format("select: place {} confirmed {}", place, special == 1 ? "with RANDOM: mystery" : "by hand"));
+  const bool random = got == 5;
+  if (g_random[place].exchange(random) != random)
+    Line(fmt::format("select: place {} {}", place, random ? "on RANDOM: mystery" : "on a superstar: not mystery"));
 }
 
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
@@ -198,6 +201,10 @@ void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t fl
     Call(ctx, base, __imp__sub_828AAFC8, pl.setup, p, 0);
     done += fmt::format(" | place {} (team {}): {} -> {}", p, pl.teams[p], pl.ids[p], pick);
   }
-  Line(fmt::format("ready screen: {} people, player {} (place {}, team {}, {}){}", pl.people, me, pl.player,
-                   pl.teams[pl.player], woman ? "women" : "men", done.empty() ? " | no mystery place" : done));
+  std::string marks;
+  for (u32 p = 0; p < 6; ++p)
+    marks += g_random[p].load() ? '1' : '0';
+  Line(fmt::format("ready screen: {} people, player {} (place {}, team {}, {}), mystery row on, RANDOM marks {}{}",
+                   pl.people, me, pl.player, pl.teams[pl.player], woman ? "women" : "men", marks,
+                   done.empty() ? " | no mystery place" : done));
 }
