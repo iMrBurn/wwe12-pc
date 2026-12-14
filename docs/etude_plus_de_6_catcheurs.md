@@ -646,3 +646,10 @@ pour la Régénération / 2.0. Pour 10-20 plus tard, d'abord mesurer ; si besoin
   plantage ou non), derrière `wwe12_dev_eight_wrestlers` coupé par défaut.
 - Remarque : dans ce 6-pack, la case 6 (arbitre) était vide dans la liste pendant tout le relevé ; les cases 7-8 ont les
   équipes 2 et 5 (les mêmes que les cases 2 et 5) : à corriger aussi pour un chacun pour soi.
+
+**Essai B, la pièce de combat (prêt, 2026-12-14)** : `wwe12_dev_eight_fight_part` (sous `wwe12_dev_eight_wrestlers`,
+coupé par défaut). Après `sub_821E4340`, une fois que la case 0 a sa pièce, la même suite d'appels que le jeu pour les
+cases 7-8 (tas de l'acteur, `sub_821A0000(14928)`, `sub_822C5FA0`, méthode + 4 du composant `+1696`, `+3400` relu, tas
+remis). Chaque pointeur est vérifié avant. Journal : « [eight] fight part: ».
+Pas réglés (pas simples ni sûrs sans lecture de plus) : l'arbitre absent de la liste dans le 6-pack, et les équipes des
+cases 7-8 (2 et 5, comme les cases 2 et 5) : le numéro d'équipe sert sans doute aussi d'index dans des tables à 6.

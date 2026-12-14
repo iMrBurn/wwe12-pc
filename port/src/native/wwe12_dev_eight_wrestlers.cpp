@@ -38,6 +38,7 @@
 
 #include <fmt/format.h>
 #include <rex/cvar.h>
+#include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
@@ -57,6 +58,9 @@ REXCVAR_DEFINE_BOOL(wwe12_dev_eight_force, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_dev_eight_in_match, true, "WWE12",
                     "Dev (step A, 2026-12-14): once slot 0 is in the match (+998 0), slots 7-8 are put in it too "
                     "(+998 0 when it is not).");
+REXCVAR_DEFINE_BOOL(wwe12_dev_eight_fight_part, true, "WWE12",
+                    "Dev (2026-12-14): slots 7-8 get the fight part (+3400) the game makes only for actors numbered "
+                    "below 6.");
 REXCVAR_DEFINE_STRING(wwe12_dev_eight_persons, "", "WWE12",
                       "Dev: the \"person\" (+4 of the record) given to slots 7-8, \"slot7,slot8\" (e.g. \"4,5\"); empty = "
                       "keep theirs (41, 42: the commentators').");
@@ -918,4 +922,95 @@ extern "C" REX_FUNC(sub_823C6BC0) {
     }
   }
   __imp__sub_823C6BC0(ctx, base);
+}
+
+// ---- Track 1 fix (2026-12-14). The fight part at actor + 3400 (a 14928-byte object, sub_822C5FA0) is made at match
+// set-up by sub_821E4340 (and sub_821E1D80, which it calls): for each of the 9 actors of 0x8317B770 that has no part
+// in its component list (actor + 1696; sub_822BB700 gives the part, 0 = none), but sub_821E1D80 only for an actor
+// numbered below 6 ([actor + 1764] < 6). Slots 7-8 (numbers 7 / 8) never got one: their brain runs, with a target, but
+// they never fight (6-pack log of 2026-12-14). After the game's function, the same calls for slots 7-8: the actor's
+// heap (+3476) made current (sub_827D1F18 / sub_827D28D0), sub_821A0000(14928), sub_822C5FA0(object, actor,
+// [[actor + 32] + 132]), the component's method + 4 (component, object), + 3400 = sub_822BB700(component), the heap
+// put back. Only once slot 0 has its part (the game has done its own), and every pointer checked first.
+REX_EXTERN(__imp__sub_821E4340);
+REX_EXTERN(__imp__sub_822BB700);
+REX_EXTERN(__imp__sub_821A0000);
+REX_EXTERN(__imp__sub_822C5FA0);
+
+namespace {
+std::atomic<int> g_part_lines{0};
+void PartLine(const std::string &t) {
+  if (g_part_lines++ < 60)
+    BD_INFO("[eight] fight part: {}", t);
+}
+
+u32 PartOf(const PPCContext &ctx, u8 *base, u32 comp) {
+  PPCContext c = Scratch(ctx);
+  c.r3.u64 = comp;
+  __imp__sub_822BB700(c, base);
+  return c.r3.u32;
+}
+
+void MakeFightPart(const PPCContext &ctx, u8 *base, u32 slot) {
+  const u32 a = bd::mem::try_load<u32>(kList + slot * 4);
+  if (!a || a != g_made[slot].load()) {
+    PartLine(fmt::format("slot {}: no actor of ours ({:08X})", slot, a));
+    return;
+  }
+  const u32 comp = a + 1696;
+  const u32 have = bd::mem::try_load<u32>(a + 3400), part = PartOf(ctx, base, comp);
+  if (have || part) {
+    PartLine(fmt::format("slot {}: already has one (+3400 {:08X}, part {:08X})", slot, have, part));
+    return;
+  }
+  const u32 heap = bd::mem::try_load<u32>(a + 3476), sub = bd::mem::try_load<u32>(a + 32);
+  const u32 arg = sub ? bd::mem::try_load<u32>(sub + 132) : 0;
+  const u32 vt = bd::mem::try_load<u32>(comp), fn = vt ? bd::mem::try_load<u32>(vt + 4) : 0;
+  PPCFunc *add = fn ? rex::runtime::ResolveIndirectFunction(fn) : nullptr;
+  if (!heap || !sub || !add) {
+    PartLine(fmt::format("slot {}: skipped (heap {:08X}, +32 {:08X}, add method {:08X})", slot, heap, sub, fn));
+    return;
+  }
+  PPCContext c = Scratch(ctx);
+  __imp__sub_827D1F18(c, base);
+  const u32 before = c.r3.u32;
+  c = Scratch(ctx);
+  c.r3.u64 = heap;
+  __imp__sub_827D28D0(c, base);
+  c = Scratch(ctx);
+  c.r3.u64 = 14928;
+  __imp__sub_821A0000(c, base);
+  u32 obj = c.r3.u32;
+  if (obj) {
+    c = Scratch(ctx);
+    c.r3.u64 = obj;
+    c.r4.u64 = a;
+    c.r5.u64 = arg;
+    __imp__sub_822C5FA0(c, base);
+    obj = c.r3.u32;
+  }
+  if (obj) {
+    c = Scratch(ctx);
+    c.r3.u64 = comp;
+    c.r4.u64 = obj;
+    add(c, base);
+    bd::mem::store<u32>(a + 3400, PartOf(ctx, base, comp));
+  }
+  c = Scratch(ctx);
+  c.r3.u64 = before;
+  __imp__sub_827D28D0(c, base);
+  PartLine(fmt::format("slot {}: actor {:08X} number {} -> object {:08X}, +3400 now {:08X} (heap {:08X})", slot, a,
+                       bd::mem::try_load<u32>(a + 1764), obj, bd::mem::try_load<u32>(a + 3400), heap));
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_821E4340) {
+  __imp__sub_821E4340(ctx, base);
+  if (!REXCVAR_GET(wwe12_dev_eight_wrestlers) || !REXCVAR_GET(wwe12_dev_eight_fight_part) || !g_armed.load())
+    return;
+  const u32 first = bd::mem::try_load<u32>(kList);
+  if (!first || !bd::mem::try_load<u32>(first + 3400))
+    return;  // the game has not made its own parts yet
+  for (u32 slot : {7u, 8u})
+    MakeFightPart(ctx, base, slot);
 }
