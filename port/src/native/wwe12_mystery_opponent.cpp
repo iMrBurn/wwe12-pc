@@ -1,10 +1,10 @@
 // MYSTERY OPPONENT (2.0, session Gameplay, 2026-12-14; the user's idea, after Kaiko's SvR 2011 Universe mystery
 // opponents): each list of PLAY (ONE ON ONE ... HANDICAP, parents 8-14) gets a MYSTERY OPPONENT row
 // (wwe12_match_modes.cpp adds it after the list's last match, a copy of its first match's row, as I QUIT is a copy of
-// SUBMISSION's). The player picks the superstars as usual; when the ready screen opens (sub_82575688,
-// wwe12_rumble_arena.cpp's hook calls Wwe12MysteryOpponentReady), every place of another team played by the computer
-// gets a superstar drawn at random (no one twice) and is shown as "???" until the match. The player's partners and
-// the places of other human players are never touched (user, 2026-12-14: "not only 1 on 1").
+// SUBMISSION's). In the character select, each place confirmed with RANDOM is a mystery one (one to five, as the
+// player likes: user, 2026-12-14); when the ready screen opens (sub_82575688, wwe12_rumble_arena.cpp's hook calls
+// Wwe12MysteryOpponentReady), each mystery place gets a superstar drawn at random (no one twice) and is shown as
+// "???" until the match. Places picked by hand stay as they are.
 //
 // What the game does (read 2026-12-14, with the Universe session): in a Universe card, the booker record's +21 (card
 // place +6) makes the place "???", and its +28 (card place bit 0x40) has someone drawn at random from the whole
@@ -41,11 +41,13 @@ REX_EXTERN(__imp__sub_82A339B0);  // its overall
 REX_EXTERN(__imp__sub_82A32DB8);  // a woman?
 REX_EXTERN(__imp__sub_828A9E50);  // match select: a place's superstar (setup, place, id)
 REX_EXTERN(__imp__sub_828AAFC8);  // match select: a place's superstar known (setup, place, known)
+REX_EXTERN(__imp__sub_8259C630);  // character select: a place confirmed (panel, special)
 
 namespace {
 constexpr u32 kSetupPtr = 0x8324DEFC, kInUniverseFlag = 0x8324E51C;
 constexpr u32 kLabel = 43940;
 std::atomic<bool> g_chosen{false};  // the match being set up is a MYSTERY OPPONENT one
+std::atomic<bool> g_random[6] = {};  // the places confirmed with RANDOM in the character select
 std::mt19937 g_rng{std::random_device{}()};
 int g_lines = 0;
 void Line(const std::string &t) {
@@ -72,13 +74,34 @@ const char *Wwe12MysteryOpponentText(uint32_t id) {
 
 // wwe12_match_modes.cpp: a match chosen in PLAY's lists (mystery = its MYSTERY OPPONENT row), or a higher menu (false)
 void Wwe12MysteryOpponentChosen(bool mystery) {
+  for (auto &r : g_random)
+    r = false;
   if (g_chosen.exchange(mystery) != mystery)
     Line(mystery ? "row chosen" : "another match chosen: no mystery opponent");
 }
 
+// The character select confirms a place (read 2026-12-14): sub_8259CFD0 calls sub_82597D50, the cell's choice, which
+// returns 5 when the cell holds no superstar (the RANDOM cell: sub_828B6740 gives 512) and 6 for a Universe card's
+// "???" place (sub_82569880); for 5 and 6 it then calls sub_8259C630(panel, 1), else (panel, 0), which sets the
+// place's superstar and keeps that "special" flag at panel + 27092. The place is the panel's + 284. So a place
+// confirmed with RANDOM in a MYSTERY OPPONENT match becomes a mystery one (user, 2026-12-14: "RANDOM = mystery",
+// one to five of them as he likes); a place confirmed again by hand is not any more.
+extern "C" REX_FUNC(sub_8259C630) {
+  const u32 panel = ctx.r3.u32, special = ctx.r4.u32;
+  __imp__sub_8259C630(ctx, base);
+  if (!REXCVAR_GET(wwe12_mystery_opponent) || !g_chosen.load() || !panel ||
+      bd::mem::try_load<u32>(kInUniverseFlag) == 1)
+    return;
+  const u32 place = bd::mem::try_load<u32>(panel + 284);
+  if (place >= 6)
+    return;
+  g_random[place] = special == 1;
+  Line(fmt::format("select: place {} confirmed {}", place, special == 1 ? "with RANDOM: mystery" : "by hand"));
+}
+
 // The match's places and which of them are mystery ones: the places of the rule (its record: [entry + 1592], u16
 // people at + 0, team of place p at + 3 + 3p - as wwe12_tornado.cpp / wwe12_sref.cpp read it), the player's = the
-// first place with a pad (+44 != 255), else place 0; mystery = a place of another team played by the computer.
+// first place with a pad (+44 != 255), else place 0; mystery = a place confirmed with RANDOM in the select.
 struct Places {
   u32 setup = 0, list = 0, people = 0, player = 0;
   u32 ids[6] = {}, pads[6] = {}, teams[6] = {};
@@ -110,7 +133,7 @@ bool ReadPlaces(Places &pl) {
       break;
     }
   for (u32 p = 0; p < pl.people; ++p)
-    pl.mystery[p] = p != pl.player && pl.teams[p] != pl.teams[pl.player] && pl.pads[p] == 255;
+    pl.mystery[p] = g_random[p].load();
   return true;
 }
 
