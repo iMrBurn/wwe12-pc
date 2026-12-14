@@ -30,7 +30,7 @@
 
 #include <rex/cvar.h>
 
-REXCVAR_DEFINE_BOOL(wwe12_three_stages, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_three_stages, true, "WWE12",
                     "Three Stages of Hell: SPECIALTY > 3 STAGES OF HELL (two falls out of three, each "
                     "under another stipulation: NORMAL / FALLS COUNT ANYWHERE / LAST MAN STANDING, NORMAL / LAST MAN "
                     "STANDING / SUBMISSION).");

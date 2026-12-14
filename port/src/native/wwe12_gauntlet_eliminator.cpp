@@ -43,7 +43,7 @@ REXCVAR_DEFINE_BOOL(wwe12_gauntlet_1v1, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_gauntlet_turmoil, true, "WWE12",
                     "Gauntlet Turmoil: the game's GAUNTLET renamed GAUNTLET TURMOIL (4), plus (3), (5), (6) (your superstar "
                     "against a team, one at a time; the numbers count everyone in the match).");
-REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_slobber_knocker, true, "WWE12",
                     "Slobber Knocker: SPECIALTY > SLOBBER KNOCKER 5 / 10 / 15 MINUTES (your superstar against "
                     "an endless line of 5 opponents until the time runs out; a beaten one goes back in the line).");
 
