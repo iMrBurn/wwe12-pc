@@ -8591,7 +8591,20 @@ void MatchOptionsBar() {
   const u32 help = bd::mem::load<u32>(kHelpData);
   const u32 records = help ? bd::mem::load<u32>(help + 48) : 0;
   const u32 count = help ? bd::mem::load<u32>(help + 52) : 0;
-  for (u32 i = 0; records && i < count && i < 4096; ++i) {
+  static bool s_dumped = false;  // (test: the sets MATCH CARDS may show, once a session)
+  if (!s_dumped && records) {
+    s_dumped = true;
+    std::string found;
+    for (u32 i = 0; i < count && i < 65536; ++i) {
+      const u32 at = records + i * 20, set = bd::mem::load<u16>(at + 12);
+      if (set == 6 || (set >= 510 && set <= 525))
+        found += fmt::format(" | #{} set {}: {}/{} {}/{} {}/{}", i, set, bd::mem::load<u16>(at), bd::mem::load<u16>(at + 2),
+                             bd::mem::load<u16>(at + 4), bd::mem::load<u16>(at + 6), bd::mem::load<u16>(at + 8),
+                             bd::mem::load<u16>(at + 10));
+    }
+    BD_INFO("[univers] button bar: {} sets{}", count, found);
+  }
+  for (u32 i = 0; records && i < count && i < 65536; ++i) {
     const u32 at = records + i * 20, set = bd::mem::load<u16>(at + 12);
     for (u32 j = 0; j < 2; ++j) {
       if (set != kSets[j] || g_options_bar_game[j])
