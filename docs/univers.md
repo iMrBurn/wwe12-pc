@@ -72,8 +72,8 @@ rien n'a été supprimé. Les numéros de partie (§) ne changent pas.
   alliés / rivaux vides pour les catcheurs ajoutés (`Wwe12UniverseForgetRelations`, appelée par Mods à l'écran de
   sélection et par nous à l'entrée de l'Univers, une fois par ajouté et par mod).
 
-**Pas encore testé en jeu** : un PPV à une seule marque (SCHEDULE > HOST SHOW > RAW : la carte n'a-t-elle que des
-catcheurs de RAW ?) ; essai à l'aveugle le 2026-11-04 raté (écran éteint).
+**PPV à une seule marque** : validé en jeu le 2026-12-14 (Hell in a Cell organisé par RAW : 4 matchs, que des RAW) ;
+voir la section « 2.0 : idées de Kaiko » en fin de fichier.
 
 **Abandonné / retiré** : enchaînement automatique après un match (§33, archivé) ; qualifications du Royal Rumble ;
 « MOVE » (changer l'ordre des matchs) : malentendu, le joueur voulait des catcheurs animés dans les écrans de choix et
@@ -1581,3 +1581,36 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   +902 groupe, `sub_826EA960` → `sub_826D6800` / `sub_826DC6E8`) que si +928 a le bit 0x40 (`sub_826CBE50`, posé par
   `sub_826CBE70`, « modifié par SHOW EDIT ») ; sinon ceux du mois. Un journal relève une fois par session les +900 /
   +902 / +928 des 23 fiches (« show records … »), pour choisir les bonnes valeurs avant de coder.
+
+## 2.0 : idées de Kaiko (SvR 2011) pour l'Univers, SCHEDULE et UNIVERSE OPTIONS (2026-12-14, validé en jeu)
+
+- **Survivor Series en 3 contre 3** (`wwe12_universe_survivor_teams`, **ON par défaut** depuis la validation) : les
+  groupes 1 et 2 de la table 11 (PPV 21) ouvrent sur RAW contre SmackDown à 3 contre 3 (type 5, catégorie 16, format 7 :
+  code 9 rangs 3-5 contre code 13 rangs 3-5) ; le groupe 0 ne l'a pas. Les fiches des PPV restent au groupe 0 (seules
+  celles de la semaine avancent, `sub_826CC020`) : le jeu ne le faisait jamais. Le réglage donne le groupe 1 ou 2 (selon
+  l'année) dans `sub_826EA960`, et ce match devient le **main event** (le match i de la carte prend le modèle i + 1, le
+  dernier le modèle 0 ; souhait de l'utilisateur). Notre news « Teams Finalized » sort avec. Journal : « survivor: ».
+- **PPV d'une seule marque** (`wwe12_universe_ppv_one_brand`, **ON par défaut**) : le HOST d'EDIT CALENDAR écrit
+  +929 / +930 de la fiche du PPV, mais le jeu ne les lit que pour le Royal Rumble (règle 21, `sub_826EFBA0` →
+  `sub_826D0598`) et les histoires (`sub_826E9338`). Pour un PPV d'une seule marque : `sub_826F1EF8` (nombre de matchs)
+  ne garde que les modèles sans les titres de l'autre marque (types 9-11 RAW, 12-14 SmackDown) ni le type 5 (RAW contre
+  SmackDown), et `sub_826EA960` donne au match i le i-ème gardé. Carte plus courte ; histoires et matchs spéciaux
+  gardés ; le réglage des matchs de femmes ne s'y ajoute pas. Journal : « one brand: » (une fois par carte).
+- **Adversaire mystère pour un titre** (`wwe12_universe_mystery_titles`, **0 = coupé**, retiré des notes 2.0) : **pas
+  propre**. La place « ??? » (+28 = 1 du record) n'est pas un catcheur caché : c'est le mystère du jeu, **tiré au hasard
+  au moment du match dans tout le roster** (test : 176 marqué, 101 a gagné le titre 5 ; un homme a pris le titre Divas),
+  et la carte du PPV n'a pas montré de « ??? ». **Piste future** : trouver la fonction qui tire le mystère au moment du
+  match et la limiter (même sexe, même marque que le champion), puis voir pourquoi MATCH CARDS n'affiche pas le « ??? »
+  d'un match pour un titre.
+- **UNIVERSE OPTIONS en pages** : une boîte de plus de 3 lignes passe dans notre mise en page à 2 colonnes, où les
+  longues lignes se chevauchent (MATCHES AND TITLES à 4 réglages + BACK). Chaque groupe s'affiche maintenant par pages de
+  3 lignes au plus : 2 réglages + MORE..., la dernière page jusqu'à 3 réglages.
+- **SCHEDULE** :
+  - changement de mois (`sub_8255B198` suivant, `sub_8255B278` précédent) : depuis un dimanche, il allait au prochain
+    dimanche avec un PPV dans un autre mois, donc sautait un mois sans PPV (possible depuis MOVE / REMOVE). Notre réponse
+    254 de `sub_826CE6C0` (jour vide où l'on s'arrête) vaut aussi pour 0x8255B198-0x8255B3C0 ;
+  - cases vides : le jeu ne dessine une case que si son jour a un show et règle lui-même la visibilité (+180) après
+    `sub_8255BFD8`. Une case vide gardait le logo de la même case du mois d'avant : après `sub_8255C0D8` (une case) et
+    `sub_8255C408` (les 28), les images d'un jour vide (+0..+3 et l'image du jour choisi) sont cachées, et leur +180
+    d'origine est remis quand le jour a un show ;
+  - la bannière du haut montre le mois **actuel** de l'Univers (normal, ne pas y toucher).

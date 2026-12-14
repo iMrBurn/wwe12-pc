@@ -7924,16 +7924,16 @@ thread_local u32 t_ppv_total = 0;  // the PPV card's number of matches (the wome
 // format 7: slots code 9 ranks 3-5 v code 13 ranks 3-5; group 0 has none). A PPV's record keeps group 0 (+902, all
 // PPVs at 0 in the "show records" logs of 2026-11-30 .. 2026-12-14: only the weekly shows' advance, sub_826CC020), so
 // the game never booked it. With wwe12_universe_survivor_teams, a card of group 0 there takes group 1 or 2 (by year).
-REXCVAR_DEFINE_BOOL(wwe12_universe_survivor_teams, false, "WWE12",
-                    "Universe: Survivor Series opens with the game's RAW v SmackDown 3-on-3 match (its other card "
-                    "layouts) (false = the game's: its first layout, without it).");
+REXCVAR_DEFINE_BOOL(wwe12_universe_survivor_teams, true, "WWE12",
+                    "Universe: Survivor Series ends with the game's RAW v SmackDown 3-on-3 elimination match as its "
+                    "main event (its other card layouts) (false = the game's: its first layout, without it).");
 // PPVs of one brand (2.0): EDIT CALENDAR's HOST (RAW / SMACKDOWN / BOTH) writes the PPV record's brands (+929 RAW, +930
 // SmackDown), but the game reads them only for its Royal Rumble (rule 21, sub_826EFBA0 -> sub_826D0598) and its stories
 // (sub_826E9338): a PPV's card templates (tables 0-12) are the titles of both brands (kinds 9 / 10 / 11 RAW's minor /
 // Divas / major, 12 / 13 / 14 SmackDown's, 15 the tag titles; 5 = RAW v SmackDown). With wwe12_universe_ppv_one_brand,
 // a PPV hosted by one brand drops the other brand's title matches and the RAW v SmackDown match: a shorter card (the
 // booker's count, sub_826F1EF8, and its match i -> the kept template, sub_826EA960). Stories' and special matches stay.
-REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_one_brand, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_one_brand, true, "WWE12",
                     "Universe: a PPV hosted by RAW or SmackDown only (EDIT CALENDAR) has only that brand's title "
                     "matches, the tag titles and its special matches: a shorter card (false = the game's: both "
                     "brands' titles whatever the host).");
