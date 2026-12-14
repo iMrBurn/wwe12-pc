@@ -317,7 +317,8 @@ u32 IsComputer(const PPCContext &in, u8 *base, u32 actor) {
   f(c, base);
   return c.r3.u32 != 0 && c.r3.u32 != 0xFFFFFFFF;
 }
-double g_cpu_roll[8], g_cpu_stay[8];
+double g_cpu_roll[8], g_cpu_stay[8], g_cpu_comp_t[8], g_cpu_ready[8], g_cpu_next[8];
+bool g_cpu_comp[8];
 int g_cpu_lines = 0;  // (its own count: Line's 200 go to the player's lines every 0.5 s on the table)
 void CpuLine(const std::string &t) {
   if (g_cpu_lines++ < 300)
@@ -330,7 +331,7 @@ float Rand01() {
 }
 bool OpponentNear(u32 a) {
   for (int o = 0; o < 8; ++o)
-    if (const u32 b = bd::mem::try_load<u32>(kActors + u32(o) * 4); b && b != a && LoadF(b + kPlace + 4) > -30.f &&
+    if (const u32 b = o < 6 ? bd::mem::try_load<u32>(kActors + u32(o) * 4) : 0; b && b != a && LoadF(b + kPlace + 4) > -30.f &&
                                                                        g_state[o] == kNone) {  // (on the floor, standing or down)
       const float dx = LoadF(b + kPlace) - LoadF(a + kPlace), dz = LoadF(b + kPlace + 8) - LoadF(a + kPlace + 8);
       if (dx * dx + dz * dz < 450.f * 450.f)
@@ -437,10 +438,19 @@ void ClimbTick(const PPCContext &in, u8 *base) {
         }
       }
     }
-    if (REXCVAR_GET(wwe12_announcer_cpu_climb) && Now() - g_cpu_roll[i] >= 1.0) {
+    // (places 6 and 7 are no superstars - the user's test 2 of 2026-12-14: 6 stood in the ring, 7 behind the table in
+    // motions 2003-2007: the referee and an announcer - so the superstars' places, 0-5, only)
+    if (REXCVAR_GET(wwe12_announcer_cpu_climb) && i < 6 && Now() - g_cpu_roll[i] >= 0.1) {
       g_cpu_roll[i] = Now();
-      // (the user's test of 2026-12-14: never climbed, no line - why, every 5 s while the top is off: each check)
-      const bool cpu = IsComputer(in, base, a), empty = bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu;
+      // (the user's test of 2026-12-14: never climbed, no line - why, every 5 s while the top is off: each check.
+      // Test 2: near the table, hands empty, an opponent near, the table empty - but never free at the once-a-second
+      // check, fighting all the time; checked ten times a second now, and once free for 0.3 s near the table a
+      // 1-in-2 chance, then 4 s before the next)
+      if (!g_cpu_comp_t[i] || Now() - g_cpu_comp_t[i] > 1.0) {
+        g_cpu_comp_t[i] = Now();
+        g_cpu_comp[i] = IsComputer(in, base, a);
+      }
+      const bool cpu = g_cpu_comp[i], empty = bd::mem::try_load<u32>(a + kHolds) == 0xFFFFFFFFu;
       const bool near = NearDesk(a, &tx, &tz, false, 1.4f), free = Movable(in, base, a), opp = OpponentNear(a);
       static double s_why[8];
       if (cpu && !top_on && g_state[i] == kNone && Now() - s_why[i] >= 5.0) {
@@ -452,8 +462,19 @@ void ClimbTick(const PPCContext &in, u8 *base) {
                          dk ? LoadF(a + kPlace + 8) - LoadF(dk + kPlace + 8) : 0.f, LoadF(a + kPlace + 4), opp,
                          CountOn() == 0));
       }
-      if (g_state[i] == kNone && CountOn() == 0 && !top_on && empty && near && free && opp && cpu &&
-          Rand01() < 0.125f && Wwe12MotionReady(in, base, kClimb)) {
+      const bool ready = g_state[i] == kNone && CountOn() == 0 && !top_on && empty && near && free && opp && cpu;
+      if (!ready)
+        g_cpu_ready[i] = 0;
+      else if (!g_cpu_ready[i])
+        g_cpu_ready[i] = Now();
+      bool go = false;
+      if (ready && Now() - g_cpu_ready[i] >= 0.3 && Now() - g_cpu_next[i] >= 0) {
+        go = Rand01() < 0.5f;
+        g_cpu_next[i] = Now() + 4.0;
+        CpuLine(fmt::format("ordinateur : catcheur {} libre a cote de la table (motion {}) : tirage {}", i, m,
+                            go ? "monte" : "pas cette fois"));
+      }
+      if (go && Wwe12MotionReady(in, base, kClimb)) {
         const float x = LoadF(a + kPlace), z = LoadF(a + kPlace + 8);
         PPCContext c = in;
         c.r1.u64 = (in.r1.u32 - 512) & ~15u;
