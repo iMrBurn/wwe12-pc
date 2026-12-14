@@ -32,9 +32,9 @@
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 
-REXCVAR_DEFINE_BOOL(wwe12_mystery_opponent, false, "WWE12",
-                    "PLAY > ONE ON ONE gets a MYSTERY OPPONENT match: the opponent is drawn at random (same gender) "
-                    "and shown as ??? until the match.");
+REXCVAR_DEFINE_BOOL(wwe12_mystery_opponent, true, "WWE12",
+                    "Each list of PLAY gets a MYSTERY OPPONENT match: each place taken with RANDOM is drawn at random "
+                    "(same gender) and shown as ??? until the match (on by default since 2026-12-14, user's choice).");
 
 REX_EXTERN(__imp__sub_82684910);  // the roster record of a superstar number
 REX_EXTERN(__imp__sub_82A339B0);  // its overall
