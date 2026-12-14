@@ -1277,8 +1277,9 @@ bool g_show_edit_open = false;
 // = 0: no title's ranking open).
 constexpr u32 kBackPlusStatsText = 27056;
 // MATCH CARDS' bars (sub_82556138: set 521 a match to play, 513 the same when sub_82555DD0 says so; 517 no match
-// to play, 6 a match played; three places each, no free one): the last label of 521 / 513 becomes 27057 / 27058,
-// the game's own label (kept here) plus "   LB MATCH OPTIONS" in the Universe.
+// to play, 6 a match played). 521 / 513 are a single text each (45415 / 45413: the whole bar, B BACK X SIMULATE
+// Y INTERFERE RB EDIT, icons inside), which becomes 27057 / 27058: the game's text (kept here) plus
+// "   LB MATCH OPTIONS" in the Universe.
 constexpr u32 kOptionsBarText[2] = {27057, 27058};
 u32 g_options_bar_game[2] = {0, 0};  // the game's label each replaced
 // (LB on MATCH CARDS: MATCH OPTIONS and its lines; global, as the bar text below needs it)
@@ -1340,11 +1341,11 @@ extern "C" REX_FUNC(sub_821A4400) {
       static u32 s_at[2] = {};
       u32 &at = s_at[asked == kOptionsBarText[1]];
       if (!at)
-        at = REX_KERNEL_MEMORY()->SystemHeapAlloc(128, 0x10);
+        at = REX_KERNEL_MEMORY()->SystemHeapAlloc(256, 0x10);
       if (at) {
         const std::string text = std::string(game) + "   \xEE\x80\x8B " + MatchOptionsWord(0);  // (U+E00B: LB)
-        std::memset(bd::mem::at<char>(at), 0, 128);
-        std::memcpy(bd::mem::at<char>(at), text.data(), std::min<size_t>(text.size(), 127));
+        std::memset(bd::mem::at<char>(at), 0, 256);
+        std::memcpy(bd::mem::at<char>(at), text.data(), std::min<size_t>(text.size(), 255));
         ctx.r3.u64 = at;
       }
     }
@@ -8609,16 +8610,14 @@ void MatchOptionsBar() {
     for (u32 j = 0; j < 2; ++j) {
       if (set != kSets[j] || g_options_bar_game[j])
         continue;
-      for (int k = 2; k >= 0; --k) {
-        const u32 label = bd::mem::load<u16>(at + k * 4 + 2);
-        if (bd::mem::load<u16>(at + k * 4) == 0xFFFF || label == 0xFFFF)
-          continue;
-        g_options_bar_game[j] = label;
-        bd::mem::store<u16>(at + k * 4 + 2, u16(kOptionsBarText[j]));
-        BD_INFO("[univers] button bar set {}: label {} (place {}) -> {} (LB MATCH OPTIONS)", set, label, k,
-                kOptionsBarText[j]);
-        break;
-      }
+      // (MATCH CARDS' sets are one text each, the whole bar with its icons - 521: 45415, 513: 45413, in the
+      // record's first field, no label: user's log of 2026-12-14 - so that text is the one completed)
+      const u32 first = bd::mem::load<u16>(at), second = bd::mem::load<u16>(at + 2);
+      if (first == 0xFFFF || first == 0 || (second != 0xFFFF && second != 0))
+        continue;
+      g_options_bar_game[j] = first;
+      bd::mem::store<u16>(at, u16(kOptionsBarText[j]));
+      BD_INFO("[univers] button bar set {}: its text {} -> {} (+ LB MATCH OPTIONS)", set, first, kOptionsBarText[j]);
     }
   }
 }
