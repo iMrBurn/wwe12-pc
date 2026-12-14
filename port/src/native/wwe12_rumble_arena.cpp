@@ -83,6 +83,58 @@ extern "C" REX_FUNC(sub_82A31AD8) {
     BD_INFO("[rumble arena] Royal Rumble (rule {}) may play in arena {} too", rule, arena);
 }
 
+// The ready screen (found 2026-12-14 with the trace below: rule record asked from 0x82575814, inside sub_82575688).
+// The exhibition's PLAY / MATCH CREATOR / CHANGE PARTICIPANTS screen is the same 2976-byte class as the Universe
+// match screen: sub_82575688(screen, flags, cursor) -> sub_82574BD8 makes a row per bit (1 PLAY, 2 MATCH CREATOR,
+// 4 SELECT ARENA, 8 CHANGE PARTICIPANTS, 16 SIMULATE). A Rumble's flags come without 4. Ours: 4 added (outside the
+// Universe, whose own hook on sub_82574BD8 turns a missing 4 / 8 into SAVE). Its A on that row opens the arena select
+// (sub_825751A0: the list from sub_828A98A8, widened above); back on the screen sub_82576120 commits the pick with
+// sub_828AC150(set-up, stage, 0) at lr 0x8257622C, which drops it when the rule's +36 is 4: for that call only the
+// record reads 1 (a normal match's), as Kaiko did for SvR 2011's sub_82734BC8. (sub_828AC150 is hooked in
+// wwe12_universe.cpp, which calls Wwe12RumbleArenaCommit in place of the game's.)
+constexpr u32 kSetupPtr = 0x8324DEFC, kInUniverseFlag = 0x8324E51C, kCommitCall = 0x8257622C;
+static u32 SetupEntry(u32 setup) {
+  return setup ? setup + bd::mem::load<u32>(setup + 15960) * 1596 : 0;
+}
+
+REX_EXTERN(__imp__sub_82575688);
+extern "C" REX_FUNC(sub_82575688) {
+  const u32 flags = ctx.r4.u32;
+  if (REXCVAR_GET(wwe12_rumble_any_arena) && bd::mem::ready() && (flags & 1) && !(flags & 4) &&
+      bd::mem::try_load<u32>(kInUniverseFlag) != 1) {
+    const u32 entry = SetupEntry(bd::mem::try_load<u32>(kSetupPtr));
+    const u32 rule = entry ? bd::mem::try_load<u32>(entry) : ~0u;
+    if (IsRumble(rule)) {
+      ctx.r4.u64 = flags | 4;
+      BD_INFO("[rumble arena] Royal Rumble (rule {}) ready screen: SELECT ARENA added (flags 0x{:X} -> 0x{:X})", rule,
+              flags, flags | 4);
+    }
+  }
+  __imp__sub_82575688(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_828AC150);
+void Wwe12RumbleArenaCommit(PPCContext &ctx, uint8_t *base) {
+  u32 rec = 0;
+  if (u32(ctx.lr) == kCommitCall && REXCVAR_GET(wwe12_rumble_any_arena) && bd::mem::ready()) {
+    const u32 entry = SetupEntry(ctx.r3.u32);
+    if (entry && IsRumble(bd::mem::try_load<u32>(entry))) {
+      rec = bd::mem::try_load<u32>(entry + 1592);
+      if (rec && bd::mem::try_load<u32>(rec + 36) != 4)
+        rec = 0;
+    }
+  }
+  const u32 stage = ctx.r4.u32;
+  if (rec)
+    bd::mem::store<u32>(rec + 36, 1);
+  __imp__sub_828AC150(ctx, base);
+  if (rec) {
+    bd::mem::store<u32>(rec + 36, 4);
+    BD_INFO("[rumble arena] Royal Rumble's arena picked in SELECT ARENA: {} (set-up now {})", stage,
+            bd::mem::try_load<u32>(SetupEntry(ctx.r3.u32 ? ctx.r3.u32 : bd::mem::try_load<u32>(kSetupPtr)) + 88));
+  }
+}
+
 // Dev trace (wwe12_rumble_arena_trace, off): which code asks for a rule while the Rumble's ready screen opens - each
 // distinct caller of sub_82A30590 (the rule's record) and sub_82A2FA48 (is it a Rumble), once, with the rule and the
 // answer - to find what leaves SELECT ARENA out of that screen (not +36: its only other reader is sub_828AC150).

@@ -8675,6 +8675,7 @@ extern "C" REX_FUNC(sub_826CCD90) {
   if (from == 0x826BBE58)
     t_show_holder = ctx.r3.u32;
 }
+void Wwe12RumbleArenaCommit(PPCContext &ctx, uint8_t *base);  // wwe12_rumble_arena.cpp
 extern "C" REX_FUNC(sub_828AC150) {
   if (ctx.lr == 0x826BBE88 && REXCVAR_GET(wwe12_universe_added_arenas)) {
     // (the holder from sub_826CCD90, whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
@@ -8705,7 +8706,7 @@ extern "C" REX_FUNC(sub_828AC150) {
     Wwe12ArenaPlay(n, stage);
     g_universe_stage = stage;  // (the scene experiment's aux)
   }
-  __imp__sub_828AC150(ctx, base);
+  Wwe12RumbleArenaCommit(ctx, base);  // (the game's, with the Royal Rumble's pick let through: wwe12_rumble_arena.cpp)
 }
 
 // SHOW EDIT's ARENA picture (sub_82586428(out, element, stage): a table of 21 {stage, "Uni_arena_*"}, else
