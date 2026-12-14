@@ -603,3 +603,27 @@ pour la Régénération / 2.0. Pour 10-20 plus tard, d'abord mesurer ; si besoin
 - **Essai A** (`wwe12_dev_eight_in_match`, sous `wwe12_dev_eight_wrestlers` coupé par défaut) : une fois la case 0 dans
   le match (+998 = 0), les cases 7-8 reçoivent +998 = 0. Le journal note +998 / +999 / équipe / entré des 9 acteurs à
   chaque changement (« [eight] in-match: »).
+
+### Résultat de l'essai A (2026-12-14, joué par iMrBurn) : la déduction +998 était fausse
+
+- Journal : les 9 acteurs ont +998 = 0 dès le début du match (et « entré » +3140 = 1). Les cases 7-8 étaient donc déjà
+  « dans le match » pour cet octet ; elles restent pourtant dans le mouvement 20150 (+1044 = 1, +1096 = 0), leur cerveau
+  tourne (≈ 600 mises à jour) mais ne les fait jamais agir. [PROUVÉ, journal]
+- Le match joué était par équipes (équipes 0/1 alternées ; les cases 2-7 passent à +998 = 1, sur le tablier) : notre option
+  a remis la case 7 à 0 contre le jeu. Pour un essai futur : un 6-pack challenge (chacun pour soi).
+- **Leçon** : « jamais réglé par nous » ne veut pas dire « faux » : regarder la valeur dans un journal avant de bâtir un
+  essai dessus.
+
+### Lecture du 2026-12-14 (seule, sans essai) : ce qui sort un catcheur de l'attente
+
+- 20150 n'est pas une attente « hors match » : c'est un mouvement de repos courant, nommé par une quarantaine de fonctions.
+  L'automate « Navi » (`sub_823A70B0`) ne fait que suivre le mouvement en cours ; il n'est pas la cause.
+- Une tâche du jeu fait passer un catcheur au mouvement de combat 1350 (`sub_822836A8`, classe 0x82005774, créée par
+  `sub_82285958` via `sub_82283FF0(tâche, acteur, cible, mouvement, …)`) : elle attend que la **cible** de l'acteur
+  (`[acteur+2984]`) soit dans un état donné. [PROUVÉ, lecture]
+- Piste la plus probable : les cases 7-8 n'ont pas de cible (`+2984`), car le choix des cibles passe par les tables du
+  match à 6 places. [DÉDUIT, pas vu] `+2984` a environ 70 fonctions qui l'écrivent et 971 lectures : pas de point unique
+  sûr à corriger par un crochet.
+- **Décision (Main, 2026-12-14)** : la lecture ne montre pas la cause clairement, donc **pause** de nouveau, renvoi à la
+  Régénération / 2.x. Si on reprend : un essai journal seul qui note `+2984` des 9 acteurs dans un 6-pack challenge,
+  puis, s'il vaut 0 pour les cases 7-8, leur donner une cible.
