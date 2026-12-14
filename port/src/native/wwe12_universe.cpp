@@ -1276,6 +1276,21 @@ bool g_show_edit_open = false;
 // the game's BACK plus "   Y STATISTICS" while RANKINGS shows its titles (menu +288 == +264, R+2360
 // = 0: no title's ranking open).
 constexpr u32 kBackPlusStatsText = 27056;
+// MATCH CARDS' bars (sub_82556138: set 521 a match to play, 513 the same when sub_82555DD0 says so; 517 no match
+// to play, 6 a match played; three places each, no free one): the last label of 521 / 513 becomes 27057 / 27058,
+// the game's own label (kept here) plus "   LB MATCH OPTIONS" in the Universe.
+constexpr u32 kOptionsBarText[2] = {27057, 27058};
+u32 g_options_bar_game[2] = {0, 0};  // the game's label each replaced
+// (LB on MATCH CARDS: MATCH OPTIONS and its lines; global, as the bar text below needs it)
+const char *MatchOptionsWord(size_t k) {
+  static const char *const kWords[5][3] = {
+      {"MATCH OPTIONS", "TITLE AT STAKE", "MYSTERY"},
+      {"OPTIONS DU MATCH", "TITRE EN JEU", "MYST\xC3\x88RE"},
+      {"MATCH-OPTIONEN", "TITEL STEHT AUF DEM SPIEL", "GEHEIM"},
+      {"OPCIONES DEL COMBATE", "T\xC3\x8DTULO EN JUEGO", "MISTERIO"},
+      {"OPZIONI INCONTRO", "TITOLO IN PALIO", "MISTERO"}};
+  return kWords[CurrentLang()][k];
+}
 
 // Gameplay's texts (wwe12_match_modes.cpp: the character select's "FINISHERS: n"): the game's text it
 // asks for, then its completed copy.
@@ -1313,6 +1328,24 @@ extern "C" REX_FUNC(sub_821A4400) {
         std::memset(bd::mem::at<char>(s_at), 0, 128);
         std::memcpy(bd::mem::at<char>(s_at), text.data(), std::min<size_t>(text.size(), 127));
         ctx.r3.u64 = s_at;
+      }
+    }
+    return;
+  }
+  if ((asked == kOptionsBarText[0] && g_options_bar_game[0]) || (asked == kOptionsBarText[1] && g_options_bar_game[1])) {
+    ctx.r4.u64 = g_options_bar_game[asked == kOptionsBarText[1]];
+    __imp__sub_821A4400(ctx, base);
+    const char *game = ctx.r3.u32 ? bd::mem::try_at<const char>(ctx.r3.u32) : nullptr;
+    if (Enabled() && game && bd::mem::load<u32>(0x8324E51C) == 1) {
+      static u32 s_at[2] = {};
+      u32 &at = s_at[asked == kOptionsBarText[1]];
+      if (!at)
+        at = REX_KERNEL_MEMORY()->SystemHeapAlloc(128, 0x10);
+      if (at) {
+        const std::string text = std::string(game) + "   \xEE\x80\x8B " + MatchOptionsWord(0);  // (U+E00B: LB)
+        std::memset(bd::mem::at<char>(at), 0, 128);
+        std::memcpy(bd::mem::at<char>(at), text.data(), std::min<size_t>(text.size(), 127));
+        ctx.r3.u64 = at;
       }
     }
     return;
@@ -8440,15 +8473,6 @@ const char *NoTitleText() {
 }
 
 bool TitleBox(const PPCContext &in, u8 *base, u32 screen);
-const char *MatchOptionsWord(size_t k) {
-  static const char *const kWords[5][3] = {
-      {"MATCH OPTIONS", "TITLE AT STAKE", "MYSTERY"},
-      {"OPTIONS DU MATCH", "TITRE EN JEU", "MYST\xC3\x88RE"},
-      {"MATCH-OPTIONEN", "TITEL STEHT AUF DEM SPIEL", "GEHEIM"},
-      {"OPCIONES DEL COMBATE", "T\xC3\x8DTULO EN JUEGO", "MISTERIO"},
-      {"OPZIONI INCONTRO", "TITOLO IN PALIO", "MISTERO"}};
-  return kWords[CurrentLang()][k];
-}
 // LB on MATCH CARDS: MATCH OPTIONS, on a match still to play that is no Royal Rumble.
 bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   if (!(bd::mem::load<u32>(screen + 64) & kLB))
@@ -8560,9 +8584,36 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen) {
   });
   return true;
 }
+
+// MATCH CARDS' bars 521 / 513: their last label gets "LB MATCH OPTIONS" (once; see kOptionsBarText)
+void MatchOptionsBar() {
+  static const u32 kSets[2] = {521, 513};
+  const u32 help = bd::mem::load<u32>(kHelpData);
+  const u32 records = help ? bd::mem::load<u32>(help + 48) : 0;
+  const u32 count = help ? bd::mem::load<u32>(help + 52) : 0;
+  for (u32 i = 0; records && i < count && i < 4096; ++i) {
+    const u32 at = records + i * 20, set = bd::mem::load<u16>(at + 12);
+    for (u32 j = 0; j < 2; ++j) {
+      if (set != kSets[j] || g_options_bar_game[j])
+        continue;
+      for (int k = 2; k >= 0; --k) {
+        const u32 label = bd::mem::load<u16>(at + k * 4 + 2);
+        if (bd::mem::load<u16>(at + k * 4) == 0xFFFF || label == 0xFFFF)
+          continue;
+        g_options_bar_game[j] = label;
+        bd::mem::store<u16>(at + k * 4 + 2, u16(kOptionsBarText[j]));
+        BD_INFO("[univers] button bar set {}: label {} (place {}) -> {} (LB MATCH OPTIONS)", set, label, k,
+                kOptionsBarText[j]);
+        break;
+      }
+    }
+  }
+}
 }  // namespace
 
 bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
+  if (Enabled() && bd::mem::try_load<u32>(screen) == kCardScreenVtbl && bd::mem::load<u32>(kInUniverseFlag) == 1)
+    MatchOptionsBar();
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kCardScreenVtbl &&
       bd::mem::load<u32>(kInUniverseFlag) == 1 && TitleButton(in, base, screen))
     return true;
