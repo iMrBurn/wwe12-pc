@@ -665,3 +665,44 @@ simplement : la pièce elle-même (classe de 14 928 octets) ou le cerveau peuven
 le jeu a environ 125 fonctions qui comparent avec 6. Le reste se fera avec la Régénération (2.x), en traitant les
 bornes « < 6 / < 9 » dans le code généré plutôt qu'une à une. Les options de dev restent dans le code, coupées par
 défaut.
+
+## Avis Régénération (2026-12-14, lecture seule) : « 6 → N » au moment de la génération ?
+
+**Pas d'interrupteur global possible.**
+- Le code généré contient **2 448 comparaisons avec 6** et **1 573 lectures du numéro d'acteur `+1764`**.
+- Un « 6 » sur deux ou plus n'a rien à voir avec les catcheurs : un autre compteur, un index de menu, un état.
+- Changer tous les 6 casserait le jeu.
+
+**Ce qui est faisable** : une liste d'adresses d'instructions, relue à la main. Pour chaque adresse, « cette borne vaut N ».
+- Il faut ajouter au générateur une petite fonction, un « immédiat remplacé » par adresse (quelques heures).
+- Le SDK sait déjà poser un crochet à une instruction précise (`midasm_hook`).
+
+**Comment trouver la liste** : un script de recherche sur le code généré, dans le scratchpad, qui marque :
+- les comparaisons dont le registre vient de `+1764` ;
+- les boucles qui parcourent la liste `0x8317B770` ;
+- les accès à la liste elle-même (1 098).
+
+Il sort des candidats, puis chaque candidat est relu.
+
+**Le vrai risque n'est pas la borne, ce sont les tables à 6 places.** Une borne passée à 8 qui indexe un tableau de 6 écrit hors
+du tableau, et ça ne plante pas tout de suite. Pour chaque borne changée, il faut prouver par la lecture que ce qu'elle
+indexe a assez de place, ou agrandir et déplacer ce tableau. Le déplacer revient à changer ses adresses dans le code,
+même méthode.
+
+**Pour 9-10 et plus**, il faut en plus déplacer la liste de 9 cases (1 098 accès). Le jeu calcule l'adresse par paires
+lis/addi, parfois depuis une base commune à plusieurs variables : on peut le détecter en grande partie, mais pas
+entièrement sans relecture.
+
+**Plan court, chaque étape se prouve d'abord par la lecture** :
+1. Écrire le script et sortir la liste des candidats (lecture seule).
+2. Classer chaque candidat : borne d'acteur sûre / borne qui indexe une table de 6 / sans rapport.
+3. Ajouter l'« immédiat remplacé » au générateur, coupé par défaut, et appliquer d'abord **seulement les quatre
+   fonctions de la pièce de combat** déjà connues (`sub_821E1D80` et sœurs), pour prouver la méthode.
+   Premier résultat visible : pareil que l'essai B, mais sans crochet.
+4. Élargir par familles (cerveau, cibles, tombés), avec un essai en jeu par famille, jusqu'à voir bouger les cases 7-8.
+5. Ensuite seulement, 9-10 : déplacer la liste.
+
+**Calendrier** :
+- pas dans la 2.0 ;
+- une 2.x, en plusieurs semaines de lecture, avec beaucoup d'essais en jeu ;
+- aucune garantie que 8 marche au bout : les tables du match (RUL, équipes, barres de vie) restent à refaire à côté.
