@@ -206,7 +206,45 @@ void InMatch() {
   }
 }
 
-// Every 100 ms while on: Force and InMatch; every 10 s: the 9 characters and their heaps.
+// Track 1 (2026-12-14, log only): the task that takes a wrestler from rest to the fight stance 1350 (sub_822836A8,
+// made by sub_82285958) waits on the actor's target [actor + 2984]. Every second, for the 9 actors: their motion, the
+// target at +2984 and the one at +3400 (each as the slot it holds in the list, "-" none, "?" not in the list) and the
+// target's motion ("[eight] targets:"). Changes nothing.
+std::string TargetSlot(u32 t) {
+  if (!t)
+    return "-";
+  for (u32 i = 0; i < 9; ++i)
+    if (bd::mem::try_load<u32>(kList + i * 4) == t)
+      return std::to_string(i);
+  return fmt::format("?{:08X}", t);
+}
+
+void Targets() {
+  static int lines = 0;
+  if (lines >= 400)
+    return;
+  std::string line;
+  int present = 0;
+  for (u32 i = 0; i < 9; ++i) {
+    const u32 a = bd::mem::try_load<u32>(kList + i * 4);
+    if (!a) {
+      line += fmt::format(" {}:-", i);
+      continue;
+    }
+    ++present;
+    const u32 t = bd::mem::try_load<u32>(a + 2984), t2 = bd::mem::try_load<u32>(a + 3400);
+    const u32 m = bd::mem::try_load<u32>(a + 680);
+    const u32 tm = t ? bd::mem::try_load<u32>(t + 680) : 0;
+    line += fmt::format(" {}:m{} t{}(m{}) t3400:{}", i, m ? bd::mem::try_load<u16>(m) : 0, TargetSlot(t),
+                        tm ? bd::mem::try_load<u16>(tm) : 0, TargetSlot(t2));
+  }
+  if (!present)
+    return;
+  ++lines;
+  BD_INFO("[eight] targets:{}", line);
+}
+
+// Every 100 ms while on: Force and InMatch; every second: Targets; every 10 s: the 9 characters and their heaps.
 void Watch() {
   for (u32 tick = 1;; ++tick) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -216,6 +254,8 @@ void Watch() {
       Force();
     if (g_armed.load())
       InMatch();
+    if (g_armed.load() && tick % 10 == 0)
+      Targets();
     if (tick % 100)
       continue;
     std::string list, heaps;
