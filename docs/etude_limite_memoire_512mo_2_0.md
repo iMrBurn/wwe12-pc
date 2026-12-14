@@ -379,6 +379,25 @@ Risques restants :
   - un pack maison qui garde des catcheurs dont le mod a disparu n'accepte pas de nouveau catcheur. Le pack de test
     a été mis de côté dans `Documents\wwe12_test\SaveBackups\pack_avant_test_jay_2026-12-13`.
 
+**Tas 54 (Univers, menus, images, tampon de sauvegarde) : la question de Jay (2026-12-14).** Sans l'option, chaque Ko
+ajouté par `wwe12_heap_grow` est pris au tas 54 (31,6 Mo → ~11 Mo avec ~20 Mo de tas agrandis). Effets vus par Jay :
+logos du calendrier perdus, plantage au changement de champions (713 592 octets refusés dans le tas 54), ~10 arènes au
+plus. `54:2048` n'y fait rien : le tas 54 n'est pas dans la table, il prend le reste du bloc.
+
+Tailles mesurées (ligne `[heaps] heap 54: … of its N KB`) :
+
+| Cas | Tas 54 |
+|---|---|
+| Option OFF, 3 catcheurs ajoutés (test_catcheurs.log) | 31 626 Ko (30,9 Mo) |
+| Option ON (avant db4c6ea), 49 ajoutés, réglage par défaut (+20 Mo de tas) | 76 682 Ko (74,9 Mo) |
+| Option ON (db4c6ea), réglages de Jay (+136 Mo de tas) | 98 314 Ko (96,0 Mo) |
+| Option ON, marge de 256 Mo (test gros catcheurs) | 170 890 Ko (166,9 Mo) |
+
+Avec l'option, depuis db4c6ea, le bloc est taillé sur les tas agrandis + 32 Mo + la marge (64 Mo) : **le tas 54 ne
+descend jamais sous ~96 Mo**, quels que soient les réglages et le nombre de catcheurs ajoutés (3 fois le jeu d'origine).
+Le plantage de 713 592 octets vient d'un tas 54 de ~11 Mo ; il n'est pas reproduit ici (test Univers à faire). Sans
+l'option (Android, Apple), rien ne change : le tas 54 rétrécit toujours avec `wwe12_heap_grow`.
+
 **Plus de 6 catcheurs par match** : côté mémoire, la place existe maintenant (~375 Mo libres en match, plus 184 Mo de
 repli). Ce qui bloque encore : les 6 places du moteur (règles, tableaux, tas et fenêtres par place) et l'écran de
 choix à 6 cases. C'est un projet à part (`docs/etude_plus_de_6_catcheurs.md`).
