@@ -41,6 +41,7 @@ REX_EXTERN(__imp__sub_82A339B0);  // its overall
 REX_EXTERN(__imp__sub_82A32DB8);  // a woman?
 REX_EXTERN(__imp__sub_828A9E50);  // match select: a place's superstar (setup, place, id)
 REX_EXTERN(__imp__sub_828AAFC8);  // match select: a place's superstar known (setup, place, known)
+REX_EXTERN(__imp__sub_828AB008);  // match select: a place's second "unknown" flag (+240; setup, place, value)
 REX_EXTERN(__imp__sub_82597D50);  // character select: the cell under a place's cursor taken (panel)
 
 namespace {
@@ -123,6 +124,23 @@ extern "C" REX_FUNC(sub_82597D50) {
     g_random[place] = false;
   if (got == 1 || got == 3 || got == 5)
     g_last_code[place] = got;
+  // The place's panel shows "???" and the silhouette as soon as A is pressed on RANDOM (user, 2026-12-14), as for a
+  // Universe card's "???" place: the game's code 6 branch above sets sub_828AAFC8(setup, place, 0) and
+  // sub_828AB008(setup, place, 1), and the panel's functions read that flag (place + 236 == 0: sub_8259A458 then
+  // asks text 43010 instead of the name, sub_8259B838 / sub_8259A220 take their unknown branch; read 2026-12-14).
+  // The roulette only changes the place's superstar (sub_828A9E50: + 0, + 16, + 28), not that flag; the grid's code 3
+  // (its landing too) sets it back to known (sub_828AAFC8(.., 1)), so it is set again after each call while marked.
+  // The real draw is still made at the ready screen.
+  {
+    const bool now = g_random[place].load();
+    const u32 setup = bd::mem::try_load<u32>(kSetupPtr);
+    if (setup && (now || was)) {
+      Call(ctx, base, __imp__sub_828AAFC8, setup, place, now ? 0 : 1);
+      Call(ctx, base, __imp__sub_828AB008, setup, place, now ? 1 : 0);
+      if (now != was)
+        Line(fmt::format("select: place {} {}", place, now ? "shows the silhouette and ???" : "shown again"));
+    }
+  }
   if (g_log_takes++ < 300) {
     const u32 setup = bd::mem::try_load<u32>(kSetupPtr);
     const u32 idx = setup ? bd::mem::try_load<u32>(setup + 15960) : 0;
