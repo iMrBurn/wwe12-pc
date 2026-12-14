@@ -590,3 +590,16 @@ passe que par un test de cvar dans chaque crochet. Lanceur de test : `tools/dev/
 
 **Conclusion** : la mémoire seule ne débloque rien pour 8 catcheurs. Relever les 512 Mo ne mérite pas d'être fait
 pour la Régénération / 2.0. Pour 10-20 plus tard, d'abord mesurer ; si besoin, des tas virtuels hors des 512 Mo.
+
+## Étape A (2026-12-14, lecture) : l'octet +998 « dans le match »
+
+- **Prouvé par la lecture** : l'octet +998 de l'acteur est l'état « dans le match » du jeu. Il est lu 465 fois, dont 312
+  tests « == 0 » (juge des tombés `sub_82263440`, entrées `sub_823FA310`, cibles…). La mise en place du match
+  `sub_82386168` l'écrit pour chaque acteur : 3 pour un catcheur qui doit encore faire son entrée (0 une fois entré),
+  9 pour un acteur de rôle 7, 0 dans quelques autres cas. Les essais 15-20 ont rendu les cases 7-8 pareilles aux cases
+  0-5, sauf cet octet, que personne n'a réglé.
+- **Déduit (pas encore vu)** : les cases 7-8 gardent +998 ≠ 0, ce qui les tient hors du match (l'état « Navi » +128 = 4 et
+  l'attente 20150 en seraient la suite).
+- **Essai A** (`wwe12_dev_eight_in_match`, sous `wwe12_dev_eight_wrestlers` coupé par défaut) : une fois la case 0 dans
+  le match (+998 = 0), les cases 7-8 reçoivent +998 = 0. Le journal note +998 / +999 / équipe / entré des 9 acteurs à
+  chaque changement (« [eight] in-match: »).

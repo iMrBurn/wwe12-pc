@@ -54,6 +54,9 @@ REXCVAR_DEFINE_BOOL(wwe12_dev_eight_place, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_dev_eight_force, true, "WWE12",
                     "Dev: every 100 ms, slots 7-8 put back to role 0 (their record and their character) when the game "
                     "has made them role 4 again.");
+REXCVAR_DEFINE_BOOL(wwe12_dev_eight_in_match, true, "WWE12",
+                    "Dev (step A, 2026-12-14): once slot 0 is in the match (+998 0), slots 7-8 are put in it too "
+                    "(+998 0 when it is not).");
 REXCVAR_DEFINE_STRING(wwe12_dev_eight_persons, "", "WWE12",
                       "Dev: the \"person\" (+4 of the record) given to slots 7-8, \"slot7,slot8\" (e.g. \"4,5\"); empty = "
                       "keep theirs (41, 42: the commentators').");
@@ -163,7 +166,47 @@ void Force() {
   }
 }
 
-// Every 100 ms while on: Force; every 10 s: the 9 characters and their heaps.
+// Step A (2026-12-14, reading): the actor's byte +998 is the game's "in the match" state: 465 reads, 312 of them test
+// it for 0 (targets, falls judge sub_82263440, entries sub_823FA310...). The match placement sub_82386168 writes it per
+// actor: 3 for a wrestler who still has to make his entrance (0 once in), 9 for a role 7 actor, 0 in a few other
+// cases. Tries 15-20 made slots 7-8 like slots 0-5 except for this byte, which nobody set. So: once slot 0 is in the
+// match (+998 0), slots 7-8 get +998 0 too (wwe12_dev_eight_in_match). The 9 actors' +998 / +999 (lost) / +2508
+// (team) / +3140 (entered) are logged on change ("[eight] in-match:").
+void InMatch() {
+  static std::string last;
+  static int lines = 0;
+  std::string line;
+  for (u32 i = 0; i < 9; ++i) {
+    const u32 a = bd::mem::try_load<u32>(kList + i * 4);
+    line += a ? fmt::format(" {}:{}/{}/{}/{}", i, bd::mem::try_load<u8>(a + 998), bd::mem::try_load<u8>(a + 999),
+                            int(bd::mem::try_load<u32>(a + 2508)), bd::mem::try_load<u32>(a + 3140))
+              : fmt::format(" {}:-", i);
+  }
+  if (line != last && lines < 80) {
+    ++lines;
+    BD_INFO("[eight] in-match: slot:+998/+999/team/entered{}", line);
+    last = line;
+  }
+  if (!REXCVAR_GET(wwe12_dev_eight_in_match))
+    return;
+  const u32 first = bd::mem::try_load<u32>(kList);
+  if (!first || bd::mem::try_load<u8>(first + 998) != 0)
+    return;  // the match has not started yet (entrances)
+  for (u32 slot : {7u, 8u}) {
+    const u32 a = bd::mem::try_load<u32>(kList + slot * 4);
+    if (!a || a != g_made[slot].load())
+      continue;
+    if (const u8 v = bd::mem::try_load<u8>(a + 998); v != 0) {
+      bd::mem::try_store<u8>(a + 998, 0);
+      if (lines < 80) {
+        ++lines;
+        BD_INFO("[eight] in-match: slot {} actor {:08X} +998 was {}, set to 0", slot, a, v);
+      }
+    }
+  }
+}
+
+// Every 100 ms while on: Force and InMatch; every 10 s: the 9 characters and their heaps.
 void Watch() {
   for (u32 tick = 1;; ++tick) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -171,6 +214,8 @@ void Watch() {
       continue;
     if (REXCVAR_GET(wwe12_dev_eight_force) && g_armed.load())
       Force();
+    if (g_armed.load())
+      InMatch();
     if (tick % 100)
       continue;
     std::string list, heaps;
