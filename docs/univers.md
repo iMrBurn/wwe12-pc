@@ -1614,3 +1614,21 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     `sub_8255C408` (les 28), les images d'un jour vide (+0..+3 et l'image du jour choisi) sont cachées, et leur +180
     d'origine est remis quand le jour a un show ;
   - la bannière du haut montre le mois **actuel** de l'Univers (normal, ne pas y toucher).
+
+## 2.0 : MATCH OPTIONS sur LB dans MATCH CARDS, mystère choisi par match (2026-12-14, validé en jeu)
+
+- **LB sur un match à jouer** (hors Royal Rumble) ouvre MATCH OPTIONS : TITLE AT STAKE (notre choix du titre, avant seul
+  sur LB) / MYSTERY / BACK. LB est lu par notre code à chaque image (`sub_824D20A0` → CardButtons, écran + 64 & 0x100),
+  avant le jeu. Y = l'intervention du jeu (case +32 de la vtable 0x82023358), X = notre choix du vainqueur, RB = EDIT.
+- **MYSTERY** : une ligne par catcheur du match (jusqu'à 6), « NOM » ou « NOM: ??? ». Le mystère = octet +6 de la place
+  dans la carte (liste du jour `sub_826CCC38(vue, show)` + 4, 104 octets par match, places à +16 + 12 p), écrit aussi
+  dans la copie de l'écran (C + 3248 + ligne × 104) pour la silhouette immédiate. Effets : silhouette dans MATCH CARDS
+  (`sub_82555A38`), « ??? » à la sélection et au VS (`sub_826BE900` → `sub_828AAFC8(M, p, 0)`), révélé à l'entrée,
+  nos news l'écartent. **Jamais** +28 (bit 0x40 : `sub_826E26A8` tire au hasard dans tout le roster) ni +12 (tirage au
+  chargement). Gardé après EDIT > SAVE pour les catcheurs restés. Validé (« nickel », BATISTA VS. ???).
+- **Barre de boutons** : MATCH CARDS demande le jeu 521 (513 si `sub_82555DD0`, 517 sans match à jouer, 6 joué) ;
+  521 / 513 sont UN seul texte (45415 / 45413, toute la barre avec ses icônes), complété par « [LB] MATCH OPTIONS »
+  (textes 27057 / 27058). Validé.
+- `wwe12_universe_mystery_titles` (0) reste un forçage de dev : même +6, challenger du jeu.
+- **Plus tard (détail)** : la boîte MATCH OPTIONS montre « EDIT UNIVERSE » au-dessus de son titre (en-tête de la boîte
+  du jeu, comme nos autres boîtes) ; à retirer ou remplacer si c'est simple.
