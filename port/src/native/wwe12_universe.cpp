@@ -10767,8 +10767,8 @@ void RumbleMysterySetup(const PPCContext &in, u8 *base, u32 m) {
 // Superstar, so the result and the title change are the game's as for any title match. The game's own weekly cards
 // already put a mystery opponent against the champion (table 13 groups 5, 23, 26, 30: main event, code 23 v rank 1).
 REXCVAR_DEFINE_INT32(wwe12_universe_mystery_titles, 0, "WWE12",
-                     "Universe: chance (percent) that a singles title match gets a mystery challenger (\"???\" until "
-                     "the match; the champion stays known) (0 = the game's: never).");
+                     "Universe: chance (percent) that a singles title match hides its challenger (the game's own, shown "
+                     "\"???\" until the match, no random draw; the champion stays known) (0 = the game's: never).");
 void ChaosMystery(const PPCContext &in, u8 *base, u32 rec) {
   if (!rec || bd::mem::load<u32>(rec + 28) || bd::mem::load<u32>(rec + 16) != 2)
     return;
@@ -10791,11 +10791,16 @@ void ChaosMystery(const PPCContext &in, u8 *base, u32 rec) {
     const u32 k = champ == id0 ? 1 : champ == id1 ? 0 : 2;
     if (champ >= 512 || k == 2)
       return;
+    // The challenger stays the game's own (this title's ranking: same gender and brand, never the champion), only
+    // hidden: record place +21 becomes the card place's +6 ("???": MATCH CARDS' silhouette sub_82555A38, the select's
+    // and the VS screen's unknown place sub_828AAFC8 in sub_826BE900; our card news skip him). Never +28 (the card
+    // place's bit 0x40: sub_826E26A8 replaces that place by a random draw from the whole roster - test of 2026-12-14,
+    // 176 flagged, 101 played) nor +12 (card place +2: a draw at the match's load, sub_828AB0F8).
     const u32 place = rec + 40 + 32 * k, id = bd::mem::load<u32>(place);
-    if (id >= 512 || bd::mem::load<u32>(place + 28))
+    if (id >= 512 || bd::mem::load<u32>(place + 28) || bd::mem::load<u32>(place + 12) || bd::mem::load<u8>(place + 21))
       return;
-    bd::mem::store<u32>(place + 28, 1);
-    BD_INFO("[univers] mystery title match: {} is a mystery challenger for title {} (champion {})", id, title, champ);
+    bd::mem::store<u8>(place + 21, 1);
+    BD_INFO("[univers] mystery title match: {} is the hidden challenger for title {} (champion {})", id, title, champ);
     return;
   }
   if (!ChaosRoll(kChaosMystery))
