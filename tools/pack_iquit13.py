@@ -7,6 +7,9 @@ and <number>.m3 (WWE '13's 132NN as 131(NN+50)) and hud/<en|fr|de|it|es>/<name>.
 THE OUTPUT IS WWE '13 GAME DATA. It is in the repository and in the exe by the user's own decision of 2026-11-15
 (he takes the DMCA risk, as for the PS3 button icons); nothing else of a game goes there.
 
+Since 2026-12-14 (the user's decision, as for the I Quit) the bin also holds WWE '13's announcers' table climb,
+appended at its end: 1578 / 1581 / 1582 .high / .m3 (WWE '13's mot01.pac ZMOT/CA06 1400 / 1403 / 1401, made by
+tools/dev/w13_motions_convert.cpp from the user's WWE '13); a repack from a folder must keep them.
 Format, little-endian: "IQ13", u32 count, then per file: u16 name length, name (forward slashes), u32 size, bytes.
 """
 import struct

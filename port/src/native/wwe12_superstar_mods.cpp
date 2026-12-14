@@ -61,6 +61,7 @@
 #include "../modmaker/svrfmt/jboy.h"
 
 REXCVAR_DECLARE(bool, wwe12_iquit);                // wwe12_match_modes.cpp
+REXCVAR_DECLARE(bool, wwe12_announcer_climb);
 REXCVAR_DECLARE(bool, wwe12_iquit_wwe13_motions);  // wwe12_iquit.cpp
 // WWE '13's I Quit files in the exe (wwe12_iquit.cpp): name, bytes
 const std::vector<std::pair<std::string, std::vector<uint8_t>>> &Wwe12IQuit13Files();
@@ -1288,13 +1289,22 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   }
   // WWE '13's I Quit motions, in the exe (wwe12_iquit.cpp, resource 102): for every player, unless a motions mod
   // already brings a number or the option is off. Into the referee's group of the game's bank, as that mod.
-  if (REXCVAR_GET(wwe12_iquit) && REXCVAR_GET(wwe12_iquit_wwe13_motions)) {
-    size_t n = 0;
+  // (2.0, 2026-12-14, the user's decision: WWE '13's announcers' table climb - 1578 climb, 1581 stand, 1582 get down,
+  // WWE '13's 1400 / 1403 / 1401 - rides in the same resource, for every player with wwe12_announcer_climb, into
+  // CA07 group 9 as its motions mod had them; wwe12_announcer_table.cpp asks them ahead (Wwe12MotionReady) and does
+  // nothing when they are not there)
+  const bool iquit_motions = REXCVAR_GET(wwe12_iquit) && REXCVAR_GET(wwe12_iquit_wwe13_motions);
+  const bool climb_motions = REXCVAR_GET(wwe12_announcer_climb);
+  if (iquit_motions || climb_motions) {
+    size_t n = 0, climb = 0;
     for (const auto &[name, data] : Wwe12IQuit13Files()) {
       if (name.size() < 6 || name.find('/') != std::string::npos || name.substr(name.size() - 5) != ".high")
         continue;
       superstar_pack::ExtraMotion x;
       x.motion = atoi(name.c_str());
+      const bool is_climb = x.motion >= 1578 && x.motion <= 1582;
+      if (is_climb ? !climb_motions : !iquit_motions)
+        continue;
       if (x.motion <= 0 || x.motion > 0xFFFF ||
           std::any_of(motions.begin(), motions.end(), [&](const auto &m) { return m.motion == x.motion; }))
         continue;
@@ -1304,12 +1314,14 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
         if (other == m3)
           x.m3 = rows;
       x.bank = "CA07";
-      x.group = 33;
+      x.group = is_climb ? 9 : 33;
       motions.push_back(std::move(x));
-      ++n;
+      ++(is_climb ? climb : n);
     }
     if (n)
       REXLOG_INFO("[superstar mods] I Quit: {} motion(s) of the exe into CA07 group 33", n);
+    if (climb)
+      REXLOG_INFO("[superstar mods] announcers' table climb: {} motion(s) of the exe into CA07 group 9", climb);
   }
   if (list.empty() && attires.empty() && media.empty() && signs.empty() && movesets.empty() && motions.empty()) {
     AddRestores(GameChEtc(vfs, content));

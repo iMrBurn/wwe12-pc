@@ -35,8 +35,10 @@
 
 REXCVAR_DEFINE_BOOL(wwe12_announcer_log, false, "WWE12",
                     "Log the match's objects and player 1's place (the announcers' table's study).");
-REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, false, "WWE12",
-                    "Test: LB by the announcers' table climbs onto it (WWE '13's motions, from a motions mod).");
+// (ON by default since 2026-12-14, the user's decision: WWE '13's three motions ride in the exe, port/res/iquit13.bin, as
+// the I Quit's; without them - no resource, a pack not made - LB by the table does nothing, Wwe12MotionReady.)
+REXCVAR_DEFINE_BOOL(wwe12_announcer_climb, true, "WWE12",
+                    "LB by the announcers' table climbs onto it, LB on it gets down (WWE '13's motions, in the exe).");
 
 #include <algorithm>
 #include <atomic>
