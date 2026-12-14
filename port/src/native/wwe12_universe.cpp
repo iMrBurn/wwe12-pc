@@ -8643,12 +8643,16 @@ bool ScheduleButtons(const PPCContext &in, u8 *base, u32 screen) {
 
 // SCHEDULE's cursor (sub_8255C770, its arrows) only stops on a day with a show: it asks
 // sub_826CE6C0(view, day) and goes on while 255. From there, an empty day answers 254, so the cursor
-// stops on every day (Y on it puts a show or a PPV there).
+// stops on every day (Y on it puts a show or a PPV there). Its month pages (sub_8255B198 next, sub_8255B278 previous,
+// 0x8255B198 .. 0x8255B3C0) from a Sunday step a week at a time to the next Sunday with a PPV in another month: a month
+// left without a PPV (EDIT CALENDAR's MOVE / REMOVE; the game's calendar has one every month) was jumped over (October
+// to December after Survivor Series moved, 2026-12-14). From there too, an empty day answers 254.
 REX_EXTERN(__imp__sub_826CE6C0);
 extern "C" REX_FUNC(sub_826CE6C0) {
   const u32 lr = u32(ctx.lr);
   __imp__sub_826CE6C0(ctx, base);
-  if (Enabled() && ctx.r3.u32 == 255 && lr >= 0x8255C770 && lr < 0x8255CB08)
+  if (Enabled() && ctx.r3.u32 == 255 &&
+      ((lr >= 0x8255C770 && lr < 0x8255CB08) || (lr >= 0x8255B198 && lr < 0x8255B3C0)))
     ctx.r3.u64 = 254;
 }
 
