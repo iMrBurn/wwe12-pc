@@ -8505,8 +8505,9 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   if (!entry || bd::mem::load<u8>(entry + 3) != 1 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
     return false;
   const bool title = REXCVAR_GET(wwe12_universe_choose_title);
-  // (#1 CONTENDER: not on the main event, whose header, 9, it would replace)
-  const bool contender = bd::mem::load<u8>(entry + 6) != kMainEventHeader;
+  // (#1 CONTENDER on the main event too, user's go of 2026-12-15: its header 9 "MAIN EVENT" is a label only - no
+  // Universe code tests it, the main event is the card's last match - so it becomes 10, and NONE gives the 9 back)
+  const bool contender = true;
   const u32 now = bd::mem::load<u8>(entry + 6) == kContenderHeader && !Call(in, base, __imp__sub_826D4DC8, entry)
                       ? bd::mem::load<u8>(entry + 1) : 0xFF;
   bd::mem::store<u32>(screen + 64, 0);
@@ -8543,6 +8544,20 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
 // number of Superstars a side 1 (singles titles), or of teams of two (tag titles). NONE puts the header back to the
 // match's number (+6 = match + 1, as EDIT > SAVE writes it, sub_826C63D8). A title at stake ends a #1 contender's
 // match, and a #1 contender's match a title at stake.
+// The header a #1 contender's match had before (this session), else: MAIN EVENT for the card's last match, else
+// its number (as EDIT > SAVE writes it).
+std::map<std::pair<u32, u32>, u8> g_header_before;  // {card list, match} -> header
+u32 HeaderBack(u32 list, u32 match) {
+  const auto it = g_header_before.find({list, match});
+  if (it != g_header_before.end())
+    return it->second;
+  u32 last = 0;
+  for (u32 m = 0; m < 8; ++m)
+    if (bd::mem::load<u8>(list + m * 104 + 2))
+      last = m;
+  return match == last ? kMainEventHeader : match + 1;
+}
+
 bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender) {
   const u32 card = screen - 28;
   const u32 row = bd::mem::load<u32>(card + 552);
@@ -8611,6 +8626,11 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender) {
     Call(x, base, __imp__sub_826CDC48, view);
     const u32 entry = Call(x, base, __imp__sub_826CCC38, view, show);
     const u32 list = entry ? bd::mem::load<u32>(entry + 4) : 0;
+    if (list && match < 8 && contender && title < 23) {
+      const u8 was = bd::mem::load<u8>(list + match * 104 + 6);
+      if (was != kContenderHeader)
+        g_header_before[{list, match}] = was;
+    }
     if (list && match < 8 && contender) {
       // the card entry and the card screen's copy of it (its header at once)
       for (const u32 e : {list + match * 104, card + 3248 + row * 104}) {
@@ -8619,7 +8639,7 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender) {
           bd::mem::store<u8>(e + 1, u8(title));
           bd::mem::store<u8>(e + 6, u8(kContenderHeader));
         } else if (bd::mem::load<u8>(e + 6) == kContenderHeader) {
-          bd::mem::store<u8>(e + 6, u8(match + 1));
+          bd::mem::store<u8>(e + 6, u8(HeaderBack(list, match)));
         }
       }
       Call(x, base, __imp__sub_826CE098, view);
@@ -8632,7 +8652,7 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender) {
       // (a title at stake: no more a #1 contender's match)
       for (const u32 e : {record, card + 3248 + row * 104})
         if (title < 23 && bd::mem::load<u8>(e + 6) == kContenderHeader)
-          bd::mem::store<u8>(e + 6, u8(match + 1));
+          bd::mem::store<u8>(e + 6, u8(HeaderBack(list, match)));
       Call(x, base, __imp__sub_826D4DD8, record, title < 23 ? 1 : 0);
       if (title < 23)
         bd::mem::store<u8>(record + 1, u8(title));
