@@ -322,3 +322,26 @@ avancer en parallèle, chacun dans ses fichiers.
 - L'import en page 1 fait une copie d'abord.
 
 **Total** : 4 à 6 séances, dont 1 test en jeu.
+
+## Format des pages 2-10 (décidé 2026-12-15, à valider avec Mods)
+
+- **Page 1** = le vrai `00PaintTool.pt\SaveData.Dat` du jeu, inchangé. Seuls le jeu et la page LOGOS du Mod Maker
+  l'écrivent, et le Mod Maker fait d'abord une copie dans `SaveBackups`.
+- **Pages 2 à 10** = un fichier par place utilisée :
+  `Documents\wwe12\B13EBABEBABEBABE\54510890\paint\pNN_sMM.bin`.
+  - `NN` = page 02-10, `MM` = place 01-20 (sur deux chiffres, à partir de 1, comme à l'écran).
+  - Pour le dossier de test : `Documents\wwe12_test\…\54510890\paint\`, c'est-à-dire toujours à côté du dossier
+    `00000001` de la sauvegarde utilisée.
+- **Contenu d'un fichier** : exactement une place de **0x50468 octets** (329 832), telle qu'elle est dans le `.pt`
+  (de `.pt` + 8 + n × 0x50468), en big-endian. Sa somme à +0x50464 doit être juste (formule de la section 7,
+  `tools/dev/pt_check.py`).
+  - En-tête d'une place utilisée : +0 = 1, +4 = 1, +8 = 3.
+  - En-tête d'une place vide : 0, 0, 3.
+- **Place vide = pas de fichier.** Vider une place = effacer son fichier. Un fichier de la mauvaise taille ou avec une
+  mauvaise somme est ignoré (le jeu le montre vide) et signalé dans le journal.
+- **Le jeu, pour une page n ≥ 2** : il fabrique un `.pt` de 20 places en mémoire (en-tête `02A78E9A 00000003`, les
+  places lues, les places vides comme le jeu les fait, mot final = magique + 3 + somme des sommes). À
+  l'enregistrement, il réécrit les fichiers de la page et efface ceux des places devenues vides. Le vrai `.pt` n'est
+  jamais ouvert pour les pages 2 à 10.
+- **Écriture sûre** (jeu et Mod Maker) : écrire dans `pNN_sMM.bin.tmp`, puis renommer.
+- Pas de fichier d'index : la liste des pages est simplement le contenu du dossier `paint\`.
