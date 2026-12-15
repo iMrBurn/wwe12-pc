@@ -447,3 +447,20 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
   donc soit l'écrire nous-mêmes (sommes connues, copie dans `SaveBackups` avant, `.tmp` puis renommer, comme
   Kaiko), soit refuser LB / RB tant que la page 1 a des changements non enregistrés. **Décision à prendre** ; je
   propose d'écrire nous-mêmes, avec copie.
+
+## 13. Décision page 1 et point ouvert sur la grille (2026-12-15)
+
+- **Décision de l'utilisateur, via la Main : (a).** Si la page 1 a des changements non enregistrés et que le joueur
+  fait LB / RB, le port écrit lui-même le vrai `.pt` :
+  1. copie datée dans `SaveBackups` ;
+  2. sommes vérifiées avant et après (20 places et mot final) ;
+  3. écriture dans un `.tmp`, puis renommage, comme `port/src/modmaker/logos.h` (PlaceSum, Book) du Mod Maker ;
+  4. si la vérification échoue : **pas de changement de page, rien n'est touché**, et une ligne claire dans le
+     journal.
+- **Point encore ouvert : savoir quand la GRILLE est l'écran actif** (et pas l'éditeur de dessin d'un logo, qui
+  travaille sur une copie de la place : changer de page sous lui mettrait le dessin dans la mauvaise page).
+  - Candidats lus :
+    - table virtuelle 0x8205F408 (+64 = 82919868, un dessin de 20 cases) ;
+    - méthodes 829050F8 / 829051B8 (case = ligne × 5 + colonne), à +0xEC / +0xC4 d'une table voisine ;
+    - le sous-menu courant du gestionnaire en PTM+84 (appels 828A0E40 / 828A0650 / 828A06E0).
+  - Pas encore tranché par la lecture. Il manque aussi : LB / RB servent-ils déjà dans la grille ou dans l'éditeur ?
