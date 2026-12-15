@@ -27,6 +27,7 @@
 #include "arena_page.h"
 #include "backgrounds_page.h"
 #include "caw_page.h"
+#include "logo_page.h"
 #include "file_drop.h"
 #include "objects_page.h"
 #include "game_discs.h"
@@ -199,7 +200,7 @@ void OpenFolder(const fs::path &p) {
 // ---------------------------------------------------------------------------------------------
 // State
 
-enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout };
+enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos };
 Page g_page = kHome;
 bool g_fr = false;  // the game's language (wwe12.toml user_language = 4)
 TomlFile g_toml;
@@ -220,6 +221,7 @@ media_page::Page g_media;
 signs_page::Page g_signs;
 backgrounds_page::Page g_backgrounds;
 caw_page::Page g_caw;
+logo_page::Page g_logos;
 objects_page::Page g_objects;
 look_page::Page g_look;
 ComPtr<ID3D11ShaderResourceView> g_logo;
@@ -357,6 +359,8 @@ void PageHome() {
        "jeux."},
       {kCaw, "CAW", "CAW", "Your created superstars: their picture in the game's lists, export and import (share them).",
        "Vos catcheurs créés : leur image dans les listes du jeu, export et import (pour les partager)."},
+      {kLogos, "Logos", "Logos", "The Paint Tool's logos, 10 pages of 20: import any picture as a logo, export one as a PNG.",
+       "Les logos du Paint Tool, 10 pages de 20 : importer n'importe quelle image comme logo, en exporter un en PNG."},
       {kObjects, "Belts & weapons", "Ceintures et armes", "The pictures of the title belts, weapons and other objects; belts of other games.",
        "Les images des ceintures, des armes et des autres objets du jeu ; les ceintures des autres jeux."},
       {kMedia, "Media", "Média", "The game's superstars' portraits and entrance songs, in one pack.",
@@ -904,7 +908,7 @@ void DrawUi() {
       {kMedia, nullptr, nullptr},        {kSigns, nullptr, nullptr},       {kBackgrounds, nullptr, nullptr},
       {kMenuPics, nullptr, nullptr},     {kObjects, nullptr, nullptr},
       {-1, "PORTING", "PORTAGE"},        {kDiscs, nullptr, nullptr},
-      {-1, "SAVES", "SAUVEGARDES"},      {kCaw, nullptr, nullptr},
+      {-1, "SAVES", "SAUVEGARDES"},      {kCaw, nullptr, nullptr},         {kLogos, nullptr, nullptr},
       {-1, "LOOK", "REGARDER"},          {kLook, nullptr, nullptr},        {kFiles, nullptr, nullptr},
       {kTextures, nullptr, nullptr},
       {-1, "MODS", "MODS"},              {kDoctor, nullptr, nullptr},
@@ -912,10 +916,10 @@ void DrawUi() {
   int headers = 0;
   for (const auto &r : kRail)
     headers += r.page < 0;
-  // The rail fits the window's height (17 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
+  // The rail fits the window's height (19 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
   // smaller, then the buttons again (down to 20); a 1080p screen was too short for all of them (HELP cut off,
   // 2026-10-26). Buttons closer together than the page's items.
-  constexpr int kPages = kAbout + 1;
+  constexpr int kPages = kLogos + 1;
   constexpr float kHeaderH = 20;
   const float gap = 5, title_h = 42, room = H - 18 - title_h - 48 - headers * kHeaderH;
   const float logo_full = g_logo ? (kSide - 60) * float(g_logo_h) / float(g_logo_w) : 0;
@@ -937,9 +941,9 @@ void DrawUi() {
   ImGui::PopFont();
   ImGui::Dummy(ImVec2(0, 8));
   const char *names_en[] = {"HOME",       "VIDEOS",     "TEXTURES",     "ARENAS", "SUPERSTARS",
-                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP"};
+                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS"};
   const char *names_fr[] = {"ACCUEIL", "VIDÉOS",   "TEXTURES",   "ARÈNES",  "CATCHEURS",
-                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE"};
+                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS"};
   static_assert(sizeof(names_en) / sizeof(*names_en) == kPages && sizeof(names_fr) / sizeof(*names_fr) == kPages);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, gap));
   for (const auto &r : kRail) {
@@ -981,6 +985,10 @@ void DrawUi() {
   case kCaw:
     Title("CAW");
     g_caw.Draw(g_fr, g_device.Get(), UserRoot());
+    break;
+  case kLogos:
+    Title("LOGOS");
+    g_logos.Draw(g_fr, g_device.Get(), UserRoot());
     break;
   case kObjects:
     Title(g_fr ? "CEINTURES ET ARMES" : "BELTS & WEAPONS");
@@ -1117,7 +1125,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_moves_page.user_root_ = UserRoot();
   // (test aid: WWE12_MM_PAGE=<page number> opens on that page)
   if (const char *pg = getenv("WWE12_MM_PAGE"))
-    g_page = Page(std::clamp(atoi(pg), 0, int(kAbout)));
+    g_page = Page(std::clamp(atoi(pg), 0, int(kLogos)));
 
   WNDCLASSEXW wc{sizeof(wc)};
   wc.style = CS_CLASSDC;

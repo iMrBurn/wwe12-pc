@@ -40,7 +40,7 @@ inline bool IsPicture(const std::filesystem::path &f) {
   for (auto &c : e)
     c = wchar_t(towlower(c));
   return e == L".png" || e == L".jpg" || e == L".jpeg" || e == L".bmp" || e == L".gif" || e == L".tif" ||
-         e == L".tiff";
+         e == L".tiff" || e == L".webp";
 }
 
 // The picture dropped on a "A picture... / Replace..." button, kept for the pick that follows (2026-12-07): the

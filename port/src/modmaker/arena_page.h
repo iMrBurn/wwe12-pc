@@ -98,7 +98,7 @@ inline fs::path PickOpen(bool fr, bool pac, const wchar_t *kind = nullptr, const
   IFileOpenDialog *dlg = nullptr;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
     return {};
-  const COMDLG_FILTERSPEC pics[] = {{fr ? L"Images" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff"},
+  const COMDLG_FILTERSPEC pics[] = {{fr ? L"Images" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp"},
                                     {L"*.*", L"*.*"}};
   const COMDLG_FILTERSPEC pacs[] = {{fr ? L"Arènes (*.pac)" : L"Arenas (*.pac)", L"*.pac"}, {L"*.*", L"*.*"}};
   const COMDLG_FILTERSPEC other[] = {{kind ? kind : L"", pattern ? pattern : L"*.*"}, {L"*.*", L"*.*"}};

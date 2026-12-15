@@ -577,3 +577,19 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - **Idée, pas maintenant (Main 2026-12-15)** : la carte ARÈNES « One arena file » ne prend qu'un fichier SvR 2011
   (`arena_page.h`, PortSvr). Accepter aussi un fichier d'arène WWE '13 / 2K14-2K17 isolé, avec choix du jeu, porté par
   la recette 2K (`port13.h`) ; à vérifier sur un vrai fichier.
+
+## Page LOGOS (2026-12-15, feu vert de l'utilisateur relayé par Main ; idée de Kaiko, MIT, et de Jarrod, BSD-3, aucun code repris)
+
+- `logos.h` (sans ImGui) et `logo_page.h` ; rubrique SAUVEGARDES, sous CAW (`kLogos`, ajouté en fin de l'enum pour garder
+  les numéros de WWE12_MM_PAGE).
+- 10 pages de 20 places. Page 1 = le vrai `00000001\00PaintTool.pt\SaveData.Dat` : vérifié en entier avant (taille,
+  en-tête, 20 sommes, mot final), copie dans `SaveBackups` (comme le CAW), vérifié avant et après l'écriture (.tmp puis
+  renommer). Pages 2-10 = `54510890\paint\pNN_sMM.bin` (format 0 validé avec Gameplay ; voir
+  `docs/etude_slots_caw_logos_2_0.md` sections 7-9).
+- Importer (PNG / JPG / BMP / GIF / TIFF / WebP, aussi en déposant l'image sur « Import ») : mis dans 256 × 256 sans
+  déformer, centré, le reste transparent ; toile en vraies couleurs, TGA en 256 couleurs (coupe médiane pondérée,
+  alpha compris) ; en-tête de place et en-tête TGA comme ceux d'une place faite par le jeu ; date ; sommes.
+  Exporter en PNG (la toile) ; Vider (page 1 : place vide comme celles du jeu ; pages 2-10 : fichier supprimé).
+- Testé hors jeu sur une copie du `.pt` de `wwe12_test` : import page 1 et page 2, relecture, vidage ; `pt_check.py`
+  trouve les 20 sommes et le mot final justes ; l'image en 256 couleurs est propre (logo du jeu 512 × 512).
+- Non vu : l'écran dans la fenêtre du Mod Maker ; en jeu, un logo importé (Paint Tool, CAW) : test de l'utilisateur.
