@@ -1632,3 +1632,22 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
 - `wwe12_universe_mystery_titles` (0) reste un forçage de dev : même +6, challenger du jeu.
 - **Plus tard (détail)** : la boîte MATCH OPTIONS montre « EDIT UNIVERSE » au-dessus de son titre (en-tête de la boîte
   du jeu, comme nos autres boîtes) ; à retirer ou remplacer si c'est simple.
+
+## 2.0 : MATCH OPTIONS > #1 CONTENDER, tous les titres, main event compris (2026-12-15, validé en jeu)
+
+Suggestion d'un joueur (« #1 contender matches for any title, divas and tag team too »). Le jeu ne faisait des matchs
+d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_826EA830`).
+- **Mécanisme du jeu réutilisé** : un match d'aspirant = fiche de carte +6 = 10 (« #1 CONTENDER'S MATCH ») et +1 = le
+  titre, sans drapeau de titre (+4 bit 0, `sub_826D4DC8`). Après le match, `sub_826C8690` (0x826C8A14) écrit lui-même
+  les vainqueurs (place +5 = victoire) dans la table des aspirants U + 0xC750 (`sub_826CCB48` → `sub_826D5118`, 2 places
+  par titre : une équipe = places 0 et 1). La table n'est écrite qu'après un match et à une blessure (`sub_826CEA88`),
+  jamais recalculée chaque semaine. Notre news « X is officially the new #1 Contender » (ContenderWonNews) suit.
+- **LB > MATCH OPTIONS > « #1 CONTENDER: <titre / NONE> »** : les titres du show qui vont au match (simples : un
+  catcheur par camp, 2 à 4 camps ; équipes : 2 contre 2), puis NONE. TITLE AT STAKE et #1 CONTENDER s'excluent.
+  Journal « [univers] contender match: show … match … -> title … ».
+- **Main event** : l'en-tête 9 « MAIN EVENT » n'est qu'une étiquette (dessin `sub_825569B8` ; aucun code de l'Univers ne
+  teste 9 ; le main event = le dernier match). Il passe à 10 ; NONE rend l'étiquette d'avant (gardée pendant la
+  session, sinon 9 pour le dernier match de la carte, le numéro pour les autres).
+- **EDIT > SAVE** (`sub_826C63D8`) garde +1 mais remet +6 au numéro du match : un match d'aspirant (le nôtre ou celui
+  du jeu) perdait son statut. Notre crochet `sub_82548F80` remet +6 = 10 et le titre, sauf si l'édition en a fait un
+  match de titre (« kept after SAVE »).
