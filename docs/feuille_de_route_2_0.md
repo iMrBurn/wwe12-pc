@@ -69,7 +69,7 @@ En réflexion : un menu de réglages complet dans le jeu (touche F1, comme les p
 | Idée | État |
 |---|---|
 | Plus de 6 superstars | Partiel : 8 apparaissent en test, ils ne bougent pas (IA des cases 7-8 à faire). Garder arbitre et commentateurs au-delà de 8 : pas fait (long). |
-| 100 / 200 slots CAW et logos | Pas commencé (étude `docs/limit_breaking.md`, risque sauvegardes). |
+| 100 / 200 slots CAW et logos | **Décidé le 2026-12-15** (étude `docs/etude_slots_caw_logos_2_0.md`) : LOGOS 20 → 200 en 10 pages de 20 (fichiers à nous, le vrai `.pt` jamais touché ; prouvé : un CAW garde une COPIE des pixels de ses logos, test du 2026-12-15) + import de vrais logos (page LOGOS du Mod Maker). CAW > 50 : pas de nouveau format, plus tard des sauvegardes multiples (launcher, idée de Jarrod). En cours : Gameplay (jeu), Mod Maker (page LOGOS). |
 | Jeu full natif | Partiel : régénération avancée ; retrait de la couche D3D/PM4 mesuré inutile. |
 | Choix de caméra de match | Fait en test : normale, rampe (réglée, nette), caméra libre. Reste : choix dans le launcher. |
 | GM Mode | Pas étudié. |
@@ -181,6 +181,7 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 - Universe: UNIVERSE OPTIONS > MATCHES AND TITLES is readable again (pages of 3 lines with MORE...).
 - Universe: SCHEDULE no longer skips a month without a PPV, and its empty days no longer show another month's logo.
 - Universe: on MATCH CARDS, LB opens MATCH OPTIONS: choose the title at stake, hide any Superstar as a mystery opponent (??? until the entrance), or make any match, main event included, a #1 contender's match for any title of the show (Divas and tag team titles too): its winner becomes the #1 contender. A #1 contender's match now stays one after EDIT > SAVE. Thanks to a player for the idea.
+- (planned, not done yet) Paint Tool: 200 logo slots in 10 pages of 20 (LB / RB to change page, in the grid and in the CAW's logo choice) and a LOGOS page in the Mod Maker to import your own images. Page idea: Kaiko (SvR 2011 PC port, MIT); image import idea: Kaiko and Jarrodfeng. Old saves are never touched.
 - New 6-MAN rows: 2 ON 2 ON 2 and 2 ON 2 ON 2 HARDCORE (three teams of two, from SvR 2008); on the choice screen the two superstars on the same row are a team.
 - Announcers' table: press LB next to it to climb onto it (LB again to get down), up to two superstars at once; moves on the table and the table breaking work as in the game. The climb motions come from WWE '13, built into the game, no mod needed.
 - Announcers' table: a grapple from the floor on a superstar standing on the table, or blows that drive him to its edge, knock him off it (WWE '13's falls, built into the game); a grapple that would carry both off the top in mid-air sets them down on the floor instead. The computer can climb onto the table too.
