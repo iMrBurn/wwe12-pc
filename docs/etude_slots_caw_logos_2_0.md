@@ -141,3 +141,28 @@ Source : `src/logo_slots.h`, `logo_slots_file.h`, `logo_slots_pages.h`, `docs/re
 |---|---|---|---|
 | Logos | 20 → 200, pages, fichier intact | 20 → 100, fichier agrandi, copie avant | 20 → 200 en pages (3-4 séances, risque faible) |
 | CAW | 50, pas touché | pas touché ; 10 sauvegardes complètes | 50 ; sauvegardes multiples via le launcher |
+
+## 5. Décisions (2026-12-15) et lecture WWE '12, 1re partie
+
+- Feu vert de l'utilisateur pour les **logos 20 → 200 en pages** (méthode de Kaiko), lecture d'abord.
+- **CAW > 50 : on ne touche pas au format.** Les sauvegardes multiples (à la Jarrod) iront plus tard à la session
+  **Launcher**.
+
+Lu dans le code de WWE '12 :
+- Fichier `%02dPaintTool.pt` (table des noms de sauvegarde à 0x83072E5F, une entrée tous les 0xAA octets :
+  ScriptShow.sas, CreateSuperStar.cas, PaintTool.pt, CreateARing.car).
+- **Même format que WWE 2K14** : blob de 0x64582C octets = en-tête 8 + **20 places × 0x50468** + 4.
+  - Les numéros de fonctions de Jarrod ne valent pas pour nous ; ses tailles et sa disposition, si.
+  - Taille utilisée par environ 20 fonctions : sub_82586160, sub_825E0A98, sub_825E2940, sub_825E9FE8,
+    sub_82628448 / 530 / 5B8 / 5D8, sub_8265FCD0, sub_82911170 / 1C8 / BE0, sub_82930340, sub_829E8FE0, sub_82A42490,
+    sub_82A44910, sub_82A44C40, sub_82A5E1F8, sub_82A5E600, sub_82DEE888.
+- Accès à une place (base + 8 + n × 0x50468) : sub_829305D8, 829305F0 (copie), 82930630, 829306D8 (adresse),
+  829306F0 (copie d'une place à une autre), 82930718, 82934AA0. Ils sont appelés seulement par le code du Paint Tool
+  (0x82904-0x8292E). Les objets de la grille calculent la place = ligne × 5 + colonne (829050F8, 829051B8).
+- Mise à zéro des 20 places : sub_82586070 (boucle de 20). Somme de contrôle d'une place : sub_82A57078, appelée
+  par sub_82628530 / sub_826285D8.
+- **Pas encore prouvé : ce qu'un CAW garde d'un logo** (numéro de place, ou identifiant + copie des pixels comme
+  dans SvR 2011 et 2K14).
+  - Les fonctions qui touchent aux places ne sont appelées que par le Paint Tool : c'est bon signe.
+  - Le chargeur côté CAW (sub_82A44C40 ← 82A44F50, sub_82A42490 ← 82A42690, sub_82A5E600 ← 828F3128 / 828F71B8)
+    reste à lire.
