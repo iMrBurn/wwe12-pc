@@ -421,3 +421,29 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
   - la mise à jour de la grille, avec les boutons, et l'endroit où relancer la lecture après un changement de page ;
   - le choix des logos du CAW ;
   - le texte de page.
+
+## 12. A1 : machine à états du Paint Tool (sub_82911BE0, état en PTM+28), lue 2026-12-15
+
+- Table des états à 0x82911C3C (38 entrées, état − 1).
+- **Chargement** :
+  - 27 = ouvrir (82584FA0) → 28 ;
+  - 28 = attendre l'ouverture, puis lire (825850E8 dans le buffer `PTM+104` → 823F8270 = le blob) → 29 ;
+  - 29 = attendre la lecture, puis fermer (82585048) → 30 ;
+  - 30 = vérifier le blob (sub_82930EE8 : magique 0x02A78E9A, version 3, mot final), message « endommagé » 50656 →
+    37 sinon → 31 / 0.
+- **Vignettes** :
+  - **34 = sub_82910D28** : reconstruit les 20 vignettes (82910B20 par place, textures en PTM+108 + 4 × place) →
+    35 ;
+  - **35** : attend que les 20 soient prêtes (8290FFF0) → **0 (repos)**.
+  - C'est l'équivalent de l'état 34 de Kaiko.
+- **Changer de page = au repos (PTM+28 == 0)** :
+  1. enregistrer la page quittée si elle a changé ;
+  2. copier l'image de la nouvelle page dans le blob ;
+  3. PTM+28 = 34.
+  - Le jeu refait lui-même les vignettes. C'est la méthode de Kaiko, sans passer par le stockage.
+- Gestionnaire : constructeur sub_82911388, table virtuelle 0x8205FEF8 ; sa mise à jour 82911BE0 tourne tant que le
+  Paint Tool est ouvert. La grille (méthodes 829050F8 / 829051B8) a une table virtuelle vers 0x8205F4xx (à lire).
+- **Page 1 modifiée puis quittée par LB / RB** : le jeu n'enregistre le `.pt` qu'en sortant du Paint Tool. Il faut
+  donc soit l'écrire nous-mêmes (sommes connues, copie dans `SaveBackups` avant, `.tmp` puis renommer, comme
+  Kaiko), soit refuser LB / RB tant que la page 1 a des changements non enregistrés. **Décision à prendre** ; je
+  propose d'écrire nous-mêmes, avec copie.
