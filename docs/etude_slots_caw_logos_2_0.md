@@ -345,3 +345,47 @@ avancer en parallèle, chacun dans ses fichiers.
   jamais ouvert pour les pages 2 à 10.
 - **Écriture sûre** (jeu et Mod Maker) : écrire dans `pNN_sMM.bin.tmp`, puis renommer.
 - Pas de fichier d'index : la liste des pages est simplement le contenu du dossier `paint\`.
+
+## 10. A1 : lecture des accès au fichier `.pt` (2026-12-15) : état pour reprendre
+
+**Trouvé, sûr** : quatre « tâches » sur un objet de stockage. Elles ne sont appelées qu'avec la taille du `.pt`
+(0x64582C) et le genre r4 = 1 (une seule exception, r4 = 0, dans sub_82A44910). Ce sont les quatre points d'accroche
+de la méthode de Kaiko :
+
+| Tâche | Fonction | Appel virtuel | Appelants |
+|---|---|---|---|
+| ouvrir / créer (r6 = 1 créer, r8 = taille) | sub_82584FA0(obj, 1, 0, r6, r7, r8) | vt +212 | 82911BE0 (×4), 826285B8, 82628420, 82628510, 82A5E1F8, 825E9FE8, 82DEE888, 829E8FE0, 8265FCD0, 82586160, 82A44910 |
+| lire | sub_825850E8(obj, 1, buffer, 0x64582C) | vt +224 | 82911BE0, 82628448, 82A5E1F8, 825E9FE8, 82DEE888, 829E8FE0, 8265FCD0, 82586160, 82A44910 |
+| écrire | sub_826280E8(obj, 1, buffer, 0x64582C) | vt +220 | 82911170, 829111C8 (Paint Tool), 82628530, 826285D8 (écran 0x8262…, objet +284, blob en +272) |
+| fermer | sub_82585048(obj, 1) | vt +216 | 82911BE0 (après lecture / écriture) |
+
+- **Champs de l'objet** :
+  - chaque tâche remet +44 = 0, puis +32 / +36 / +40 = 0 avant l'appel virtuel ;
+  - sans support de stockage (sub_82A27208() == 0), la tâche se termine tout de suite : +32 = 1, +52 = 0, +36 = +40
+    = 0 (et +48 = 1 dans un cas).
+- **Ce que l'appelant interroge** : le Paint Tool (sub_82911BE0, une machine à 38 états, état en +28) appelle
+  obj→vt+8 (fini ?), puis vt+12 (réussi ?), vt+16 et vt+20, puis ferme (82585048).
+  - Exemple : après la lecture, état 29 ; si c'est réussi, état 30 ; sinon, état 1 avec +60 = 1 et +68 = 1.
+- Objet du Paint Tool : créé par sub_82933500 (308 octets) dans sub_8290C388, rangé en PTM+40. Son constructeur
+  écrit la table virtuelle 0x82062320 et une 2e en +28 (0x82062298).
+
+**Pas encore sûr** : quelles fonctions sont en vt+8 / +12 et quels champs elles lisent, donc ce qu'il faut écrire
+pour qu'une tâche « servie par nous » passe pour finie ET réussie.
+- La copie mémoire lue (`work/tu_study/patched.bin`) donne des tables qui se chevauchent : elle n'est peut-être pas
+  à la bonne adresse.
+- **Prochaine étape** : relire le constructeur sub_82933500 et chercher dans le code généré les fonctions qui lisent
+  +32 / +36 / +40 de cet objet, ou sinon lire la table dans `default.xex` décompressé.
+- Chez Kaiko (SvR 2011, même famille de code) : fini = +32 = 1, réussi = +36 = 1, erreur = +44. C'est à confirmer
+  pour WWE '12 avant de coder.
+
+**Plan de code A2, inchangé** :
+- crochets sur ces 4 fonctions quand r4 == 1, la taille vaut 0x64582C (ou r8 == 0 pour l'ouverture) et la page
+  vaut ≥ 2 :
+  - ouvrir / fermer : rien, la tâche est finie et réussie ;
+  - lire : le buffer est rempli avec la page (places de `paint\pNN_sMM.bin`, places vides comme le jeu, sommes et
+    mot final) ;
+  - écrire : les places utilisées vont dans les fichiers de la page, les vides sont effacées ;
+- le vrai `.pt` n'est jamais ouvert pour les pages 2 à 10.
+- Grille : LB / RB dans le menu de la grille (objets 829050F8 / 829051B8, à trouver : la fonction de mise à jour qui
+  lit les boutons). Après le changement de page, on relance la lecture du Paint Tool (état de sub_82911BE0 à
+  trouver) pour que le jeu reconstruise ses vignettes.
