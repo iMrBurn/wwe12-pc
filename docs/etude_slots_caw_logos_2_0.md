@@ -166,3 +166,28 @@ Lu dans le code de WWE '12 :
   - Les fonctions qui touchent aux places ne sont appelées que par le Paint Tool : c'est bon signe.
   - Le chargeur côté CAW (sub_82A44C40 ← 82A44F50, sub_82A42490 ← 82A42690, sub_82A5E600 ← 828F3128 / 828F71B8)
     reste à lire.
+
+## 6. Lecture du chargeur côté CAW (2026-12-15, 2e partie) : état pour reprendre
+
+- sub_82A44C40 (← 82A44F50), sub_82A42490 (← 82A42690) et sub_82A5E600 (← 828F3128 / 828F71B8) **ne sont pas le CAW**.
+  - Ce sont de petites fonctions qui préparent des sauvegardes neuves : elles appellent sub_82586070, qui vide les
+    20 places, et des fonctions d'écriture génériques (sub_827D2950 / 827D2548 / 827D3600).
+  - Elles ne lisent aucune place de logo pour un CAW. Cette piste est fermée.
+- **Le `.cas` (lu dans `wwe12_test`, lecture seule)** : avant les 4 tenues (à partir de 755 044), il y a 4 zones qui
+  se répètent tous les 0x2E000 octets (188 416). Chacune a des morceaux de 16 Ko (= une image 128 × 128 DXT5) et de
+  4 Ko.
+  - C'est la même chose que la « réserve de logos du catcheur, 189 564 octets » que Jarrod décrit dans le `.cas` de
+    2K14, où le CAW garde **une copie des pixels** de ses logos.
+  - Le CAW de test n'a peut-être aucun logo : ces morceaux peuvent être des valeurs par défaut.
+- **Conclusion de la lecture : très probable, pas prouvé.**
+  - Le CAW garde ses logos dans son propre `.cas`, comme SvR 2011 et 2K14.
+  - Aucune fonction côté CAW n'appelle les accès aux places du `.pt`.
+  - Le numéro de place n'apparaît nulle part dans ce qui a été lu.
+- **Test proposé pour trancher**, à la Kaiko, dans `wwe12_test` seulement : créer un CAW avec un logo du Paint Tool,
+  sauvegarder, vider la place de ce logo dans le Paint Tool, puis rouvrir le CAW et le voir en match. Si le logo est
+  toujours là, les pages ne risquent rien pour les CAW.
+- Suite si c'est OK (plan, pas de code avant le feu vert) :
+  - crochets sur la lecture et l'écriture du `.pt` (sub_82911170 / 829111C8 / 82911BE0, à lire) pour servir la page
+    n ;
+  - LB / RB dans la grille (objets 829050F8 / 829051B8) et dans le choix des logos du CAW (pas encore trouvé) ;
+  - pages 2 à 10 dans des fichiers à part, à côté de la sauvegarde.
