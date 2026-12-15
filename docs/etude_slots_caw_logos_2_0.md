@@ -269,3 +269,56 @@ Une place fait 0x50468 octets, à `.pt` + 8 + n × 0x50468. Les nombres sont en 
   - en cas d'erreur, le jeu dit « fichier endommagé », et la copie dans `SaveBackups` répare.
 - **Crédit** : idée de Kaiko (MIT) et de Jarrod (BSD-3) ; à citer dans les notes. Le code serait le nôtre, sauf
   reprise, et dans ce cas `THIRD_PARTY.md`.
+
+## 8. Résultats du test et du `.pt` réel (2026-12-15) : PROUVÉ
+
+- **Test de l'utilisateur** (`wwe12_test`) : un CAW porte le logo « THE CORRE » sur le torse. Après avoir vidé la
+  place de ce logo dans le Paint Tool, **le CAW montre toujours le logo**. Le CAW garde donc une copie des pixels :
+  les pages ne risquent rien pour les CAW.
+- **Le `.pt` réel** (`00PaintTool.pt\SaveData.Dat`, 6 576 172 octets = 0x64582C) :
+  - **pas compressé** : contrairement aux blocs ZLIB de 2K14, c'est le blob tel quel ;
+  - en-tête `02A78E9A 00000003` : même nombre magique que 2K14, version 3 ;
+  - **somme de chaque place : formule de la section 7 vérifiée sur les 20 places** (toutes justes) ;
+  - **mot final = 0x02A78E9A + 3 + somme des 20 sommes de place** (vérifié) ;
+  - en-tête d'une place : +8 = 3 ; une place utilisée a +0 = 1 et +4 = 1 ;
+  - date à +0x5045C : année sur 2 octets (0x07EA = 2026), mois, jour, heure, minute, seconde, jour de la semaine.
+- Outil de lecture : `tools/dev/pt_check.py` (lecture seule ; recalcule et compare toutes les sommes).
+
+## 9. Plan complet : pages 20 → 200 + import de logos
+
+**Ordre** : fixer d'abord le format de nos pages (étape 0). Ensuite, le jeu (A) et le Mod Maker (B) peuvent
+avancer en parallèle, chacun dans ses fichiers.
+
+0. **Format des pages (Gameplay, 15 min, dans cette étude)** : pages 2 à 10 =
+   `Documents\wwe12\B13EBABEBABEBABE\54510890\paint\pNN_sMM.bin`. C'est une place brute de 0x50468 octets, avec ses
+   sommes justes ; une place vide n'a pas de fichier (comme Kaiko). La page 1 reste le vrai `00PaintTool.pt`.
+   À valider avec Mods.
+1. **A. Jeu (Gameplay), 3 à 4 séances + 1 test :**
+   - A1, lecture : les 4 tâches de fichier du `.pt` (ouvrir / lire / écrire / fermer ; pistes sub_82911170 / 1C8 /
+     BE0), la mise à jour du menu de la grille, le choix des logos du CAW.
+   - A2, code : pour les pages 2 à 10, la lecture remplit le blob avec la page (sommes recalculées) et l'écriture
+     range les places utilisées dans `paint\` ; le vrai `.pt` n'est jamais touché. LB / RB dans la grille (avec
+     enregistrement de la page si elle a changé) et dans le choix des logos du CAW. Texte « PAGE n / 10 » : un vrai
+     texte du jeu si possible.
+   - A3, test dans `wwe12_test` : un logo en page 2, redémarrage, logo appliqué à un CAW, match ; le `.pt` doit
+     rester identique octet par octet.
+   - Option : un cvar à ON par défaut (sur la page 1, rien ne change).
+2. **B. Mod Maker (session Mods, ou Gameplay avec son accord), 1 à 2 séances :** page LOGOS.
+   - Choix de la page 1 à 10, grille des 20 places avec aperçus (toile ARGB).
+   - **Importer une image** (PNG / JPG / BMP / WebP par `wic_image.h`) : mise en 256 × 256 → toile ARGB → 256
+     couleurs (palette + TGA 8 bits) → date → sommes → écriture.
+   - **Exporter en PNG**, **Vider**.
+   - Page 1 : écrit le `.pt` après une copie dans `SaveBackups` (comme l'import de CAW), avec la somme du fichier.
+     Pages 2 à 10 : nos fichiers.
+   - Vérification après écriture : les mêmes sommes que `pt_check.py`.
+   - Point à vérifier en B : la conversion 256 couleurs (qualité) et l'en-tête TGA exact, à recopier d'une place
+     faite par le jeu.
+3. **Notes et crédits (Main)** : idée des pages de Kaiko (MIT) ; import dans le launcher chez Kaiko et Jarrod
+   (BSD-3) ; `THIRD_PARTY.md` seulement si du code est repris tel quel (pas prévu).
+
+**Risque** : faible.
+- Le CAW garde ses logos (prouvé) et le vrai `.pt` reste lisible par les anciennes versions.
+- Les sommes sont connues et vérifiées.
+- L'import en page 1 fait une copie d'abord.
+
+**Total** : 4 à 6 séances, dont 1 test en jeu.
