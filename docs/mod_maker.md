@@ -568,3 +568,12 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   15 arènes) ; 2K16 6 paquets (38, 6).
 - Crédit : idée et liste des fichiers d'après `docs/OTHER_GAMES.md` / `disc_list.cpp` du portage SvR 2011 de Kaiko
   (MIT, déjà dans THIRD_PARTY_NOTICES).
+
+## Issue #102 (2026-12-15, mods 2K14)
+
+- Le Mod Maker ne devine pas le jeu d'un fichier : c'est le jeu coché qui compte. NOUVEAU CATCHEUR : le bouton fichier
+  disait toujours « WWE '13 file » même avec 2K14 coché (le portage suivait bien 2K14) ; il dit maintenant le jeu coché.
+- Mods 2K14 d'autres sites : ajouter le 2K14 en **dossier** dans MES DISQUES, fichiers moddés à la place des originaux.
+- **Idée, pas maintenant (Main 2026-12-15)** : la carte ARÈNES « One arena file » ne prend qu'un fichier SvR 2011
+  (`arena_page.h`, PortSvr). Accepter aussi un fichier d'arène WWE '13 / 2K14-2K17 isolé, avec choix du jeu, porté par
+  la recette 2K (`port13.h`) ; à vérifier sur un vrai fichier.

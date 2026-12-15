@@ -436,15 +436,26 @@ class Page {
         ImGui::TextDisabled("%s", fr ? "(depuis MES DISQUES ; ou un fichier :)" : "(from MY GAME DISCS; or one file:)");
         ImGui::SameLine();
       }
-      if (ImGui::Button(w13 ? (fr ? "Fichier de WWE '13 (chNNN.pac)..." : "WWE '13 file (chNNN.pac)...")
-                            : (fr ? "Fichier de SvR (chNNN.pac)..." : "SvR file (chNNN.pac)..."))) {
+      // (the game ticked: a 2K14 file is ported as 2K14's, the button said WWE '13 - issue #102, 2026-12-15)
+      const char *game = star_game_ == 0x545408B2   ? "WWE 2K14"
+                         : star_game_ == 0x545408B6 ? "WWE 2K15"
+                         : star_game_ == 0x315A07D2 ? "WWE 2K16"
+                         : star_game_ == 0x545408BA ? "WWE 2K17"
+                                                    : "WWE '13";
+      char file_label[80];
+      if (w13)
+        snprintf(file_label, sizeof(file_label), fr ? "Fichier de %s (chNNN.pac)..." : "%s file (chNNN.pac)...", game);
+      else
+        snprintf(file_label, sizeof(file_label), "%s", fr ? "Fichier de SvR (chNNN.pac)..." : "SvR file (chNNN.pac)...");
+      if (ImGui::Button(file_label)) {
         const fs::path p = arena_page::PickOpen(fr, true);
         if (!p.empty())
           LoadSvr(fr, p);
       }
       ImGui::SameLine();
       ImGui::TextDisabled("%s", !svr_path_.empty() ? media::Utf8(svr_path_.wstring()).c_str()
-                                : w13             ? (fr ? "(vos fichiers de WWE '13)" : "(your WWE '13 files)")
+                                : w13             ? (fr ? (std::string("(vos fichiers de ") + game + ")").c_str()
+                                                        : (std::string("(your ") + game + " files)").c_str())
                                                   : (fr ? "(vos fichiers de SvR 2010 / 2011)" : "(your SvR 2010 / 2011 files)"));
       if (!svr_attires_.empty()) {
         char label[64];
