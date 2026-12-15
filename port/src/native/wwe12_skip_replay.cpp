@@ -108,6 +108,39 @@ void Wwe12KindProbeRecord(u32 record);  // wwe12_kind_probe.cpp (DEV builds)
 #define WWE12_KIND_PROBE_HOOKED 1
 #endif
 
+// 2026-12-15, user's test (Universe, Batista vs Sheamus): with the byte at 0 the victory scene lost the loser (only
+// the scene's own extra, Mark Henry, was left). The byte is also read DURING the match, at its end, by the two
+// functions below: sub_82261058 (from sub_822291C8: byte 2 != 0 or sub_8267CF78(), and sub_82260610(actor)) and
+// sub_8224A4A0 (from sub_8224A528). When they say yes, the game sets the actors' end state (0x8317B7A4 = 2,
+// 0x8317B7F8 = actor + 1764...), which sub_8233C320 then plays on the loser (stays down: motions 199...), and which the
+// victory scene uses. So those two see the switch as ON (1) while the option is on; every other reader (the match-end
+// conditions sub_829BD748 306 / 307, sub_825339B8) still sees OFF. Read 2026-12-15; which reader starts the
+// replay's playback is not proven yet - the test says it.
+namespace {
+thread_local bool t_keep = false;  // inside one of the two end-of-match functions: the switch reads ON
+constexpr u32 kMatchRecord = 0x8317C850u;  // sub_8267CF38()
+template <void (*Orig)(PPCContext &, u8 *)>
+void KeepOn(PPCContext &ctx, u8 *base) {
+  if (!Wwe12SkipReplay()) {
+    Orig(ctx, base);
+    return;
+  }
+  t_keep = true;
+  bd::mem::store<u8>(kMatchRecord + kReplayByte, 1);
+  Orig(ctx, base);
+  bd::mem::store<u8>(kMatchRecord + kReplayByte, 0);
+  t_keep = false;
+  static std::atomic<int> s_logged{0};
+  if (ctx.r3.u32 && s_logged.fetch_add(1) < 32)
+    BD_INFO("[replay] skip: end of match, the actors' end state kept (switch read as ON there, answer {})",
+            ctx.r3.u32);
+}
+}  // namespace
+REX_EXTERN(__imp__sub_82261058);
+extern "C" REX_FUNC(sub_82261058) { KeepOn<__imp__sub_82261058>(ctx, base); }
+REX_EXTERN(__imp__sub_8224A4A0);
+extern "C" REX_FUNC(sub_8224A4A0) { KeepOn<__imp__sub_8224A4A0>(ctx, base); }
+
 REX_EXTERN(__imp__sub_8267CF38);
 extern "C" REX_FUNC(sub_8267CF38) {
   __imp__sub_8267CF38(ctx, base);
@@ -115,7 +148,7 @@ extern "C" REX_FUNC(sub_8267CF38) {
 #ifdef WWE12_KIND_PROBE_HOOKED
   Wwe12KindProbeRecord(record);
 #endif
-  if (!record || !Wwe12SkipReplay())
+  if (!record || t_keep || !Wwe12SkipReplay())
     return;
   const u8 before = bd::mem::load<u8>(record + kReplayByte);
   if (before == 0)
