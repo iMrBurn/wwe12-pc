@@ -389,3 +389,35 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
 - Grille : LB / RB dans le menu de la grille (objets 829050F8 / 829051B8, à trouver : la fonction de mise à jour qui
   lit les boutons). Après le changement de page, on relance la lecture du Paint Tool (état de sub_82911BE0 à
   trouver) pour que le jeu reconstruise ses vignettes.
+
+## 11. A1 : « chargement fini et réussi » PROUVÉ (2026-12-15)
+
+- Attention : `work/tu_study/patched.bin` n'est PAS l'image du jeu aux bonnes adresses (ses tables étaient
+  fausses). **La bonne image est `image.bin` à la racine du dépôt** : décalage = adresse − 0x82000000.
+- Gestionnaire du Paint Tool :
+  - constructeur sub_82911388, table virtuelle 0x8205FEF8 (destructeur 82911638, sa mise à jour 82911BE0 à +64) ;
+  - son objet de stockage en +40 : 33 720 octets, constructeur **sub_828955A0** (la classe de stockage commune aux
+    sauvegardes), **table virtuelle 0x8205C280**.
+- Table virtuelle 0x8205C280, lue dans `image.bin` et dans le code généré :
+  - vt+8 = 828D5AC8 = `lwz r3,32(r3)` : **fini = +32** ;
+  - vt+12 = 82A27068 = `lwz r3,36(r3)` : **réussi = +36** ;
+  - vt+16 = 828D5AD8 = `lwz r3,40(r3)` : +40 ;
+  - vt+20 = 828D5AE0 = `lwz r3,44(r3)` : **erreur = +44** ;
+  - vt+212 = 82895FC0 (ouvrir : tâche 51 / 52 en +60) ;
+  - vt+216 = 82894DD8 (fermer : tâche 53, +32424 = genre) ;
+  - vt+220 = 82894DF0 (écrire : tâche 54, +32280 = buffer, +32284 = taille, +32424 = genre) ;
+  - vt+224 = 82894E10 (lire : tâche 55, mêmes champs).
+  - Le travail réel est fait plus tard par la machine à états de l'objet, d'après +60. Ce sont les mêmes numéros de
+    tâche que chez Kaiko (54 écrire, 55 lire).
+- **Une tâche servie par nous** (page ≥ 2), dans le crochet de sub_82584FA0 / 825850E8 / 826280E8 / 82585048, sans
+  appeler l'original :
+  - +44 = 0, **+32 = 1 (fini)**, **+36 = 1 (réussi)**, +40 = 0 ;
+  - +60 et +64 non touchés (aucune tâche lancée : la machine à états reste au repos) ;
+  - pour la lecture, le buffer r5 (0x64582C octets) est rempli avant de rendre la main.
+  - L'appelant (82911BE0) lit alors vt+8 = 1, puis vt+12 = 1 : succès, exactement comme après une vraie tâche.
+  - Le chemin « pas de support » du jeu met +36 = 0, ce que l'appelant prend pour un échec : il ne faut donc pas
+    l'imiter.
+- **Il reste à lire pour A2** :
+  - la mise à jour de la grille, avec les boutons, et l'endroit où relancer la lecture après un changement de page ;
+  - le choix des logos du CAW ;
+  - le texte de page.
