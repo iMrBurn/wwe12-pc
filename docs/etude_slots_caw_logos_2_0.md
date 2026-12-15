@@ -191,3 +191,81 @@ Lu dans le code de WWE '12 :
     n ;
   - LB / RB dans la grille (objets 829050F8 / 829051B8) et dans le choix des logos du CAW (pas encore trouvé) ;
   - pages 2 à 10 dans des fichiers à part, à côté de la sauvegarde.
+
+## 7. Importer de vrais logos (image du joueur → place du Paint Tool), étude 2026-12-15
+
+Demande de l'utilisateur : « j'aimerais aussi que l'on puisse IMPORTER DE VRAIS LOGOS ». Lecture seule, rien codé.
+
+### Format d'une place (lu dans sub_82A57078, la somme d'une place)
+
+Une place fait 0x50468 octets, à `.pt` + 8 + n × 0x50468. Les nombres sont en big-endian.
+
+| Décalage | Taille | Contenu | Dans la somme |
+|---|---|---|---|
+| +0 | 72 | En-tête : mots +0..+36, +64, +68 ; octets signés +56..+63 (+8 = état de la place, 3 écrit par sub_82930630) | mots + octets signés |
+| +72 (0x48) | 262 144 | Toile 256 × 256 ARGB 32 bits | en mots de 32 bits |
+| +0x40048 | 18 + 2 | En-tête TGA (octets et demi-mots, comme un en-tête TGA) | oui |
+| +0x4005C (env.) | 1 024 | Palette de 256 couleurs | en mots |
+| +0x4045C | 65 536 | Image TGA 8 bits (un octet par pixel, index dans la palette) | en octets |
+| +0x5045C | 8 | Date (demi-mot année, puis octets) | oui |
+| +0x50464 | 4 | **Somme de la place** = son identifiant | — |
+
+- **Pas de DXT5 dans WWE '12** : contrairement à SvR 2011, le jeu fabrique ses textures à partir de la toile et de la
+  TGA.
+- Comme dans SvR 2011 (`pt_tool.py` de Kaiko : « l'id d'une place est sa somme »), le CAW désigne sans doute un logo
+  par cette somme, pas par le numéro de place. Le test en cours le confirmera.
+- Le fichier `.pt` entier : en-tête de 8 octets, 20 places, puis un mot final (une somme du fichier, à vérifier).
+- Sur le disque, `00PaintTool.pt\SaveData.Dat` est peut-être compressé en 4 blocs « ZLIB » comme dans 2K14 (Jarrod).
+  **À vérifier sur le `.pt` que le test de l'utilisateur va créer dans `wwe12_test`.**
+- Les sommes exactes sont à recopier ligne à ligne de sub_82A57078 au moment du code ; un outil de vérification
+  (comme `pt_tool.py info`) d'abord.
+
+### Ce que font Kaiko et Jarrod
+
+- **Kaiko (MIT)** : un onglet Paint Tool dans le launcher (et sur Android) importe n'importe quelle image et exporte
+  en PNG.
+  - Il écrit directement dans `00PaintTool.pt` (par un fichier temporaire), avec la somme de chaque place et du
+    fichier.
+  - Les pages 2 à 10 sont dans ses propres fichiers (`.paint\pNN_sMM.bin`). Il a aussi un import en ligne de
+    commande `--paint-import <fichier> <place 1-200>`.
+- **Jarrod (BSD-3)** : une page Mods → Logos dans le launcher (et le launcher du téléphone).
+  - « Les images sont écrites directement dans la sauvegarde, sans lancer le jeu » (`src/launcher/logo_write.h`,
+    `logo_save_core.h`) : il décompresse les 4 blocs ZLIB, écrit, recompresse.
+  - Il fait une copie de sauvegarde datée avant chaque écriture (les 10 dernières sont gardées) et peut la remettre
+    avec une vérification octet par octet.
+
+### Où le mettre chez nous
+
+- **Mod Maker, nouvelle page LOGOS** (recommandé). Le Mod Maker a déjà le choix d'image (`wic_image.h`), les
+  aperçus, et l'écriture d'un CAW dans la sauvegarde avec copie dans `SaveBackups` (`caw_page.h` : même façon de
+  faire).
+  - Étapes : choisir une image → la mettre en 256 × 256 → toile ARGB → réduire à 256 couleurs (palette + TGA 8 bits)
+    → date → sommes → écrire dans la place choisie.
+  - Le jeu doit être fermé, comme pour l'import de CAW.
+- Le launcher serait possible aussi, mais le Mod Maker est déjà notre outil d'édition de la sauvegarde.
+
+### Lien avec les pages 20 → 200
+
+- Une fois les pages faites, la page LOGOS écrira de préférence **dans une page à nous** (pages 2 à 10, nos propres
+  fichiers), sans toucher au `.pt` de la sauvegarde.
+  - C'est plus simple : pas de compression, pas de somme de fichier.
+  - C'est aussi plus sûr : la vraie sauvegarde n'est jamais écrite.
+- La page 1 (le vrai `.pt`) pourra aussi être écrite, avec copie avant, comme le CAW.
+- L'import ne dépend pas des pages : on peut le faire avant, sur le vrai `.pt` seulement.
+
+### Plan court (pas de code avant le feu vert)
+
+1. Lire le `.pt` créé par le test : compression ou non, en-tête du fichier, mot final, octets d'en-tête d'une place
+   utilisée. Faire un petit outil de lecture qui recalcule les sommes et doit trouver celles du jeu. Une séance.
+2. Page LOGOS du Mod Maker : liste des 20 places avec leur aperçu (la toile), « Importer une image » dans une place,
+   « Exporter en PNG », « Vider ».
+   - Copie dans `SaveBackups` avant chaque écriture.
+   - Une ou deux séances, avec la session Mod Maker (c'est son dossier) ou par elle.
+3. Avec les pages : la même page choisit la page 1 à 10.
+
+- **Risque :**
+  - faible si les sommes sont vérifiées avant d'écrire : l'outil de lecture doit retrouver les sommes du jeu sur un
+    `.pt` réel ;
+  - en cas d'erreur, le jeu dit « fichier endommagé », et la copie dans `SaveBackups` répare.
+- **Crédit** : idée de Kaiko (MIT) et de Jarrod (BSD-3) ; à citer dans les notes. Le code serait le nôtre, sauf
+  reprise, et dans ce cas `THIRD_PARTY.md`.
