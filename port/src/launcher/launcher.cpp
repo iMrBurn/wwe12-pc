@@ -597,6 +597,7 @@ struct Settings {
   bool live_screen = false;       // wwe12_live_screen: the match's "mirror" on the big screen (off = the show's logo)
   bool titantron_logo = true;     // wwe12_titantron_logo: the show's logo on the big screen during matches
   bool skip_replay = false;       // wwe12_skip_replay: skip the instant replay after matches
+  bool wine_replay = false;       // wwe12_wine_replay: keep the replay under Wine / CrossOver (it is skipped there by default)
   bool mc_unrestricted = false;   // wwe12_mc_unrestricted: Match Creator without restrictions
   bool match_timer = false;       // wwe12_match_timer: m:ss timer at the top of the screen in matches
   bool keyboard = true;
@@ -651,6 +652,7 @@ void LoadSettings() {
   g_s.live_screen = g_toml.GetBool("wwe12_live_screen", false);
   g_s.titantron_logo = g_toml.GetBool("wwe12_titantron_logo", true);
   g_s.skip_replay = g_toml.GetBool("wwe12_skip_replay", false);
+  g_s.wine_replay = g_toml.GetBool("wwe12_wine_replay", false);
   g_s.mc_unrestricted = g_toml.GetBool("wwe12_mc_unrestricted", false);
   g_s.match_timer = g_toml.GetBool("wwe12_match_timer", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
@@ -693,6 +695,8 @@ void SaveSettings() {
   g_toml.SetBool("wwe12_live_screen", g_s.live_screen);
   g_toml.SetBool("wwe12_titantron_logo", g_s.titantron_logo);
   g_toml.SetBool("wwe12_skip_replay", g_s.skip_replay);
+  if (g_s.wine_replay || g_toml.Raw("wwe12_wine_replay"))  // (not shipped: written only once ticked, false only if the key exists)
+    g_toml.SetBool("wwe12_wine_replay", g_s.wine_replay);
   g_toml.SetBool("wwe12_mc_unrestricted", g_s.mc_unrestricted);
   g_toml.SetBool("wwe12_match_timer", g_s.match_timer);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
@@ -1397,6 +1401,19 @@ void PageSettings() {
         ImGui::TextDisabled("%s", fr_ ? "Le replay qui suit un match n'est pas montré : on passe directement à la suite."
                                       : "The replay shown after a match is skipped: the game goes straight on.");
         ImGui::PopTextWrapPos();
+        static const bool under_wine = machine::Detect().wine;  // (same test as the game: wine_get_version in ntdll.dll)
+        if (under_wine) {
+          ImGui::Dummy(ImVec2(0, 4));
+          ImGui::BeginDisabled(g_s.skip_replay);  // (skipping everything already: nothing to keep)
+          changed |= ImGui::Checkbox(fr_ ? "Garder le replay (peut figer le jeu sous CrossOver / Wine)"
+                                         : "Keep the instant replay (may freeze the game under CrossOver / Wine)",
+                                     &g_s.wine_replay);
+          ImGui::EndDisabled();
+          ImGui::PushTextWrapPos(0);
+          ImGui::TextDisabled("%s", fr_ ? "Sous Wine / CrossOver le replay est sauté par défaut, car il peut figer le jeu. Cochez pour le garder."
+                                        : "Under Wine / CrossOver the replay is skipped by default because it can freeze the game. Tick to keep it.");
+          ImGui::PopTextWrapPos();
+        }
         ImGui::Dummy(ImVec2(0, 4));
         changed |= ImGui::Checkbox(fr_ ? "Match Creator sans restrictions" : "Match Creator without restrictions",
                                    &g_s.mc_unrestricted);
