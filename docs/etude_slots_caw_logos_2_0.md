@@ -1,0 +1,143 @@
+# Plus de places de CAW et de logos (étude 2.0, 2026-12-15)
+
+Demande de l'utilisateur, relayée par la Main : « faut regarder sur le recomp de Jarrod et Kaiko concernant les slots
+de logo et caw à augmenter ». **Lecture seule** : rien n'a été codé, compilé ou téléchargé. Les dépôts ont été lus en
+ligne avec `gh api`.
+
+## 1. Kaiko (SvR 2011 PC, MIT, KaikoClanworth1/wwe-svr2011-pc)
+
+### Logos : 20 → 200 en « pages » (fait, testé en jeu, sorti en 2.0 chez lui)
+
+Source : `docs/PAINT_TOOL_PAGES_PLAN.md`, `port/src/paint_pages.{h,cpp}`.
+
+- **Plafond d'origine : 20.** `00PaintTool.pt` fait 7 888 892 octets et contient toujours 20 places de 0x604CC
+  octets. Le fichier est vérifié au chargement (version 3, une somme par place, une somme finale).
+- Le nombre 20 est écrit en dur dans environ 15 boucles, ainsi que dans des tableaux à 20 cases. La grille est fixe :
+  4 × 5 cases.
+- **Il a refusé d'agrandir le fichier** : environ 45 endroits à changer, 3 copies de 7,9 Mo en mémoire, et 77 Mo
+  pour 200 logos. La compatibilité avec le format d'origine et le jeu en ligne serait aussi cassée.
+- **Sa solution : 10 pages de 20, soit 200 logos (plafond fixe).** Le jeu ne voit jamais qu'un `.pt` normal de 20
+  places.
+  - La page 1 est le vrai `00PaintTool.pt`, inchangé.
+  - Les pages 2 à 10 sont dans `Saves\.paint\pNN_sMM.bin`, un fichier par logo utilisé.
+  - Crochets sur l'ouverture, la lecture, l'écriture et la fermeture du fichier : pour les pages 2 à 10, le vrai
+    fichier n'est jamais touché.
+  - LB / RB changent de page dans la grille et dans le choix des logos du CAW. Un texte « LB PAGE n / 10 RB » est
+    affiché par-dessus.
+- **Point clé prouvé en jeu : aucune sauvegarde ne garde un numéro de place de logo.** Un CAW garde un identifiant
+  (somme du contenu) et une copie des pixels. Un CAW dont les logos ne sont pas dans la page chargée les garde
+  quand même, y compris après une sauvegarde.
+- **Risque pour les sauvegardes : nul.**
+  - Le fichier d'origine reste lisible par l'ancien exe, qui voit la page 1.
+  - Les logos des autres pages restent sur les CAW (copie des pixels).
+- Il a aussi étendu la liste de téléchargement de Community Creations (1/2 → 1/20) et la page Paint Tool de son
+  launcher.
+- Logos par CAW : il est aussi passé de 2 à 10 logos HD par CAW (`caw_logos.cpp`, fichiers à part dans
+  `Saves\.logos`). Le format du `.cas` n'est pas changé.
+
+### CAW : pas augmentés
+
+- SvR 2011 garde **50 CAW**. Ils sont stockés dans le bloc A de la sauvegarde (50 × 0x6BC à +0x13F9C), au milieu
+  d'autres tables fixes : roster, équipes, Univers.
+- Son étude `port/docs/UNLIMITED_MOD_SLOTS.md` le dit : « la sauvegarde EST le roster », c'est-à-dire deux blocs
+  fixes écrits en entier, avec une somme sur tout le fichier.
+  - Aller plus loin demanderait de sortir les fiches de ces blocs et d'inventer un nouveau format de sauvegarde.
+  - Il ne l'a pas fait, ni pour les CAW ni pour les mods. Ses 72 places de mods réutilisent des numéros vides du
+    jeu.
+  - Il propose `00mods.dat` à part, avec une migration unique des anciennes sauvegardes, jugée « risquée ».
+
+## 2. Jarrod (WWE 2K14 recomp, BSD-3, Jarrodfeng/wwe2k14-recomp)
+
+### Logos : 20 → 100 en AGRANDISSANT le fichier (sorti en v0.5.x)
+
+Source : `src/logo_slots.h`, `logo_slots_file.h`, `logo_slots_pages.h`, `docs/release/CHANGELOG*.md`,
+`KNOWN_ISSUES.md`.
+
+- **Plafond d'origine : 20** (place de 0x50468 octets ; blob de 0x64582C octets en 4 blocs ZLIB).
+- **Nouveau plafond : 100**, le défaut (choix de Jarrod : « une vraie amélioration pour les joueurs »).
+  - Il a dû toucher environ 45 fonctions réparties en 5 familles : fichier et gestionnaire de sauvegarde, Paint Tool
+    et grille, choix du logo, Create a Superstar, autres chargeurs.
+  - Il faut aussi plus de mémoire (+26 Mo et +5,3 Mo dans deux tas du jeu), d'où son option `mem_unbound`.
+- **Le nombre suit le fichier** : 100 dès qu'un fichier sur le disque en a plus de 20.
+  - Règle de sécurité : « une famille à 100 et une autre à 20 = mémoire corrompue ».
+  - Avant la 1re écriture agrandie, le jeu lui-même copie l'ancien fichier dans `logo_backups\`.
+- **Risque noté par lui** : un exe plus ancien qui lit un fichier agrandi déborde. Il faut alors revenir à la copie.
+- Il a ensuite fait suivre les 100 logos partout : choix de logos de l'Univers, panneaux du public, Create a
+  Championship et Create an Arena.
+  - Les logos en trop vivent dans un petit fichier à côté (« sidecar »).
+  - Ouvert avec une ancienne version, ou sans ce fichier, un CAW ne garde que les logos d'origine (`KNOWN_ISSUES.md`).
+
+### CAW : pas de places en plus, mais des « save slots »
+
+- Pas d'augmentation du nombre de CAW trouvée (2K14 en a déjà plus que les anciens jeux).
+- **v0.5.4 : jusqu'à 10 sauvegardes complètes** (`src/launcher/save_slots_core.h`, `<racine>\slots\NN\`).
+  - Chacune a ses propres CAW, arènes, logos et progression.
+  - Le launcher les crée, les renomme, les duplique, et les exporte / importe en zip.
+  - Le jeu reçoit simplement un autre dossier de données (`--user_data_root`).
+- **Ce qui a posé problème** (v0.5.4.1 à .3) : le déplacement de l'ancienne sauvegarde dans la place 1. Windows
+  refusait de déplacer le dossier (« Access denied ») ; corrigé en copiant, vérifiant octet par octet, puis
+  effaçant. Il y avait aussi la limite de longueur des chemins de Windows.
+
+## 3. WWE '12 chez nous
+
+- **CAW : 50 places.**
+  - Leur fiche est dans `SaveData.dat` à 0x1B9E8 + place × 0x6E4 (`port/src/modmaker/caw_page.h`), avec un `.cas`
+    par CAW (`NNCreateSuperStar.cas`, 1 357 028 octets).
+  - En mémoire, la zone CAW passe par `sub_82684910`, avec une fiche de 1 832 octets (`docs/limit_breaking.md`).
+  - Les numéros de catcheur 0-49 sont les CAW : ils sont mêlés aux tables par numéro du roster, comme chez Kaiko.
+  - `SaveData.dat` (5 701 624 octets dans `wwe12_test`) est un seul bloc vérifié par une somme ; les CAW sont au
+    milieu.
+  - « 0x6E4 × 50 » est encore **à vérifier avec un 2e CAW** (`docs/mod_maker.md`).
+- **Logos : probablement 20**, comme SvR 2011 et 2K14 (fichier `00PaintTool.pt`).
+  - **À mesurer** : la taille d'une place et du fichier, et les fonctions du Paint Tool. Aucun `.pt` dans
+    `wwe12_test` aujourd'hui, et nous n'avons pas encore de code sur le Paint Tool.
+  - WWE '12 est entre SvR 2011 et 2K14 : le fonctionnement de Kaiko devrait être très proche, avec des adresses
+    différentes.
+
+## 4. Plan proposé
+
+### Logos : 20 → 200 en pages, à la manière de Kaiko (recommandé)
+
+- **Faisable, risque faible pour les sauvegardes.**
+  - Le vrai `00PaintTool.pt` reste intact ; les pages 2 à 10 sont dans des fichiers à part.
+  - Un ancien exe voit la page 1 ; une sauvegarde partagée reste normale.
+- La façon de Jarrod (agrandir le fichier) est plus lourde : environ 45 fonctions, plus de mémoire dans un jeu
+  déjà près de ses 512 Mo, et un fichier illisible par une ancienne version.
+- Étapes :
+  1. Trouver dans WWE '12 les équivalents des fonctions de Kaiko : les 4 tâches de fichier, la mise à jour de la
+     grille, le choix du logo du CAW. Il faut aussi vérifier en jeu qu'un CAW garde un logo absent de la page
+     chargée (son test n° 2). Une séance de lecture et un test.
+  2. Grille et choix avec LB / RB : une ou deux séances. Le texte de page peut être un vrai texte du jeu plutôt
+     qu'ImGui (règle « menus du jeu d'abord »), à voir.
+  3. Plus tard : Community Creations hors ligne n'existe pas chez nous ; la page Paint Tool du launcher ou du Mod
+     Maker est à voir avec Launcher / Mods.
+- Durée : 3 à 4 séances. Option : un cvar à ON par défaut (il ne change rien tant qu'on reste sur la page 1).
+- Crédit : idée et méthode de Kaiko (MIT). Si du code est repris presque tel quel, l'ajouter dans `THIRD_PARTY.md`
+  (MIT : garder sa notice). Sinon, citer l'idée dans les notes.
+
+### CAW : 50 → 100 / 200 places : déconseillé tel quel
+
+- Les CAW sont des numéros de catcheur 0-49, et les numéros suivants sont des vrais catcheurs. Toutes les tables par
+  numéro du jeu (roster, Univers, équipes, histoires, sauvegarde) les supposent.
+- Agrandir demanderait de renuméroter ou de déplacer ces fiches, et d'inventer un nouveau format de `SaveData.dat`
+  avec migration.
+  - Ni Kaiko ni Jarrod ne l'ont fait.
+  - Risque élevé de casser les sauvegardes, plusieurs semaines de travail, et un résultat incertain.
+- **Alternative proposée : des « sauvegardes multiples » comme Jarrod.**
+  - Par exemple 10 sauvegardes de 50 CAW chacune, choisies dans le launcher. Le jeu reçoit un autre dossier de
+    sauvegarde, sans aucun changement du format.
+  - Travail surtout côté Launcher : la page SAVES, la copie de l'ancienne sauvegarde vérifiée octet par octet,
+    l'export et l'import.
+  - À retenir des soucis de Jarrod : copier plutôt que déplacer, et faire attention aux chemins trop longs.
+  - À voir avec la Main et Launcher : le dossier passé au jeu (notre profil fixe `B13EBABEBABEBABE` sous
+    `Documents\wwe12`), et les sauvegardes automatiques `SaveBackups`.
+  - Aucun code repris tel quel : idée de Jarrod (BSD-3), à citer dans les notes.
+- Si l'utilisateur veut quand même plus de 50 CAW dans UNE sauvegarde : il faut d'abord une étude dédiée, une
+  lecture des tables par numéro comme celle de Kaiko (`UNLIMITED_MOD_SLOTS.md`), avant toute promesse.
+
+## Résumé
+
+| | Kaiko (SvR 2011) | Jarrod (2K14) | WWE '12 (proposé) |
+|---|---|---|---|
+| Logos | 20 → 200, pages, fichier intact | 20 → 100, fichier agrandi, copie avant | 20 → 200 en pages (3-4 séances, risque faible) |
+| CAW | 50, pas touché | pas touché ; 10 sauvegardes complètes | 50 ; sauvegardes multiples via le launcher |
