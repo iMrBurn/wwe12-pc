@@ -1284,12 +1284,18 @@ constexpr u32 kOptionsBarText[2] = {27057, 27058};
 u32 g_options_bar_game[2] = {0, 0};  // the game's label each replaced
 // (LB on MATCH CARDS: MATCH OPTIONS and its lines; global, as the bar text below needs it)
 const char *MatchOptionsWord(size_t k) {
-  static const char *const kWords[5][3] = {
-      {"MATCH OPTIONS", "TITLE AT STAKE", "MYSTERY"},
-      {"OPTIONS DU MATCH", "TITRE EN JEU", "MYST\xC3\x88RE"},
-      {"MATCH-OPTIONEN", "TITEL STEHT AUF DEM SPIEL", "GEHEIM"},
-      {"OPCIONES DEL COMBATE", "T\xC3\x8DTULO EN JUEGO", "MISTERIO"},
-      {"OPZIONI INCONTRO", "TITOLO IN PALIO", "MISTERO"}};
+  // 0 the box, 1 TITLE AT STAKE, 2 MYSTERY, 3 #1 CONTENDER, 4 none, 5 the contender box's question
+  static const char *const kWords[5][6] = {
+      {"MATCH OPTIONS", "TITLE AT STAKE", "MYSTERY", "#1 CONTENDER", "NONE",
+       "#1 CONTENDER\nThe winner of this match becomes the #1 contender for:"},
+      {"OPTIONS DU MATCH", "TITRE EN JEU", "MYST\xC3\x88RE", "N\xC2\xB0" "1 ASPIRANT", "AUCUN",
+       "N\xC2\xB0" "1 ASPIRANT\nLe vainqueur de ce match devient l'aspirant n\xC2\xB0" "1 au titre :"},
+      {"MATCH-OPTIONEN", "TITEL STEHT AUF DEM SPIEL", "GEHEIM", "HERAUSFORDERER NR. 1", "KEINER",
+       "HERAUSFORDERER NR. 1\nDer Sieger dieses Matches wird Herausforderer Nr. 1 auf:"},
+      {"OPCIONES DEL COMBATE", "T\xC3\x8DTULO EN JUEGO", "MISTERIO", "CONTENDIENTE N.\xC2\xBA" " 1", "NINGUNO",
+       "CONTENDIENTE N.\xC2\xBA" " 1\nEl ganador de este combate ser\xC3\xA1 el contendiente n.\xC2\xBA" " 1 al:"},
+      {"OPZIONI INCONTRO", "TITOLO IN PALIO", "MISTERO", "SFIDANTE N. 1", "NESSUNO",
+       "SFIDANTE N. 1\nIl vincitore di questo incontro diventa lo sfidante n. 1 al:"}};
   return kWords[CurrentLang()][k];
 }
 
@@ -7302,8 +7308,20 @@ extern "C" REX_FUNC(sub_82548F80) {
         for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
           if (bd::mem::load<u8>(e + 16 + 12 * p + 6) & 1)
             hidden.insert(bd::mem::load<u16>(e + 16 + 12 * p));
+      // (a #1 contender's match - ours or the game's - kept: SAVE writes the header back to the match's number,
+      // sub_826C63D8, the title byte +1 kept; not when the edit made it a title match)
+      u32 contender_title = 0xFF;
+      if (const u32 e = MysteryEntry(ctx, base, match))
+        if (bd::mem::load<u8>(e + 6) == kContenderHeader && bd::mem::load<u8>(e + 1) < 23)
+          contender_title = bd::mem::load<u8>(e + 1);
       Call(ctx, base, __imp__sub_826C63D8, bd::mem::load<u32>(kCardOwner), match, m);
       BD_INFO("[univers] match edit: SAVE, card match {} written", match);
+      if (const u32 e = contender_title < 23 ? MysteryEntry(ctx, base, match) : 0)
+        if (!Call(ctx, base, __imp__sub_826D4DC8, e) && bd::mem::load<u8>(e + 6) != kContenderHeader) {
+          bd::mem::store<u8>(e + 1, u8(contender_title));
+          bd::mem::store<u8>(e + 6, u8(kContenderHeader));
+          BD_INFO("[univers] contender match: card match {} kept after SAVE (title {})", match, contender_title);
+        }
       if (const u32 e = hidden.empty() ? 0 : MysteryEntry(ctx, base, match))
         for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
           if (hidden.count(bd::mem::load<u16>(e + 16 + 12 * p)) && !(bd::mem::load<u8>(e + 16 + 12 * p + 6) & 1)) {
@@ -8473,7 +8491,8 @@ const char *NoTitleText() {
   return kText[CurrentLang()];
 }
 
-bool TitleBox(const PPCContext &in, u8 *base, u32 screen);
+bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender);
+constexpr u32 kMainEventHeader = 9;  // a card entry's +6 (kContenderHeader, 10: "#1 CONTENDER'S MATCH")
 // LB on MATCH CARDS: MATCH OPTIONS, on a match still to play that is no Royal Rumble.
 bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   if (!(bd::mem::load<u32>(screen + 64) & kLB))
@@ -8486,25 +8505,45 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   if (!entry || bd::mem::load<u8>(entry + 3) != 1 || Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
     return false;
   const bool title = REXCVAR_GET(wwe12_universe_choose_title);
+  // (#1 CONTENDER: not on the main event, whose header, 9, it would replace)
+  const bool contender = bd::mem::load<u8>(entry + 6) != kMainEventHeader;
+  const u32 now = bd::mem::load<u8>(entry + 6) == kContenderHeader && !Call(in, base, __imp__sub_826D4DC8, entry)
+                      ? bd::mem::load<u8>(entry + 1) : 0xFF;
   bd::mem::store<u32>(screen + 64, 0);
   g_screen = screen;
   BD_INFO("[univers] match options: row {} = card match {}", row, match);
+  enum Line { kTitleLine, kContenderLine, kMysteryLine, kBackLine };
   std::vector<std::string> lines;
+  std::vector<Line> what;
   if (title)
-    lines.push_back(MatchOptionsWord(1));
-  lines.push_back(MatchOptionsWord(2));
-  lines.push_back(BackWord());
-  Choose(in, base, MatchOptionsWord(0), lines, [screen, card, row, match, title](const PPCContext &in, u8 *base, size_t k) {
-    if (title && k == 0)
-      TitleBox(in, base, screen);
-    else if (k == (title ? 1u : 0u))
+    lines.push_back(MatchOptionsWord(1)), what.push_back(kTitleLine);
+  if (contender)
+    lines.push_back(std::string(MatchOptionsWord(3)) + ": " + (now < 23 ? TitleName(in, base, now) : MatchOptionsWord(4))),
+        what.push_back(kContenderLine);
+  lines.push_back(MatchOptionsWord(2)), what.push_back(kMysteryLine);
+  lines.push_back(BackWord()), what.push_back(kBackLine);
+  Choose(in, base, MatchOptionsWord(0), lines, [screen, card, row, match, what](const PPCContext &in, u8 *base, size_t k) {
+    const Line line = k < what.size() ? what[k] : kBackLine;
+    if (line == kTitleLine)
+      TitleBox(in, base, screen, false);
+    else if (line == kContenderLine)
+      TitleBox(in, base, screen, true);
+    else if (line == kMysteryLine)
       MatchMysteryOpen(in, base, match, card + 3248 + row * 104);
   });
   return true;
 }
 
-// MATCH OPTIONS > TITLE AT STAKE
-bool TitleBox(const PPCContext &in, u8 *base, u32 screen) {
+// MATCH OPTIONS > TITLE AT STAKE, or > #1 CONTENDER (2.0, a player's suggestion of 2026-12-14): the same titles
+// (those of the show that fit the match: a tag title for teams of two), then NONE. A #1 contender's match is the
+// game's own: card entry +6 = 10 (the header "#1 CONTENDER'S MATCH") and +1 the title, no title flag (+4 bit 0,
+// sub_826D4DC8). After the match the game itself writes its winners (place +5 = a win) as the title's #1 contender
+// (sub_826C8690 at 0x826C8A14: +6 == 10 -> sub_826CCB48(-, +1, the winner, n) = sub_826D5118(U + 0xC750, ...); a tag
+// title: both winners, places 0 and 1), and our news "X is the new #1 contender" follows (ContenderWonNews). Any
+// number of Superstars a side 1 (singles titles), or of teams of two (tag titles). NONE puts the header back to the
+// match's number (+6 = match + 1, as EDIT > SAVE writes it, sub_826C63D8). A title at stake ends a #1 contender's
+// match, and a #1 contender's match a title at stake.
+bool TitleBox(const PPCContext &in, u8 *base, u32 screen, bool contender) {
   const u32 card = screen - 28;
   const u32 row = bd::mem::load<u32>(card + 552);
   if (row >= 8)
@@ -8558,11 +8597,13 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen) {
   Call(x, base, __imp__sub_826CE098, view);
   if (!record || bd::mem::load<u8>(record + 3) != 1)
     return false;
-  options.push_back(NoTitleText());
+  options.push_back(contender ? MatchOptionsWord(4) : NoTitleText());
   g_title_choices.push_back(0xFF);
   g_screen = screen;
-  BD_INFO("[univers] choose title: show {} match {} ({} titles)", show, match, options.size() - 1);
-  Choose(in, base, ChooseTitleText(), options, [card, row, show, match](const PPCContext &in, u8 *base, size_t i) {
+  BD_INFO("[univers] {}: show {} match {} ({} titles)", contender ? "contender match" : "choose title", show, match,
+          options.size() - 1);
+  Choose(in, base, contender ? MatchOptionsWord(5) : ChooseTitleText(), options,
+         [card, row, show, match, contender](const PPCContext &in, u8 *base, size_t i) {
     const u32 title = i < g_title_choices.size() ? g_title_choices[i] : 0xFF;
     PPCContext x = in;
     x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
@@ -8570,8 +8611,28 @@ bool TitleBox(const PPCContext &in, u8 *base, u32 screen) {
     Call(x, base, __imp__sub_826CDC48, view);
     const u32 entry = Call(x, base, __imp__sub_826CCC38, view, show);
     const u32 list = entry ? bd::mem::load<u32>(entry + 4) : 0;
+    if (list && match < 8 && contender) {
+      // the card entry and the card screen's copy of it (its header at once)
+      for (const u32 e : {list + match * 104, card + 3248 + row * 104}) {
+        if (title < 23) {
+          Call(x, base, __imp__sub_826D4DD8, e, 0);
+          bd::mem::store<u8>(e + 1, u8(title));
+          bd::mem::store<u8>(e + 6, u8(kContenderHeader));
+        } else if (bd::mem::load<u8>(e + 6) == kContenderHeader) {
+          bd::mem::store<u8>(e + 6, u8(match + 1));
+        }
+      }
+      Call(x, base, __imp__sub_826CE098, view);
+      BD_INFO("[univers] contender match: show {} match {} -> title {}", show, match,
+              int(title == 0xFF ? -1 : int(title)));
+      return;
+    }
     if (list && match < 8) {
       const u32 record = list + match * 104;
+      // (a title at stake: no more a #1 contender's match)
+      for (const u32 e : {record, card + 3248 + row * 104})
+        if (title < 23 && bd::mem::load<u8>(e + 6) == kContenderHeader)
+          bd::mem::store<u8>(e + 6, u8(match + 1));
       Call(x, base, __imp__sub_826D4DD8, record, title < 23 ? 1 : 0);
       if (title < 23)
         bd::mem::store<u8>(record + 1, u8(title));
