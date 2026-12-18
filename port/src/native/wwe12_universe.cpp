@@ -131,8 +131,13 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_same_brand_stories, false, "WWE12",
                     "with a SmackDown one (false = the game's: any brand).");
 // (2.0: TeamsWeekly, before UltimateDaily; 0 = the game's, user's choice of 2026-11-29)
 REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
-                     "Universe: tag teams a brand keeps at least (0-6): one new team a week while RAW or SmackDown has "
-                     "fewer (0 = the game's: only its stories form teams).");
+                     "Universe: TAG TEAM FORMATION (0-3): 0 = the game's (only its stories form teams); 1 LOW, 2 NORMAL, "
+                     "3 HIGH: RAW and SmackDown keep at least 2 / 4 / 6 men's teams and 1 / 2 / 3 women's teams (a new "
+                     "one a week while fewer; HIGH: now and then one more).");
+// (2.0: the stories' team breaks, sub_826E7B88's hook with TeamsWeekly; a player's suggestion of 2026-12-18)
+REXCVAR_DEFINE_INT32(wwe12_universe_team_splits, 0, "WWE12",
+                     "Universe: TAG TEAM SPLITS (0-3): 0 = the game's; 1 FEWER (half of the stories' splits), 2 RARE "
+                     "(one in ten), 3 MORE (also a team that loses a tag match may split, 15 %).");
 // (2.0: its code is after the "stories of one brand" one)
 REXCVAR_DEFINE_INT32(wwe12_universe_rumble_mystery, 0, "WWE12",
                      "Universe: Royal Rumble mystery entrants: 0-30 of its entrants shown as \"???\" until the match "
@@ -2641,17 +2646,50 @@ const LegendWords &RumbleLegendsWords() {
 // UNIVERSE OPTIONS' tag teams line (2.0): MINIMUM TAG TEAMS
 const LegendWords &TeamsWords() {
   static const LegendWords kWords[5] = {
-      {"MINIMUM TAG TEAMS", "Minimum tag teams per brand: %s.\nWhile RAW or SmackDown has fewer, a new team is "
-                            "formed each week (allies first)."},
-      {"\xC3\x89QUIPES MINIMUM", "\xC3\x89quipes minimum par marque : %s.\nTant que RAW ou SmackDown en a moins, une "
-                                 "nouvelle \xC3\xA9quipe se forme chaque semaine (alli\xC3\xA9s d'abord)."},
-      {"MINDESTENS TAG-TEAMS", "Mindestens Tag-Teams pro Marke: %s.\nSolange RAW oder SmackDown weniger hat, bildet "
-                               "sich jede Woche ein neues Team (Verb\xC3\xBCndete zuerst)."},
-      {"PAREJAS M\xC3\x8DNIMAS", "Parejas m\xC3\xADnimas por marca: %s.\nMientras RAW o SmackDown tenga menos, se "
-                                 "forma una nueva pareja cada semana (aliados primero)."},
-      {"TAG TEAM MINIMI", "Tag team minimi per brand: %s.\nFinch\xC3\xA9 RAW o SmackDown ne ha meno, ogni settimana "
-                          "si forma un nuovo team (prima gli alleati)."}};
+      {"TAG TEAM FORMATION", "Tag team formation: %s.\nRAW and SmackDown keep at least 2 / 4 / 6 men's teams and "
+                             "1 / 2 / 3 women's teams (LOW / NORMAL / HIGH): a new one each week while fewer."},
+      {"FORMATION DES \xC3\x89QUIPES", "Formation des \xC3\xA9quipes : %s.\nRAW et SmackDown gardent au moins 2 / 4 / 6 "
+                                     "\xC3\xA9quipes d'hommes et 1 / 2 / 3 de femmes : une nouvelle chaque semaine sinon."},
+      {"TAG-TEAM-BILDUNG", "Tag-Team-Bildung: %s.\nRAW und SmackDown behalten mindestens 2 / 4 / 6 M\xC3\xA4nner- und "
+                           "1 / 2 / 3 Frauen-Teams: sonst jede Woche ein neues."},
+      {"FORMACI\xC3\x93N DE PAREJAS", "Formaci\xC3\xB3n de parejas: %s.\nRAW y SmackDown mantienen al menos 2 / 4 / 6 "
+                                     "parejas de hombres y 1 / 2 / 3 de mujeres: si no, una nueva cada semana."},
+      {"FORMAZIONE TAG TEAM", "Formazione tag team: %s.\nRAW e SmackDown tengono almeno 2 / 4 / 6 team maschili e "
+                              "1 / 2 / 3 femminili: altrimenti uno nuovo ogni settimana."}};
   return kWords[CurrentLang()];
+}
+// UNIVERSE OPTIONS' TAG TEAM SPLITS line (2.0)
+const LegendWords &SplitsWords() {
+  static const LegendWords kWords[5] = {
+      {"TAG TEAM SPLITS", "Tag team splits: %s.\nFEWER: half of the stories' splits; RARE: one in ten; MORE: a team "
+                          "that loses a tag match may also split."},
+      {"S\xC3\x89PARATIONS D'\xC3\x89QUIPES", "S\xC3\xA9parations d'\xC3\xA9quipes : %s.\nMOINS : la moiti\xC3\xA9 de celles "
+                                              "des histoires ; RARES : une sur dix ; PLUS : une \xC3\xA9quipe battue peut "
+                                              "aussi se s\xC3\xA9parer."},
+      {"TAG-TEAM-TRENNUNGEN", "Tag-Team-Trennungen: %s.\nWENIGER: die H\xC3\xA4lfte; SELTEN: eine von zehn; MEHR: ein "
+                              "geschlagenes Team kann sich auch trennen."},
+      {"SEPARACIONES DE PAREJAS", "Separaciones de parejas: %s.\nMENOS: la mitad; RARAS: una de cada diez; M\xC3\x81S: "
+                                  "una pareja derrotada tambi\xC3\xA9n puede separarse."},
+      {"SEPARAZIONI DEI TAG TEAM", "Separazioni dei tag team: %s.\nMENO: la met\xC3\xA0; RARE: una su dieci; DI PI\xC3\x99: "
+                                   "un team sconfitto pu\xC3\xB2 anche separarsi."}};
+  return kWords[CurrentLang()];
+}
+// their values: k = 0 the game's ... 3
+const char *FormationLevel(int k) {
+  static const char *const kWords[5][4] = {{"THE GAME'S", "LOW", "NORMAL", "HIGH"},
+                                           {"CELLE DU JEU", "FAIBLE", "NORMALE", "\xC3\x89LEV\xC3\x89" "E"},
+                                           {"DES SPIELS", "NIEDRIG", "NORMAL", "HOCH"},
+                                           {"LA DEL JUEGO", "BAJA", "NORMAL", "ALTA"},
+                                           {"DEL GIOCO", "BASSA", "NORMALE", "ALTA"}};
+  return kWords[CurrentLang()][std::clamp(k, 0, 3)];
+}
+const char *SplitsLevel(int k) {
+  static const char *const kWords[5][4] = {{"THE GAME'S", "FEWER", "RARE", "MORE"},
+                                           {"CELLES DU JEU", "MOINS", "RARES", "PLUS"},
+                                           {"DES SPIELS", "WENIGER", "SELTEN", "MEHR"},
+                                           {"LAS DEL JUEGO", "MENOS", "RARAS", "M\xC3\x81S"},
+                                           {"DEL GIOCO", "MENO", "RARE", "DI PI\xC3\x99"}};
+  return kWords[CurrentLang()][std::clamp(k, 0, 3)];
 }
 
 // UNIVERSE OPTIONS' women's matches line (2.0): WOMEN'S MATCHES PER SHOW
@@ -2700,18 +2738,16 @@ std::vector<std::string> OptionLines() {
               (REXCVAR_GET(wwe12_universe_rumble_mystery) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_rumble_mystery), 1, 30))
                    : std::string(o.off)),
-          std::string(TeamsWords().label) + ":  " +
-              (REXCVAR_GET(wwe12_universe_min_teams) > 0
-                   ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 1, 6))
-                   : std::string(o.off)),
+          std::string(TeamsWords().label) + ":  " + FormationLevel(REXCVAR_GET(wwe12_universe_min_teams)),
           std::string(WomenWords().label) + ":  " +
               (REXCVAR_GET(wwe12_universe_women_matches) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_women_matches), 1, 3))
-                   : std::string(o.levels[0]))};
+                   : std::string(o.levels[0])),
+          std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits))};
 }
 // the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
 // (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7}, {4, 5}};
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7, 9}, {4, 5}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
@@ -2779,13 +2815,22 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
                                     k ? std::to_string(k).c_str() : OWords().levels[0]);
                       Inform(in, base, text);
                     });
-           } else if (i == 7) {
-             // (7 lines: OFF, 1-6; short ones, two columns)
-             Choose(in, base, TeamsWords().label, {o.off, "1", "2", "3", "4", "5", "6"},
-                    [](const PPCContext &in, u8 *base, size_t k) {
-                      SaveUniverseOption("wwe12_universe_min_teams", std::to_string(k));
+           } else if (i == 7 || i == 9) {
+             // TAG TEAM FORMATION / SPLITS: 4 levels and BACK, one column
+             const bool form = i == 7;
+             std::vector<std::string> levels;
+             for (int k = 0; k < 4; ++k)
+               levels.push_back(form ? FormationLevel(k) : SplitsLevel(k));
+             levels.push_back(BackWord());
+             Choose(in, base, form ? TeamsWords().label : SplitsWords().label, levels,
+                    [form](const PPCContext &in, u8 *base, size_t k) {
+                      if (k > 3)
+                        return;
+                      SaveUniverseOption(form ? "wwe12_universe_min_teams" : "wwe12_universe_team_splits",
+                                         std::to_string(k));
                       char text[512];
-                      std::snprintf(text, sizeof(text), TeamsWords().done, k ? std::to_string(k).c_str() : OWords().off);
+                      std::snprintf(text, sizeof(text), form ? TeamsWords().done : SplitsWords().done,
+                                    form ? FormationLevel(int(k)) : SplitsLevel(int(k)));
                       Inform(in, base, text);
                     });
            } else if (i == 6) {
@@ -3115,6 +3160,12 @@ void ContenderChosen(const PPCContext &in, u8 *base, u32 answer) {
 
 }  // namespace
 
+// RIVALRIES on a Superstar's page (2.0, defined at the end of this file; global: see the unnamed-namespace trap)
+bool Wwe12RivalriesOn();
+u32 Wwe12RivalryLine();
+void Wwe12RivalryBox(const PPCContext &in, u8 *base, u32 id);
+constexpr Attire kRivalryLine{-5, -1};  // the attire box's "RIVALRIES..." line
+
 extern "C" REX_FUNC(sub_82A39EF8) {
   const u32 from = u32(ctx.lr), id = ctx.r3.u32, title = ctx.r4.u32;
   const PPCContext in = ctx;
@@ -3141,6 +3192,11 @@ void AttireChosen(const PPCContext &in, u8 *base, u32 answer) {
     return;
   }
   const Attire choice = g_attire_page[answer].first;
+  if (choice == kRivalryLine) {
+    g_step = Step::kIdle;
+    Wwe12RivalryBox(in, base, g_attire_id);
+    return;
+  }
   if (choice == kContender) {
     ShowContenderPage(in, base, 0);  // g_step stays kAttire
     return;
@@ -3398,12 +3454,20 @@ extern "C" REX_FUNC(sub_824D1AF0) {
     g_attire_options = SuperstarAttires(ctx, base, id);
     g_screen = screen;
     BD_INFO("[univers] attire box: Superstar {}, {} attire(s)", id, g_attire_options.size());
+    if (g_attire_options.size() < 2 && Wwe12RivalriesOn()) {  // one attire: Y is RIVALRIES alone
+      g_step = Step::kIdle;
+      Wwe12RivalryBox(ctx, base, id);
+      return;
+    }
     if (g_attire_options.size() < 2) {  // statistics and titles: the RB / LB pages
       g_step = Step::kHint;  // an information box, closed by the per-frame driver
       Call(ctx, base, __imp__sub_8254E680, kAttireOnlyText);
       return;
     }
     g_attire_options.push_back({kRandom, GameText(ctx, base, kRandomText)});
+    if (Wwe12RivalriesOn())
+      if (const u32 line = Wwe12RivalryLine())
+        g_attire_options.push_back({kRivalryLine, line});
     g_contender_box = false;
     g_step = Step::kAttire;
     ShowAttirePage(ctx, base, 0);
@@ -3703,6 +3767,7 @@ void Wwe12ForgetAddedRelations(const PPCContext &ctx, uint8_t *base);  // wwe12_
 void Wwe12DiscordUniverseMenu();  // wwe12_discord.cpp (Rich Presence: a Universe match is over)
 void FillGameHolder(u32 u);
 void Twists(const PPCContext &x, u8 *base, u32 record, u32 places, u32 winner_side);  // ("ultimate" Universe)
+void TeamSplitAfterMatch(const PPCContext &x, u8 *base, u32 record, u32 places, u32 winner_side);  // (2.0)
 void ChaosMystery(const PPCContext &in, u8 *base, u32 rec);  // (two Money in the Bank briefcases, below)
 // ("ultimate" Universe, 2026-11-13, at the end of the file: rivalry news, surprise returns, rematch clause, RIVALRY
 // MATCH header)
@@ -7141,6 +7206,8 @@ extern "C" REX_FUNC(sub_826CEF28) {
       DefenseNews(x, base, record, day);  // (before the game's result: the champion is still the old one)
       if (!rumble && winner < 6)
         Twists(x, base, record, places, winner_side);
+      if (!rumble && winner < 6)
+        TeamSplitAfterMatch(x, base, record, places, winner_side);
       if (winner < 6)
         ContenderWonNews(record, winner_id);
       if (REXCVAR_GET(wwe12_universe_card_probe)) {
@@ -11313,7 +11380,9 @@ REX_EXTERN(__imp__sub_826E7AD0);  // stories' effect 6: form a team (view, a, b)
 REX_EXTERN(__imp__sub_826CBCE8);  // relations: a's value of b (-5..+5) (view + 8, a, b)
 
 void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
-  const int want = std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 0, 6);
+  // TAG TEAM FORMATION (2.0, levels since 2026-12-18): 1 LOW / 2 NORMAL / 3 HIGH = at least 2 / 4 / 6 men's teams and
+  // 1 / 2 / 3 women's teams a brand; HIGH: a week in four, one more team (up to 2 above that)
+  const int level = std::clamp<int>(REXCVAR_GET(wwe12_universe_min_teams), 0, 3);
   static u32 s_week = ~0u;
   if (s_week == day / 7)
     return;
@@ -11326,7 +11395,9 @@ void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
   std::set<u32> champions;
   for (u32 t = 0; t < kTitleCount; ++t)
     champions.insert(bd::mem::load<u16>(kUniverseTitles + t * 4));
-  for (u32 brand = 0; brand < 2; ++brand) {
+  for (u32 slot = 0; slot < 4; ++slot) {
+    const u32 brand = slot & 1, woman = slot >> 1;
+    const char *who = woman ? "women" : "men";
     u32 teams = 0;
     for (u32 n = 0; n < 70; ++n) {
       const u32 rec = Call(x, base, __imp__sub_82A3CA40, n);
@@ -11336,20 +11407,25 @@ void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
       bool ours = true;
       for (u32 k = 0; k < count && ours; ++k) {
         const u32 id = bd::mem::load<u16>(rec + 2 + 2 * k);
-        ours = id < 373 && brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1);
+        ours = id < 373 && brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1) &&
+               (Call(x, base, __imp__sub_82A32DB8, id) != 0) == (woman != 0);
       }
       teams += ours ? 1 : 0;
     }
-    BD_INFO("[univers] teams: {} has {} team(s) (minimum {})", brand ? "SmackDown" : "RAW", teams, want);
-    if (want <= 0 || int(teams) >= want)
+    const int want = level * (woman ? 1 : 2);
+    const bool extra = level == 3 && int(teams) < want + 2 && ChaosRand(4) == 0;
+    BD_INFO("[univers] teams: {} has {} {}'s team(s) (minimum {}{})", brand ? "SmackDown" : "RAW", teams, who, want,
+            extra ? ", one more this week" : "");
+    if (want <= 0 || (int(teams) >= want && !extra))
       continue;
     std::vector<u32> free;
     for (u32 id = 0; id < 373; ++id)
-      if (brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1) && !Call(x, base, __imp__sub_82A32DB8, id) &&
+      if (brand_of(id) == brand && Call(x, base, __imp__sub_826D3218, id, 1) &&
+          (Call(x, base, __imp__sub_82A32DB8, id) != 0) == (woman != 0) &&
           !Call(x, base, __imp__sub_82A3CF90, id, 512, 512) && !injured(id) && !champions.count(id))
         free.push_back(id);
     if (free.size() < 2) {
-      BD_INFO("[univers] teams: {}: fewer than 2 men without a team, none formed", brand ? "SmackDown" : "RAW");
+      BD_INFO("[univers] teams: {}: fewer than 2 {} without a team, none formed", brand ? "SmackDown" : "RAW", who);
       continue;
     }
     const u32 view = x.r1.u32 + 0x400;
@@ -11385,7 +11461,7 @@ void TeamsWeekly(PPCContext &x, u8 *base, u32 u, u32 day) {
     }
     Call(x, base, __imp__sub_826CE098, view);
     const bool made = Call(x, base, __imp__sub_82A3CF90, a, 512, 512) != 0;
-    BD_INFO("[univers] teams: {}: new team {} & {} ({}){}", brand ? "SmackDown" : "RAW", a, b,
+    BD_INFO("[univers] teams: {}: new {}'s team {} & {} ({}){}", brand ? "SmackDown" : "RAW", who, a, b,
             allies ? "allies" : "at random", made ? "" : " - NOT made");
     if (made)
       AppendStats({fmt::format("team {} {} {}", a, b, day)});
@@ -11401,8 +11477,15 @@ extern "C" REX_FUNC(sub_826E7AD0) {
   BD_INFO("[univers] teams: a story forms a team: {} & {} (from {:08X})", a, b, from);
 }
 REX_EXTERN(__imp__sub_826E7B88);
+thread_local bool t_our_split = false;  // (TeamSplitAfterMatch's own call: never skipped)
 extern "C" REX_FUNC(sub_826E7B88) {
   const u32 a = ctx.r4.u32, b = ctx.r5.u32, from = u32(ctx.lr);
+  // TAG TEAM SPLITS: FEWER skips half of the stories' splits, RARE nine in ten
+  const int splits = Enabled() ? std::clamp<int>(REXCVAR_GET(wwe12_universe_team_splits), 0, 3) : 0;
+  if (!t_our_split && (splits == 1 || splits == 2) && ChaosRand(10) < (splits == 1 ? 5u : 9u)) {
+    BD_INFO("[univers] teams: a story would break a team ({} leaves {}'s): kept (TAG TEAM SPLITS {})", b, a, splits);
+    return;
+  }
   __imp__sub_826E7B88(ctx, base);
   BD_INFO("[univers] teams: a story breaks a team: {} leaves {}'s (from {:08X})", b, a, from);
 }
@@ -11414,6 +11497,33 @@ extern "C" REX_FUNC(sub_82A3C8D0) {
     BD_INFO("[univers] teams: team {} dissolved (from {:08X}{})", n, from,
             from == 0x826E4320u ? ": after a match, its members not at +1 with each other" : "");
   __imp__sub_82A3C8D0(ctx, base);
+}
+
+// TAG TEAM SPLITS = 3 (MORE): a team that loses a tag match (its two of the 4 places, the same team) splits, 15 %,
+// by the stories' own break (sub_826E7B88: b leaves a's team; a team of 1 is deleted)
+void TeamSplitAfterMatch(const PPCContext &x0, u8 *base, u32 record, u32 places, u32 winner_side) {
+  if (!Enabled() || REXCVAR_GET(wwe12_universe_team_splits) != 3 || places != 4 || ChaosRand(100) >= 15)
+    return;
+  PPCContext x = x0;
+  x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
+  const u32 out = x.r1.u32 + 0x400;
+  std::vector<u32> losers;
+  for (u32 p = 0; p < 4; ++p)
+    if (Call(x, base, __imp__sub_826D4958, record, out, p) && bd::mem::load<u16>(out) < 373 &&
+        bd::mem::load<u8>(out + 3) != winner_side)
+      losers.push_back(bd::mem::load<u16>(out));
+  if (losers.size() != 2)
+    return;
+  const u32 team = Call(x, base, __imp__sub_82A3CF90, losers[0], 512, 512);
+  if (!team || team != Call(x, base, __imp__sub_82A3CF90, losers[1], 512, 512))
+    return;
+  const u32 view = x.r1.u32 + 0x100;
+  Call(x, base, __imp__sub_826CDC48, view);
+  t_our_split = true;
+  Call(x, base, __imp__sub_826E7B88, view, losers[0], losers[1]);
+  t_our_split = false;
+  Call(x, base, __imp__sub_826CE098, view);
+  BD_INFO("[univers] teams: {} & {} lost and split (TAG TEAM SPLITS: MORE)", losers[0], losers[1]);
 }
 
 void UltimateDaily(const PPCContext &x0, u8 *base, u32 u, u32 day, bool first) {
@@ -12895,4 +13005,158 @@ void InterferenceKindEnd() {
     g_if_kind = -1, g_if_who = 512;
   }
   t_if_reads = -1;
+}
+
+// ---- RIVALRIES on a Superstar's page (2.0, a player's suggestion of 2026-12-18; WWE 2K14 and Kaiko's SvR 2011 port
+// have one, Kaiko's CREATE RIVALRY: github.com/KaikoClanworth1/wwe-svr2011-pc, MIT) ----------------------------------
+//
+// WWE '12 keeps no rivalry object: a rivalry is the relation of two Superstars (their relations records, 5 allies and
+// 5 rivals, -5..+5: sub_826CBCE8(view + 8, a, b) reads a's value of b, sub_826CD7F0(view + 8, a, b, v) steps it to
+// v), the game's booking, run-ins and scenes reading it. Y on a Superstar's page (the attire box's last line, or the
+// box itself for a Superstar of one attire): NEW RIVALRY (a Superstar of his brand: -5 both ways and the game's news
+// "New Rivalry", as our betrayals, seen in game), END RIVALRY (one of his rivals: 0 both ways), NEW ALLIANCE (+5),
+// END ALLIANCE (0). A story of the game running between them goes on to its end.
+REXCVAR_DEFINE_BOOL(wwe12_universe_edit_rivalries, false, "WWE12",
+                    "Universe: Y on a Superstar's page gets RIVALRIES: start or end a rivalry or an alliance by hand.");
+
+bool Wwe12RivalriesOn() { return Enabled() && REXCVAR_GET(wwe12_universe_edit_rivalries); }
+
+namespace {
+const char *RivalryWord(size_t k) {
+  // 0 the line, 1 new rivalry, 2 end rivalry, 3 new alliance, 4 end alliance, 5 rivals, 6 allies, 7 none,
+  // 8 the Superstar list's question, 9 his rivals', 10 his allies'
+  static const char *const kWords[5][11] = {
+      {"RIVALRIES...", "NEW RIVALRY", "END A RIVALRY", "NEW ALLIANCE", "END AN ALLIANCE", "RIVALS", "ALLIES", "NONE",
+       "Choose a Superstar:", "Choose the rivalry to end:", "Choose the alliance to end:"},
+      {"RIVALIT\xC3\x89S...", "NOUVELLE RIVALIT\xC3\x89", "FINIR UNE RIVALIT\xC3\x89", "NOUVELLE ALLIANCE",
+       "FINIR UNE ALLIANCE", "RIVAUX", "ALLI\xC3\x89S", "AUCUN", "Choisissez un Superstar :",
+       "Choisissez la rivalit\xC3\xA9 \xC3\xA0 finir :", "Choisissez l'alliance \xC3\xA0 finir :"},
+      {"RIVALIT\xC3\x84TEN...", "NEUE RIVALIT\xC3\x84T", "RIVALIT\xC3\x84T BEENDEN", "NEUES B\xC3\x9CNDNIS",
+       "B\xC3\x9CNDNIS BEENDEN", "RIVALEN", "VERB\xC3\x9CNDETE", "KEINE", "W\xC3\xA4hle einen Superstar:",
+       "W\xC3\xA4hle die Rivalit\xC3\xA4t:", "W\xC3\xA4hle das B\xC3\xBCndnis:"},
+      {"RIVALIDADES...", "NUEVA RIVALIDAD", "TERMINAR UNA RIVALIDAD", "NUEVA ALIANZA", "TERMINAR UNA ALIANZA",
+       "RIVALES", "ALIADOS", "NINGUNO", "Elige una Superstar:", "Elige la rivalidad que termina:",
+       "Elige la alianza que termina:"},
+      {"RIVALIT\xC3\x80...", "NUOVA RIVALIT\xC3\x80", "CHIUDI UNA RIVALIT\xC3\x80", "NUOVA ALLEANZA",
+       "CHIUDI UN'ALLEANZA", "RIVALI", "ALLEATI", "NESSUNO", "Scegli una Superstar:",
+       "Scegli la rivalit\xC3\xA0 da chiudere:", "Scegli l'alleanza da chiudere:"}};
+  return kWords[CurrentLang()][k];
+}
+
+// His allies (rivals = false) or rivals, from his relations record (+0..+16 allies, +20..+36 rivals; 512 = none).
+std::vector<u32> RelationList(const PPCContext &in, u8 *base, u32 id, bool rivals) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const u32 u = bd::mem::load<u32>(view + 12);
+  std::vector<u32> out;
+  if (const u32 rec = u && id < 373 ? Call(x, base, __imp__sub_826D4F98, u, id) : 0)
+    for (u32 k = 0; k < 5; ++k) {
+      const u32 who = bd::mem::load<u32>(rec + (rivals ? 20 : 0) + 4 * k);
+      if (who < 373 && who != id)
+        out.push_back(who);
+    }
+  Call(x, base, __imp__sub_826CE098, view);
+  return out;
+}
+
+// a and b: each one's value of the other stepped to v (the game's own function), with the game's "New Rivalry"
+// news for a new rivalry
+void SetRelation(const PPCContext &in, u8 *base, u32 a, u32 b, int v) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const int was = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, a, b));
+  Call(x, base, __imp__sub_826CD7F0, view + 8, a, b, u32(v));
+  Call(x, base, __imp__sub_826CD7F0, view + 8, b, a, u32(v));
+  const int now = int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, a, b));
+  Call(x, base, __imp__sub_826CE098, view);
+  if (v < 0) {
+    std::lock_guard<std::mutex> lock(g_qual_mutex);
+    Qualifier q{kNativeEvent + 2, 0, 2, a};
+    q.b2 = b;
+    g_pending_news.push_back(q);
+  }
+  BD_INFO("[univers] rivalries: {} and {}: {} -> {} (asked {})", a, b, was, now, v);
+}
+
+// Superstars of his brand (sub_826D2B50; all of the Universe when he has none), by name
+std::vector<u32> BrandMates(const PPCContext &in, u8 *base, u32 id) {
+  const int32_t brand = int32_t(Call(in, base, __imp__sub_826D2B50, id));
+  std::vector<std::pair<std::string, u32>> found;
+  for (u32 y = 0; y < 373; ++y) {
+    if (y == id || int32_t(Call(in, base, __imp__sub_826D3320, y)) < 0)
+      continue;
+    const int32_t b = int32_t(Call(in, base, __imp__sub_826D2B50, y));
+    if (brand >= 0 && brand <= 1 && b != brand)
+      continue;
+    found.push_back({NameOf(in, base, y), y});
+  }
+  std::sort(found.begin(), found.end());
+  std::vector<u32> out;
+  for (auto &f : found)
+    out.push_back(f.second);
+  return out;
+}
+
+void PickAndSet(const PPCContext &in, u8 *base, u32 id, std::vector<u32> who, const char *question, int v) {
+  if (who.empty()) {
+    Wwe12RivalryBox(in, base, id);
+    return;
+  }
+  std::vector<std::string> names;
+  for (u32 w : who)
+    names.push_back(NameOf(in, base, w));
+  Choose(in, base, NameOf(in, base, id) + "\n" + question, names, [id, who, v](const PPCContext &in, u8 *base, size_t k) {
+    if (k < who.size())
+      SetRelation(in, base, id, who[k], v);
+    Wwe12RivalryBox(in, base, id);  // back to the box: it shows the new lists
+  });
+}
+}  // namespace
+
+u32 Wwe12RivalryLine() {
+  static u32 s_at = 0;
+  if (!s_at)
+    s_at = REX_KERNEL_MEMORY()->SystemHeapAlloc(64, 0x10);
+  if (s_at) {
+    std::memset(bd::mem::at<char>(s_at), 0, 64);
+    std::strncpy(bd::mem::at<char>(s_at), RivalryWord(0), 63);
+  }
+  return s_at;
+}
+
+void Wwe12RivalryBox(const PPCContext &in, u8 *base, u32 id) {
+  if (!Wwe12RivalriesOn() || id >= 373)
+    return;
+  const std::vector<u32> rivals = RelationList(in, base, id, true), allies = RelationList(in, base, id, false);
+  auto names = [&](const std::vector<u32> &v) {
+    std::string t;
+    for (u32 w : v)
+      t += (t.empty() ? "" : ", ") + NameOf(in, base, w);
+    return t.empty() ? std::string(RivalryWord(7)) : t;
+  };
+  std::string head = NameOf(in, base, id);
+  head += std::string("\n") + RivalryWord(5) + ": " + names(rivals) + "\n" + RivalryWord(6) + ": " + names(allies);
+  BD_INFO("[univers] rivalries: Superstar {} ({} rivals, {} allies)", id, rivals.size(), allies.size());
+  Choose(in, base, head, {RivalryWord(1), RivalryWord(2), RivalryWord(3), RivalryWord(4), BackWord()},
+         [id, rivals, allies](const PPCContext &in, u8 *base, size_t k) {
+           auto without = [&](std::vector<u32> v) {
+             v.erase(std::remove_if(v.begin(), v.end(), [&](u32 w) {
+                       return std::find(rivals.begin(), rivals.end(), w) != rivals.end() ||
+                              std::find(allies.begin(), allies.end(), w) != allies.end();
+                     }), v.end());
+             return v;
+           };
+           if (k == 0)
+             PickAndSet(in, base, id, without(BrandMates(in, base, id)), RivalryWord(8), -5);
+           else if (k == 1)
+             PickAndSet(in, base, id, rivals, RivalryWord(9), 0);
+           else if (k == 2)
+             PickAndSet(in, base, id, without(BrandMates(in, base, id)), RivalryWord(8), 5);
+           else if (k == 3)
+             PickAndSet(in, base, id, allies, RivalryWord(10), 0);
+         });
 }
