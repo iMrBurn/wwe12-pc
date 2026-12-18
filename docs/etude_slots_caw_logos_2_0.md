@@ -502,3 +502,18 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
   arènes).
 - La sonde (`wwe12_paint_probe`, OFF) passe maintenant par ce fichier (`Wwe12PaintGrid` / `Wwe12PaintManager`).
 - Lanceur de test : `tools/dev/lancer_test_paint_pages.bat` (journal `test_paint_pages.log`).
+
+## 16. Statut (2026-12-18) : codé et validé
+
+- **Validé par l'utilisateur** (« tout est bon je pense »), contrôlé par la Main :
+  - page 1 = le dragon seul ;
+  - page 2 = le logo Corre en place 7 (`paint\p02_s06.bin`, 0x50468 octets) ;
+  - le vrai `.pt` est propre (sommes OK, mot final identique à la copie d'avant).
+- **Corrections après le premier test :**
+  - 0aba0f3 : vignettes blanches ou celles d'une autre page. Après l'état 34, on appelle sub_829086C0(écran, 1, 0)
+    comme DELETE ; écran = +8 de *0x8324DF54. Toutes les remarques du premier test venaient de là.
+  - 8012bb0 : une ligne de journal quand le jeu enregistre lui-même la page 1.
+- **Reste à vérifier par l'utilisateur :**
+  - après un redémarrage du jeu, le logo de la page 2 est toujours là ;
+  - un CAW avec un logo d'une page 2-10 : la liste des logos du CAW montre la dernière page affichée dans le Paint
+    Tool, et le logo se voit en match.
