@@ -296,6 +296,8 @@ extern "C" REX_FUNC(sub_826280E8) {  // write (r5 = buffer, r6 = size)
     Done(ctx.r3.u32);
     return;
   }
+  if (ctx.r4.u32 == 1 && ctx.r6.u32 == kBlob && REXCVAR_GET(wwe12_paint_pages))
+    BD_INFO("[paint pages] page 1 : le jeu enregistre les logos dans son propre fichier");
   __imp__sub_826280E8(ctx, base);
 }
 REX_EXTERN(__imp__sub_82585048);
