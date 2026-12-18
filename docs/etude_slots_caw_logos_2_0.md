@@ -482,3 +482,23 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
   - 2e sonde compilée (commit local) : une ligne « GRILLE » / « PAS LA GRILLE » à chaque changement, l'état de la
     grille, et l'âge de sa mise à jour à chaque bouton.
   - **À confirmer par un passage** avant de coder A2.
+
+## 15. A2 codé (2026-12-18) : `port/src/native/wwe12_paint_pages.cpp`
+
+- Cvar `wwe12_paint_pages` à ON par défaut. Commit local, pas encore testé en jeu.
+- **Crochets sur les 4 tâches** de stockage du `.pt` (genre 1) : sur les pages 2 à 10, ce sont les nôtres (fin + succès
+  : +32 = 1, +36 = 1). La lecture construit la page depuis `paint\` ; l'écriture range les places utilisées et efface
+  les vides.
+- **LB / RB** : pris seulement si la mise à jour de la grille (sub_82905738) a tourné il y a moins de 0,1 s. Dans le
+  gestionnaire (82911BE0), il faut aussi l'état 0 et la grille à l'état 0 ou 4 (0 vu au repos dans le journal de la
+  sonde 2). Les boutons ne sont jamais cachés au jeu.
+- **Changement de page** :
+  1. la page quittée est enregistrée (page 1 : seulement si elle a changé ; copie dans
+     `SaveBackups\paint_page1_<date>`, sommes vérifiées, `.tmp` renommé, puis relecture vérifiée) ;
+  2. la nouvelle page est copiée dans le blob (PTM+104) ;
+  3. PTM+28 = 34.
+  - En cas d'échec, la page ne change pas.
+- **Texte « LB PAGE n / 10 RB »** affiché en haut de l'écran tant que la grille est à l'écran (comme pour le choix des
+  arènes).
+- La sonde (`wwe12_paint_probe`, OFF) passe maintenant par ce fichier (`Wwe12PaintGrid` / `Wwe12PaintManager`).
+- Lanceur de test : `tools/dev/lancer_test_paint_pages.bat` (journal `test_paint_pages.log`).
