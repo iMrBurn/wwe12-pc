@@ -133,3 +133,15 @@ Mods portés :
 
 - Suggestion : comme on peut remplacer les textures des catcheurs déjà dans le jeu (page TEXTURES, export PNG, modification, remplacement), pouvoir le faire aussi à la création d'un NOUVEAU CATCHEUR, pour lui donner une autre tenue (capture : aperçu 3D de la page TEXTURES à côté de l'étape « Look at it » de NEW SUPERSTAR).
 - Idée : une étape optionnelle dans NEW SUPERSTAR (ou le moyen d'ouvrir le catcheur ajouté dans la page TEXTURES / « catcheurs installés modifiables »). À étudier par Mods. Prévu : 1.2 (décision de l'utilisateur, 2026-11-07).
+
+
+## 2026-12-18 : 4 suggestions Discord (reçues via l'utilisateur)
+
+1. **Match Type Creator** (Sloth) : créateur de types de match séparé (6-man Elimination HIAC, Iron Man Elimination Chamber…), utile
+   quand la limite de 6 catcheurs sera levée. Lié à l'étude « plus de 6 catcheurs » (Régénération) ; à étudier après P1/P2.
+2. **Thèmes de show pendant le PYRO** (Jay) : choisir la musique d'ouverture des shows hebdo / PPV (Raw, NXT, WrestleMania…), qui reste
+   même avec une arène portée. À étudier (Univers + Jukebox).
+3. **Équipes dans l'Univers** (PedroDGil_00, +1 Sea_Astronaut) : réglage de la fréquence de formation et de séparation des équipes
+   (hommes et femmes). Déjà étudié : docs/etude_equipes_univers_2_0.md (palier 2 = nouvelles équipes, via sub_826E7AD0).
+4. **Rivalités dans l'Univers** (PedroDGil_00) : onglet pour créer / terminer des rivalités, facultatif, comme Kaiko (SvR 2011) et
+   WWE 2K14. Lié aux options de rivalité existantes (docs/univers.md, wwe12_universe_rivalry_*).
