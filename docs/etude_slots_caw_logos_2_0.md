@@ -464,3 +464,21 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
     - méthodes 829050F8 / 829051B8 (case = ligne × 5 + colonne), à +0xEC / +0xC4 d'une table voisine ;
     - le sous-menu courant du gestionnaire en PTM+84 (appels 828A0E40 / 828A0650 / 828A06E0).
   - Pas encore tranché par la lecture. Il manque aussi : LB / RB servent-ils déjà dans la grille ou dans l'éditeur ?
+
+## 14. Grille ou éditeur ? (2026-12-18)
+
+- **Passage de l'utilisateur** :
+  - dans la GRILLE, LB / RB ne font rien (barre : A SELECT / B BACK / X DELETE / Y COPY) ;
+  - dans l'ÉDITEUR d'un logo, **LB / RB = ANNULER / REFAIRE**. Il ne faut jamais les prendre là.
+- **Journal de la 1re sonde** : l'état du Paint Tool (0) et son sous-menu (PTM+84, vt 0x8205C408) sont identiques
+  dans la grille et dans l'éditeur : ce ne sont pas des critères. 829050F8 n'est appelée qu'une fois, en ouvrant un
+  logo (A). 82919868 et 829051B8 ne sont jamais appelées.
+- **Lu ensuite** : la grille a sa propre mise à jour, **sub_82905738** (table virtuelle à 0x8205F540).
+  - Elle lance l'état de la grille en +284 (table à 0x82905778) : 1 supprimer (829052E0 → 829101D8), 3 (82905628),
+    5 copier (829053A8 → 82910A40), etc. ; 0 et 4 = rien.
+  - Elle garde la case en +56 (ligne) et +72 (colonne) : case = ligne × 5 + colonne.
+- **Critère proposé** : LB / RB seulement quand sub_82905738 a tourné à l'image d'avant (et pas l'éditeur), avec
+  l'état de la grille au repos et le Paint Tool à l'état 0.
+  - 2e sonde compilée (commit local) : une ligne « GRILLE » / « PAS LA GRILLE » à chaque changement, l'état de la
+    grille, et l'âge de sa mise à jour à chaque bouton.
+  - **À confirmer par un passage** avant de coder A2.
