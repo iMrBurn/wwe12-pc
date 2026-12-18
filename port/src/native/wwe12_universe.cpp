@@ -129,6 +129,11 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_injuries, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_universe_same_brand_stories, false, "WWE12",
                     "Universe: a story (and so its rivalry) only joins Superstars of one brand: no RAW Superstar "
                     "with a SmackDown one (false = the game's: any brand).");
+// (2.0, a player's suggestion of 2026-12-18, as WWE 2K14 and Kaiko's SvR 2011 port: its hook, sub_826E9338, is with
+// the RELATIONS page at the end of the file)
+REXCVAR_DEFINE_BOOL(wwe12_universe_rivalries, true, "WWE12",
+                    "Universe: the game's rivalry system (its stories, which start rivalries, alliances, turns and "
+                    "teams). false = no new story starts (those running end): rivalries by hand (RELATIONS page).");
 // (2.0: TeamsWeekly, before UltimateDaily; 0 = the game's, user's choice of 2026-11-29)
 REXCVAR_DEFINE_INT32(wwe12_universe_min_teams, 0, "WWE12",
                      "Universe: TAG TEAM FORMATION (0-3): 0 = the game's (only its stories form teams); 1 LOW, 2 NORMAL, "
@@ -2658,6 +2663,21 @@ const LegendWords &TeamsWords() {
                               "1 / 2 / 3 femminili: altrimenti uno nuovo ogni settimana."}};
   return kWords[CurrentLang()];
 }
+// UNIVERSE OPTIONS' RIVALRIES line (2.0)
+const LegendWords &RivalriesWords() {
+  static const LegendWords kWords[5] = {
+      {"RIVALRIES", "Rivalries: %s.\nOFF: no new story starts (and so no new rivalry, alliance, turn or team of the "
+                    "game's); make them on a Superstar's RELATIONS page (RB)."},
+      {"RIVALIT\xC3\x89S", "Rivalit\xC3\xA9s : %s.\nOFF : plus aucune nouvelle histoire (donc plus de rivalit\xC3\xA9, "
+                         "alliance, changement de camp ou \xC3\xA9quipe du jeu) ; faites-les sur la page RELATIONS (RB)."},
+      {"RIVALIT\xC3\x84TEN", "Rivalit\xC3\xA4ten: %s.\nOFF: keine neue Story (also keine neue Rivalit\xC3\xA4t, kein "
+                           "B\xC3\xBCndnis, kein Team des Spiels); selbst machen auf der Seite RELATIONS (RB)."},
+      {"RIVALIDADES", "Rivalidades: %s.\nOFF: ninguna historia nueva (ni rivalidades, alianzas o parejas del juego); "
+                      "hazlas en la p\xC3\xA1gina RELATIONS (RB)."},
+      {"RIVALIT\xC3\x80", "Rivalit\xC3\xA0: %s.\nOFF: nessuna nuova storia (n\xC3\xA9 rivalit\xC3\xA0, alleanze o team "
+                        "del gioco); creale nella pagina RELATIONS (RB)."}};
+  return kWords[CurrentLang()];
+}
 // UNIVERSE OPTIONS' TAG TEAM SPLITS line (2.0)
 const LegendWords &SplitsWords() {
   static const LegendWords kWords[5] = {
@@ -2743,11 +2763,12 @@ std::vector<std::string> OptionLines() {
               (REXCVAR_GET(wwe12_universe_women_matches) > 0
                    ? std::to_string(std::clamp<int>(REXCVAR_GET(wwe12_universe_women_matches), 1, 3))
                    : std::string(o.levels[0])),
-          std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits))};
+          std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits)),
+          std::string(RivalriesWords().label) + ":  " + (REXCVAR_GET(wwe12_universe_rivalries) ? o.on : o.off)};
 }
 // the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
 // (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7, 9}, {4, 5}};
+const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7, 9}, {4, 5, 10}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
@@ -2846,6 +2867,13 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
                RumbleMysteryOnCard(in, base);  // (the Royal Rumble on the card: its mysteries now)
                char text[512];
                std::snprintf(text, sizeof(text), RumbleLegendsWords().done, c ? std::to_string(c).c_str() : OWords().off);
+               Inform(in, base, text);
+             });
+           } else if (i == 10) {
+             Choose(in, base, RivalriesWords().label, {o.off, o.on}, [](const PPCContext &in, u8 *base, size_t k) {
+               SaveUniverseOption("wwe12_universe_rivalries", k ? "true" : "false");
+               char text[512];
+               std::snprintf(text, sizeof(text), RivalriesWords().done, k ? OWords().on : OWords().off);
                Inform(in, base, text);
              });
            } else if (i == 5) {
@@ -3160,12 +3188,6 @@ void ContenderChosen(const PPCContext &in, u8 *base, u32 answer) {
 
 }  // namespace
 
-// RIVALRIES on a Superstar's page (2.0, defined at the end of this file; global: see the unnamed-namespace trap)
-bool Wwe12RivalriesOn();
-u32 Wwe12RivalryLine();
-void Wwe12RivalryBox(const PPCContext &in, u8 *base, u32 id);
-constexpr Attire kRivalryLine{-5, -1};  // the attire box's "RIVALRIES..." line
-
 extern "C" REX_FUNC(sub_82A39EF8) {
   const u32 from = u32(ctx.lr), id = ctx.r3.u32, title = ctx.r4.u32;
   const PPCContext in = ctx;
@@ -3192,11 +3214,6 @@ void AttireChosen(const PPCContext &in, u8 *base, u32 answer) {
     return;
   }
   const Attire choice = g_attire_page[answer].first;
-  if (choice == kRivalryLine) {
-    g_step = Step::kIdle;
-    Wwe12RivalryBox(in, base, g_attire_id);
-    return;
-  }
   if (choice == kContender) {
     ShowContenderPage(in, base, 0);  // g_step stays kAttire
     return;
@@ -3454,20 +3471,12 @@ extern "C" REX_FUNC(sub_824D1AF0) {
     g_attire_options = SuperstarAttires(ctx, base, id);
     g_screen = screen;
     BD_INFO("[univers] attire box: Superstar {}, {} attire(s)", id, g_attire_options.size());
-    if (g_attire_options.size() < 2 && Wwe12RivalriesOn()) {  // one attire: Y is RIVALRIES alone
-      g_step = Step::kIdle;
-      Wwe12RivalryBox(ctx, base, id);
-      return;
-    }
     if (g_attire_options.size() < 2) {  // statistics and titles: the RB / LB pages
       g_step = Step::kHint;  // an information box, closed by the per-frame driver
       Call(ctx, base, __imp__sub_8254E680, kAttireOnlyText);
       return;
     }
     g_attire_options.push_back({kRandom, GameText(ctx, base, kRandomText)});
-    if (Wwe12RivalriesOn())
-      if (const u32 line = Wwe12RivalryLine())
-        g_attire_options.push_back({kRivalryLine, line});
     g_contender_box = false;
     g_step = Step::kAttire;
     ShowAttirePage(ctx, base, 0);
@@ -3834,6 +3843,13 @@ REX_EXTERN(__imp__sub_82552048);  // rankings: the champions
 REX_EXTERN(__imp__sub_826D2508);  // a title's ranking (view, title, out, max): count
 REX_EXTERN(__imp__sub_826CC0B8);  // show: is this Superstar on it (show, id)
 
+// RELATIONS (2.0, defined at the end of this file; global: the unnamed-namespace trap)
+bool Wwe12RelationsOn();
+const char *Wwe12RivalryWord(size_t k);
+void Wwe12RelationsRead(const PPCContext &in, u8 *base, u32 id, u32 who[10], int value[10]);
+void Wwe12RelationsAct(const PPCContext &in, u8 *base, u32 id, bool rival, u32 who,
+                       std::function<void(const PPCContext &, u8 *)> after);
+
 namespace {
 
 constexpr u32 kPanelShown = 288, kRankingsPanel = 264;
@@ -3845,7 +3861,9 @@ constexpr const char *kPageKeys = "\xEE\x80\x8B \xEE\x80\x8E   ";
 constexpr u32 kLB = 0x100, kRB = 0x200;
 
 struct SuperstarPages {
-  u32 page = 0;    // 0 the game's page, 1 CONTENDERS, 2 STATISTICS
+  u32 page = 0;    // 0 the game's page, 1 CONTENDERS, 2 STATISTICS, 3 RELATIONS (2.0; RB: 1, 3, 2)
+  u32 rel_row = 0;        // RELATIONS: the cursor, 0-4 his allies' places, 5-9 his rivals'
+  u32 rel_who[10] = {};   // their Superstars (512: none)
   u32 screen = 0;  // the Superstar's page
   u32 old_panel = 0;
   u32 id = 0, show = 0, row = 0;
@@ -3966,7 +3984,7 @@ void BuildLines(const PPCContext &in, u8 *base) {
   const u32 name = Call(in, base, __imp__sub_82A32618, g_pages.id);
   const char *n = name ? bd::mem::try_at<const char>(name) : nullptr;
   g_pages.name = n ? n : "";
-  g_pages.header = std::string(kPageKeys) + kPage[g_pages.page - 1][lang];
+  g_pages.header = std::string(kPageKeys) + kPage[g_pages.page == 1 ? 0 : 1][lang];
   LoadContenders();
   const u32 mask = g_contenders.count(g_pages.id) ? g_contenders[g_pages.id] : 0;
   u32 reigns[23] = {}, weeks[23] = {};
@@ -5139,12 +5157,33 @@ void CloseTable(const PPCContext &in, u8 *base, u32 r) {
 
 void KeepButtons();
 
+// STATISTICS and RELATIONS are tables (the rankings list page with our rows)
+bool TablePage(u32 page) { return page == 2 || page == 3; }
+
+// RELATIONS (2.0): his allies and rivals, 5 places each, the cursor's row marked; A on a place: a Superstar of his
+// brand to make an ally / a rival (empty), or the alliance / rivalry to end (filled)
+void BuildRelations(const PPCContext &in, u8 *base) {
+  int value[10] = {};
+  Wwe12RelationsRead(in, base, g_pages.id, g_pages.rel_who, value);
+  auto &t = g_pages.table;
+  t.clear();
+  for (u32 k = 0; k < 10; ++k) {
+    if (k == 0 || k == 5)
+      t.push_back({Wwe12RivalryWord(k ? 5 : 6), "", true});
+    const u32 who = g_pages.rel_who[k];
+    std::string label = std::string(k == g_pages.rel_row ? "> " : "   ") + (who < 373 ? NameOf(in, base, who) : "-");
+    t.push_back({label, who < 373 ? fmt::format("{:+d}", value[k]) : ""});
+  }
+  g_pages.top = g_pages.name;
+  g_pages.subtitle = Wwe12RivalryWord(11);
+}
+
 void OpenPage(const PPCContext &in, u8 *base, u32 page) {
   const u32 m = g_universe_menu;
   const u32 r = m ? bd::mem::load<u32>(m + kRankingsPanel) : 0;
   if (!r || (g_pages.page == 0 && bd::mem::load<u32>(r + 2360) != 0))
     return;
-  if (g_pages.page == 2 && page != 2)
+  if (TablePage(g_pages.page))
     CloseTable(in, base, r);
   if (g_pages.page == 0) {
     g_pages.old_panel = bd::mem::load<u32>(m + kPanelShown);
@@ -5171,6 +5210,10 @@ void OpenPage(const PPCContext &in, u8 *base, u32 page) {
   if (page == 2) {
     BuildTable(in, base);
     OpenTable(in, base, r);
+  } else if (page == 3) {
+    g_pages.rel_row = 0;
+    BuildRelations(in, base);
+    OpenTable(in, base, r);
   }
   BD_INFO("[univers] Superstar {} page {} (show {}, titles {} {} {} {})", g_pages.id, page,
           g_pages.show, g_pages.titles[0], g_pages.titles[1], g_pages.titles[2],
@@ -5190,7 +5233,7 @@ void KeepButtons() {
 }
 
 void ClosePages(const PPCContext &in, u8 *base) {
-  if (g_pages.page == 2 && g_universe_menu)
+  if (TablePage(g_pages.page) && g_universe_menu)
     CloseTable(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
   if (g_pages.page && g_universe_menu && g_pages.old_panel) {
     SetPanel(in, base, g_pages.old_panel);
@@ -5217,19 +5260,56 @@ bool SuperstarPageButtons(const PPCContext &in, u8 *base, u32 screen) {
     BD_INFO("[univers] probe: pages {} buttons 0x{:X}; menu +224 {}, rankings screen +224 {}",
             g_pages.page, pressed, bd::mem::load<u32>(g_universe_menu + 28 + 224),
             bd::mem::load<u32>(bd::mem::load<u32>(g_universe_menu + kRankingsPanel) + 28 + 224));
+  // (a box of ours open over the page - RELATIONS' - and a few frames after: its buttons are not the page's)
+  static u32 s_quiet = 0;
+  if (g_pages.page && g_step != Step::kIdle) {
+    s_quiet = 10;
+    bd::mem::store<u32>(screen + 64, 0);
+    KeepButtons();
+    return true;
+  }
+  if (g_pages.page && s_quiet) {
+    --s_quiet;
+    bd::mem::store<u32>(screen + 64, 0);
+    KeepButtons();
+    ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+    return true;
+  }
+  // the pages in RB's order: the game's, CONTENDERS, RELATIONS (when on), STATISTICS
+  std::vector<u32> order = {0, 1, 2};
+  if (Wwe12RelationsOn())
+    order = {0, 1, 3, 2};
+  const auto step = [&](u32 from, bool rb) {
+    const size_t at = std::find(order.begin(), order.end(), from) - order.begin();
+    return order[(at + (rb ? 1 : order.size() - 1)) % order.size()];
+  };
   if (g_pages.page == 0) {
     if (!(pressed & (kRB | kLB)))
       return false;
     g_pages.screen = screen;
-    OpenPage(in, base, pressed & kRB ? 1 : 2);
+    OpenPage(in, base, step(0, (pressed & kRB) != 0));
   } else if (pressed & kB) {
     ClosePages(in, base);
   } else if (pressed & (kRB | kLB)) {
-    const u32 next = (g_pages.page + (pressed & kRB ? 1 : 2)) % 3;
+    const u32 next = step(g_pages.page, (pressed & kRB) != 0);
     if (next == 0)
       ClosePages(in, base);
     else
       OpenPage(in, base, next);
+  } else if (g_pages.page == 3) {
+    const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
+    const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
+    const u32 down = bd::mem::load<u32>(kListMasks + dir * 16 + 8) | kDown;
+    if ((pressed & up) && g_pages.rel_row > 0) {
+      --g_pages.rel_row;
+      BuildRelations(in, base);
+    } else if ((pressed & down) && g_pages.rel_row < 9) {
+      ++g_pages.rel_row;
+      BuildRelations(in, base);
+    } else if (pressed & kA) {
+      Wwe12RelationsAct(in, base, g_pages.id, g_pages.rel_row >= 5, g_pages.rel_who[g_pages.rel_row],
+                        [](const PPCContext &in, u8 *base) { BuildRelations(in, base); });
+    }
   } else if (g_pages.page == 2) {
     const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
     const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
@@ -5328,7 +5408,7 @@ REX_EXTERN(__imp__sub_82552A78);
 extern "C" REX_FUNC(sub_82552A78) {
   const u32 r = ctx.r3.u32;
   __imp__sub_82552A78(ctx, base);
-  if (g_pages.page == 2 || g_pages.global)
+  if (TablePage(g_pages.page) || g_pages.global)
     ApplyTable(r);
 }
 
@@ -5336,7 +5416,7 @@ REX_EXTERN(__imp__sub_82552240);
 extern "C" REX_FUNC(sub_82552240) {
   const u32 r = ctx.r3.u32;
   __imp__sub_82552240(ctx, base);
-  if (g_pages.page == 2 || g_pages.global)
+  if (TablePage(g_pages.page) || g_pages.global)
     ApplyTable(r);
 }
 
@@ -13007,60 +13087,67 @@ void InterferenceKindEnd() {
   t_if_reads = -1;
 }
 
-// ---- RIVALRIES on a Superstar's page (2.0, a player's suggestion of 2026-12-18; WWE 2K14 and Kaiko's SvR 2011 port
-// have one, Kaiko's CREATE RIVALRY: github.com/KaikoClanworth1/wwe-svr2011-pc, MIT) ----------------------------------
+// ---- RELATIONS on a Superstar's page and the RIVALRIES option (2.0, a player's suggestion of 2026-12-18; WWE 2K14
+// and Kaiko's SvR 2011 port have them - Kaiko's CREATE RIVALRY: github.com/KaikoClanworth1/wwe-svr2011-pc, MIT) ------
 //
 // WWE '12 keeps no rivalry object: a rivalry is the relation of two Superstars (their relations records, 5 allies and
 // 5 rivals, -5..+5: sub_826CBCE8(view + 8, a, b) reads a's value of b, sub_826CD7F0(view + 8, a, b, v) steps it to
-// v), the game's booking, run-ins and scenes reading it. Y on a Superstar's page (the attire box's last line, or the
-// box itself for a Superstar of one attire): NEW RIVALRY (a Superstar of his brand: -5 both ways and the game's news
-// "New Rivalry", as our betrayals, seen in game), END RIVALRY (one of his rivals: 0 both ways), NEW ALLIANCE (+5),
-// END ALLIANCE (0). A story of the game running between them goes on to its end.
+// v), the game's booking, run-ins and scenes reading it. The RELATIONS page (RB on his page, between CONTENDERS and
+// STATISTICS; not Y, the attires': user, 2026-12-18): A on an empty place makes a Superstar of his brand an ally (+5)
+// or a rival (-5 and the game's news "New Rivalry", as our betrayals), on a filled one ends it (0), both ways.
+// RIVALRIES OFF (UNIVERSE OPTIONS > STORIES): the game's story pick (sub_826E9338, from the day's sub_826C83D8 at
+// 0x826C84B0; 1 = a story started) starts none; the running ones go on to their end.
 REXCVAR_DEFINE_BOOL(wwe12_universe_edit_rivalries, false, "WWE12",
-                    "Universe: Y on a Superstar's page gets RIVALRIES: start or end a rivalry or an alliance by hand.");
+                    "Universe: a Superstar's RELATIONS page (RB): make or end his alliances and rivalries by hand.");
 
-bool Wwe12RivalriesOn() { return Enabled() && REXCVAR_GET(wwe12_universe_edit_rivalries); }
+bool Wwe12RelationsOn() { return Enabled() && REXCVAR_GET(wwe12_universe_edit_rivalries); }
 
-namespace {
-const char *RivalryWord(size_t k) {
-  // 0 the line, 1 new rivalry, 2 end rivalry, 3 new alliance, 4 end alliance, 5 rivals, 6 allies, 7 none,
-  // 8 the Superstar list's question, 9 his rivals', 10 his allies'
-  static const char *const kWords[5][11] = {
-      {"RIVALRIES...", "NEW RIVALRY", "END A RIVALRY", "NEW ALLIANCE", "END AN ALLIANCE", "RIVALS", "ALLIES", "NONE",
-       "Choose a Superstar:", "Choose the rivalry to end:", "Choose the alliance to end:"},
-      {"RIVALIT\xC3\x89S...", "NOUVELLE RIVALIT\xC3\x89", "FINIR UNE RIVALIT\xC3\x89", "NOUVELLE ALLIANCE",
-       "FINIR UNE ALLIANCE", "RIVAUX", "ALLI\xC3\x89S", "AUCUN", "Choisissez un Superstar :",
-       "Choisissez la rivalit\xC3\xA9 \xC3\xA0 finir :", "Choisissez l'alliance \xC3\xA0 finir :"},
-      {"RIVALIT\xC3\x84TEN...", "NEUE RIVALIT\xC3\x84T", "RIVALIT\xC3\x84T BEENDEN", "NEUES B\xC3\x9CNDNIS",
-       "B\xC3\x9CNDNIS BEENDEN", "RIVALEN", "VERB\xC3\x9CNDETE", "KEINE", "W\xC3\xA4hle einen Superstar:",
-       "W\xC3\xA4hle die Rivalit\xC3\xA4t:", "W\xC3\xA4hle das B\xC3\xBCndnis:"},
-      {"RIVALIDADES...", "NUEVA RIVALIDAD", "TERMINAR UNA RIVALIDAD", "NUEVA ALIANZA", "TERMINAR UNA ALIANZA",
-       "RIVALES", "ALIADOS", "NINGUNO", "Elige una Superstar:", "Elige la rivalidad que termina:",
-       "Elige la alianza que termina:"},
-      {"RIVALIT\xC3\x80...", "NUOVA RIVALIT\xC3\x80", "CHIUDI UNA RIVALIT\xC3\x80", "NUOVA ALLEANZA",
-       "CHIUDI UN'ALLEANZA", "RIVALI", "ALLEATI", "NESSUNO", "Scegli una Superstar:",
-       "Scegli la rivalit\xC3\xA0 da chiudere:", "Scegli l'alleanza da chiudere:"}};
-  return kWords[CurrentLang()][k];
+REX_EXTERN(__imp__sub_826E9338);  // the day's story: pick one and start it (1: started)
+extern "C" REX_FUNC(sub_826E9338) {
+  if (Enabled() && !REXCVAR_GET(wwe12_universe_rivalries) && bd::mem::load<u32>(kInUniverseFlag) == 1) {
+    static std::atomic<u32> s_logged{0};
+    if (s_logged.fetch_add(1, std::memory_order_relaxed) < 20)
+      BD_INFO("[univers] rivalries: OFF, no story starts today");
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_826E9338(ctx, base);
 }
 
-// His allies (rivals = false) or rivals, from his relations record (+0..+16 allies, +20..+36 rivals; 512 = none).
-std::vector<u32> RelationList(const PPCContext &in, u8 *base, u32 id, bool rivals) {
+const char *Wwe12RivalryWord(size_t k) {
+  // 0 -, 1 new rivalry, 2 end rivalry, 3 new alliance, 4 end alliance, 5 rivals, 6 allies, 7 none,
+  // 8 the Superstar list's question, 9 -, 10 -, 11 the page's name
+  static const char *const kWords[5][12] = {
+      {"", "NEW RIVALRY", "END THE RIVALRY", "NEW ALLIANCE", "END THE ALLIANCE", "RIVALS", "ALLIES", "NONE",
+       "Choose a Superstar:", "", "", "RELATIONS"},
+      {"", "NOUVELLE RIVALIT\xC3\x89", "FINIR LA RIVALIT\xC3\x89", "NOUVELLE ALLIANCE", "FINIR L'ALLIANCE", "RIVAUX",
+       "ALLI\xC3\x89S", "AUCUN", "Choisissez un Superstar :", "", "", "RELATIONS"},
+      {"", "NEUE RIVALIT\xC3\x84T", "RIVALIT\xC3\x84T BEENDEN", "NEUES B\xC3\x9CNDNIS", "B\xC3\x9CNDNIS BEENDEN",
+       "RIVALEN", "VERB\xC3\x9CNDETE", "KEINE", "W\xC3\xA4hle einen Superstar:", "", "", "BEZIEHUNGEN"},
+      {"", "NUEVA RIVALIDAD", "TERMINAR LA RIVALIDAD", "NUEVA ALIANZA", "TERMINAR LA ALIANZA", "RIVALES", "ALIADOS",
+       "NINGUNO", "Elige una Superstar:", "", "", "RELACIONES"},
+      {"", "NUOVA RIVALIT\xC3\x80", "CHIUDI LA RIVALIT\xC3\x80", "NUOVA ALLEANZA", "CHIUDI L'ALLEANZA", "RIVALI",
+       "ALLEATI", "NESSUNO", "Scegli una Superstar:", "", "", "RELAZIONI"}};
+  return kWords[CurrentLang()][std::min<size_t>(k, 11)];
+}
+
+// His allies (0-4) and rivals (5-9) by place (+0..+16 allies, +20..+36 rivals; 512 = none), and his value of each.
+void Wwe12RelationsRead(const PPCContext &in, u8 *base, u32 id, u32 who[10], int value[10]) {
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
   const u32 view = x.r1.u32 + 0x800;
   Call(x, base, __imp__sub_826CDC48, view);
   const u32 u = bd::mem::load<u32>(view + 12);
-  std::vector<u32> out;
-  if (const u32 rec = u && id < 373 ? Call(x, base, __imp__sub_826D4F98, u, id) : 0)
-    for (u32 k = 0; k < 5; ++k) {
-      const u32 who = bd::mem::load<u32>(rec + (rivals ? 20 : 0) + 4 * k);
-      if (who < 373 && who != id)
-        out.push_back(who);
-    }
+  const u32 rec = u && id < 373 ? Call(x, base, __imp__sub_826D4F98, u, id) : 0;
+  for (u32 k = 0; k < 10; ++k) {
+    const u32 w = rec ? bd::mem::load<u32>(rec + (k < 5 ? 4 * k : 20 + 4 * (k - 5))) : 512;
+    who[k] = w < 373 && w != id ? w : 512;
+    value[k] = who[k] < 373 ? int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, id, who[k])) : 0;
+  }
   Call(x, base, __imp__sub_826CE098, view);
-  return out;
 }
 
+namespace {
 // a and b: each one's value of the other stepped to v (the game's own function), with the game's "New Rivalry"
 // news for a new rivalry
 void SetRelation(const PPCContext &in, u8 *base, u32 a, u32 b, int v) {
@@ -13082,12 +13169,12 @@ void SetRelation(const PPCContext &in, u8 *base, u32 a, u32 b, int v) {
   BD_INFO("[univers] rivalries: {} and {}: {} -> {} (asked {})", a, b, was, now, v);
 }
 
-// Superstars of his brand (sub_826D2B50; all of the Universe when he has none), by name
-std::vector<u32> BrandMates(const PPCContext &in, u8 *base, u32 id) {
+// Superstars of his brand (sub_826D2B50; all of the Universe when he has none), by name, without `skip`
+std::vector<u32> BrandMates(const PPCContext &in, u8 *base, u32 id, const std::set<u32> &skip) {
   const int32_t brand = int32_t(Call(in, base, __imp__sub_826D2B50, id));
   std::vector<std::pair<std::string, u32>> found;
   for (u32 y = 0; y < 373; ++y) {
-    if (y == id || int32_t(Call(in, base, __imp__sub_826D3320, y)) < 0)
+    if (y == id || skip.count(y) || int32_t(Call(in, base, __imp__sub_826D3320, y)) < 0)
       continue;
     const int32_t b = int32_t(Call(in, base, __imp__sub_826D2B50, y));
     if (brand >= 0 && brand <= 1 && b != brand)
@@ -13100,63 +13187,37 @@ std::vector<u32> BrandMates(const PPCContext &in, u8 *base, u32 id) {
     out.push_back(f.second);
   return out;
 }
-
-void PickAndSet(const PPCContext &in, u8 *base, u32 id, std::vector<u32> who, const char *question, int v) {
-  if (who.empty()) {
-    Wwe12RivalryBox(in, base, id);
-    return;
-  }
-  std::vector<std::string> names;
-  for (u32 w : who)
-    names.push_back(NameOf(in, base, w));
-  Choose(in, base, NameOf(in, base, id) + "\n" + question, names, [id, who, v](const PPCContext &in, u8 *base, size_t k) {
-    if (k < who.size())
-      SetRelation(in, base, id, who[k], v);
-    Wwe12RivalryBox(in, base, id);  // back to the box: it shows the new lists
-  });
-}
 }  // namespace
 
-u32 Wwe12RivalryLine() {
-  static u32 s_at = 0;
-  if (!s_at)
-    s_at = REX_KERNEL_MEMORY()->SystemHeapAlloc(64, 0x10);
-  if (s_at) {
-    std::memset(bd::mem::at<char>(s_at), 0, 64);
-    std::strncpy(bd::mem::at<char>(s_at), RivalryWord(0), 63);
-  }
-  return s_at;
-}
-
-void Wwe12RivalryBox(const PPCContext &in, u8 *base, u32 id) {
-  if (!Wwe12RivalriesOn() || id >= 373)
+// A on a place of the RELATIONS page: who < 373 = end that alliance / rivalry; else a new one with a Superstar of his
+// brand (not already an ally or a rival). `after` rebuilds the page.
+void Wwe12RelationsAct(const PPCContext &in, u8 *base, u32 id, bool rival, u32 who,
+                       std::function<void(const PPCContext &, u8 *)> after) {
+  if (id >= 373)
     return;
-  const std::vector<u32> rivals = RelationList(in, base, id, true), allies = RelationList(in, base, id, false);
-  auto names = [&](const std::vector<u32> &v) {
-    std::string t;
-    for (u32 w : v)
-      t += (t.empty() ? "" : ", ") + NameOf(in, base, w);
-    return t.empty() ? std::string(RivalryWord(7)) : t;
-  };
-  std::string head = NameOf(in, base, id);
-  head += std::string("\n") + RivalryWord(5) + ": " + names(rivals) + "\n" + RivalryWord(6) + ": " + names(allies);
-  BD_INFO("[univers] rivalries: Superstar {} ({} rivals, {} allies)", id, rivals.size(), allies.size());
-  Choose(in, base, head, {RivalryWord(1), RivalryWord(2), RivalryWord(3), RivalryWord(4), BackWord()},
-         [id, rivals, allies](const PPCContext &in, u8 *base, size_t k) {
-           auto without = [&](std::vector<u32> v) {
-             v.erase(std::remove_if(v.begin(), v.end(), [&](u32 w) {
-                       return std::find(rivals.begin(), rivals.end(), w) != rivals.end() ||
-                              std::find(allies.begin(), allies.end(), w) != allies.end();
-                     }), v.end());
-             return v;
-           };
-           if (k == 0)
-             PickAndSet(in, base, id, without(BrandMates(in, base, id)), RivalryWord(8), -5);
-           else if (k == 1)
-             PickAndSet(in, base, id, rivals, RivalryWord(9), 0);
-           else if (k == 2)
-             PickAndSet(in, base, id, without(BrandMates(in, base, id)), RivalryWord(8), 5);
-           else if (k == 3)
-             PickAndSet(in, base, id, allies, RivalryWord(10), 0);
+  if (who < 373) {
+    Choose(in, base, NameOf(in, base, id) + " - " + NameOf(in, base, who), {Wwe12RivalryWord(rival ? 2 : 4), BackWord()},
+           [id, who, after](const PPCContext &in, u8 *base, size_t k) {
+             if (k == 0)
+               SetRelation(in, base, id, who, 0);
+             after(in, base);
+           });
+    return;
+  }
+  u32 ids[10];
+  int values[10];
+  Wwe12RelationsRead(in, base, id, ids, values);
+  const std::set<u32> skip(std::begin(ids), std::end(ids));
+  const std::vector<u32> mates = BrandMates(in, base, id, skip);
+  if (mates.empty())
+    return;
+  std::vector<std::string> names;
+  for (u32 w : mates)
+    names.push_back(NameOf(in, base, w));
+  Choose(in, base, std::string(Wwe12RivalryWord(rival ? 1 : 3)) + "\n" + Wwe12RivalryWord(8), names,
+         [id, mates, rival, after](const PPCContext &in, u8 *base, size_t k) {
+           if (k < mates.size())
+             SetRelation(in, base, id, mates[k], rival ? -5 : 5);
+           after(in, base);
          });
 }
