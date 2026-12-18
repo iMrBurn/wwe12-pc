@@ -60,7 +60,11 @@ void Wwe12NoModsRestore(const std::filesystem::path& user_root);
 void Wwe12NoModsHide(const std::filesystem::path& user_root);
 // Écran de choix des arènes (native/wwe12_arena_pages.cpp) : « LB  PAGE 1 / 2  RB » au-dessus de la grille.
 void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer* drawer, std::function<void(std::function<void()>)> post);
+// Paint Tool : 10 pages de 20 logos (native/wwe12_paint_pages.cpp), LB / RB dans la grille, « PAGE n / 10 ».
+void Wwe12PaintPagesInit(const std::filesystem::path& user_root, rex::ui::ImGuiDrawer* drawer,
+                         std::function<void(std::function<void()>)> post);
 #else
+inline void Wwe12PaintPagesInit(const std::filesystem::path&, rex::ui::ImGuiDrawer*, std::function<void(std::function<void()>)>) {}
 inline void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer*, std::function<void(std::function<void()>)>) {}
 inline void Wwe12NoModsRestore(const std::filesystem::path&) {}
 inline void Wwe12NoModsHide(const std::filesystem::path&) {}
@@ -351,6 +355,7 @@ class Wwe12App : public rex::ReXApp {
     Wwe12DisplaySetPoster([this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });
     Wwe12IQuitOverlayInit(imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // I QUIT gauge (wwe12_iquit.cpp)
     Wwe12ArenaPagesInstallLabel(imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // arena select: page label, LB / RB
+    Wwe12PaintPagesInit(user_data_root_, imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // Paint Tool: logo pages
     Wwe12KbdInit(window());  // physical keyboard in the game's letter grids (Create a Story...)
     Wwe12MouseMenusInit(window());  // the mouse in the menus (click A / B, wheel up / down)
     if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {

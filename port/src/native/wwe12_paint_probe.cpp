@@ -21,8 +21,6 @@ double Now() {
   using namespace std::chrono;
   return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
-std::atomic<u32> g_ptm{0};            // the Paint Tool's manager (sub_82911BE0's this), 0 when gone
-std::atomic<double> g_ptm_t{0};       // when its update last ran
 // Candidates (section 13): the 20-cell drawer of vtable 0x8205F408 (+64), the cell methods 829050F8 / 829051B8.
 std::atomic<double> g_t[3] = {};
 std::atomic<u32> g_obj[3] = {};
@@ -32,8 +30,6 @@ std::atomic<int> g_lines{0};
 // 0 / 4 nothing): when it last ran, its object, its state. 2026-12-18 user's pass: LB / RB do nothing in the grid
 // (bar A SELECT / B BACK / X DELETE / Y COPY) and are UNDO / REDO in the logo editor - so the page change must
 // only ever act where the grid's update runs.
-std::atomic<double> g_grid_t{0};
-std::atomic<u32> g_grid{0};
 std::atomic<int> g_grid_seen{-1};  // last "grid running" said in the log (-1 never)
 void Mark(int i, u32 obj) {
   if (!REXCVAR_GET(wwe12_paint_probe))
@@ -43,29 +39,20 @@ void Mark(int i, u32 obj) {
 }
 }  // namespace
 
-REX_EXTERN(__imp__sub_82911BE0);
-extern "C" REX_FUNC(sub_82911BE0) {
-  if (REXCVAR_GET(wwe12_paint_probe)) {
-    g_ptm = ctx.r3.u32;
-    const double now = Now();
-    g_ptm_t = now;
-    const int running = now - g_grid_t.load() < 0.25 ? 1 : 0;
-    if (running != g_grid_seen.exchange(running) && g_lines.fetch_add(1) < 400) {
-      const u32 grid = g_grid.load();
-      BD_INFO("[paint] {} (mise a jour de la grille {:08X}, etat grille {}, etat Paint Tool {})",
-              running ? "GRILLE (sa mise a jour tourne)" : "PAS LA GRILLE (sa mise a jour ne tourne plus)", grid,
-              grid ? bd::mem::try_load<u32>(grid + 284) : 0, bd::mem::try_load<u32>(ctx.r3.u32 + 28));
-    }
-  }
-  __imp__sub_82911BE0(ctx, base);
-}
-REX_EXTERN(__imp__sub_82905738);
-extern "C" REX_FUNC(sub_82905738) {
-  if (REXCVAR_GET(wwe12_paint_probe)) {
-    g_grid = ctx.r3.u32;
-    g_grid_t = Now();
-  }
-  __imp__sub_82905738(ctx, base);
+u32 Wwe12PaintGrid(double *age);     // (wwe12_paint_pages.cpp: the grid's update, the manager's update)
+u32 Wwe12PaintManager(double *age);
+int Wwe12PaintPage();
+// From the manager's update hook (wwe12_paint_pages.cpp): a line at each change grid / not the grid.
+void Wwe12PaintProbeTick(u32 ptm) {
+  if (!REXCVAR_GET(wwe12_paint_probe))
+    return;
+  double age = 0;
+  const u32 grid = Wwe12PaintGrid(&age);
+  const int running = age < 0.25 ? 1 : 0;
+  if (running != g_grid_seen.exchange(running) && g_lines.fetch_add(1) < 400)
+    BD_INFO("[paint] {} (grille {:08X}, etat grille {}, etat Paint Tool {}, page {})",
+            running ? "GRILLE (sa mise a jour tourne)" : "PAS LA GRILLE (sa mise a jour ne tourne plus)", grid,
+            grid ? bd::mem::try_load<u32>(grid + 284) : 0, bd::mem::try_load<u32>(ptm + 28), Wwe12PaintPage());
 }
 REX_EXTERN(__imp__sub_82919868);
 extern "C" REX_FUNC(sub_82919868) {
@@ -91,16 +78,17 @@ u16 Wwe12PaintProbePad(u32 user, u16 buttons) {
   const u16 newly = u16(buttons & ~s_buttons[user]);
   s_buttons[user] = buttons;
   const double now = Now();
-  if (!newly || now - g_ptm_t.load() > 0.5 || g_lines.load() > 400)
+  double ptm_age = 0, grid_age = 0;
+  const u32 ptm = Wwe12PaintManager(&ptm_age);
+  const u32 grid = Wwe12PaintGrid(&grid_age);
+  if (!newly || ptm_age > 0.5 || g_lines.load() > 400)
     return 0;
   g_lines.fetch_add(1);
-  const u32 ptm = g_ptm.load();
   const u32 state = ptm ? bd::mem::try_load<u32>(ptm + 28) : 0;
   const u32 sub = ptm ? bd::mem::try_load<u32>(ptm + 84) : 0;
   const u32 sub_vt = sub ? bd::mem::try_load<u32>(sub) : 0;
   const u32 sub_state = sub ? bd::mem::try_load<u32>(sub + 28) : 0;
-  const u32 grid = g_grid.load();
-  BD_INFO("[paint] grille : mise a jour il y a {:.2f} s, objet {:08X}, etat grille {}", now - g_grid_t.load(), grid,
+  BD_INFO("[paint] grille : mise a jour il y a {:.2f} s, objet {:08X}, etat grille {}", grid_age, grid,
           grid ? bd::mem::try_load<u32>(grid + 284) : 0);
   BD_INFO("[paint] manette {} boutons {:04X} (nouveaux {:04X}{}{}) : etat {} sous-menu {:08X} (vt {:08X}, +28 {}) | "
           "{} il y a {:.2f} s ({:08X}) | {} il y a {:.2f} s ({:08X}) | {} il y a {:.2f} s ({:08X})",
