@@ -517,3 +517,25 @@ pour qu'une tâche « servie par nous » passe pour finie ET réussie.
   - après un redémarrage du jeu, le logo de la page 2 est toujours là ;
   - un CAW avec un logo d'une page 2-10 : la liste des logos du CAW montre la dernière page affichée dans le Paint
     Tool, et le logo se voit en match.
+
+## 17. Liste des logos du CAW : toutes les pages (2026-12-18)
+
+- **Demande** : ne plus devoir afficher la bonne page dans le Paint Tool avant de choisir un logo dans le CAW.
+- **Choix** : pas de LB / RB dans le CAW. Sa liste montre à la suite les logos utilisés des 10 pages (page 1
+  d'abord), comme la version finale de Kaiko (SvR 2011, même liste). Il n'y a plus de page à choisir ni d'état
+  partagé avec le Paint Tool.
+- **La liste du jeu** est la même que dans SvR 2011, avec les mêmes décalages :
+  - adresse : *(0x8324E5A0)+56 ; constructeur sub_82A5DF50 ; chargement sub_82A5E1F8 (+16 étape, 7 = fini) ;
+  - +28 nombre ; +32 types ; +112 / +192 textures ; +272 images de 0x10414 octets ; +0x1452A0 places ;
+    +0x1452F0 ids ; +0x145340 en-têtes de 56 octets ;
+  - fonctions de lecture : 82A5DCD8 type, 82A5DD08 / 82A5DD60 texture, 82A5DDE8 image, 82A5DE00 id, 82A5DE30 place,
+    82A5DE60 / 82A5DE78 en-tête.
+- **Fonctionnement** : quand le chargement finit, un index de toutes les pages est fait et +28 = leur nombre. Les
+  fonctions de lecture répondent depuis cet index. Les 20 emplacements d'images servent de fenêtre : le logo n va à
+  l'emplacement n % 20, et sa texture est remplie à nouveau par sub_82A56E18, seulement si aucun envoi n'est en
+  attente (+20 == 0).
+- **Exception** : deux écrans gardent un tableau par numéro de place (8293CE00 et 829584C0, listes du Paint Tool).
+  Ils voient seulement la page affichée dans le Paint Tool, sinon ils mélangeraient les pages. Ils sont reconnus par
+  l'adresse de retour (lr), ainsi que le nombre rendu par sub_828D5450.
+- À l'ouverture du choix (82952790), la liste est refaite si les fichiers ont changé depuis son chargement.
+- **À tester** : nombre > 20 dans le choix des logos du CAW, défilement, logo appliqué et vu en match.

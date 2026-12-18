@@ -36,6 +36,7 @@
 
 #include <imgui.h>
 #include <rex/cvar.h>
+#include <rex/runtime.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 
@@ -366,6 +367,8 @@ void TurnPage(u32 ptm, int step) {
 }  // namespace
 
 REX_EXTERN(__imp__sub_829086C0);
+REX_EXTERN(__imp__sub_82A56E18);
+REX_EXTERN(__imp__sub_82683530);
 REX_EXTERN(__imp__sub_82911BE0);
 extern "C" REX_FUNC(sub_82911BE0) {  // the Paint Tool manager's update
   const u32 ptm = ctx.r3.u32;
@@ -414,6 +417,191 @@ u16 Wwe12PaintPagesPad(u32 user, u16 buttons) {
   g_request = (newly & kPadLb) ? -1 : 1;
   return 0;
 }
+
+// ---- The Created Superstar's logo list: the logos of ALL pages (after Kaiko's SvR 2011 port, paint_pages.cpp "The
+// Created Superstar logo picker", MIT: the same list in both games). User 2026-12-18: turning to the right page in the
+// Paint Tool before choosing a logo in the CAW is a pain ("si j'en ai 60 ça va être le bordel"), so the CAW's list shows
+// every used logo of the 10 pages, one after the other (page 1 first), with no page to choose.
+// - The list (one, the game's: *(0x8324E5A0)+56; constructor sub_82A5DF50; loader steps sub_82A5E1F8, +16 step, 7 =
+//   done) is made for 20 logos: +28 count, +32 types (1 = 256x256, 2 = 128x128), +112 / +192 the 256 / 128 textures,
+//   +272 the 20 8-bit pictures (0x10414 each), +0x1452A0 slots, +0x1452F0 ids, +0x145340 headers (56 bytes = slot
+//   +8..+63). Everything else asks through accessors: type 82A5DCD8, texture 82A5DD08 / 82A5DD60, picture 82A5DDE8, id
+//   82A5DE00, slot 82A5DE30, header 82A5DE60 / 82A5DE78 (r3 list, r4 n; 82A5DD60: r3 out, r4 list, r5 n).
+// - Here the count is the number of used logos of all pages, the accessors answer from an index of all pages, and the
+//   20 picture places are a window: logo n is put in place n % 20 (picture copied, texture filled again by the game's
+//   sub_82A56E18, as the loader does) when the game asks for it.
+// - Two screens keep a table by SLOT number (sub_8293CE00, sub_829584C0: the Paint Tool's own lists): for them the list
+//   stays the page shown in the Paint Tool (its count and its logos), else they would mix the pages.
+namespace {
+constexpr u32 kListState = 16, kListCount = 28, kListTypes = 32, kListTex256 = 112, kListTex128 = 192;
+constexpr u32 kListPictures = 272, kPicture = 0x10414, kTgaAt = 0x40048, kHeadAt = 8, kHeadSize = 56;
+struct Logo {
+  int page;
+  u32 slot, type, id;
+  u8 head[kHeadSize];
+};
+std::vector<Logo> g_logos;    // all pages' used logos, page order
+int g_page_start[kPages + 2] = {};  // index of each page's first logo (page p: [start[p], start[p + 1]))
+u32 g_list = 0, g_heads = 0;
+int g_window[kSlots];
+std::string g_stamp;
+
+std::string AllStamp() {  // what the files were when indexed (sizes and times)
+  std::string s;
+  std::error_code ec;
+  auto add = [&](const fs::path &p) {
+    const auto t = fs::last_write_time(p, ec);
+    s += ec ? std::string("-;") : std::to_string(fs::file_size(p, ec)) + ":" + std::to_string(t.time_since_epoch().count()) + ";";
+  };
+  add(PtFile());
+  for (int page = 2; page <= kPages; ++page)
+    for (u32 k = 0; k < kSlots; ++k)
+      add(PageFile(page, k));
+  return s;
+}
+
+// Bytes [offset, offset + n) of page `page`'s slot `k` (page 1: the game's file).
+bool ReadSlot(int page, u32 k, u8 *out, size_t n, size_t offset) {
+  std::ifstream f(page == 1 ? PtFile() : PageFile(page, k), std::ios::binary);
+  if (!f)
+    return false;
+  f.seekg(std::streamoff((page == 1 ? 8 + size_t(k) * kSlot : 0) + offset));
+  return bool(f.read(reinterpret_cast<char *>(out), std::streamsize(n)));
+}
+
+void IndexLogos(u32 list) {
+  std::lock_guard<std::mutex> lock(g_io);
+  g_logos.clear();
+  g_stamp = AllStamp();
+  for (int page = 1; page <= kPages; ++page) {
+    g_page_start[page] = int(g_logos.size());
+    for (u32 k = 0; k < kSlots; ++k) {
+      u8 head[64] = {};
+      if (!ReadSlot(page, k, head, sizeof(head), 0) || !Be32(head))
+        continue;
+      u8 width[2] = {}, sum[4] = {};
+      ReadSlot(page, k, width, 2, kTgaAt + 12);
+      ReadSlot(page, k, sum, 4, kSumAt);
+      Logo logo{page, k, Be16(width) == 128 ? 2u : 1u, Be32(sum), {}};
+      std::memcpy(logo.head, head + kHeadAt, kHeadSize);
+      g_logos.push_back(logo);
+    }
+  }
+  g_page_start[kPages + 1] = int(g_logos.size());
+  if (!g_heads)
+    g_heads = REX_KERNEL_MEMORY()->SystemHeapAlloc(kPages * kSlots * kHeadSize, 4);
+  for (size_t i = 0; g_heads && i < g_logos.size(); ++i)
+    std::memcpy(bd::mem::at<u8>(g_heads + u32(i) * kHeadSize), g_logos[i].head, kHeadSize);
+  for (int &w : g_window)
+    w = -1;
+  g_list = list;
+  bd::mem::store<u32>(list + kListCount, u32(g_logos.size()));
+  BD_INFO("[paint pages] liste des logos du CAW : {} logo(s) de toutes les pages", g_logos.size());
+}
+
+bool PageView(u64 lr) {  // the two screens with a table by slot
+  const u32 a = u32(lr);
+  return (a >= 0x8293CE00 && a < 0x8293D0B8) || (a >= 0x829584C0 && a < 0x82958740);
+}
+// Logo of the game's n for this caller, -1: none.
+int Pick(u32 list, u32 n, u64 lr) {
+  if (!REXCVAR_GET(wwe12_paint_pages) || !list || list != g_list || bd::mem::try_load<u32>(list + kListState) != 7)
+    return -2;  // not ours: the game's own
+  if (PageView(lr)) {
+    const int p = std::clamp(g_page.load(), 1, kPages);
+    return int(n) < g_page_start[p + 1] - g_page_start[p] ? g_page_start[p] + int(n) : -1;
+  }
+  return n < g_logos.size() ? int(n) : -1;
+}
+
+// Logo m's picture into its place (m % 20) and its texture filled again.
+u32 Show(PPCContext &ctx, u8 *base, u32 list, int m) {
+  const u32 place = u32(m) % kSlots;
+  if (g_window[place] == m)
+    return place;
+  const Logo &logo = g_logos[size_t(m)];
+  const u32 picture = list + kListPictures + place * kPicture;
+  {
+    std::lock_guard<std::mutex> lock(g_io);
+    if (!ReadSlot(logo.page, logo.slot, bd::mem::at<u8>(picture), kPicture, kTgaAt))
+      return place;
+  }
+  bd::mem::store<u32>(list + kListTypes + place * 4, logo.type);
+  const u32 tex = bd::mem::try_load<u32>(list + (logo.type == 2 ? kListTex128 : kListTex256) + place * 4);
+  if (tex && bd::mem::try_load<u32>(tex + 20) == 0) {  // (+20 = 1: its upload still waits, and will read this picture)
+    PPCContext c = ctx;
+    c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+    c.r3.u64 = tex;
+    c.r4.u64 = picture + 20;
+    c.r5.u64 = picture + 20 + 1024;
+    __imp__sub_82A56E18(c, base);
+  }
+  g_window[place] = m;
+  return place;
+}
+}  // namespace
+
+REX_EXTERN(__imp__sub_82A5E1F8);
+extern "C" REX_FUNC(sub_82A5E1F8) {  // a step of the list's loader
+  const u32 list = ctx.r3.u32;
+  const u32 before = bd::mem::try_load<u32>(list + kListState);
+  __imp__sub_82A5E1F8(ctx, base);
+  if (REXCVAR_GET(wwe12_paint_pages) && !g_root.empty() && before != 7 && bd::mem::try_load<u32>(list + kListState) == 7)
+    IndexLogos(list);
+}
+
+REX_EXTERN(__imp__sub_828D5450);
+extern "C" REX_FUNC(sub_828D5450) {  // a "+28" getter: the list's count among others
+  const u32 list = ctx.r3.u32;
+  if (list && list == g_list && REXCVAR_GET(wwe12_paint_pages) && bd::mem::try_load<u32>(list + kListState) == 7) {
+    const u32 a = u32(ctx.lr);
+    if (a >= 0x82952790 && a < 0x829528C8 && AllStamp() != g_stamp) {  // the CAW's picker opens: files changed since?
+      BD_INFO("[paint pages] logos changes depuis le chargement : liste du CAW refaite");
+      IndexLogos(list);
+    }
+    if (PageView(ctx.lr)) {
+      const int p = std::clamp(g_page.load(), 1, kPages);
+      ctx.r3.u64 = u32(g_page_start[p + 1] - g_page_start[p]);
+      return;
+    }
+  }
+  __imp__sub_828D5450(ctx, base);
+}
+
+#define PAINT_ACCESSOR(addr, list_reg, n_reg, body)          \
+  REX_EXTERN(__imp__sub_##addr);                             \
+  extern "C" REX_FUNC(sub_##addr) {                          \
+    const u32 list = ctx.list_reg.u32;                       \
+    const int m = Pick(list, ctx.n_reg.u32, ctx.lr);         \
+    if (m == -2)                                             \
+      return __imp__sub_##addr(ctx, base);                   \
+    body                                                     \
+  }
+PAINT_ACCESSOR(82A5DCD8, r3, r4, { ctx.r3.u64 = m < 0 ? 0 : g_logos[size_t(m)].type; })
+PAINT_ACCESSOR(82A5DE00, r3, r4, { ctx.r3.u64 = m < 0 ? 0 : g_logos[size_t(m)].id; })
+PAINT_ACCESSOR(82A5DE30, r3, r4, { ctx.r3.u64 = m < 0 ? 0 : g_logos[size_t(m)].slot; })
+PAINT_ACCESSOR(82A5DE60, r3, r4, { ctx.r3.u64 = (m < 0 || !g_heads) ? 0 : g_heads + u32(m) * kHeadSize; })
+PAINT_ACCESSOR(82A5DE78, r3, r4, {
+  if (m < 0 || !g_heads) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  ctx.r3.u64 = g_heads + u32(m) * kHeadSize;  // (the game's tail: sub_82683530, byte +49 of the header)
+  __imp__sub_82683530(ctx, base);
+})
+PAINT_ACCESSOR(82A5DD08, r3, r4, {
+  ctx.r4.u64 = m < 0 ? 0 : Show(ctx, base, list, m);
+  __imp__sub_82A5DD08(ctx, base);
+})
+PAINT_ACCESSOR(82A5DDE8, r3, r4, {
+  ctx.r4.u64 = m < 0 ? 0 : Show(ctx, base, list, m);
+  __imp__sub_82A5DDE8(ctx, base);
+})
+PAINT_ACCESSOR(82A5DD60, r4, r5, {
+  ctx.r5.u64 = m < 0 ? 0 : Show(ctx, base, list, m);
+  __imp__sub_82A5DD60(ctx, base);
+})
+#undef PAINT_ACCESSOR
 
 // ---- the page label (as the arena select's, wwe12_arena_pages.cpp: after Kaiko's ArenaPageLabel, MIT)
 bool Wwe12PlayStationIcons();  // (wwe12_buttons.cpp)
