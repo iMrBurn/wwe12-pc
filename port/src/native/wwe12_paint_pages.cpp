@@ -63,6 +63,11 @@ std::atomic<double> g_ptm_t{0};
 std::atomic<u32> g_grid{0};      // the grid (sub_82905738's this): read fresh, it changes at each return to the grid
 std::atomic<double> g_grid_t{0};
 std::mutex g_io;
+// State 34 frees the 20 thumbnail textures and makes new ones (sub_82910B20), but the grid's screen still draws the old
+// ones (white, 2026-12-18 test): the game's DELETE (sub_829052E0) calls sub_829086C0(screen, 1, 0) after its rebuild,
+// screen = sub_82A27208(*0x8324DF54) (= its +8). Done here too once the manager is back at 0.
+std::atomic<bool> g_rebind{false};
+constexpr u32 kPaintGlobal = 0x8324DF54;
 
 double Now() {
   using namespace std::chrono;
@@ -353,10 +358,12 @@ void TurnPage(u32 ptm, int step) {
   std::memcpy(bd::mem::at<u8>(blob), b.data(), kBlob);
   g_page = to;
   bd::mem::store<u32>(ptm + 28, 34);  // the game rebuilds the 20 thumbnails (34 -> 35 -> 0)
+  g_rebind = true;
   BD_INFO("[paint pages] page {} -> page {} (vignettes refaites par le jeu)", from, to);
 }
 }  // namespace
 
+REX_EXTERN(__imp__sub_829086C0);
 REX_EXTERN(__imp__sub_82911BE0);
 extern "C" REX_FUNC(sub_82911BE0) {  // the Paint Tool manager's update
   const u32 ptm = ctx.r3.u32;
@@ -370,6 +377,22 @@ extern "C" REX_FUNC(sub_82911BE0) {  // the Paint Tool manager's update
       BD_INFO("[paint pages] {} ignore : la grille n'est pas au repos", step < 0 ? "LB" : "RB");
   }
   __imp__sub_82911BE0(ctx, base);
+  if (g_rebind.load() && bd::mem::try_load<u32>(ptm + 28) == 0) {
+    g_rebind = false;
+    const u32 g = bd::mem::try_load<u32>(kPaintGlobal);
+    const u32 screen = g ? bd::mem::try_load<u32>(g + 8) : 0;
+    if (screen) {
+      PPCContext c = ctx;
+      c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+      c.r3.u64 = screen;
+      c.r4.u64 = 1;
+      c.r5.u64 = 0;
+      __imp__sub_829086C0(c, base);
+      BD_INFO("[paint pages] vignettes remises dans la grille ({:08X})", screen);
+    } else {
+      BD_WARN("[paint pages] ecran de la grille introuvable : vignettes non remises");
+    }
+  }
 }
 
 // From the XInputGetState hook (wwe12_match_modes.cpp, Wwe12MatchPad): LB / RB in the grid only. Hides nothing (they
