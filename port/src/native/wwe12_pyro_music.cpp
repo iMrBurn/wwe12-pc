@@ -6,9 +6,15 @@
 // number, extra) -> sub_8271F080(desc, number, a, b) = "@Entrance_Music-MUS_%04d_%1d_%1d". This log says which
 // number is played, by whom (return address) and with which added arena chosen (wwe12_arena_pages.cpp), so the
 // show -> music choice can be found. The scene asked at the same time is in the "[fps] scene script N asked" lines.
+// First run (2026-12-19, Universe: Raw show + PPV): none of the three was called at all, entrances included. The match
+// music is a sound engine event of the scene sound table instead ("Play_MUS_%ENTSSMUSICNO%_0_0", sound.pac GEMD,
+// variables filled by sub_8274A180). So every event name the sound engine is given is logged too: sub_82E578A8(name)
+// turns a Wwise name into its id (FNV-1 of the lowercase name), the step every named event goes through.
 // Nothing is changed in the game.
 
 #include <atomic>
+#include <mutex>
+#include <string>
 
 #include <rex/cvar.h>
 
@@ -24,11 +30,42 @@ int Wwe12ArenaChosen();  // wwe12_arena_pages.cpp: the added arena chosen last (
 REX_EXTERN(__imp__sub_821D6068);
 REX_EXTERN(__imp__sub_8271A828);
 REX_EXTERN(__imp__sub_8271F080);
+REX_EXTERN(__imp__sub_82E578A8);
 
 namespace {
 std::atomic<u32> g_lines{0};
 bool Log() { return REXCVAR_GET(wwe12_pyro_log) && g_lines.fetch_add(1, std::memory_order_relaxed) < 600; }
+std::atomic<u32> g_names{0};
+std::mutex g_name_lock;
+std::string g_last_name;
 }  // namespace
+
+// Wwise: a name -> its id (r3: the name, a C string; 259 characters at most). Each new name logged once in a row
+// (the same name asked again and again is logged once), at most 4000 lines.
+extern "C" REX_FUNC(sub_82E578A8) {
+  if (REXCVAR_GET(wwe12_pyro_log) && ctx.r3.u32 && g_names.load(std::memory_order_relaxed) < 4000) {
+    std::string name;
+    for (u32 i = 0; i < 259; ++i) {
+      const char c = char(bd::mem::try_load<u8>(ctx.r3.u32 + i));
+      if (!c)
+        break;
+      name += c;
+    }
+    bool log = false;
+    {
+      std::lock_guard<std::mutex> lock(g_name_lock);
+      if (name != g_last_name) {
+        g_last_name = name;
+        log = true;
+      }
+    }
+    if (log) {
+      g_names.fetch_add(1, std::memory_order_relaxed);
+      BD_INFO("[pyro] sound event \"{}\" from {:08X}", name, uint32_t(ctx.lr));
+    }
+  }
+  __imp__sub_82E578A8(ctx, base);
+}
 
 // The music player's entry: play music number r3 (r4: extra).
 extern "C" REX_FUNC(sub_821D6068) {
