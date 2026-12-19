@@ -73,6 +73,8 @@ REXCVAR_DEFINE_BOOL(wwe12_jukebox, false, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_jukebox_order, 0, "WWE12", "Jukebox: 0 = random themes, 1 = the chosen theme only.");
 REXCVAR_DEFINE_INT32(wwe12_jukebox_theme, 139, "WWE12",
                      "Jukebox: the chosen theme (its superstar's number; 139 = John Cena; 1 = the game's menu music).");
+REXCVAR_DEFINE_BOOL(wwe12_jukebox_r3_skip, false, "WWE12",
+                    "Jukebox: clicking the right stick (R3) in the menus skips to the next song (Jay's idea, 2026-12-19).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_game_music, true, "WWE12",
                     "Jukebox: the game's own menu music also comes up in the random order.");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_stop_on_load, true, "WWE12",
@@ -259,6 +261,7 @@ std::set<u32> g_off;      // themes left out of the playlist
 bool g_off_loaded = false;
 u32 g_listen_now = 0;     // (game thread) the theme the screen's X asked for
 std::atomic<u32> g_listen_ask{0};  // (pad -> music manager's update) X pressed on that theme
+std::atomic<bool> g_skip_ask{false};  // (pad -> music manager's update) R3 in the menus: the next song
 
 std::filesystem::path PlaylistFile() {
   auto *state = REX_KERNEL_STATE();
@@ -794,6 +797,16 @@ extern "C" REX_FUNC(sub_8271BFD0) {
     return;
   }
   const bool picked = bd::mem::try_field<u32>(m, 40) != before;
+  const bool skip = g_skip_ask.exchange(false);
+  if (skip && g_menus && (g_step == Step::Playing || g_step == Step::GameSong ||
+                          g_step == Step::WaitReady || g_step == Step::Prepare)) {
+    // R3 (wwe12_jukebox_r3_skip): the song playing stopped, the next one of the order (the random order never draws the
+    // same theme twice in a row; with CHOSEN THEME ONLY it starts again).
+    BD_INFO("[jukebox] R3: next song (was {})", g_playing);
+    Go(Step::Stop);
+  } else if (skip) {
+    BD_INFO("[jukebox] R3 ignored: the jukebox plays nothing in the menus now");
+  }
   if (const u32 listen = g_listen_ask.exchange(0)) {
     // MY PLAYLIST's X: that theme now (then the playlist's random order again).
     // While the slots are still going quiet (a theme fades out over ~2 s), the wait goes on with the new theme: starting
@@ -947,6 +960,9 @@ int Wwe12JukeboxPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly) {
   const u16 before = g_pad_before[user];
   g_pad_before[user] = buttons;
   if (!g_list_open.load()) {
+    constexpr u16 kR3 = 0x0080;  // XINPUT_GAMEPAD_RIGHT_THUMB (not hidden: it stays the game's too)
+    if ((buttons & ~before & kR3) && REXCVAR_GET(wwe12_jukebox_r3_skip) && REXCVAR_GET(wwe12_jukebox))
+      g_skip_ask = true;
     g_hold[user] &= buttons;
     return g_hold[user];
   }
