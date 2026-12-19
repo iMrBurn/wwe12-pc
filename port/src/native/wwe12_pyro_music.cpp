@@ -1,0 +1,54 @@
+// Show intro (pyro) music: study log (2026-12-19, cvar wwe12_pyro_log, off by default).
+//
+// The show intros (scenes 4226-4244 / 4263-4265, "Show-Intro_RAW"...) carry no music: their pyro videos have no audio,
+// their EVP no music record, their GMEV only the pyros' places, the sound table (sound.pac GEMD) no entry for them.
+// The music is started by the code through the music player: sub_821D6068(number, extra) -> sub_8271A828(player,
+// number, extra) -> sub_8271F080(desc, number, a, b) = "@Entrance_Music-MUS_%04d_%1d_%1d". This log says which
+// number is played, by whom (return address) and with which added arena chosen (wwe12_arena_pages.cpp), so the
+// show -> music choice can be found. The scene asked at the same time is in the "[fps] scene script N asked" lines.
+// Nothing is changed in the game.
+
+#include <atomic>
+
+#include <rex/cvar.h>
+
+#include "core/logging.h"
+#include "core/memory_helpers.h"
+#include "svr_hook.h"
+
+REXCVAR_DEFINE_BOOL(wwe12_pyro_log, false, "WWE12",
+                    "Dev: log every music number the game plays and who asks (show intro music study).");
+
+int Wwe12ArenaChosen();  // wwe12_arena_pages.cpp: the added arena chosen last (its index), -1: one of the game's
+
+REX_EXTERN(__imp__sub_821D6068);
+REX_EXTERN(__imp__sub_8271A828);
+REX_EXTERN(__imp__sub_8271F080);
+
+namespace {
+std::atomic<u32> g_lines{0};
+bool Log() { return REXCVAR_GET(wwe12_pyro_log) && g_lines.fetch_add(1, std::memory_order_relaxed) < 600; }
+}  // namespace
+
+// The music player's entry: play music number r3 (r4: extra).
+extern "C" REX_FUNC(sub_821D6068) {
+  if (Log())
+    BD_INFO("[pyro] play music {} (extra {:08X}) asked by {:08X}, added arena {}", int32_t(ctx.r3.u32), ctx.r4.u32,
+            uint32_t(ctx.lr), Wwe12ArenaChosen());
+  __imp__sub_821D6068(ctx, base);
+}
+
+// The player itself: r4 = number (10000+ / 20000+: other kinds), r5 = extra.
+extern "C" REX_FUNC(sub_8271A828) {
+  if (Log())
+    BD_INFO("[pyro] player: music {} (extra {:08X}) from {:08X}", int32_t(ctx.r4.u32), ctx.r5.u32, uint32_t(ctx.lr));
+  __imp__sub_8271A828(ctx, base);
+}
+
+// The sound engine name "@...-MUS_%04d_%1d_%1d" (also reached without the two above).
+extern "C" REX_FUNC(sub_8271F080) {
+  if (Log())
+    BD_INFO("[pyro] music name MUS_{:04d}_{}_{} from {:08X}", int32_t(ctx.r4.u32), int32_t(ctx.r5.u32),
+            int32_t(ctx.r6.u32), uint32_t(ctx.lr));
+  __imp__sub_8271F080(ctx, base);
+}
