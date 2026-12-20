@@ -5095,6 +5095,11 @@ void ApplyTable(u32 r) {
   text(898, TableText(3 * kTableRows + 1, std::string(kPageKeys) + g_pages.subtitle));
   text(899, TableText(3 * kTableRows + 2, ""));
   Place(array, 898, 96, 55, 0.7f, false);
+  if (g_pages.options) {  // UNIVERSE OPTIONS: no brand logo (894-896, the cursor's brand); the title over its subtitle
+    for (u32 e = 894; e <= 896; ++e)
+      Place(array, e, -1, -1, -1, true);
+    Place(array, 897, 96, 27, -1, false);
+  }
   for (u32 e = 907; e <= 921; ++e)  // the champion's banner and its copy
     Place(array, e, -1, -1, -1, true);
   const float last = kStripe0 + kStripeStep * (kTableRows - 1);
@@ -5117,7 +5122,7 @@ void ApplyTable(u32 r) {
       // it, user's test of 2026-12-20), all the values one smaller size so that short words are not squeezed
       const bool long_label = shown && g_pages.table[i].label.size() > 22;
       Place(array, kRowLabel + k, -1, y - 18, long_label ? 0.7f : 0.8f, !shown);
-      Place(array, kRowHeld + k, 392, y - 10, 0.7f, !shown);
+      Place(array, kRowHeld + k, 345, y - 11, 0.8f, !shown);  // (a margin on the right: the frame ends ~416)
     } else {
       Place(array, kRowLabel + k, -1, y - 18, 0.8f, !shown);
       Place(array, kRowHeld + k, 392, y - 11, 0.85f, !shown);  // the values, white
@@ -7950,7 +7955,7 @@ void BuildOptionsTable() {
       const OptionModel m = ModelOf(group[r]);
       const std::string value = m.current < m.shown.size() ? m.shown[m.current] : "";
       const bool chosen = g_line.editing && r == g_line.row;
-      t.push_back({l.substr(0, l.find(":  ")), chosen ? "<" + value + ">" : value, chosen});
+      t.push_back({l.substr(0, l.find(":  ")), chosen ? (value.size() <= 4 ? "< " + value + " >" : "<" + value + ">") : value, chosen});
     }
     g_pages.options = true;
     g_pages.table_page = 1;
