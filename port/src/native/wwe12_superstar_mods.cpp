@@ -75,6 +75,7 @@ REXCVAR_DEFINE_BOOL(wwe12_belt_donor, true, "WWE12",
 
 // (wwe12_arena_pages.cpp) a ribbon / wall movie the game can play: 180 frames or more, 1.8 MB at most
 bool OwnScreenFits(const std::filesystem::path &p);
+void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
 
 namespace {
 
@@ -107,6 +108,8 @@ std::map<std::string, uint32_t> g_zmvm_path_at;
 fs::path g_relations_file;  // Documents/wwe12/relations_cleared.txt: the added superstars whose Universe relations went
 std::map<uint32_t, Bytes> g_moves;      // ... its moves and entrance (CHAR / PRO) as the save keeps them (1068 bytes)
 Bytes g_cena_moves;                     // John Cena's (139), as the save keeps them: where they are is checked on his
+std::map<uint32_t, Bytes> g_ref_moves;  // every superstar's (the same chEtc.pac's CHAR / PRO), for the check below when
+                                        // Cena's alone fails (wwe12_moves_place_check)
 // The superstars the moves mods are for (Documents\wwe12\moves_mods.txt, one number a line): this start's, and those
 // whose mod is gone since. The save keeps its own copy of their moves and entrance: a gone one's is put back to the
 // game's record once (else the save kept the mod's, its entrance a number nothing serves any more), then forgotten.
@@ -1770,6 +1773,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   g_records.clear();
   g_moves.clear();
   g_originals.clear();
+  g_ref_moves.clear();
   {
     svrfmt::Archive etc;
     if (svrfmt::ArchiveOpen(in.chetc, etc, nullptr))
@@ -1780,6 +1784,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
               continue;
             if (c.id == 139)
               g_cena_moves = SavedMoves(svrfmt::ArchiveData(c));
+            g_ref_moves[c.id] = SavedMoves(svrfmt::ArchiveData(c));
             if (std::any_of(movesets.begin(), movesets.end(), [&](const auto &mv) { return uint32_t(mv.superstar) == c.id; }))
               g_originals[c.id] = SavedMoves(svrfmt::ArchiveData(c));
           }
@@ -2290,6 +2295,17 @@ REXCVAR_DEFINE_BOOL(wwe12_added_relations_reset, true, "WWE12",
 // player makes afterwards stay.
 // Called by the select screen (below) and by the Universe menu (wwe12_universe.cpp, sub_82545A70): a player going
 // straight to the Universe sees them empty too; the second call does nothing.
+// 2026-12-20, a player's report (1.5.0: Kurt Angle's and Cody Rhodes' front grapples made both men fall): the check
+// on John Cena's copy alone failed at +0x2E8 (a colour block, which the game changes: his own save, or a pack's
+// chEtc.pac other than the one his save was made with), so the added superstars got no moves at all. When Cena's fails,
+// the same place is checked on every superstar of the chEtc.pac, on the bytes nothing changes (0-5 and 0x1EC-0x2E7,
+// not 0x292 / 0x296), and taken when most agree; then looked for from those records; and if still nowhere, said on
+// screen. false = Cena's check only (before 2.0).
+REXCVAR_DEFINE_BOOL(wwe12_moves_place_check, true, "WWE12",
+                    "Added superstars: when the check of the save's moves place on John Cena alone fails, check it on "
+                    "every superstar (a player's report, 2026-12-20).");
+REXCVAR_DEFINE_BOOL(wwe12_moves_place_test, false, "WWE12",
+                    "Dev: the check on John Cena alone taken as failed, to try the check on every superstar.");
 REXCVAR_DEFINE_BOOL(wwe12_superstar_roster_fix, true, "WWE12",
                     "Added superstars: the save's copy of their record made again when it differs (unlocked).");
 // The added superstars' copies of their records made again when they differ, unlocked (the select screen's hook below
@@ -2458,11 +2474,12 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       off += bd::mem::load<uint8_t>(base_moves + index_of(139) * 1068 + k) != g_cena_moves[k];
     return off <= 8;
   };
-  bool found = cena_at(moves);
+  bool found = cena_at(moves) && !REXCVAR_GET(wwe12_moves_place_test);
   // (not there: John Cena's record looked for in the save's memory, from the roster on - the moves' place taken from
   // where his is, if his index puts it on a whole record. SvR 2007 Lita, added, had no entrance, the game went straight
   // to her opponent's: "not found where expected", 2026-11-07; what was there is logged, to see why)
-  if (moves && !found && !g_moves.empty() && g_cena_moves.size() == 1068 && index_of(139) < 373) {
+  if (moves && !found && !g_moves.empty() && g_cena_moves.size() == 1068 && index_of(139) < 373 &&
+      !REXCVAR_GET(wwe12_moves_place_test)) {
     static bool told = false;
     const uint32_t expected = moves + index_of(139) * 1068;
     uint32_t first_diff = 0xFFFFFFFF;
@@ -2488,6 +2505,77 @@ extern "C" REX_FUNC(sub_828ADFB8) {
     if (moved) {
       moves = moved;
       found = true;
+    }
+  }
+  // (Cena's alone failed: every superstar's stable bytes, at the expected place, then looked for)
+  if (moves && !found && !g_moves.empty() && REXCVAR_GET(wwe12_moves_place_check)) {
+    const auto stable = [](uint32_t k) { return k < 6 || (k >= 0x1EC && k < 0x2E8 && k != 0x292 && k != 0x296); };
+    // (how many superstars, not a mod's, have their stable bytes at base + index * 1068: 2 bytes off at most each)
+    const auto agree = [&](uint32_t base_moves, int &checked) {
+      int ok = 0;
+      checked = 0;
+      for (const auto &[id, ref] : g_ref_moves) {
+        if (ref.size() != 1068 || index_of(id) >= 373 || g_moves.count(id) || g_moves_mods.count(id))
+          continue;
+        const uint32_t at = base_moves + index_of(id) * 1068;
+        if (!bd::mem::try_at<uint8_t>(at) || !bd::mem::try_at<uint8_t>(at + 1067))
+          continue;
+        ++checked;
+        int off = 0;
+        for (uint32_t k = 0; k < 1068 && off <= 2; ++k)
+          off += stable(k) && bd::mem::load<uint8_t>(at + k) != ref[k];
+        ok += off <= 2;
+      }
+      return ok;
+    };
+    const auto good = [](int ok, int checked) { return ok >= 5 && ok * 2 >= checked; };
+    int checked = 0;
+    int ok = agree(moves, checked);
+    std::string how;
+    if (good(ok, checked)) {
+      found = true;
+      how = "the expected place";
+    } else {
+      // (looked for: a few superstars' bytes 0x1EC-0x291 searched from the roster on, the place each gives scored)
+      const uint8_t *from = bd::mem::at<uint8_t>(roster), *to = from + 8 * 1024 * 1024;
+      int tried = 0;
+      for (const auto &[id, ref] : g_ref_moves) {
+        if (found || tried >= 12)
+          break;
+        if (ref.size() != 1068 || index_of(id) >= 373 || g_moves.count(id) || g_moves_mods.count(id))
+          continue;
+        ++tried;
+        const uint8_t *hit = std::search(from, to, ref.begin() + 0x1EC, ref.begin() + 0x292);
+        if (hit == to)
+          continue;
+        const uint32_t rec = roster + uint32_t(hit - from) - 0x1EC;
+        if (rec < index_of(id) * 1068)
+          continue;
+        int c2 = 0;
+        const int ok2 = agree(rec - index_of(id) * 1068, c2);
+        if (good(ok2, c2)) {
+          moves = rec - index_of(id) * 1068;
+          found = true;
+          ok = ok2;
+          checked = c2;
+          how = fmt::format("found from superstar {}'s ({:+} from the expected place)", id,
+                            int64_t(moves) - int64_t(roster - 0x1C + 324792));
+        }
+      }
+    }
+    if (found) {
+      REXLOG_INFO("[superstar mods] the save's moves place checked on every superstar: {} ({} of {} agree): added "
+                  "superstars' moves written",
+                  how, ok, checked);
+    } else {
+      static bool shown = false;
+      REXLOG_WARN("[superstar mods] the save's moves place not found on any superstar ({} of {} agree at the expected "
+                  "place): added superstars keep the moves the save has for their numbers (their grapples may fail)",
+                  ok, checked);
+      if (!shown) {
+        shown = true;
+        Wwe12DisplayNotice("Added superstars: their moves could not be set in this save (see the log)", 8.0);
+      }
     }
   }
   std::vector<uint32_t> restored;
