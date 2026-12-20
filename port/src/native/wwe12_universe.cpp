@@ -7866,7 +7866,9 @@ void MenuLineShow(u32 screen) {
     if (texts[0] && texts[6]) {
       const float x0 = g_line.x0, y0 = g_line.y0;
       const float dx = (g_line.x6 - x0) / 7.0f, dy = (g_line.y6 - y0) / 7.0f;
-      const float bx = 0.0f, by = 13.0f;  // (the dump: each bar 13 under its text)
+      // (the dump: each bar at its text's x and at the NEXT line's y - one step down, 13 for the game's 7 lines; with
+      // 13 it fell on our line, user 2026-12-20)
+      const float bx = 0.0f, by = dy;
       const auto put = [&](u32 t, u32 b, u32 k) {
         if (t) {
           bd::mem::store<float>(t + 4, x0 + dx * k);
@@ -7881,6 +7883,29 @@ void MenuLineShow(u32 screen) {
       };
       for (u32 k = 0; k < 8; ++k)
         put(texts[k], bars[k], k);
+      // the colours (+184..+195, Kaiko's +200..+208 less 16, as the other fields): our text has EDIT BRAND's (red while
+      // the game's cursor is on it, and it stays there while ours is chosen): ours the chosen one's colour only while
+      // chosen, else a line's not chosen (MATCH CARDS' or SCHEDULE's, the one the cursor is not on); EDIT BRAND not
+      // chosen while ours is
+      const u32 cursor = bd::mem::load<u32>(screen + 28);
+      const u32 plain = cursor == 0 ? texts[1] : texts[0];
+      if (plain && texts[6]) {
+        u8 chosen_colour[12], plain_colour[12];
+        std::memcpy(chosen_colour, bd::mem::at<u8>(texts[6] + 184), 12);  // (EDIT BRAND's, the cursor on 6)
+        std::memcpy(plain_colour, bd::mem::at<u8>(plain + 184), 12);
+        if (g_line.chosen) {
+          std::memcpy(bd::mem::at<u8>(texts[7] + 184), chosen_colour, 12);
+          std::memcpy(bd::mem::at<u8>(texts[6] + 184), plain_colour, 12);
+        } else {
+          std::memcpy(bd::mem::at<u8>(texts[7] + 184), plain_colour, 12);
+        }
+        static u32 s_said = 0;
+        if (s_said++ < 4)
+          BD_INFO("[univers] menu line: colours - chosen {:08X} {:08X} {:08X}, plain {:08X} {:08X} {:08X} (ours chosen {})",
+                  bd::mem::load<u32>(texts[6] + 184), bd::mem::load<u32>(texts[6] + 188),
+                  bd::mem::load<u32>(texts[6] + 192), bd::mem::load<u32>(plain + 184),
+                  bd::mem::load<u32>(plain + 188), bd::mem::load<u32>(plain + 192), g_line.chosen);
+      }
       for (u32 k = 0; k < 7; ++k)
         put(own_texts[k], own_bars[k], k);
       static bool s_said = false;
