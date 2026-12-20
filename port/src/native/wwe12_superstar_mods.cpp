@@ -1563,6 +1563,11 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
                   list, kPackName);
       const std::string text = "missing=" + list + "\n";
       WriteHost(user_root / "mods_warning.txt", Bytes(text.begin(), text.end()));
+      // (on screen too: new superstar mods are not added and the added superstars' records not set while it lasts -
+      // a real cause of "my mod doesn't show", found in Main's test of 2026-12-20)
+      Wwe12DisplayNotice("Mods: " + list + " is gone but still in the pack - new superstar mods are not added. "
+                         "Fix it in the Mod Maker (CHECK MODS).",
+                         8.0);
       g_records.clear();  // (the kept pack's records are the save's already; its videos keep their numbers)
       g_moves.clear();
       // The kept pack's motion banks are still ours to serve (user's test of 2026-11-15: a superstar mod taken out by
@@ -2632,6 +2637,22 @@ extern "C" REX_FUNC(sub_828ADFB8) {
           REXLOG_INFO("[superstar mods] superstar {}: the save's copy of its moves kept, edited in the game (+0x{:X} is "
                       "{:02X}, the mod's {:02X})",
                       id, foreign_at, bd::mem::load<uint8_t>(at + foreign_at), mv[foreign_at]);
+        // (its first 6 bytes - man / diva / created - put back all the same: the game never changes them, and a wrong
+        // kind there made the added superstar's front grapples fail, both falling: Kurt Angle, a player's save,
+        // 2026-12-20. Its moveset and entrances, edited in the game, stay)
+        bool head = true;
+        for (uint32_t k = 0; k < 6 && head; ++k)
+          head = bd::mem::load<uint8_t>(at + k) == mv[k];
+        if (!head) {
+          std::string was;
+          for (uint32_t k = 0; k < 6; ++k) {
+            was += fmt::format("{:02X}", bd::mem::load<uint8_t>(at + k));
+            bd::mem::store<uint8_t>(at + k, mv[k]);
+          }
+          REXLOG_INFO("[superstar mods] superstar {}: the save's copy kept (edited in the game), its kind bytes 0-5 "
+                      "put back ({} -> the mod's)",
+                      id, was);
+        }
         continue;
       }
       // (why, in the log: an entrance picked in the game came back as the mod's three times, 2026-11-09)
