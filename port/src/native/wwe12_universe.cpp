@@ -7635,6 +7635,7 @@ struct MenuLine {
   bool chosen = false;         // the cursor is on our line
   u32 screen = 0;
   std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
+  bool wrap_up = false;        // up on MATCH CARDS: the game goes to EDIT BRAND, ours is taken after it
   bool panel = false;          // the right panel shows our table (RANKINGS' panel, as STATISTICS)
   u32 old_panel = 0, r56 = 0, r8848 = 0, r8900 = 0;  // the panel shown before, RANKINGS' words before
   bool base_set = false;       // MATCH CARDS' and EDIT BRAND's texts' places, before we squeezed them
@@ -7868,6 +7869,14 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
     return;
   if (bd::mem::try_load<u32>(screen + 28) != 6)
     g_line.chosen = false;
+  if (g_line.wrap_up && bd::mem::try_load<u32>(screen + 28) == 6) {
+    g_line.wrap_up = false;
+    g_line.chosen = true;
+    BD_INFO("[univers] menu line: UNIVERSE OPTIONS chosen (up from MATCH CARDS)");
+    OptionsPanel(in, base, true);
+  } else if (g_line.wrap_up && bd::mem::try_load<u32>(screen + 28) != 0) {
+    g_line.wrap_up = false;
+  }
   if (!g_line.chosen && g_line.panel && g_step == Step::kIdle)
     OptionsPanel(in, base, false);
   if (g_line.chosen && g_line.panel) {  // (the values may have changed in the box: every 30 frames)
@@ -8001,11 +8010,18 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
       bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl || !g_line.record)
     return false;
   const u32 pressed = bd::mem::load<u32>(screen + 64);
-  if (!pressed || bd::mem::load<u32>(screen + 28) != 6)
-    return false;
+  const u32 cursor = bd::mem::load<u32>(screen + 28);
   const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
   const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
   const u32 down = bd::mem::load<u32>(kListMasks + dir * 16 + 8) | kDown;
+  // up on MATCH CARDS wraps to the last line, ours (user 2026-12-20): the game wraps to EDIT BRAND, then ours is
+  // taken once its update has moved the cursor
+  if (pressed && cursor == 0 && (pressed & up) && !(pressed & down)) {
+    g_line.wrap_up = true;
+    return false;
+  }
+  if (!pressed || cursor != 6)
+    return false;
   if (!g_line.chosen && (pressed & down)) {
     g_line.chosen = true;
     bd::mem::store<u32>(screen + 64, 0);
