@@ -1442,10 +1442,16 @@ void OpenUniverseMenu(const PPCContext &in, u8 *base);
 void Chosen(const PPCContext &in, u8 *base, u32 answer);
 }  // namespace
 
+// UNIVERSE OPTIONS, our line under EDIT BRAND (2.0, defined with the menu's per-frame update)
+bool Wwe12MenuLineChosen(const PPCContext &in, u8 *base, u32 screen);
+bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen);
+
 // The Universe menu's action (A on an entry): EDIT UNIVERSE opens the sub-menu first.
 REX_EXTERN(__imp__sub_825453D8);
 extern "C" REX_FUNC(sub_825453D8) {
   const u32 screen = ctx.r3.u32;
+  if (Wwe12MenuLineChosen(ctx, base, screen))
+    return;
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl &&
       bd::mem::try_load<u32>(screen + 28) == kEditSuperstarEntry) {
     g_screen = screen;
@@ -5396,6 +5402,7 @@ extern "C" REX_FUNC(sub_824D20A0) {
     return;
   if (ShowEditButtons(ctx, base, screen))
     return;
+  Wwe12MenuLineButtons(ctx, base, screen);  // (only zeroes the press it takes: the screen goes on)
   if (bd::mem::try_load<u32>(screen) == kSuperstarPageVtbl) {
     if (SuperstarPageButtons(ctx, base, screen))
       return;
@@ -7602,12 +7609,196 @@ void UniverseMenuDump(const PPCContext &in, u8 *base, u32 screen) {
 }
 }  // namespace
 
+// ---- UNIVERSE OPTIONS, a line of ours under EDIT BRAND (2.0, user 2026-12-20: "a special menu under EDIT BRAND") ----
+//
+// The Universe menu's 7 entries are fixed in its layout (logs of 2026-12-20: texts E8-E14 "font001" _01-_07, one
+// step 4 left and 13 down each; the cursor bars E1-E7 "red_line02" _01-_07, 13 under their text, the chosen one's
+// hidden flag 0; down on EDIT BRAND wraps to MATCH CARDS). No spare line: as Kaiko's SvR 2011 port does for its hub
+// menu (universe_edit.cpp, github.com/KaikoClanworth1/wwe-svr2011-pc, MIT - his method; WWE '12's layout has the
+// same records, sprites of 240 bytes here: +4 x, +8 y, +80 font, +96 name, +176 its record, +180 hidden, +200 text),
+// the record that draws the menu's sprites (+76 count, +112 sprites) is pointed, from the menu's update to the next
+// one, at a longer copy: the game's sprites, then ours - EDIT BRAND's text and bar one step further, the text
+// "UNIVERSE OPTIONS". What the game wrote into the copy meanwhile is carried back to its own sprites. Down on EDIT
+// BRAND takes our line (the press eaten), up goes back, down again lets the game wrap; A opens the options' box.
+REXCVAR_DEFINE_BOOL(wwe12_universe_menu_line, false, "WWE12",
+                    "Universe: a UNIVERSE OPTIONS line under EDIT BRAND in the Universe menu (2.0, test).");
+namespace {
+constexpr u32 kSprite = 240;
+struct MenuLine {
+  u32 layout = 0, record = 0;  // the layout and the record that draws the menu
+  u32 sprites = 0, count = 0;  // its own sprites
+  u32 copy = 0, room = 0;      // our longer copy (guest), its size in sprites
+  u32 text = 0, bar = 0;       // EDIT BRAND's text and bar: their places in the list
+  u32 string = 0;              // our line's text (guest)
+  bool pointed = false;        // the record points at our copy
+  bool chosen = false;         // the cursor is on our line
+  u32 screen = 0;
+  std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
+} g_line;
+
+bool SameName(u32 sprite, u32 offset, const char *name) {
+  const char *n = bd::mem::try_at<const char>(sprite + offset);
+  return n && std::strncmp(n, name, 16) == 0;
+}
+
+// The layout's record whose sprites hold EDIT BRAND's text and bar (searched once a layout).
+bool FindMenuRecord(u32 screen) {
+  const u32 holder = bd::mem::try_load<u32>(screen + 4);
+  const u32 layout = holder ? bd::mem::try_load<u32>(holder + 184) : 0;
+  if (!LooksLayout(layout))
+    return false;
+  if (layout == g_line.layout)
+    return g_line.record != 0;
+  g_line = MenuLine{};
+  g_line.layout = layout;
+  const u32 groups = bd::mem::load<u32>(layout + 4), group_count = bd::mem::load<u32>(layout + 20);
+  std::vector<u32> candidates;
+  for (u32 g = 0; g < group_count && g < 4096; ++g)
+    candidates.push_back(groups + g * 144);
+  for (u32 o = 0; o < 0x100; o += 4)  // (the root may be the layout's own, or one it points at)
+    candidates.push_back(bd::mem::load<u32>(layout + o));
+  candidates.push_back(layout);
+  for (u32 r : candidates) {
+    if (r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
+      continue;
+    const u32 list = bd::mem::load<u32>(r + 112), n = bd::mem::load<u32>(r + 76);
+    if (n < 2 || n > 512 || list < 0x40000000u || list >= 0xC0000000u || !bd::mem::try_at<u8>(list + n * kSprite - 1))
+      continue;
+    u32 text = ~0u, bar = ~0u;
+    for (u32 i = 0; i < n; ++i) {
+      const u32 e = list + i * kSprite;
+      if (SameName(e, 96, "_07") && SameName(e, 80, "font001"))
+        text = i;
+      if (SameName(e, 96, "_07") && SameName(e, 80, "red_line02"))
+        bar = i;
+    }
+    if (text != ~0u && bar != ~0u) {
+      g_line.record = r;
+      g_line.sprites = list;
+      g_line.count = n;
+      g_line.text = text;
+      g_line.bar = bar;
+      BD_INFO("[univers] menu line: record {:08X} ({} sprites at {:08X}; EDIT BRAND text {}, bar {})", r, n, list,
+              text, bar);
+      return true;
+    }
+  }
+  std::string words;
+  for (u32 o = 0; o < 0x80; o += 4)
+    words += fmt::format(" {:08X}", bd::mem::load<u32>(layout + o));
+  BD_INFO("[univers] menu line: no record holds EDIT BRAND (layout {:08X}:{})", layout, words);
+  return false;
+}
+
+// before the game's update (every layout screen's): the record back on the game's sprites, what the game wrote into
+// our copy carried over to them
+void MenuLineBack() {
+  if (!g_line.pointed)
+    return;
+  g_line.pointed = false;
+  if (bd::mem::try_load<u32>(g_line.record + 112) != g_line.copy)
+    return;  // (the layout was rebuilt meanwhile)
+  u8 *copy = bd::mem::at<u8>(g_line.copy), *own = bd::mem::at<u8>(g_line.sprites);
+  for (u32 i = 0; i < g_line.count * kSprite && i < g_line.shown.size(); ++i)
+    if (copy[i] != g_line.shown[i])
+      own[i] = copy[i];
+  bd::mem::store<u32>(g_line.record + 112, g_line.sprites);
+  bd::mem::store<u32>(g_line.record + 76, g_line.count);
+}
+
+// after the Universe menu's update: the copy, with our line
+void MenuLineShow(u32 screen) {
+  if (!FindMenuRecord(screen))
+    return;
+  if (bd::mem::try_load<u32>(screen + 28) != 6)
+    g_line.chosen = false;
+  auto *memory = REX_KERNEL_MEMORY();
+  if (!g_line.copy || g_line.room < g_line.count + 2) {
+    g_line.room = g_line.count + 2;
+    g_line.copy = memory->SystemHeapAlloc(g_line.room * kSprite, 0x10);
+  }
+  if (!g_line.string)
+    g_line.string = memory->SystemHeapAlloc(64, 0x10);
+  if (!g_line.copy || !g_line.string)
+    return;
+  const std::string word = OWords().options;
+  std::memset(bd::mem::at<char>(g_line.string), 0, 64);
+  std::memcpy(bd::mem::at<char>(g_line.string), word.data(), std::min<size_t>(word.size(), 63));
+  u8 *copy = bd::mem::at<u8>(g_line.copy);
+  std::memcpy(copy, bd::mem::at<u8>(g_line.sprites), g_line.count * kSprite);
+  // our text: EDIT BRAND's, one step further (4 left, 13 down); our bar: EDIT BRAND's, the same
+  const auto place = [&](u32 to, u32 from) {
+    std::memcpy(copy + to * kSprite, copy + from * kSprite, kSprite);
+    const u32 at = g_line.copy + to * kSprite;
+    bd::mem::store<float>(at + 4, bd::mem::load<float>(at + 4) - 4.0f);
+    bd::mem::store<float>(at + 8, bd::mem::load<float>(at + 8) + 13.0f);
+    return at;
+  };
+  const u32 text = place(g_line.count, g_line.text);
+  bd::mem::store<u32>(text + 200, g_line.string);
+  bd::mem::store<u32>(text + 180, 0);
+  const u32 bar = place(g_line.count + 1, g_line.bar);
+  bd::mem::store<u32>(bar + 180, g_line.chosen ? 0 : 1);
+  if (g_line.chosen)
+    bd::mem::store<u32>(g_line.copy + g_line.bar * kSprite + 180, 1);  // EDIT BRAND's bar off
+  g_line.shown.assign(copy, copy + g_line.count * kSprite);
+  bd::mem::store<u32>(g_line.record + 112, g_line.copy);
+  bd::mem::store<u32>(g_line.record + 76, g_line.count + 2);
+  g_line.pointed = true;
+  g_line.screen = screen;
+}
+}  // namespace
+
+// the screens' buttons (sub_824D20A0): down on EDIT BRAND takes our line, up / down leave it
+bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_menu_line) || g_step != Step::kIdle ||
+      bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl || !g_line.record)
+    return false;
+  const u32 pressed = bd::mem::load<u32>(screen + 64);
+  if (!pressed || bd::mem::load<u32>(screen + 28) != 6)
+    return false;
+  const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
+  const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
+  const u32 down = bd::mem::load<u32>(kListMasks + dir * 16 + 8) | kDown;
+  if (!g_line.chosen && (pressed & down)) {
+    g_line.chosen = true;
+    bd::mem::store<u32>(screen + 64, 0);
+    BD_INFO("[univers] menu line: UNIVERSE OPTIONS chosen");
+    return true;
+  }
+  if (g_line.chosen && (pressed & up)) {
+    g_line.chosen = false;
+    bd::mem::store<u32>(screen + 64, 0);
+    return true;
+  }
+  if (g_line.chosen && (pressed & down))
+    g_line.chosen = false;  // the game wraps to MATCH CARDS
+  return false;
+}
+
+// A on our line (the menu's action, sub_825453D8): the options' box
+bool Wwe12MenuLineChosen(const PPCContext &in, u8 *base, u32 screen) {
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_menu_line) || g_step != Step::kIdle || !g_line.chosen ||
+      bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl)
+    return false;
+  BD_INFO("[univers] menu line: UNIVERSE OPTIONS opened");
+  g_screen = screen;
+  g_menu_frames = 0;
+  g_saved_ok = false;
+  UniverseOptions(in, base);
+  return true;
+}
+
 // Every layout menu screen's per-frame update: drives the dialogue while it is open (the screen
 // itself keeps updating; its A button waits, see above).
 REX_EXTERN(__imp__sub_824D3458);
 REX_EXTERN(__imp__sub_8254E7D0);  // message box: idle (none open)?
 extern "C" REX_FUNC(sub_824D3458) {
   Wwe12MouseProbeTick(1, ctx, base);
+  MenuLineBack();
+  const bool menu_line = Enabled() && REXCVAR_GET(wwe12_universe_menu_line) &&
+                         bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl;
+  const u32 menu_screen = ctx.r3.u32;
   if (REXCVAR_GET(wwe12_universe_menu_dump) && bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl)
     UniverseMenuDump(ctx, base, ctx.r3.u32);
   if (REXCVAR_GET(wwe12_universe_probe) && bd::mem::try_load<u32>(ctx.r3.u32) == kSuperstarPageVtbl)
@@ -7725,6 +7916,8 @@ extern "C" REX_FUNC(sub_824D3458) {
     }
   }
   __imp__sub_824D3458(ctx, base);
+  if (menu_line)
+    MenuLineShow(menu_screen);  // (our UNIVERSE OPTIONS line, until the next update)
 }
 
 // The message box's cursor update (underline 0xD6 + i shown for the cursor's line, hidden for the
