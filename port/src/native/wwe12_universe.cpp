@@ -7793,6 +7793,49 @@ void MenuLineShow(u32 screen) {
   bd::mem::store<u32>(bar + 180, g_line.chosen ? 0 : 1);
   if (g_line.chosen)
     bd::mem::store<u32>(g_line.copy + g_line.bar * kSprite + 180, 1);  // EDIT BRAND's bar off
+  // the 8 lines in the 7's room (user, 2026-12-20: the 8th was out of the frame): MATCH CARDS where it is, EDIT
+  // BRAND's place for ours, the steps (4 left, 13 down) x 6/7, the texts 0.9 -> 0.8; each bar 13 under its text
+  {
+    u32 texts[8] = {}, bars[8] = {};
+    static const char *const kNames[7] = {"_01", "_02", "_03", "_04", "_05", "_06", "_07"};
+    for (u32 i = 0; i < g_line.count; ++i)
+      for (u32 k = 0; k < 7; ++k) {
+        const u32 e = g_line.copy + i * kSprite;
+        if (SameName(e, 96, kNames[k]) && SameName(e, 80, "font001"))
+          texts[k] = e;
+        if (SameName(e, 96, kNames[k]) && SameName(e, 80, "red_line02"))
+          bars[k] = e;
+      }
+    texts[7] = text;
+    bars[7] = bar;
+    if (texts[0] && texts[6]) {
+      const float x0 = bd::mem::load<float>(texts[0] + 4), y0 = bd::mem::load<float>(texts[0] + 8);
+      const float x6 = bd::mem::load<float>(texts[6] + 4), y6 = bd::mem::load<float>(texts[6] + 8);
+      const float dx = (x6 - x0) / 7.0f, dy = (y6 - y0) / 7.0f;
+      const float bx = bars[0] ? bd::mem::load<float>(bars[0] + 4) - x0 : 0.0f;
+      const float by = bars[0] ? bd::mem::load<float>(bars[0] + 8) - y0 : 13.0f;
+      for (u32 k = 0; k < 8; ++k) {
+        if (texts[k]) {
+          bd::mem::store<float>(texts[k] + 4, x0 + dx * k);
+          bd::mem::store<float>(texts[k] + 8, y0 + dy * k);
+          bd::mem::store<float>(texts[k] + 12, 0.8f);
+          bd::mem::store<float>(texts[k] + 16, 0.8f);
+        }
+        if (bars[k]) {
+          bd::mem::store<float>(bars[k] + 4, x0 + dx * k + bx);
+          bd::mem::store<float>(bars[k] + 8, y0 + dy * k + by);
+        }
+      }
+      static bool s_said = false;
+      if (!s_said) {
+        s_said = true;
+        BD_INFO("[univers] menu line: 8 lines from ({}, {}) step ({}, {}), bars +({}, {}), our text '{}' hidden {} "
+                "x {} y {}, bar hidden {}",
+                x0, y0, dx, dy, bx, by, word, bd::mem::load<u32>(text + 180), bd::mem::load<float>(text + 4),
+                bd::mem::load<float>(text + 8), bd::mem::load<u32>(bar + 180));
+      }
+    }
+  }
   g_line.shown.assign(copy, copy + g_line.count * kSprite);
   bd::mem::store<u32>(g_line.record + g_line.list_at, g_line.copy);
   bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count + 2);
