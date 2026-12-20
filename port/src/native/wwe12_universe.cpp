@@ -8000,7 +8000,7 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
 // SUPERSTARS" (A: the game's Superstar editor at once), the 6th's the game's "EDIT UNIVERSE" (A: its box - EDIT TEAM,
 // EDIT BRAND, the championships, the calendar, ..., UNIVERSE OPTIONS), the 7th (EDIT BRAND) hidden: the game's cursor
 // on it is sent on at once (a press of the way it came: down to MATCH CARDS, up to the 6th).
-REXCVAR_DEFINE_BOOL(wwe12_universe_short_menu, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_short_menu, true, "WWE12",  // (validated by the user 2026-12-20)
                     "Universe: the short menu (6 lines: EDIT SUPERSTARS, EDIT UNIVERSE with EDIT TEAM / EDIT BRAND / "
                     "UNIVERSE OPTIONS inside), as WWE '13's (2.0, test).");
 
@@ -8073,6 +8073,19 @@ void ShortMenuEntry(const PPCContext &in, u8 *base, u32 entry) {
   __imp__sub_825453D8(x, base);
 }
 
+// UNIVERSE OPTIONS from EDIT UNIVERSE's box: the right panel shows the options, in it at once (B leaves)
+bool ShortOptionsPanel(const PPCContext &in, u8 *base) {
+  OptionsPanel(in, base, true);
+  if (!g_line.panel)
+    return false;
+  g_line.editing = true;
+  g_line.row = 0;
+  BuildOptionsTable();
+  ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+  BD_INFO("[univers] short menu: UNIVERSE OPTIONS panel (category {})", g_line.category);
+  return true;
+}
+
 void ShortEditUniverse(const PPCContext &in, u8 *base, u32 screen) {
   g_screen = screen;
   g_menu_frames = 0;
@@ -8094,7 +8107,9 @@ void ShortEditUniverse(const PPCContext &in, u8 *base, u32 screen) {
            } else if (i == 4) {
              EditMatches(in, base);
            } else if (i == 5) {
-             UniverseOptions(in, base);
+             // UNIVERSE OPTIONS: the panel (one category a page, values changed in it), the box when it cannot show
+             if (!REXCVAR_GET(wwe12_universe_options_panel_v2) || !ShortOptionsPanel(in, base))
+               UniverseOptions(in, base);
            } else if (i == 6) {
              TourneyMenu(in, base);
            } else {
@@ -8115,6 +8130,12 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
     return;
   if (REXCVAR_GET(wwe12_universe_short_menu)) {
     ShortMenuShow(screen);
+    if (g_line.panel) {  // (UNIVERSE OPTIONS' panel: our rows every frame, the values again every 30)
+      static u32 s_frames = 0;
+      if (++s_frames % 30 == 0)
+        BuildOptionsTable();
+      ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+    }
     return;
   }
   if (bd::mem::try_load<u32>(screen + 28) != 6)
@@ -8262,6 +8283,32 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
     const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
     const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
     const u32 down = bd::mem::load<u32>(kListMasks + dir * 16 + 8) | kDown;
+    if (g_line.editing && g_line.panel) {  // UNIVERSE OPTIONS' panel: every button ours
+      if (!pressed)
+        return false;
+      const size_t g = std::min<size_t>(g_line.category, kGroupCount - 1);
+      const size_t rows = kOptionGroups[g].size();
+      constexpr u32 kLeft = 4, kRight = 8;
+      if (pressed & kB) {
+        OptionsPanel(in, base, false);
+        bd::mem::store<u32>(screen + 64, 0);
+        return true;
+      }
+      if ((pressed & up) && g_line.row > 0)
+        --g_line.row;
+      else if ((pressed & down) && g_line.row + 1 < rows)
+        ++g_line.row;
+      else if (pressed & (kLeft | kRight | kA))
+        StepOption(in, base, kOptionGroups[g][g_line.row], (pressed & kLeft) ? -1 : 1);
+      else if (pressed & (kLB | kRB)) {
+        g_line.category = (g_line.category + (pressed & kRB ? 1 : kGroupCount - 1)) % kGroupCount;
+        g_line.row = 0;
+      }
+      BuildOptionsTable();
+      ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+      bd::mem::store<u32>(screen + 64, 0);
+      return true;
+    }
     if (cursor == 6) {  // the hidden line: on at once, the way the cursor came (a press of ours)
       const u32 way = g_line.skip_down ? bd::mem::load<u32>(kListMasks + dir * 16 + 8) : bd::mem::load<u32>(kListMasks + dir * 16);
       bd::mem::store<u32>(screen + 64, way ? way : (g_line.skip_down ? kDown : kUp));
