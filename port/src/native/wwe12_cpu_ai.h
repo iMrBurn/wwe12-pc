@@ -27,3 +27,9 @@ void Wwe12CpuAiPageUpdate(uint32_t array);
 
 // The text of one of the page's ids in the player's language, or empty.
 std::string Wwe12CpuAiText(uint32_t id);
+
+// The CPU screen (wwe12_cpu_ai_screen): from the XInputGetState hook (wwe12_intros.cpp). -1 = open, the whole pad
+// hidden; else the buttons to hide (held from the screen).
+int Wwe12CpuAiPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);
+// Player 1's buttons to press: B once the screen closed (leaves the page under it).
+uint16_t Wwe12CpuAiPress();
