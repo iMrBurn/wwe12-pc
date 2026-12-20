@@ -7644,6 +7644,9 @@ struct MenuLine {
   u32 screen = 0;
   std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
   bool wrap_up = false;        // up on MATCH CARDS: the game goes to EDIT BRAND, ours is taken after it
+  bool skip_down = false;      // the short menu: the way over the hidden 7th line (down: to MATCH CARDS, up: to 5)
+  u32 string2 = 0;             // the short menu: "EDIT SUPERSTARS" (guest)
+  std::string team_word, brand_word;  // the game's EDIT TEAM / EDIT BRAND (their sprites' texts)
   bool editing = false;        // A on our line: in the panel (up / down an option, left / right / A its value)
   u32 category = 0, row = 0;   // the panel's category (its page) and the option under its cursor
   bool panel = false;          // the right panel shows our table (RANKINGS' panel, as STATISTICS)
@@ -7669,6 +7672,8 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   g_line.x0 = kept.x0, g_line.y0 = kept.y0, g_line.x6 = kept.x6, g_line.y6 = kept.y6;
   g_line.room = kept.room;
   g_line.string = kept.string;
+  g_line.string2 = kept.string2;
+  g_line.team_word = kept.team_word, g_line.brand_word = kept.brand_word;
   g_line.layout = layout;
   const u32 groups = bd::mem::load<u32>(layout + 4), group_count = bd::mem::load<u32>(layout + 20);
   std::vector<u32> candidates;
@@ -7990,6 +7995,115 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
   }
 }
 
+// ---- the short Universe menu (2.0, user 2026-12-20, as WWE '13's): MATCH CARDS, SCHEDULE, RANKINGS, NEWS,
+// EDIT SUPERSTARS, EDIT UNIVERSE. The same copy of the menu's sprites as our line: the 5th line's text is "EDIT
+// SUPERSTARS" (A: the game's Superstar editor at once), the 6th's the game's "EDIT UNIVERSE" (A: its box - EDIT TEAM,
+// EDIT BRAND, the championships, the calendar, ..., UNIVERSE OPTIONS), the 7th (EDIT BRAND) hidden: the game's cursor
+// on it is sent on at once (a press of the way it came: down to MATCH CARDS, up to the 6th).
+REXCVAR_DEFINE_BOOL(wwe12_universe_short_menu, false, "WWE12",
+                    "Universe: the short menu (6 lines: EDIT SUPERSTARS, EDIT UNIVERSE with EDIT TEAM / EDIT BRAND / "
+                    "UNIVERSE OPTIONS inside), as WWE '13's (2.0, test).");
+
+void ShortMenuShow(u32 screen) {
+  auto *memory = REX_KERNEL_MEMORY();
+  if (!g_line.copy || g_line.room < g_line.count + 2) {
+    g_line.room = g_line.count + 2;
+    g_line.copy = memory->SystemHeapAlloc(g_line.room * kSprite, 0x10);
+  }
+  if (!g_line.string2)
+    g_line.string2 = memory->SystemHeapAlloc(64, 0x10);
+  if (!g_line.copy || !g_line.string2)
+    return;
+  u8 *copy = bd::mem::at<u8>(g_line.copy);
+  std::memcpy(copy, bd::mem::at<u8>(g_line.sprites), g_line.count * kSprite);
+  u32 t5 = 0, t6 = 0, t7 = 0, b7 = 0;
+  for (u32 i = 0; i < g_line.count; ++i) {
+    const u32 e = g_line.copy + i * kSprite;
+    const bool font = SameName(e, 80, "font001"), bar = SameName(e, 80, "red_line02");
+    if (font && SameName(e, 96, "_05"))
+      t5 = e;
+    if (font && SameName(e, 96, "_06"))
+      t6 = e;
+    if (font && SameName(e, 96, "_07"))
+      t7 = e;
+    if (bar && SameName(e, 96, "_07"))
+      b7 = e;
+  }
+  if (!t5 || !t6 || !t7 || !b7)
+    return;
+  const auto word = [](u32 sprite) {
+    const u32 t = bd::mem::load<u32>(sprite + 200);
+    const char *c = t ? bd::mem::try_at<const char>(t) : nullptr;
+    return std::string(c ? c : "");
+  };
+  if (g_line.team_word.empty())
+    g_line.team_word = word(t6), g_line.brand_word = word(t7);
+  const std::string superstars = Text(kChoiceText + kEditSuperstars);
+  std::memset(bd::mem::at<char>(g_line.string2), 0, 64);
+  std::memcpy(bd::mem::at<char>(g_line.string2), superstars.data(), std::min<size_t>(superstars.size(), 63));
+  const u32 universe = bd::mem::load<u32>(t5 + 200);  // (the game's EDIT UNIVERSE: its text moves down a line)
+  bd::mem::store<u32>(t5 + 200, g_line.string2);
+  bd::mem::store<u32>(t6 + 200, universe);
+  bd::mem::store<u32>(t7 + 180, 1);
+  bd::mem::store<u32>(b7 + 180, 1);
+  g_line.shown.assign(copy, copy + g_line.count * kSprite);
+  bd::mem::store<u32>(g_line.record + g_line.list_at, g_line.copy);
+  bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count);
+  g_line.pointed = true;
+  g_line.screen = screen;
+  static bool s_said = false;
+  if (!s_said) {
+    s_said = true;
+    BD_INFO("[univers] short menu: shown (EDIT TEAM '{}', EDIT BRAND '{}' into EDIT UNIVERSE)", g_line.team_word,
+            g_line.brand_word);
+  }
+}
+
+// EDIT UNIVERSE's box in the short menu: the game's EDIT TEAM / EDIT BRAND (their entries' action, the panel first),
+// then what EDIT UNIVERSE's box had
+void ShortMenuEntry(const PPCContext &in, u8 *base, u32 entry) {
+  const u32 s = g_screen, m = g_universe_menu;
+  if (!s || !m)
+    return;
+  bd::mem::store<u32>(s + 28, entry);
+  SetPanel(in, base, bd::mem::load<u32>(m + (entry == 5 ? 272 : 284)));
+  BD_INFO("[univers] short menu: entry {} (the game's)", entry);
+  PPCContext x = in;
+  x.r3.u64 = s;
+  __imp__sub_825453D8(x, base);
+}
+
+void ShortEditUniverse(const PPCContext &in, u8 *base, u32 screen) {
+  g_screen = screen;
+  g_menu_frames = 0;
+  g_saved_ok = false;
+  const CalendarWords &w = CWords();
+  Choose(in, base, Text(kAskText),
+         {g_line.team_word.empty() ? "EDIT TEAM" : g_line.team_word,
+          g_line.brand_word.empty() ? "EDIT BRAND" : g_line.brand_word, Text(kChoiceText + kEditTitles), w.calendar,
+          w.matches, OWords().options, TourneyMenuName(), Text(kChoiceText + kResetUniverse)},
+         [](const PPCContext &in, u8 *base, size_t i) {
+           BD_INFO("[univers] short menu: EDIT UNIVERSE choice {}", i);
+           if (i == 0 || i == 1) {
+             ShortMenuEntry(in, base, i == 0 ? 5 : 6);
+           } else if (i == 2) {
+             if (OpenTitles(in, base))
+               g_step = Step::kTitles;
+           } else if (i == 3) {
+             EditCalendar(in, base);
+           } else if (i == 4) {
+             EditMatches(in, base);
+           } else if (i == 5) {
+             UniverseOptions(in, base);
+           } else if (i == 6) {
+             TourneyMenu(in, base);
+           } else {
+             g_step = Step::kConfirm;
+             Call(in, base, __imp__sub_8254E7E8, kConfirmText);
+           }
+         });
+}
+
 // after the Universe menu's update: the copy, with our line
 void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
   static bool s_seen = false;
@@ -7999,6 +8113,10 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
   }
   if (!FindMenuRecord(screen))
     return;
+  if (REXCVAR_GET(wwe12_universe_short_menu)) {
+    ShortMenuShow(screen);
+    return;
+  }
   if (bd::mem::try_load<u32>(screen + 28) != 6)
     g_line.chosen = false;
   if (g_line.wrap_up && bd::mem::try_load<u32>(screen + 28) == 6) {
@@ -8138,6 +8256,24 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
 
 // the screens' buttons (sub_824D20A0): down on EDIT BRAND takes our line, up / down leave it
 bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
+  if (Enabled() && REXCVAR_GET(wwe12_universe_short_menu) && g_step == Step::kIdle &&
+      bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl && g_line.record) {
+    const u32 pressed = bd::mem::load<u32>(screen + 64), cursor = bd::mem::load<u32>(screen + 28);
+    const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
+    const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
+    const u32 down = bd::mem::load<u32>(kListMasks + dir * 16 + 8) | kDown;
+    if (cursor == 6) {  // the hidden line: on at once, the way the cursor came (a press of ours)
+      const u32 way = g_line.skip_down ? bd::mem::load<u32>(kListMasks + dir * 16 + 8) : bd::mem::load<u32>(kListMasks + dir * 16);
+      bd::mem::store<u32>(screen + 64, way ? way : (g_line.skip_down ? kDown : kUp));
+      g_line.skip_down = false;
+      return false;
+    }
+    if ((pressed & down) && cursor == 5)
+      g_line.skip_down = true;
+    else if ((pressed & up) && cursor == 0)
+      g_line.skip_down = false;
+    return false;
+  }
   if (!Enabled() || !REXCVAR_GET(wwe12_universe_menu_line) || g_step != Step::kIdle ||
       bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl || !g_line.record)
     return false;
@@ -8216,6 +8352,21 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
 
 // A on our line (the menu's action, sub_825453D8): the options' box
 bool Wwe12MenuLineChosen(const PPCContext &in, u8 *base, u32 screen) {
+  if (Enabled() && REXCVAR_GET(wwe12_universe_short_menu) && g_step == Step::kIdle &&
+      bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl) {
+    const u32 cursor = bd::mem::load<u32>(screen + 28);
+    if (cursor == 4) {  // EDIT SUPERSTARS: the game's editor at once
+      BD_INFO("[univers] short menu: EDIT SUPERSTARS");
+      PPCContext x = in;
+      __imp__sub_825453D8(x, base);
+      return true;
+    }
+    if (cursor == 5) {  // EDIT UNIVERSE: its box
+      ShortEditUniverse(in, base, screen);
+      return true;
+    }
+    return false;
+  }
   if (!Enabled() || !REXCVAR_GET(wwe12_universe_menu_line) || g_step != Step::kIdle || !g_line.chosen ||
       bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl)
     return false;
@@ -8242,7 +8393,7 @@ REX_EXTERN(__imp__sub_8254E7D0);  // message box: idle (none open)?
 extern "C" REX_FUNC(sub_824D3458) {
   Wwe12MouseProbeTick(1, ctx, base);
   MenuLineBack(ctx.r3.u32);
-  const bool menu_line = Enabled() && REXCVAR_GET(wwe12_universe_menu_line) &&
+  const bool menu_line = Enabled() && (REXCVAR_GET(wwe12_universe_menu_line) || REXCVAR_GET(wwe12_universe_short_menu)) &&
                          bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl;
   const u32 menu_screen = ctx.r3.u32;
   if (REXCVAR_GET(wwe12_universe_menu_dump) && bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl)
