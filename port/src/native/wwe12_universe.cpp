@@ -7643,19 +7643,12 @@ bool SameName(u32 sprite, u32 offset, const char *name) {
 }
 
 // The layout's record whose sprites hold EDIT BRAND's text and bar (searched once a layout).
-bool FindMenuRecord(u32 screen) {
-  // (the dump of 2026-12-20: "layout at [screen+4]+184", both offsets in hex)
-  const u32 holder = bd::mem::try_load<u32>(screen + 4);
-  const u32 layout = holder ? bd::mem::try_load<u32>(holder + 0x184) : 0;
-  if (!LooksLayout(layout)) {
-    static u32 s_said = 0;
-    if (s_said++ < 3)
-      BD_INFO("[univers] menu line: screen {:08X}, holder {:08X}, no layout at +0x184 ({:08X})", screen, holder, layout);
-    return false;
-  }
-  if (layout == g_line.layout)
-    return g_line.record != 0;
+bool SearchLayout(u32 screen, u32 layout, bool fallback) {
+  const MenuLine kept = g_line;
   g_line = MenuLine{};
+  g_line.copy = kept.copy;  // (guest blocks of ours: kept)
+  g_line.room = kept.room;
+  g_line.string = kept.string;
   g_line.layout = layout;
   const u32 groups = bd::mem::load<u32>(layout + 4), group_count = bd::mem::load<u32>(layout + 20);
   std::vector<u32> candidates;
@@ -7704,18 +7697,21 @@ bool FindMenuRecord(u32 screen) {
   }
   // not found: every record seen whose list starts inside the layout's sprites, and the sprites that name a record
   // pointing at EDIT BRAND's text (for the next try)
+  static u32 s_listed = 0;
   for (u32 r : candidates) {
-    if (r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
+    if (fallback || s_listed >= 200 || r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
       continue;
     const u32 list = bd::mem::load<u32>(r + 112);
-    if (list >= sprites && list < sprites + sprite_count * kSprite)
+    if (list >= sprites && ++s_listed && list < sprites + sprite_count * kSprite)
       BD_INFO("[univers] menu line: record {:08X}: {} sprites from sprite {}", r, bd::mem::load<u32>(r + 76),
               (list - sprites) / kSprite);
   }
   std::string words;
   for (u32 o = 0; o < 0x80; o += 4)
     words += fmt::format(" {:08X}", bd::mem::load<u32>(layout + o));
-  BD_INFO("[univers] menu line: no record holds EDIT BRAND (layout {:08X}:{})", layout, words);
+  static u32 s_said = 0;
+  if (!fallback && s_said++ < 6)
+    BD_INFO("[univers] menu line: no record holds EDIT BRAND (layout {:08X}:{})", layout, words);
   // then the layout's own list of every sprite (+8, count +24), if EDIT BRAND's are in it
   for (u32 i = 0; i < sprite_count && i < 8192; ++i) {
     const u32 e = sprites + i * kSprite;
@@ -7724,7 +7720,7 @@ bool FindMenuRecord(u32 screen) {
     if (SameName(e, 96, "_07") && SameName(e, 80, "red_line02") && g_line.bar == 0)
       g_line.bar = i;
   }
-  if (g_line.text && g_line.bar) {
+  if (fallback && g_line.text && g_line.bar) {
     g_line.record = layout;
     g_line.list_at = 8;
     g_line.count_at = 24;
@@ -7734,6 +7730,48 @@ bool FindMenuRecord(u32 screen) {
             g_line.text, g_line.bar);
     return true;
   }
+  return false;
+}
+
+// The menu's record, searched again until found (the first try of 2026-12-20 found it 7 s after the menu showed,
+// the second never: the layout at [screen+4]+0x184 is not there at once): every 30 frames, in every layout reached
+// from the screen (that one, then the others two pointers deep); kept while it still draws the same sprites.
+bool FindMenuRecord(u32 screen) {
+  static u32 s_frames = 0, s_tries = 0;
+  if (g_line.record && g_line.screen == screen) {
+    const u32 list = bd::mem::try_load<u32>(g_line.record + g_line.list_at);
+    if (list == g_line.sprites || list == g_line.copy)
+      return true;
+    BD_INFO("[univers] menu line: record {:08X} changed (list {:08X}), searching again", g_line.record, list);
+    g_line.record = 0;
+  }
+  if (s_frames++ % 30 != 0)
+    return false;
+  std::vector<u32> layouts;
+  const auto add = [&](u32 l) {
+    if (LooksLayout(l) && std::find(layouts.begin(), layouts.end(), l) == layouts.end())
+      layouts.push_back(l);
+  };
+  const u32 holder = bd::mem::try_load<u32>(screen + 4);
+  add(holder ? bd::mem::try_load<u32>(holder + 0x184) : 0);
+  for (int o = -0x100; o < 0x600; o += 4) {
+    const u32 w = bd::mem::try_load<u32>(screen + o);
+    add(w);
+    if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x400))
+      for (u32 k = 0; k < 0x400; k += 4)
+        add(bd::mem::load<u32>(w + k));
+  }
+  for (int pass = 0; pass < 2; ++pass)
+    for (u32 l : layouts)
+      if (SearchLayout(screen, l, pass == 1)) {
+        g_line.screen = screen;
+        BD_INFO("[univers] menu line: found in layout {:08X} ({} layout(s) seen, try {})", l, layouts.size(),
+                s_tries + 1);
+        s_tries = 0;
+        return true;
+      }
+  if (s_tries++ < 10)
+    BD_INFO("[univers] menu line: screen {:08X}: not found yet ({} layout(s) seen)", screen, layouts.size());
   return false;
 }
 
