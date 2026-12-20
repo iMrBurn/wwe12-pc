@@ -5027,7 +5027,12 @@ void Place(u32 array, u32 e, float x, float y, float scale, bool hidden) {
   bd::mem::store<u32>(at + 180, hidden);
 }
 
+std::map<u32, float> g_width_saved;  // UNIVERSE OPTIONS: the value elements' widths we changed (+20)
+
 void RestoreTableLayout(u32 r) {
+  for (const auto &[at, w] : g_width_saved)
+    bd::mem::store<float>(at + 20, w);
+  g_width_saved.clear();
   const u32 layout = r ? bd::mem::load<u32>(r + 296) : 0;
   const u32 array = layout ? bd::mem::load<u32>(layout + 8) : 0;
   if (array && array == g_table_array)
@@ -5093,8 +5098,8 @@ void ApplyTable(u32 r) {
   for (u32 e = 907; e <= 921; ++e)  // the champion's banner and its copy
     Place(array, e, -1, -1, -1, true);
   const float last = kStripe0 + kStripeStep * (kTableRows - 1);
-  Place(array, 900, -1, kStripe0 - 10, -1, false);
-  Place(array, 901, -1, last - 10, -1, false);
+  Place(array, 900, -1, kStripe0 - 10, -1, g_pages.options);  // (the scroll arrows: none on UNIVERSE OPTIONS)
+  Place(array, 901, -1, last - 10, -1, g_pages.options);
   for (u32 k = 0; k < kTableRows; ++k) {
     const size_t i = (g_pages.table_page - 1) * kTableRows + k;
     const bool shown = i < g_pages.table.size();
@@ -5107,8 +5112,28 @@ void ApplyTable(u32 r) {
       Place(array, 996 + k, -1, y, -1, false);
       Place(array, 1008 + k, -1, y, -1, false);
     }
-    Place(array, kRowLabel + k, -1, y - 18, 0.8f, !shown);
-    Place(array, kRowHeld + k, 392, y - 11, 0.85f, !shown);  // the values, white
+    if (g_pages.options) {
+      // UNIVERSE OPTIONS (user 2026-12-20: the values were squeezed against the scroll arrows): the values' column
+      // further left and wider (+20 width, as Kaiko's sprites), one size for all, the label smaller when long
+      const bool long_label = shown && g_pages.table[i].label.size() > 22;
+      Place(array, kRowLabel + k, -1, y - 18, long_label ? 0.7f : 0.8f, !shown);
+      Place(array, kRowHeld + k, 300, y - 18, 0.8f, !shown);
+      const u32 v = element(kRowHeld + k);
+      static bool s_said = false;
+      if (!s_said) {
+        s_said = true;
+        BD_INFO("[univers] options panel: value element +20 {} +24 {} +228 0x{:X}, label +20 {}", bd::mem::load<float>(v + 20),
+                bd::mem::load<float>(v + 24), bd::mem::load<u32>(v + 228), bd::mem::load<float>(element(kRowLabel + k) + 20));
+      }
+      const float w = bd::mem::load<float>(v + 20);
+      if (w > 4.0f && w < 150.0f) {
+        g_width_saved.emplace(v, w);  // (put back with the rest of the layout)
+        bd::mem::store<float>(v + 20, 150.0f);
+      }
+    } else {
+      Place(array, kRowLabel + k, -1, y - 18, 0.8f, !shown);
+      Place(array, kRowHeld + k, 392, y - 11, 0.85f, !shown);  // the values, white
+    }
     Place(array, kRowTotal + k, -1, -1, -1, true);
     if (!shown)
       continue;
@@ -7836,7 +7861,7 @@ struct OptionModel {
   size_t current = 0;
 };
 const char *DefaultWord() {
-  static const char *const kWords[5] = {"DEFAULT", "PAR D\xC3\x89" "FAUT", "STANDARD", "PREDETERMINADO", "PREDEFINITO"};
+  static const char *const kWords[5] = {"DEFAULT", "D\xC3\x89" "FAUT", "STANDARD", "ORIGINAL", "ORIGINALE"};
   return kWords[CurrentLang()];
 }
 OptionModel ModelOf(size_t i) {
@@ -7936,7 +7961,8 @@ void BuildOptionsTable() {
       const std::string &l = lines[group[r]];
       const OptionModel m = ModelOf(group[r]);
       const std::string value = m.current < m.shown.size() ? m.shown[m.current] : "";
-      t.push_back({l.substr(0, l.find(":  ")), value, g_line.editing && r == g_line.row});
+      const bool chosen = g_line.editing && r == g_line.row;
+      t.push_back({l.substr(0, l.find(":  ")), chosen ? "< " + value + " >" : value, chosen});
     }
     g_pages.options = true;
     g_pages.table_page = 1;
