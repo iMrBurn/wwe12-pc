@@ -63,6 +63,10 @@ Projets dont ce portage s'inspire :
   TITLE BELT AT RINGSIDE (2026-12-20, `port/src/native/wwe12_title_belt.cpp`) : son idée et sa méthode (`match_types.cpp` :
   dans un match à titre, la ceinture-arme posée près de la cloche avec le mouvement 15010, au sol), refaites avec les
   fonctions et l'objet ceinture de WWE '12 (type 14, modèle 1140_belt).
+  Une entrée par tenue (2026-12-20, `port/src/native/wwe12_superstar_mods.cpp`) : sa ligne de manifeste
+  `attire<N>_entrance=` et sa méthode (`superstar_mods.cpp`, `port/docs/ENTRANCE_ATTIRES.md` : les trois « getters » du
+  numéro d'entrée crochetés, sauf entrée créée ou d'équipe), refaites sur les getters de WWE '12 (sub_828C82E8,
+  sub_828C9390, sub_828C93E8).
   Caméra de match (2026-11-27, Rendu) : sa méthode pour SvR 2011 (crocheter la fonction « vue depuis l'œil et la
   direction », changer l'œil juste avant l'appel puis remettre celui du jeu ; l'œil et la direction côte à côte dans
   la caméra qui suit) guide la sonde `port/src/native/wwe12_camera_probe.cpp` et l'étude

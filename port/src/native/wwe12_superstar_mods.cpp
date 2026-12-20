@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -90,6 +91,9 @@ std::map<std::string, uint32_t> g_mod_movies;          // ... by its mod's folde
 std::set<uint32_t> g_mod_minitrons;  // video numbers whose titantron a VIDEOS mod replaced (sub_82A31538 below)
 std::set<std::pair<uint32_t, uint32_t>> g_own_screens;  // (kind: 1 ribbon, 2 wall; its video number) its mod has
 std::vector<std::pair<uint32_t, std::string>> g_themes;  // added superstars' own themes: music number, name
+// (2.0) an entrance per attire: added superstar -> the entrance number of its attires 1-4 (0: its own), from its mod's
+// attire<N>_entrance= lines (Kaiko's idea, as the game does for Cody Rhodes' second attire). Filled once at the start.
+std::map<uint32_t, std::array<int, 4>> g_attire_entrance;
 fs::path g_menu_dir;                    // the dressed menu files of this start, "" = the game's
 // The menu pictures mods' layouts (menu_pictures.h), appended to the served MnLayHD.pac / MnLaySD.pac: directory name
 // -> {first 2 KB sector, size in 256 bytes} in that copy ([0] HD, [1] SD); answered by the file directory
@@ -897,6 +901,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
     int entrance = 0;                         // entrance=NUMBER: that superstar's entrance, else the base's
     int own_entrance = 0;                     // entrance_own=NUMBER: its own (superstar/entrance/), else 0
     int champ_entrance = 0;                   // entrance_champ=NUMBER: its champion's (the same folder), else 0
+    std::array<int, 4> attire_entrance{};     // attire<N>_entrance=NUMBER: attire N's entrance, else 0 (its own)
     std::vector<superstar_pack::NewMove> new_moves;  // superstar/moves/<number>.waze, _low.yanm, _high.yanm
     fs::path model, movie;
     fs::path theme;  // superstar/entrance/MUS_<own entrance>.bin: its own theme (a WWE '13 one), else empty
@@ -944,6 +949,9 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
     mod.entrance = std::clamp(atoi(Value(text, "entrance").c_str()), 0, 372);
     mod.own_entrance = std::clamp(atoi(Value(text, "entrance_own").c_str()), 0, 999);
     mod.champ_entrance = std::clamp(atoi(Value(text, "entrance_champ").c_str()), 0, 999);
+    for (int n = 0; n < 4; ++n)
+      mod.attire_entrance[n] =
+          std::clamp(atoi(Value(text, ("attire" + std::to_string(n + 1) + "_entrance").c_str()).c_str()), 0, 999);
     if (mod.own_entrance > 0 &&
         fs::exists(d / "superstar" / "entrance" / ("MUS_" + std::to_string(mod.own_entrance) + ".bin"), ec))
       mod.theme = d / "superstar" / "entrance" / ("MUS_" + std::to_string(mod.own_entrance) + ".bin");
@@ -1430,6 +1438,16 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
         break;
       }
   }
+  // Their entrances per attire (read by the entrance getters' hooks below).
+  g_attire_entrance.clear();
+  for (size_t i = 0; i < stars.size(); ++i)
+    if (stars[i].slot && std::any_of(list[i].attire_entrance.begin(), list[i].attire_entrance.end(),
+                                     [](int v) { return v > 0; })) {
+      g_attire_entrance[uint32_t(stars[i].slot)] = list[i].attire_entrance;
+      const auto &a = list[i].attire_entrance;
+      REXLOG_INFO("[superstar mods] {} (superstar {}): entrances per attire {} / {} / {} / {} (0 = its own)", list[i].key,
+                  stars[i].slot, a[0], a[1], a[2], a[3]);
+    }
   // Models: the mod's, else the base's (the disc's chNNN.pac, or a pack's chNN_dlcXX.pac).
   for (size_t i = 0; i < stars.size(); ++i) {
     auto &st = stars[i];
@@ -2088,6 +2106,72 @@ uint32_t Entering(const PPCContext &ctx, uint8_t *base) {
 
 // The superstar entering now (his number), 0 if none (wwe12_arena_pages.cpp: his waist belt).
 uint32_t Wwe12EnteringSuperstar(const PPCContext &ctx, uint8_t *base) { return Entering(ctx, base); }
+
+// ---- An entrance per attire (2.0, 2026-12-20; Kaiko's attire<N>_entrance=, MIT, credit in THIRD_PARTY.md) ----
+// The match's entrance block per place (read 2026-12-20): S = manager + 36 + place x 280, a copy of the superstar's
+// profile block (chEtc CHAR / PRO + 0x1D4: music, video, entrance, champion's, multi-title's; the defaults at S + 0..,
+// the values at S + 12..): S + 16 the entrance, S + 18 the champion's, S + 20 the multi-title's, S + 195 set = a
+// created entrance (its parts' numbers at S + 38 + part x 34). Getters: sub_828C82E8(manager, place, part) the entrance
+// (SvR 2011's sub_82756538), sub_828C9390 the champion's, sub_828C93E8 the multi-title's; sub_828C80C8(manager, place)
+// set = a team's entrance (the team's record answers instead). The game's own entrance per attire is code: Cody
+// Rhodes (205) in his second attire (attire digit 1) gets music and video 426 (sub_828CA448 / sub_828C83F0: the place's
+// superstar x 100 + attire x 10 + kind, sub_8267CD30(sub_823F8270(place)) + 16). Here: a place whose superstar is an
+// added one with an entrance for the attire he wears gets it from all three getters (so he walks out with it with or
+// without a title), unless his place has a created entrance or a team's.
+REX_EXTERN(__imp__sub_828C82E8);
+REX_EXTERN(__imp__sub_828C9390);
+REX_EXTERN(__imp__sub_828C93E8);
+REX_EXTERN(__imp__sub_828C80C8);
+namespace {
+int AttireEntrance(const PPCContext &ctx, uint8_t *base, uint32_t manager, uint32_t place) {
+  if (g_attire_entrance.empty() || !manager || place >= 16)
+    return 0;
+  if (bd::mem::load<uint8_t>(manager + 36 + place * 280 + 195))  // (a created entrance: the player's, left alone)
+    return 0;
+  PPCContext x = ctx;
+  x.r3.u64 = manager;
+  x.r4.u64 = place;
+  __imp__sub_828C80C8(x, base);
+  if (x.r3.u32)  // (a team's entrance)
+    return 0;
+  x = ctx;
+  x.r3.u64 = place;
+  __imp__sub_823F8270(x, base);
+  __imp__sub_8267CD30(x, base);
+  if (!x.r3.u32)
+    return 0;
+  const uint32_t key = bd::mem::load<uint32_t>(x.r3.u32 + 16);
+  const auto it = g_attire_entrance.find(key / 100);
+  const uint32_t attire = (key % 100) / 10;
+  if (it == g_attire_entrance.end() || attire >= 4 || it->second[attire] <= 0)
+    return 0;
+  static std::atomic<uint32_t> logged[16];
+  const uint32_t mark = key * 1000 + uint32_t(it->second[attire]);
+  if (logged[place].exchange(mark) != mark)
+    REXLOG_INFO("[superstar mods] superstar {} attire {} (place {}): entrance {}", key / 100, attire + 1, place,
+                it->second[attire]);
+  return it->second[attire];
+}
+}  // namespace
+extern "C" REX_FUNC(sub_828C82E8) {
+  const PPCContext in = ctx;
+  __imp__sub_828C82E8(ctx, base);
+  if (in.r5.u32 == 0)  // (part 0: the entrance; a created entrance's parts are left to the game)
+    if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+      ctx.r3.u64 = uint32_t(n);
+}
+extern "C" REX_FUNC(sub_828C9390) {
+  const PPCContext in = ctx;
+  __imp__sub_828C9390(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+    ctx.r3.u64 = uint32_t(n);
+}
+extern "C" REX_FUNC(sub_828C93E8) {
+  const PPCContext in = ctx;
+  __imp__sub_828C93E8(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+    ctx.r3.u64 = uint32_t(n);
+}
 
 
 // (wwe12_arena_pages.cpp: whether a media mod has a ribbon / wall for that video number)
