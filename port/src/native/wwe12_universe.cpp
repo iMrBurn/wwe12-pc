@@ -5123,7 +5123,15 @@ void ApplyTable(u32 r) {
       // it, user's test of 2026-12-20), all the values one smaller size so that short words are not squeezed
       const bool long_label = shown && g_pages.table[i].label.size() > 22;
       Place(array, kRowLabel + k, -1, y - 18, long_label ? 0.7f : 0.8f, !shown);
-      Place(array, kRowHeld + k, 337, y - 11, 0.8f, !shown);  // (a margin on the right: the frame ends ~416)
+      Place(array, kRowHeld + k, 337, y - 11, 0.8f, !shown);
+      // the value's box: 18 wide (+20), its text squeezed into it. The try of 11:37 (+20 = 150) showed it wider,
+      // not moved (it had moved by our x 300 / y - 18): 70 reaches the frame's edge (x 337 + 70 ~ 407)
+      const u32 v = element(kRowHeld + k);
+      const float w = bd::mem::load<float>(v + 20);
+      if (w > 4.0f && w < 70.0f) {
+        g_width_saved.emplace(v, w);  // (put back with the rest of the layout)
+        bd::mem::store<float>(v + 20, 70.0f);
+      }  // (a margin on the right: the frame ends ~416)
     } else {
       Place(array, kRowLabel + k, -1, y - 18, 0.8f, !shown);
       Place(array, kRowHeld + k, 392, y - 11, 0.85f, !shown);  // the values, white
