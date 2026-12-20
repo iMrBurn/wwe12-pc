@@ -2766,21 +2766,23 @@ std::vector<std::string> OptionLines() {
           std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits)),
           std::string(RivalriesWords().label) + ":  " + (REXCVAR_GET(wwe12_universe_rivalries) ? o.on : o.off)};
 }
-// the groups: matches and titles (defenses, qualifiers, briefcases), Superstars (injuries, Rumble legends), stories
-// (unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
-const std::vector<size_t> kOptionGroups[3] = {{0, 1, 2, 8}, {3, 6, 7, 9}, {4, 5, 10}};
+// the groups (2026-12-20, one per kind, so the options to come have their place): matches and titles (defenses,
+// qualifiers, briefcases, women's matches), Superstars (injuries, Rumble legends), tag teams (formation, splits),
+// stories (rivalries, unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
+constexpr size_t kGroupCount = 4;
+const std::vector<size_t> kOptionGroups[kGroupCount] = {{0, 1, 2, 8}, {3, 6}, {7, 9}, {10, 4, 5}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
 }
 const char *OptionGroupName(size_t g) {
-  static const char *const kNames[5][3] = {
-      {"MATCHES AND TITLES", "SUPERSTARS AND ROYAL RUMBLE", "STORIES"},
-      {"MATCHS ET TITRES", "SUPERSTARS ET ROYAL RUMBLE", "HISTOIRES"},
-      {"MATCHES UND TITEL", "SUPERSTARS UND ROYAL RUMBLE", "STORYS"},
-      {"COMBATES Y T\xC3\x8DTULOS", "SUPERSTARS Y ROYAL RUMBLE", "HISTORIAS"},
-      {"INCONTRI E TITOLI", "SUPERSTAR E ROYAL RUMBLE", "STORIE"}};
-  return kNames[CurrentLang()][std::min<size_t>(g, 2)];
+  static const char *const kNames[5][kGroupCount] = {
+      {"MATCHES AND TITLES", "SUPERSTARS", "TAG TEAMS", "STORIES"},
+      {"MATCHS ET TITRES", "SUPERSTARS", "\xC3\x89QUIPES", "HISTOIRES"},
+      {"MATCHES UND TITEL", "SUPERSTARS", "TAG TEAMS", "STORYS"},
+      {"COMBATES Y T\xC3\x8DTULOS", "SUPERSTARS", "PAREJAS", "HISTORIAS"},
+      {"INCONTRI E TITOLI", "SUPERSTAR", "TAG TEAM", "STORIE"}};
+  return kNames[CurrentLang()][std::min<size_t>(g, kGroupCount - 1)];
 }
 void OptionChosen(const PPCContext &in, u8 *base, size_t i);
 }  // namespace
@@ -2815,9 +2817,9 @@ void OptionGroupPage(const PPCContext &in, u8 *base, size_t g, size_t first) {
 }
 
 void UniverseOptions(const PPCContext &in, u8 *base) {
-  Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2)},
+  Choose(in, base, OWords().options, {OptionGroupName(0), OptionGroupName(1), OptionGroupName(2), OptionGroupName(3)},
          [](const PPCContext &in, u8 *base, size_t g) {
-           if (g <= 2)
+           if (g < kGroupCount)
              OptionGroupPage(in, base, g, 0);
          });
 }
@@ -7539,12 +7541,75 @@ void AskStartMonth(const PPCContext &in, u8 *base) {
 
 }  // namespace
 
+// Dev (2.0, 2026-12-20, OFF): the Universe menu's own layout, for a real UNIVERSE OPTIONS line under EDIT BRAND.
+// Once per menu shown (2 s after), Documents\...\logs\umenu_screen.txt (its words around the screen, the 7 entries'
+// screens at +260..+284) and umenu_layout_<n>.txt (every layout reached from it, 2 pointers deep); the cursor (+28)
+// and the buttons (+64) in the log while it shows.
+REXCVAR_DEFINE_BOOL(wwe12_universe_menu_dump, false, "WWE12",
+                    "Dev: dump the Universe menu's layout once (logs/umenu_*.txt) and log its cursor.");
+namespace {
+bool LooksLayout(u32 p) {
+  if (p < 0x40000000u || p >= 0xC0000000u || !bd::mem::try_at<u8>(p + 28))
+    return false;
+  const u32 els = bd::mem::load<u32>(p + 8), cnt = bd::mem::load<u32>(p + 24);
+  const u32 grs = bd::mem::load<u32>(p + 4), gcnt = bd::mem::load<u32>(p + 20);
+  return els >= 0x40000000u && els < 0xC0000000u && cnt > 0 && cnt < 4096 && grs >= 0x40000000u &&
+         grs < 0xC0000000u && gcnt > 0 && gcnt < 4096 && bd::mem::try_at<u8>(els + cnt * 240 - 1) &&
+         bd::mem::try_at<u8>(grs + gcnt * 144 - 1);
+}
+
+void UniverseMenuDump(const PPCContext &in, u8 *base, u32 screen) {
+  static u32 s_screen = 0, s_frames = 0, s_cursor = ~0u, s_dumps = 0;
+  if (s_screen != screen) {
+    s_screen = screen;
+    s_frames = 0;
+  }
+  const u32 cursor = bd::mem::load<u32>(screen + 28), pressed = bd::mem::load<u32>(screen + 64);
+  if (cursor != s_cursor || pressed) {
+    BD_INFO("[univers] menu dump: screen {:08X} cursor {} buttons 0x{:X} +224 {}", screen, cursor, pressed,
+            bd::mem::load<u32>(screen + 224));
+    s_cursor = cursor;
+  }
+  if (++s_frames != 120 || s_dumps >= 3)
+    return;
+  ++s_dumps;
+  auto *state = REX_KERNEL_STATE();
+  if (!state || !state->emulator())
+    return;
+  std::ofstream f(state->emulator()->user_data_root() / "logs" / fmt::format("umenu_screen_{}.txt", s_dumps));
+  std::vector<u32> found;
+  const auto consider = [&](u32 p, const std::string &where) {
+    if (LooksLayout(p) && std::find(found.begin(), found.end(), p) == found.end()) {
+      found.push_back(p);
+      f << fmt::format("layout {:08X} at {}\n", p, where);
+    }
+  };
+  for (int o = -0x100; o < 0x600; o += 4) {
+    const u32 w = bd::mem::try_load<u32>(screen + o);
+    f << fmt::format("{:+05X}: {:08X}\n", o, w);
+    consider(w, fmt::format("screen{:+X}", o));
+    if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x400))
+      for (u32 k = 0; k < 0x400; k += 4)
+        consider(bd::mem::load<u32>(w + k), fmt::format("[screen{:+X}]+{:X}", o, k));
+  }
+  for (u32 e = 0; e < 7; ++e) {
+    const u32 t = bd::mem::try_load<u32>(screen + 260 + 4 * e);
+    f << fmt::format("entry screen +{}: {:08X} vtable {:08X}\n", 260 + 4 * e, t, t ? bd::mem::try_load<u32>(t) : 0);
+  }
+  for (size_t i = 0; i < found.size(); ++i)
+    DumpPageLayout(in, base, fmt::format("umenu_layout_{}_{}.txt", s_dumps, i).c_str(), false, found[i]);
+  BD_INFO("[univers] menu dump: screen {:08X}, {} layout(s) written", screen, found.size());
+}
+}  // namespace
+
 // Every layout menu screen's per-frame update: drives the dialogue while it is open (the screen
 // itself keeps updating; its A button waits, see above).
 REX_EXTERN(__imp__sub_824D3458);
 REX_EXTERN(__imp__sub_8254E7D0);  // message box: idle (none open)?
 extern "C" REX_FUNC(sub_824D3458) {
   Wwe12MouseProbeTick(1, ctx, base);
+  if (REXCVAR_GET(wwe12_universe_menu_dump) && bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl)
+    UniverseMenuDump(ctx, base, ctx.r3.u32);
   if (REXCVAR_GET(wwe12_universe_probe) && bd::mem::try_load<u32>(ctx.r3.u32) == kSuperstarPageVtbl)
     DumpPageLayout(ctx, base);
   if (g_pages.page && ctx.r3.u32 == g_pages.screen) {
