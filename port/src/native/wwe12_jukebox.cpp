@@ -73,8 +73,8 @@ REXCVAR_DEFINE_BOOL(wwe12_jukebox, false, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_jukebox_order, 0, "WWE12", "Jukebox: 0 = random themes, 1 = the chosen theme only.");
 REXCVAR_DEFINE_INT32(wwe12_jukebox_theme, 139, "WWE12",
                      "Jukebox: the chosen theme (its superstar's number; 139 = John Cena; 1 = the game's menu music).");
-REXCVAR_DEFINE_BOOL(wwe12_jukebox_r3_skip, false, "WWE12",
-                    "Jukebox: clicking the right stick (R3) in the menus skips to the next song (Jay's idea, 2026-12-19).");
+REXCVAR_DEFINE_BOOL(wwe12_jukebox_r3_skip, true, "WWE12",
+                    "Jukebox: clicking the right stick (R3) in the menus skips to the next song (Jay's idea, 2026-12-19; on by default since 2026-12-20, user).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_game_music, true, "WWE12",
                     "Jukebox: the game's own menu music also comes up in the random order.");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_stop_on_load, true, "WWE12",
