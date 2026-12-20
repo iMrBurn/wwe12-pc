@@ -7635,6 +7635,8 @@ struct MenuLine {
   bool chosen = false;         // the cursor is on our line
   u32 screen = 0;
   std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
+  bool panel = false;          // the right panel shows our table (RANKINGS' panel, as STATISTICS)
+  u32 old_panel = 0, r56 = 0, r8848 = 0, r8900 = 0;  // the panel shown before, RANKINGS' words before
   bool base_set = false;       // MATCH CARDS' and EDIT BRAND's texts' places, before we squeezed them
   float x0 = 0, y0 = 0, x6 = 0, y6 = 0;
 } g_line;
@@ -7650,6 +7652,8 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   g_line = MenuLine{};
   g_line.copy = kept.copy;  // (guest blocks of ours: kept)
   g_line.base_set = kept.base_set && kept.layout == layout;
+  g_line.panel = kept.panel, g_line.old_panel = kept.old_panel;
+  g_line.r56 = kept.r56, g_line.r8848 = kept.r8848, g_line.r8900 = kept.r8900;
   g_line.x0 = kept.x0, g_line.y0 = kept.y0, g_line.x6 = kept.x6, g_line.y6 = kept.y6;
   g_line.room = kept.room;
   g_line.string = kept.string;
@@ -7802,8 +7806,59 @@ void MenuLineBack(u32 screen) {
   bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count);
 }
 
+// The right panel while our line is chosen (user 2026-12-20, as WWE '13's): RANKINGS' panel with our table (the
+// STATISTICS machinery, global mode, no title pages): the options' values by group, LB / RB its two pages.
+void BuildOptionsTable() {
+  const std::vector<std::string> lines = OptionLines();
+  auto &t = g_pages.table;
+  t.clear();
+  for (size_t g = 0; g < kGroupCount; ++g) {
+    t.push_back({OptionGroupName(g), "", true});
+    for (size_t i : kOptionGroups[g]) {
+      const std::string &l = lines[i];
+      const size_t at = l.find(":  ");
+      t.push_back({at == std::string::npos ? l : l.substr(0, at), at == std::string::npos ? "" : l.substr(at + 3)});
+    }
+  }
+  const size_t pages = (t.size() + kTableRows - 1) / kTableRows;
+  g_pages.top = OWords().options;
+  g_pages.subtitle = fmt::format("{}/{}", g_pages.table_page, pages);
+}
+
+void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
+  const u32 m = g_universe_menu;
+  const u32 r = m ? bd::mem::load<u32>(m + kRankingsPanel) : 0;
+  if (!r)
+    return;
+  if (on && !g_line.panel) {
+    if (g_pages.page || g_pages.global || bd::mem::load<u32>(r + 2360) != 0)
+      return;
+    g_line.panel = true;
+    g_line.old_panel = bd::mem::load<u32>(m + kPanelShown);
+    g_line.r56 = bd::mem::load<u32>(r + 56);
+    g_line.r8848 = bd::mem::load<u32>(r + 8848);
+    g_line.r8900 = bd::mem::load<u32>(r + 8900);
+    SetPanel(in, base, r);
+    g_pages.global = true;
+    g_pages.page_titles.clear();
+    g_pages.table_page = 1;
+    BuildOptionsTable();
+    OpenTable(in, base, r);
+    BD_INFO("[univers] menu line: panel shown ({} rows; panel before {:08X})", g_pages.table.size(), g_line.old_panel);
+  } else if (!on && g_line.panel) {
+    g_line.panel = false;
+    bd::mem::store<u32>(r + 56, g_line.r56);
+    bd::mem::store<u32>(r + 8848, g_line.r8848);
+    bd::mem::store<u32>(r + 8900, g_line.r8900);
+    CloseTable(in, base, r);
+    g_pages.global = false;
+    SetPanel(in, base, g_line.old_panel);
+    BD_INFO("[univers] menu line: panel closed");
+  }
+}
+
 // after the Universe menu's update: the copy, with our line
-void MenuLineShow(u32 screen) {
+void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
   static bool s_seen = false;
   if (!s_seen) {
     s_seen = true;
@@ -7813,6 +7868,14 @@ void MenuLineShow(u32 screen) {
     return;
   if (bd::mem::try_load<u32>(screen + 28) != 6)
     g_line.chosen = false;
+  if (!g_line.chosen && g_line.panel && g_step == Step::kIdle)
+    OptionsPanel(in, base, false);
+  if (g_line.chosen && g_line.panel) {  // (the values may have changed in the box: every 30 frames)
+    static u32 s_frames = 0;
+    if (++s_frames % 30 == 0)
+      BuildOptionsTable();
+    ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+  }
   auto *memory = REX_KERNEL_MEMORY();
   if (!g_line.copy || g_line.room < g_line.count + 2) {
     g_line.room = g_line.count + 2;
@@ -7947,15 +8010,29 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
     g_line.chosen = true;
     bd::mem::store<u32>(screen + 64, 0);
     BD_INFO("[univers] menu line: UNIVERSE OPTIONS chosen");
+    OptionsPanel(in, base, true);
+    return true;
+  }
+  if (g_line.chosen && (pressed & (kLB | kRB)) && g_line.panel) {  // the table's pages
+    const u32 pages = u32((g_pages.table.size() + kTableRows - 1) / kTableRows);
+    const u32 next = pressed & kRB ? g_pages.table_page % pages + 1 : (g_pages.table_page + pages - 2) % pages + 1;
+    const u32 r = bd::mem::load<u32>(g_universe_menu + kRankingsPanel);
+    g_pages.table_page = next;
+    BuildOptionsTable();
+    ShowTablePage(in, base, r, next);
+    bd::mem::store<u32>(screen + 64, 0);
     return true;
   }
   if (g_line.chosen && (pressed & up)) {
     g_line.chosen = false;
+    OptionsPanel(in, base, false);
     bd::mem::store<u32>(screen + 64, 0);
     return true;
   }
-  if (g_line.chosen && (pressed & down))
-    g_line.chosen = false;  // the game wraps to MATCH CARDS
+  if (g_line.chosen && (pressed & (down | kB))) {
+    g_line.chosen = false;  // the game wraps to MATCH CARDS (or leaves the menu: B)
+    OptionsPanel(in, base, false);
+  }
   return false;
 }
 
@@ -8100,7 +8177,7 @@ extern "C" REX_FUNC(sub_824D3458) {
   }
   __imp__sub_824D3458(ctx, base);
   if (menu_line)
-    MenuLineShow(menu_screen);  // (our UNIVERSE OPTIONS line, until the next update)
+    MenuLineShow(ctx, base, menu_screen);  // (our UNIVERSE OPTIONS line, until the next update)
 }
 
 // The message box's cursor update (underline 0xD6 + i shown for the cursor's line, hidden for the
