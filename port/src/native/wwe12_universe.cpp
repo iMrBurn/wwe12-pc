@@ -3880,6 +3880,8 @@ struct SuperstarPages {
   u32 table_page = 1;      // its page of 12 rows (the rankings list's pages 1, 2)
   std::string top, subtitle;  // the table's top line (897) and, after LB / RB, the page's (898)
   bool global = false;        // the Universe's statistics (RANKINGS, Y), not a Superstar's
+  bool options = false;       // UNIVERSE OPTIONS' panel (2.0): only the rows shown have their stripe, the chosen one
+                              // its red stripe
   u32 section = 0;            // their page: titles, champions, Money in the Bank, Royal Rumble
   u32 global_place = 0;       // RANKINGS' title place (R+56) before they opened
   // TITLES / CHAMPIONS: one title a table page, with the game's banner (its belt, R+8848 = the title)
@@ -5097,8 +5099,14 @@ void ApplyTable(u32 r) {
     const size_t i = (g_pages.table_page - 1) * kTableRows + k;
     const bool shown = i < g_pages.table.size();
     const float y = kStripe0 + kStripeStep * k;
-    Place(array, 996 + k, -1, y, -1, false);
-    Place(array, 1008 + k, -1, y, -1, false);
+    if (g_pages.options) {  // (UNIVERSE OPTIONS: no stripe on the empty rows; the red one on the chosen row only)
+      const bool chosen = shown && g_pages.table[i].section;
+      Place(array, 996 + k, -1, y, -1, !shown);
+      Place(array, 1008 + k, -1, y, -1, !chosen);
+    } else {
+      Place(array, 996 + k, -1, y, -1, false);
+      Place(array, 1008 + k, -1, y, -1, false);
+    }
     Place(array, kRowLabel + k, -1, y - 18, 0.8f, !shown);
     Place(array, kRowHeld + k, 392, y - 11, 0.85f, !shown);  // the values, white
     Place(array, kRowTotal + k, -1, -1, -1, true);
@@ -7636,6 +7644,8 @@ struct MenuLine {
   u32 screen = 0;
   std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
   bool wrap_up = false;        // up on MATCH CARDS: the game goes to EDIT BRAND, ours is taken after it
+  bool editing = false;        // A on our line: in the panel (up / down an option, left / right / A its value)
+  u32 category = 0, row = 0;   // the panel's category (its page) and the option under its cursor
   bool panel = false;          // the right panel shows our table (RANKINGS' panel, as STATISTICS)
   u32 old_panel = 0, r56 = 0, r8848 = 0, r8900 = 0;  // the panel shown before, RANKINGS' words before
   bool base_set = false;       // MATCH CARDS' and EDIT BRAND's texts' places, before we squeezed them
@@ -7654,6 +7664,7 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   g_line.copy = kept.copy;  // (guest blocks of ours: kept)
   g_line.base_set = kept.base_set && kept.layout == layout;
   g_line.panel = kept.panel, g_line.old_panel = kept.old_panel;
+  g_line.category = kept.category;
   g_line.r56 = kept.r56, g_line.r8848 = kept.r8848, g_line.r8900 = kept.r8900;
   g_line.x0 = kept.x0, g_line.y0 = kept.y0, g_line.x6 = kept.x6, g_line.y6 = kept.y6;
   g_line.room = kept.room;
@@ -7809,7 +7820,126 @@ void MenuLineBack(u32 screen) {
 
 // The right panel while our line is chosen (user 2026-12-20, as WWE '13's): RANKINGS' panel with our table (the
 // STATISTICS machinery, global mode, no title pages): the options' values by group, LB / RB its two pages.
+REXCVAR_DEFINE_BOOL(wwe12_universe_options_panel_v2, true, "WWE12",
+                    "Universe: UNIVERSE OPTIONS' panel, one category a page, values changed in it (false = the first "
+                    "table, all options, A opens the box).");
+
+// An option's values in the panel (short: DEFAULT for the game's own), what is saved, and the current one.
+struct OptionModel {
+  const char *key = "";
+  std::vector<std::string> shown, saved;
+  size_t current = 0;
+};
+const char *DefaultWord() {
+  static const char *const kWords[5] = {"DEFAULT", "PAR D\xC3\x89" "FAUT", "STANDARD", "PREDETERMINADO", "PREDEFINITO"};
+  return kWords[CurrentLang()];
+}
+OptionModel ModelOf(size_t i) {
+  const OptionWords &o = OWords();
+  OptionModel m;
+  const auto onoff = [&](const char *key, bool on) {
+    m.key = key;
+    m.shown = {o.off, o.on};
+    m.saved = {"false", "true"};
+    m.current = on ? 1 : 0;
+  };
+  const auto levels = [&](const char *key, int v, const char *(*word)(int)) {
+    m.key = key;
+    for (int k = 0; k < 4; ++k) {
+      m.shown.push_back(k ? word(k) : DefaultWord());
+      m.saved.push_back(std::to_string(k));
+    }
+    m.current = size_t(std::clamp(v, 0, 3));
+  };
+  switch (i) {
+  case 0: {
+    static const int kPct[5] = {0, 10, 25, 50, 100};
+    m.key = "wwe12_universe_title_defenses";
+    const int v = REXCVAR_GET(wwe12_universe_title_defenses);
+    for (int k = 0; k < 5; ++k) {
+      m.shown.push_back(k ? std::to_string(kPct[k]) + " %" : std::string(o.off));
+      m.saved.push_back(std::to_string(kPct[k]));
+      if (std::abs(kPct[k] - v) < std::abs(kPct[m.current] - v))
+        m.current = size_t(k);
+    }
+    break;
+  }
+  case 1: onoff("wwe12_universe_qualifiers", REXCVAR_GET(wwe12_universe_qualifiers)); break;
+  case 2:
+    m.key = "wwe12_universe_mitb_briefcases";
+    m.shown = m.saved = {"1", "2"};
+    m.current = REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2 ? 1 : 0;
+    break;
+  case 3: onoff("wwe12_universe_injuries", REXCVAR_GET(wwe12_universe_injuries)); break;
+  case 4: levels("wwe12_universe_chaos", REXCVAR_GET(wwe12_universe_chaos), [](int k) { return OWords().levels[k]; }); break;
+  case 5: onoff("wwe12_universe_same_brand_stories", REXCVAR_GET(wwe12_universe_same_brand_stories)); break;
+  case 6: {
+    static const int kCounts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30};
+    m.key = "wwe12_universe_rumble_mystery";
+    const int v = REXCVAR_GET(wwe12_universe_rumble_mystery);
+    for (size_t k = 0; k < std::size(kCounts); ++k) {
+      m.shown.push_back(kCounts[k] ? std::to_string(kCounts[k]) : std::string(o.off));
+      m.saved.push_back(std::to_string(kCounts[k]));
+      if (std::abs(kCounts[k] - v) < std::abs(kCounts[m.current] - v))
+        m.current = k;
+    }
+    break;
+  }
+  case 7: levels("wwe12_universe_min_teams", REXCVAR_GET(wwe12_universe_min_teams), FormationLevel); break;
+  case 8:
+    levels("wwe12_universe_women_matches", REXCVAR_GET(wwe12_universe_women_matches),
+           [](int k) { static const char *const kN[4] = {"", "1", "2", "3"}; return kN[k]; });
+    break;
+  case 9: levels("wwe12_universe_team_splits", REXCVAR_GET(wwe12_universe_team_splits), SplitsLevel); break;
+  default: onoff("wwe12_universe_rivalries", REXCVAR_GET(wwe12_universe_rivalries)); break;
+  }
+  return m;
+}
+
+// A value changed in the panel: saved at once (as the box did), with the side effects the box had.
+void StepOption(const PPCContext &in, u8 *base, size_t i, int step) {
+  OptionModel m = ModelOf(i);
+  if (m.shown.empty())
+    return;
+  const size_t n = m.shown.size();
+  const size_t k = (m.current + n + size_t(step + int(n))) % n;
+  SaveUniverseOption(m.key, m.saved[k]);
+  if (i == 2)
+    g_mitb_dirty = true;
+  if (i == 6)
+    RumbleMysteryOnCard(in, base);
+  BD_INFO("[univers] menu line: option {} -> {}", m.key, m.saved[k]);
+}
+
 void BuildOptionsTable() {
+  if (REXCVAR_GET(wwe12_universe_options_panel_v2)) {
+    // one category a page: its name on top, its options (label, short value), the cursor's row red while editing
+    static const char *const kHint[5][2] = {
+        {"A: CHANGE", "< > / A: CHANGE   B: BACK"},
+        {"A : MODIFIER", "< > / A : CHANGER   B : RETOUR"},
+        {"A: \xC3\x84NDERN", "< > / A: \xC3\x84NDERN   B: ZUR\xC3\x9C" "CK"},
+        {"A: CAMBIAR", "< > / A: CAMBIAR   B: VOLVER"},
+        {"A: MODIFICA", "< > / A: MODIFICA   B: INDIETRO"}};
+    const std::vector<std::string> lines = OptionLines();
+    const size_t g = std::min<size_t>(g_line.category, kGroupCount - 1);
+    auto &t = g_pages.table;
+    t.clear();
+    const auto &group = kOptionGroups[g];
+    if (g_line.row >= group.size())
+      g_line.row = 0;
+    for (size_t r = 0; r < group.size(); ++r) {
+      const std::string &l = lines[group[r]];
+      const OptionModel m = ModelOf(group[r]);
+      const std::string value = m.current < m.shown.size() ? m.shown[m.current] : "";
+      t.push_back({l.substr(0, l.find(":  ")), value, g_line.editing && r == g_line.row});
+    }
+    g_pages.options = true;
+    g_pages.table_page = 1;
+    g_pages.top = OptionGroupName(g);
+    g_pages.subtitle = fmt::format("{}/{}   {}", g + 1, kGroupCount, kHint[CurrentLang()][g_line.editing ? 1 : 0]);
+    return;
+  }
+  g_pages.options = false;
   const std::vector<std::string> lines = OptionLines();
   auto &t = g_pages.table;
   t.clear();
@@ -7853,6 +7983,8 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
     bd::mem::store<u32>(r + 8900, g_line.r8900);
     CloseTable(in, base, r);
     g_pages.global = false;
+    g_pages.options = false;
+    g_line.editing = false;
     SetPanel(in, base, g_line.old_panel);
     BD_INFO("[univers] menu line: panel closed");
   }
@@ -8022,11 +8154,41 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
   }
   if (!pressed || cursor != 6)
     return false;
+  // in the panel (A on our line): every button ours
+  if (g_line.chosen && g_line.editing && g_line.panel) {
+    const size_t g = std::min<size_t>(g_line.category, kGroupCount - 1);
+    const size_t rows = kOptionGroups[g].size();
+    constexpr u32 kLeft = 4, kRight = 8;
+    if (pressed & kB) {
+      g_line.editing = false;
+    } else if ((pressed & up) && g_line.row > 0) {
+      --g_line.row;
+    } else if ((pressed & down) && g_line.row + 1 < rows) {
+      ++g_line.row;
+    } else if (pressed & (kLeft | kRight | kA)) {
+      StepOption(in, base, kOptionGroups[g][g_line.row], (pressed & kLeft) ? -1 : 1);
+    } else if (pressed & (kLB | kRB)) {
+      g_line.category = (g_line.category + (pressed & kRB ? 1 : kGroupCount - 1)) % kGroupCount;
+      g_line.row = 0;
+    }
+    BuildOptionsTable();
+    ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+    bd::mem::store<u32>(screen + 64, 0);
+    return true;
+  }
   if (!g_line.chosen && (pressed & down)) {
     g_line.chosen = true;
     bd::mem::store<u32>(screen + 64, 0);
     BD_INFO("[univers] menu line: UNIVERSE OPTIONS chosen");
     OptionsPanel(in, base, true);
+    return true;
+  }
+  if (g_line.chosen && (pressed & (kLB | kRB)) && g_line.panel && REXCVAR_GET(wwe12_universe_options_panel_v2)) {
+    g_line.category = (g_line.category + (pressed & kRB ? 1 : kGroupCount - 1)) % kGroupCount;
+    g_line.row = 0;
+    BuildOptionsTable();
+    ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+    bd::mem::store<u32>(screen + 64, 0);
     return true;
   }
   if (g_line.chosen && (pressed & (kLB | kRB)) && g_line.panel) {  // the table's pages
@@ -8057,6 +8219,14 @@ bool Wwe12MenuLineChosen(const PPCContext &in, u8 *base, u32 screen) {
   if (!Enabled() || !REXCVAR_GET(wwe12_universe_menu_line) || g_step != Step::kIdle || !g_line.chosen ||
       bd::mem::try_load<u32>(screen) != kUniverseMenuVtbl)
     return false;
+  if (REXCVAR_GET(wwe12_universe_options_panel_v2) && g_line.panel) {
+    g_line.editing = true;
+    g_line.row = 0;
+    BuildOptionsTable();
+    ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
+    BD_INFO("[univers] menu line: in the panel (category {})", g_line.category);
+    return true;
+  }
   BD_INFO("[univers] menu line: UNIVERSE OPTIONS opened");
   g_screen = screen;
   g_menu_frames = 0;
