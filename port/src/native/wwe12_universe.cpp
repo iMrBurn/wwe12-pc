@@ -7626,6 +7626,7 @@ namespace {
 constexpr u32 kSprite = 240;
 struct MenuLine {
   u32 layout = 0, record = 0;  // the layout and the record that draws the menu
+  u32 list_at = 112, count_at = 76;  // its list's and count's places (the layout itself: +8, +24)
   u32 sprites = 0, count = 0;  // its own sprites
   u32 copy = 0, room = 0;      // our longer copy (guest), its size in sprites
   u32 text = 0, bar = 0;       // EDIT BRAND's text and bar: their places in the list
@@ -7643,10 +7644,15 @@ bool SameName(u32 sprite, u32 offset, const char *name) {
 
 // The layout's record whose sprites hold EDIT BRAND's text and bar (searched once a layout).
 bool FindMenuRecord(u32 screen) {
+  // (the dump of 2026-12-20: "layout at [screen+4]+184", both offsets in hex)
   const u32 holder = bd::mem::try_load<u32>(screen + 4);
-  const u32 layout = holder ? bd::mem::try_load<u32>(holder + 184) : 0;
-  if (!LooksLayout(layout))
+  const u32 layout = holder ? bd::mem::try_load<u32>(holder + 0x184) : 0;
+  if (!LooksLayout(layout)) {
+    static u32 s_said = 0;
+    if (s_said++ < 3)
+      BD_INFO("[univers] menu line: screen {:08X}, holder {:08X}, no layout at +0x184 ({:08X})", screen, holder, layout);
     return false;
+  }
   if (layout == g_line.layout)
     return g_line.record != 0;
   g_line = MenuLine{};
@@ -7655,9 +7661,20 @@ bool FindMenuRecord(u32 screen) {
   std::vector<u32> candidates;
   for (u32 g = 0; g < group_count && g < 4096; ++g)
     candidates.push_back(groups + g * 144);
-  for (u32 o = 0; o < 0x100; o += 4)  // (the root may be the layout's own, or one it points at)
-    candidates.push_back(bd::mem::load<u32>(layout + o));
+  // (the root may be the layout's own, one it points at, or one the screen points at: two pointers deep)
+  const auto deep = [&](u32 from, int lo, int hi) {
+    for (int o = lo; o < hi; o += 4) {
+      const u32 w = bd::mem::try_load<u32>(from + o);
+      candidates.push_back(w);
+      if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x200))
+        for (u32 k = 0; k < 0x200; k += 4)
+          candidates.push_back(bd::mem::load<u32>(w + k));
+    }
+  };
   candidates.push_back(layout);
+  deep(layout, 0, 0x200);
+  deep(screen, -0x100, 0x600);
+  const u32 sprites = bd::mem::load<u32>(layout + 8), sprite_count = bd::mem::load<u32>(layout + 24);
   for (u32 r : candidates) {
     if (r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
       continue;
@@ -7674,6 +7691,8 @@ bool FindMenuRecord(u32 screen) {
     }
     if (text != ~0u && bar != ~0u) {
       g_line.record = r;
+      g_line.list_at = 112;
+      g_line.count_at = 76;
       g_line.sprites = list;
       g_line.count = n;
       g_line.text = text;
@@ -7683,10 +7702,38 @@ bool FindMenuRecord(u32 screen) {
       return true;
     }
   }
+  // not found: every record seen whose list starts inside the layout's sprites, and the sprites that name a record
+  // pointing at EDIT BRAND's text (for the next try)
+  for (u32 r : candidates) {
+    if (r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
+      continue;
+    const u32 list = bd::mem::load<u32>(r + 112);
+    if (list >= sprites && list < sprites + sprite_count * kSprite)
+      BD_INFO("[univers] menu line: record {:08X}: {} sprites from sprite {}", r, bd::mem::load<u32>(r + 76),
+              (list - sprites) / kSprite);
+  }
   std::string words;
   for (u32 o = 0; o < 0x80; o += 4)
     words += fmt::format(" {:08X}", bd::mem::load<u32>(layout + o));
   BD_INFO("[univers] menu line: no record holds EDIT BRAND (layout {:08X}:{})", layout, words);
+  // then the layout's own list of every sprite (+8, count +24), if EDIT BRAND's are in it
+  for (u32 i = 0; i < sprite_count && i < 8192; ++i) {
+    const u32 e = sprites + i * kSprite;
+    if (SameName(e, 96, "_07") && SameName(e, 80, "font001") && g_line.text == 0)
+      g_line.text = i;
+    if (SameName(e, 96, "_07") && SameName(e, 80, "red_line02") && g_line.bar == 0)
+      g_line.bar = i;
+  }
+  if (g_line.text && g_line.bar) {
+    g_line.record = layout;
+    g_line.list_at = 8;
+    g_line.count_at = 24;
+    g_line.sprites = sprites;
+    g_line.count = sprite_count;
+    BD_INFO("[univers] menu line: the layout's own list ({} sprites; EDIT BRAND text {}, bar {})", sprite_count,
+            g_line.text, g_line.bar);
+    return true;
+  }
   return false;
 }
 
@@ -7696,18 +7743,23 @@ void MenuLineBack() {
   if (!g_line.pointed)
     return;
   g_line.pointed = false;
-  if (bd::mem::try_load<u32>(g_line.record + 112) != g_line.copy)
+  if (bd::mem::try_load<u32>(g_line.record + g_line.list_at) != g_line.copy)
     return;  // (the layout was rebuilt meanwhile)
   u8 *copy = bd::mem::at<u8>(g_line.copy), *own = bd::mem::at<u8>(g_line.sprites);
   for (u32 i = 0; i < g_line.count * kSprite && i < g_line.shown.size(); ++i)
     if (copy[i] != g_line.shown[i])
       own[i] = copy[i];
-  bd::mem::store<u32>(g_line.record + 112, g_line.sprites);
-  bd::mem::store<u32>(g_line.record + 76, g_line.count);
+  bd::mem::store<u32>(g_line.record + g_line.list_at, g_line.sprites);
+  bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count);
 }
 
 // after the Universe menu's update: the copy, with our line
 void MenuLineShow(u32 screen) {
+  static bool s_seen = false;
+  if (!s_seen) {
+    s_seen = true;
+    BD_INFO("[univers] menu line: on, Universe menu {:08X}", screen);
+  }
   if (!FindMenuRecord(screen))
     return;
   if (bd::mem::try_load<u32>(screen + 28) != 6)
@@ -7742,8 +7794,14 @@ void MenuLineShow(u32 screen) {
   if (g_line.chosen)
     bd::mem::store<u32>(g_line.copy + g_line.bar * kSprite + 180, 1);  // EDIT BRAND's bar off
   g_line.shown.assign(copy, copy + g_line.count * kSprite);
-  bd::mem::store<u32>(g_line.record + 112, g_line.copy);
-  bd::mem::store<u32>(g_line.record + 76, g_line.count + 2);
+  bd::mem::store<u32>(g_line.record + g_line.list_at, g_line.copy);
+  bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count + 2);
+  static bool s_said = false;
+  if (!s_said) {
+    s_said = true;
+    BD_INFO("[univers] menu line: shown ({:08X} +{} -> copy {:08X}, {} sprites)", g_line.record, g_line.list_at,
+            g_line.copy, g_line.count + 2);
+  }
   g_line.pointed = true;
   g_line.screen = screen;
 }
