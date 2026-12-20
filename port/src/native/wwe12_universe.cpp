@@ -7635,6 +7635,8 @@ struct MenuLine {
   bool chosen = false;         // the cursor is on our line
   u32 screen = 0;
   std::vector<u8> shown;       // the copy as we wrote it (what the game changes in it goes back)
+  bool base_set = false;       // MATCH CARDS' and EDIT BRAND's texts' places, before we squeezed them
+  float x0 = 0, y0 = 0, x6 = 0, y6 = 0;
 } g_line;
 
 bool SameName(u32 sprite, u32 offset, const char *name) {
@@ -7647,6 +7649,8 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   const MenuLine kept = g_line;
   g_line = MenuLine{};
   g_line.copy = kept.copy;  // (guest blocks of ours: kept)
+  g_line.base_set = kept.base_set && kept.layout == layout;
+  g_line.x0 = kept.x0, g_line.y0 = kept.y0, g_line.x6 = kept.x6, g_line.y6 = kept.y6;
   g_line.room = kept.room;
   g_line.string = kept.string;
   g_line.layout = layout;
@@ -7777,12 +7781,19 @@ bool FindMenuRecord(u32 screen) {
 
 // before the game's update (every layout screen's): the record back on the game's sprites, what the game wrote into
 // our copy carried over to them
-void MenuLineBack() {
-  if (!g_line.pointed)
+void MenuLineBack(u32 screen) {
+  // (only before the menu's own update: the first try put the record back before every layout screen's update - other
+  // screens update after the menu in the same frame, so the drawing saw the game's list again, 2026-12-20)
+  if (!g_line.pointed || screen != g_line.screen)
     return;
   g_line.pointed = false;
-  if (bd::mem::try_load<u32>(g_line.record + g_line.list_at) != g_line.copy)
+  if (bd::mem::try_load<u32>(g_line.record + g_line.list_at) != g_line.copy) {
+    static u32 s_said = 0;
+    if (s_said++ < 5)
+      BD_INFO("[univers] menu line: the record's list was set back by the game ({:08X}, ours {:08X})",
+              bd::mem::try_load<u32>(g_line.record + g_line.list_at), g_line.copy);
     return;  // (the layout was rebuilt meanwhile)
+  }
   u8 *copy = bd::mem::at<u8>(g_line.copy), *own = bd::mem::at<u8>(g_line.sprites);
   for (u32 i = 0; i < g_line.count * kSprite && i < g_line.shown.size(); ++i)
     if (copy[i] != g_line.shown[i])
@@ -7834,36 +7845,44 @@ void MenuLineShow(u32 screen) {
   // the 8 lines in the 7's room (user, 2026-12-20: the 8th was out of the frame): MATCH CARDS where it is, EDIT
   // BRAND's place for ours, the steps (4 left, 13 down) x 6/7, the texts 0.9 -> 0.8; each bar 13 under its text
   {
-    u32 texts[8] = {}, bars[8] = {};
+    // both in the copy and on the game's own sprites (if the drawing reads those, the squeeze at least shows)
+    u32 texts[8] = {}, bars[8] = {}, own_texts[7] = {}, own_bars[7] = {};
     static const char *const kNames[7] = {"_01", "_02", "_03", "_04", "_05", "_06", "_07"};
     for (u32 i = 0; i < g_line.count; ++i)
       for (u32 k = 0; k < 7; ++k) {
-        const u32 e = g_line.copy + i * kSprite;
+        const u32 e = g_line.copy + i * kSprite, o = g_line.sprites + i * kSprite;
         if (SameName(e, 96, kNames[k]) && SameName(e, 80, "font001"))
-          texts[k] = e;
+          texts[k] = e, own_texts[k] = o;
         if (SameName(e, 96, kNames[k]) && SameName(e, 80, "red_line02"))
-          bars[k] = e;
+          bars[k] = e, own_bars[k] = o;
       }
     texts[7] = text;
     bars[7] = bar;
+    if (texts[0] && texts[6] && !g_line.base_set) {
+      g_line.base_set = true;
+      g_line.x0 = bd::mem::load<float>(own_texts[0] + 4), g_line.y0 = bd::mem::load<float>(own_texts[0] + 8);
+      g_line.x6 = bd::mem::load<float>(own_texts[6] + 4), g_line.y6 = bd::mem::load<float>(own_texts[6] + 8);
+    }
     if (texts[0] && texts[6]) {
-      const float x0 = bd::mem::load<float>(texts[0] + 4), y0 = bd::mem::load<float>(texts[0] + 8);
-      const float x6 = bd::mem::load<float>(texts[6] + 4), y6 = bd::mem::load<float>(texts[6] + 8);
-      const float dx = (x6 - x0) / 7.0f, dy = (y6 - y0) / 7.0f;
-      const float bx = bars[0] ? bd::mem::load<float>(bars[0] + 4) - x0 : 0.0f;
-      const float by = bars[0] ? bd::mem::load<float>(bars[0] + 8) - y0 : 13.0f;
-      for (u32 k = 0; k < 8; ++k) {
-        if (texts[k]) {
-          bd::mem::store<float>(texts[k] + 4, x0 + dx * k);
-          bd::mem::store<float>(texts[k] + 8, y0 + dy * k);
-          bd::mem::store<float>(texts[k] + 12, 0.8f);
-          bd::mem::store<float>(texts[k] + 16, 0.8f);
+      const float x0 = g_line.x0, y0 = g_line.y0;
+      const float dx = (g_line.x6 - x0) / 7.0f, dy = (g_line.y6 - y0) / 7.0f;
+      const float bx = 0.0f, by = 13.0f;  // (the dump: each bar 13 under its text)
+      const auto put = [&](u32 t, u32 b, u32 k) {
+        if (t) {
+          bd::mem::store<float>(t + 4, x0 + dx * k);
+          bd::mem::store<float>(t + 8, y0 + dy * k);
+          bd::mem::store<float>(t + 12, 0.8f);
+          bd::mem::store<float>(t + 16, 0.8f);
         }
-        if (bars[k]) {
-          bd::mem::store<float>(bars[k] + 4, x0 + dx * k + bx);
-          bd::mem::store<float>(bars[k] + 8, y0 + dy * k + by);
+        if (b) {
+          bd::mem::store<float>(b + 4, x0 + dx * k + bx);
+          bd::mem::store<float>(b + 8, y0 + dy * k + by);
         }
-      }
+      };
+      for (u32 k = 0; k < 8; ++k)
+        put(texts[k], bars[k], k);
+      for (u32 k = 0; k < 7; ++k)
+        put(own_texts[k], own_bars[k], k);
       static bool s_said = false;
       if (!s_said) {
         s_said = true;
@@ -7934,7 +7953,7 @@ REX_EXTERN(__imp__sub_824D3458);
 REX_EXTERN(__imp__sub_8254E7D0);  // message box: idle (none open)?
 extern "C" REX_FUNC(sub_824D3458) {
   Wwe12MouseProbeTick(1, ctx, base);
-  MenuLineBack();
+  MenuLineBack(ctx.r3.u32);
   const bool menu_line = Enabled() && REXCVAR_GET(wwe12_universe_menu_line) &&
                          bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl;
   const u32 menu_screen = ctx.r3.u32;
