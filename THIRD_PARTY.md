@@ -50,6 +50,11 @@ Projets dont ce portage s'inspire :
   (`port/src/three_stages.cpp`) : un seul match en deux manches gagnantes, le tombé qui ne décide pas le match compté
   puis repris, les options vivantes changées à chaque manche (seulement ce qui fait gagner, décomptes à l'extérieur
   coupés), ses séries de manches. Réécrit pour le code de WWE '12, même notice MIT gardée dans le fichier.
+  **Réglages du CPU (2.0, 2026-12-20, licence MIT du dépôt)** : OPTIONS > GRAPHICS > CPU AI
+  (`port/src/native/wwe12_cpu_ai.cpp`) d'après son onglet CPU (`port/src/cpu_difficulty.cpp`, `port/src/cpu_smart.cpp`,
+  `docs/CPU_DIFFICULTY.md`, `docs/CPU_AI.md`) : chance de contre du CPU, REVERSAL WINDOW, CPU AI: KICK-OUTS (ses
+  pourcentages par couleur de dégâts) et PIN BAR BY DAMAGE (sa formule). Fonctions retrouvées dans le code de WWE '12,
+  même notice MIT gardée dans le fichier.
   Caméra de match (2026-11-27, Rendu) : sa méthode pour SvR 2011 (crocheter la fonction « vue depuis l'œil et la
   direction », changer l'œil juste avant l'appel puis remettre celui du jeu ; l'œil et la direction côte à côte dans
   la caméra qui suit) guide la sonde `port/src/native/wwe12_camera_probe.cpp` et l'étude

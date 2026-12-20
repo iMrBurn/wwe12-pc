@@ -33,6 +33,7 @@
 
 #include "wwe12_graphics_menu.h"
 #include "wwe12_jukebox.h"
+#include "wwe12_cpu_ai.h"
 
 REXCVAR_DECLARE(bool, wwe12_quit_entry);
 REXCVAR_DECLARE(bool, wwe12_graphics_menu);
@@ -99,6 +100,20 @@ bool PatchGraphicsPages(std::vector<uint8_t> &d, size_t base) {
     SetBe32(r + 0x70, 2);
     ++n;
   }
+  // (2.0, Gameplay) the fourth: CPU AI (wwe12_cpu_ai.cpp). Kind 7 is a list's last entry (BALANCING's DAMAGE, the
+  // main menu's SHOP...); this one (41033, link 1323) has the flags 0x130000 at +0x58 the visible ones lack (the
+  // GRAPHICS list showed three entries): cleared, its label and link made the others'.
+  if (n == 3 && Wwe12CpuAiMenuEnabled())
+    for (uint32_t k = 0; k < count; ++k) {
+      uint8_t *r = &d[first + size_t(k) * kRecordSize];
+      if (Be32(r + 0x50) != manual || Be32(r + 0x54) != 7)
+        continue;
+      SetBe32(r + 0x18, kWwe12CpuAiText);
+      SetBe32(r + 0x58, 0);
+      SetBe32(r + 0x6C, 1304);
+      SetBe32(r + 0x70, 2);
+      break;
+    }
   return n == 3;
 }
 

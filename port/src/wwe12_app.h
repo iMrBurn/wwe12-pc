@@ -31,6 +31,7 @@ void Wwe12DisplaySetPoster(std::function<void(std::function<void()>)> post);  //
 void Wwe12IQuitFonts(ImFontAtlas* atlas);  // WWE '13's own I Quit images in the overlay's atlas (wwe12_iquit.cpp)
 #include "native/wwe12_graphics_menu.h"
 #include "native/wwe12_jukebox.h"
+#include "native/wwe12_cpu_ai.h"
 #include <rex/input/input_system.h>
 #endif
 
@@ -351,6 +352,7 @@ class Wwe12App : public rex::ReXApp {
     // OPTIONS > GRAPHICS (wwe12_graphics_menu.cpp): the game's own option pages, saved here.
     Wwe12GraphicsMenuInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");
     Wwe12JukeboxInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");  // OPTIONS > JUKEBOX
+    Wwe12CpuAiInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");  // OPTIONS > GRAPHICS > CPU AI
     Wwe12DisplayInit(imgui_drawer());  // FPS counter (F2), CPU priority
     Wwe12DisplaySetPoster([this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });
     Wwe12IQuitOverlayInit(imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // I QUIT gauge (wwe12_iquit.cpp)
