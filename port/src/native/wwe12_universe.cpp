@@ -7784,11 +7784,13 @@ extern "C" REX_FUNC(sub_824D1FB0) {
 
 // A menu sound's name is printed into its object (sub_8270EEB0(object, format, ...), name at
 // object+8): "Decision_8000_0_0" when an entry is chosen.
+void Wwe12PyroSoundName(u32 object, u32 lr);  // wwe12_pyro_music.cpp (Gameplay, PYRO MUSIC study)
 REX_EXTERN(__imp__sub_8270EEB0);
 extern "C" REX_FUNC(sub_8270EEB0) {
   const u32 object = ctx.r3.u32;
   const PPCContext in = ctx;
   __imp__sub_8270EEB0(ctx, base);
+  Wwe12PyroSoundName(object, uint32_t(in.lr));
   if (!REXCVAR_GET(wwe12_universe_probe) || !object)
     return;
   const char *name = bd::mem::try_at<const char>(object + 8);

@@ -118,3 +118,32 @@ extern "C" REX_FUNC(sub_8271F080) {
             int32_t(ctx.r6.u32), uint32_t(ctx.lr));
   __imp__sub_8271F080(ctx, base);
 }
+
+// Every sound object's name: sub_8270EEB0(object, "@%s-%s", container, name...) prints it at object+8 (the entrance
+// music, the menus' "@System-Menu_Music", the crowds, the announcers...). That function is hooked by
+// wwe12_universe.cpp (its probe), which calls this after the game's code. Once in a row per name, at most 3000 lines;
+// the first call is said even with the log off.
+void Wwe12PyroSoundName(u32 object, u32 lr) {
+  static std::atomic<bool> s_seen{false};
+  First(s_seen, "sub_8270EEB0 (sound object name)");
+  static std::atomic<u32> s_lines{0};
+  if (!REXCVAR_GET(wwe12_pyro_log) || !object || s_lines.load(std::memory_order_relaxed) >= 3000)
+    return;
+  std::string name;
+  for (u32 i = 0; i < 128; ++i) {
+    const char c = char(bd::mem::try_load<u8>(object + 8 + i));
+    if (!c)
+      break;
+    name += c;
+  }
+  static std::mutex s_lock;
+  static std::string s_last;
+  {
+    std::lock_guard<std::mutex> lock(s_lock);
+    if (name == s_last)
+      return;
+    s_last = name;
+  }
+  s_lines.fetch_add(1, std::memory_order_relaxed);
+  BD_INFO("[pyro] sound object \"{}\" from {:08X}", name, lr);
+}
