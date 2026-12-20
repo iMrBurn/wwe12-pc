@@ -18,6 +18,9 @@ void Wwe12CpuAiInit(std::filesystem::path toml_path);
 // True when the GRAPHICS sub-menu has the CPU AI entry (wwe12_cpu_ai_page).
 bool Wwe12CpuAiMenuEnabled();
 
+// True when the entry is BALANCING's 4th (wwe12_cpu_ai_balancing), else GRAPHICS' 4th.
+bool Wwe12CpuAiInBalancing();
+
 // The page script (compiled Lua 5.1, tools/graphics_pages.py).
 const uint8_t *Wwe12CpuAiPageScript(size_t *size);
 

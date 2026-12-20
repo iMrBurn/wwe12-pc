@@ -65,6 +65,9 @@ REXCVAR_DEFINE_INT32(wwe12_cpu_ai_ringout, -1, "WWE12", "The CPU follows an oppo
 REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_log, false, "WWE12", "Log each CPU AI machine the levers change (dev).");
 REXCVAR_DEFINE_INT32(wwe12_pin_bar_by_damage, 0, "WWE12",
                      "The kick-out bar's green zone narrows with the damage taken (0 = the game's own, 1-10).");
+REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_balancing, true, "WWE12",
+                    "The CPU AI entry is OPTIONS > GAMEPLAY > MATCH OPTIONS > BALANCING's 4th (false: OPTIONS > "
+                    "GRAPHICS' 4th, as before).");
 REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_screen, true, "WWE12",
                     "OPTIONS > GRAPHICS > CPU AI opens our CPU screen (every row, a help line; as Kaiko's CPU tab); "
                     "false: the game's option page with 4 rows.");
@@ -707,6 +710,8 @@ void OpenScreen() {  // game thread (the page's Init)
 void Wwe12CpuAiInit(std::filesystem::path toml_path) { g_toml_path = std::move(toml_path); }
 
 bool Wwe12CpuAiMenuEnabled() { return REXCVAR_GET(wwe12_cpu_ai_page); }
+
+bool Wwe12CpuAiInBalancing() { return REXCVAR_GET(wwe12_cpu_ai_balancing); }
 
 const uint8_t *Wwe12CpuAiPageScript(size_t *size) {
   *size = sizeof(kCpuAiPage);
