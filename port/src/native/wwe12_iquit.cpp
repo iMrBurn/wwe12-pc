@@ -1163,13 +1163,18 @@ void AskMic(const char *where) {
           before);
 }
 }  // namespace
+void Wwe12TitleBeltList(u32 list);                               // wwe12_title_belt.cpp: the belt in the list?
+void Wwe12TitleBeltPlace(const PPCContext &ctx, u8 *base);       // wwe12_title_belt.cpp: the belt by the bell
 extern "C" REX_FUNC(sub_821F5B70) {
   AskMic("liste des modeles");
+  const u32 list = ctx.r3.u32;
   __imp__sub_821F5B70(ctx, base);
+  Wwe12TitleBeltList(list);
 }
 extern "C" REX_FUNC(sub_822EE080) {
   AskMic("objets du match");
   __imp__sub_822EE080(ctx, base);
+  Wwe12TitleBeltPlace(ctx, base);
   if (IQuitMatch())
     BD_INFO("[iquit] micro : apres la creation des objets, objet {:08X}", Mic());
 }

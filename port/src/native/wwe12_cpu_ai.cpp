@@ -81,6 +81,7 @@ REXCVAR_DEFINE_INT32(wwe12_cpu_momentum_level, -1, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_pin_bar_humans_only, true, "WWE12",
                     "PIN BAR BY DAMAGE narrows only the bar of a superstar played from a pad.");
 REXCVAR_DECLARE(uint32_t, user_language);
+REXCVAR_DECLARE(bool, wwe12_title_belt_ringside);  // wwe12_title_belt.cpp
 
 #include <algorithm>
 #include <array>
@@ -212,14 +213,16 @@ int Clamp(int v, int lo, int hi) { return std::clamp(v, lo, hi); }
 
 enum ScreenRow {
   kPresetRow, kChanceRow, kRatesRow, kDamageRow, kWindowRow, kPinRow, kMomentumRow,
-  kCpuAiRow, kAggrRow, kMovesRow, kFinRow, kPinsRow, kKickRow, kWeapRow, kRingOutRow, kScreenRows
+  kCpuAiRow, kAggrRow, kMovesRow, kFinRow, kPinsRow, kKickRow, kWeapRow, kRingOutRow,
+  kBeltRow,  // (not a CPU row: outside PRESET; wwe12_title_belt.cpp)
+  kScreenRows
 };
 struct RowDef {
   const char *key;
   std::vector<int> values;  // [0] = the game's own
   int hard;                 // LEGEND+'s
   char kind;                // 'a' AUTO + numbers, 'p' AUTO + %, 'l' AUTO + levels, 'o' OFF + numbers,
-                            // 'v' AUTO, OFF, numbers (a lever), 's' ORIGINAL / SMART AI
+                            // 'v' AUTO, OFF, numbers (a lever), 's' ORIGINAL / SMART AI, 'b' OFF / ON
 };
 const RowDef &Def(int row) {
   static const std::vector<int> kLever = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
@@ -239,6 +242,7 @@ const RowDef &Def(int row) {
       {"wwe12_cpu_kickouts", kLever, 10, 'v'},
       {"wwe12_cpu_ai_weapons", kLever, 10, 'v'},
       {"wwe12_cpu_ai_ringout", kLever, 10, 'v'},
+      {"wwe12_title_belt_ringside", {0, 1}, 0, 'b'},
   };
   return kDefs[row];
 }
@@ -259,6 +263,7 @@ int CvarOf(int row) {
   case kKickRow: return REXCVAR_GET(wwe12_cpu_kickouts);
   case kWeapRow: return REXCVAR_GET(wwe12_cpu_ai_weapons);
   case kRingOutRow: return REXCVAR_GET(wwe12_cpu_ai_ringout);
+  case kBeltRow: return REXCVAR_GET(wwe12_title_belt_ringside) ? 1 : 0;
   default: return 0;
   }
 }
@@ -278,7 +283,7 @@ int ScreenIndex(int row) {  // the value shown: the nearest of the row's
 // PRESET: 0 AUTO (every row the game's), 1 LEGEND+ (every row at its hard end), 2 CUSTOM.
 int Preset() {
   bool game = true, hard = true;
-  for (int r = kChanceRow; r < kScreenRows; ++r) {
+  for (int r = kChanceRow; r < kBeltRow; ++r) {
     const int v = Def(r).values[ScreenIndex(r)];
     game = game && ScreenIndex(r) == 0;
     hard = hard && v == Def(r).hard;
@@ -287,13 +292,13 @@ int Preset() {
 }
 
 struct ScreenTexts {
-  const char *title, *label[kScreenRows], *help[kScreenRows], *preset[3], *off, *keys, *smart[2];
+  const char *title, *label[kScreenRows], *help[kScreenRows], *preset[3], *off, *keys, *smart[2], *on;
 };
 constexpr ScreenTexts kScreenTexts[] = {
     {"CPU AI",
      {"PRESET", "CPU REVERSAL CHANCE", "CPU REVERSAL RATES", "DAMAGE", "REVERSAL WINDOW", "PIN BAR BY DAMAGE",
       "MOMENTUM", "CPU AI", "AI: AGGRESSION", "AI: MOVE VARIETY", "AI: FINISHERS", "AI: PINS", "AI: KICK-OUTS",
-      "AI: WEAPONS", "AI: FOLLOWS YOU OUT"},
+      "AI: WEAPONS", "AI: FOLLOWS YOU OUT", "TITLE BELT AT RINGSIDE"},
      {"AUTO: the CPU as the DIFFICULTY you pick in the game. LEGEND+: harder than LEGEND - every row below at its "
       "hard end.",
       "How often the CPU reverses, % of the game's own for the difficulty. AUTO: the game's. From the next match.",
@@ -310,16 +315,20 @@ constexpr ScreenTexts kScreenTexts[] = {
       "The CPU pins a downed opponent more often. AUTO: as CPU AI says, OFF: the game's.",
       "A pinned CPU that is little hurt kicks out more often. AUTO: as CPU AI says, OFF: the game's.",
       "The CPU fetches weapons more often. AUTO: as CPU AI says, OFF: the game's.",
-      "With you outside the ring, the CPU comes after you instead of waiting. AUTO: as CPU AI says, OFF: the game's."},
+      "With you outside the ring, the CPU comes after you instead of waiting. AUTO: as CPU AI says, OFF: the game's.",
+      "ON: in a title match the title belt lies by the timekeeper's bell - pick it up and use it as a weapon. OFF: the "
+      "game's."},
      {"AUTO", "LEGEND+", "CUSTOM"},
      "OFF",
      "UP / DOWN  ROW      LEFT / RIGHT  CHANGE      B  BACK",
-     {"ORIGINAL", "SMART AI"}},
+     {"ORIGINAL", "SMART AI"},
+     "ON"},
     {"IA DU CPU",
      {"PR\xC3\x89R\xC3\x89GLAGE", "CHANCE DE CONTRE DU CPU", "TAUX DE CONTRE DU CPU", "D\xC3\x89" "G\xC3\x82" "TS",
       "FEN\xC3\x8A" "TRE DE CONTRE", "BARRE DE TOMB\xC3\x89" " SELON D\xC3\x89" "G\xC3\x82" "TS", "MOMENTUM",
       "IA DU CPU", "IA : AGRESSIVIT\xC3\x89", "IA : VARI\xC3\x89T\xC3\x89 DES PRISES", "IA : FINISHERS",
-      "IA : TOMB\xC3\x89S", "IA : D\xC3\x89" "GAGEMENTS", "IA : ARMES", "IA : TE SUIT DEHORS"},
+      "IA : TOMB\xC3\x89S", "IA : D\xC3\x89" "GAGEMENTS", "IA : ARMES", "IA : TE SUIT DEHORS",
+      "CEINTURE AU BORD DU RING"},
      {"AUTO : le CPU selon la DIFFICULT\xC3\x89 choisie dans le jeu. LEGEND+ : plus dur que LEGEND, chaque ligne "
       "\xC3\xA0 son maximum.",
       "La fr\xC3\xA9quence des contres du CPU, en % de celle du jeu. AUTO : celle du jeu. D\xC3\xA8s le prochain "
@@ -343,15 +352,18 @@ constexpr ScreenTexts kScreenTexts[] = {
       "le jeu.",
       "Le CPU va chercher des armes plus souvent. AUTO : selon IA DU CPU, NON : comme le jeu.",
       "Quand vous sortez du ring, le CPU vient vous chercher au lieu d'attendre. AUTO : selon IA DU CPU, NON : "
-      "comme le jeu."},
+      "comme le jeu.",
+      "OUI : dans un match \xC3\xA0 titre, la ceinture est pos\xC3\xA9" "e pr\xC3\xA8s de la cloche ; "
+      "ramassez-la et frappez avec. NON : comme le jeu."},
      {"AUTO", "LEGEND+", "PERSO"},
      "NON",
      "HAUT / BAS  LIGNE      GAUCHE / DROITE  CHANGER      B  RETOUR",
-     {"D'ORIGINE", "IA MALIGNE"}},
+     {"D'ORIGINE", "IA MALIGNE"},
+     "OUI"},
     {"CPU-KI",
      {"VOREINSTELLUNG", "KONTER-CHANCE DER CPU", "KONTER-RATEN DER CPU", "SCHADEN", "KONTER-ZEITFENSTER",
       "PIN-LEISTE NACH SCHADEN", "MOMENTUM", "CPU-KI", "KI: AGGRESSIVIT\xC3\x84T", "KI: GRIFF-VIELFALT",
-      "KI: FINISHER", "KI: PINS", "KI: BEFREIEN", "KI: WAFFEN", "KI: FOLGT DIR RAUS"},
+      "KI: FINISHER", "KI: PINS", "KI: BEFREIEN", "KI: WAFFEN", "KI: FOLGT DIR RAUS", "TITELG\xC3\x9CRTEL AM RING"},
      {"AUTO: die CPU wie die im Spiel gew\xC3\xA4hlte SCHWIERIGKEIT. LEGEND+: schwerer als LEGENDE - jede Zeile am "
       "harten Ende.",
       "Wie oft die CPU kontert, in % der des Spiels. AUTO: die des Spiels. Ab dem n\xC3\xA4" "chsten Match.",
@@ -370,15 +382,19 @@ constexpr ScreenTexts kScreenTexts[] = {
       "Eine wenig verletzte CPU befreit sich \xC3\xB6" "fter aus dem Pin. AUTO: wie CPU-KI, AUS: wie das Spiel.",
       "Die CPU holt \xC3\xB6" "fter Waffen. AUTO: wie CPU-KI, AUS: wie das Spiel.",
       "Bist du au\xC3\x9F" "erhalb des Rings, kommt die CPU dir nach, statt zu warten. AUTO: wie CPU-KI, AUS: wie "
-      "das Spiel."},
+      "das Spiel.",
+      "AN: in einem Titelmatch liegt der Titelg\xC3\xBCrtel bei der Glocke - aufheben und als Waffe nutzen. AUS: "
+      "wie das Spiel."},
      {"AUTO", "LEGEND+", "EIGENE"},
      "AUS",
      "OBEN / UNTEN  ZEILE      LINKS / RECHTS  \xC3\x84NDERN      B  ZUR\xC3\x9C" "CK",
-     {"ORIGINAL", "SMART-KI"}},
+     {"ORIGINAL", "SMART-KI"},
+     "AN"},
     {"IA DE LA CPU",
      {"PREAJUSTE", "CONTRAATAQUES DE LA CPU", "TASAS DE CONTRAATAQUE", "DA\xC3\x91O", "VENTANA DE CONTRAATAQUE",
       "BARRA DE PIN SEG\xC3\x9AN DA\xC3\x91O", "MOMENTUM", "IA DE LA CPU", "IA: AGRESIVIDAD", "IA: VARIEDAD",
-      "IA: FINISHERS", "IA: PINES", "IA: SE LIBERA", "IA: ARMAS", "IA: TE SIGUE FUERA"},
+      "IA: FINISHERS", "IA: PINES", "IA: SE LIBERA", "IA: ARMAS", "IA: TE SIGUE FUERA",
+      "CINTUR\xC3\x93N JUNTO AL RING"},
      {"AUTO: la CPU seg\xC3\xBAn la DIFICULTAD elegida en el juego. LEGEND+: m\xC3\xA1s dif\xC3\xAD" "cil que "
       "LEYENDA, cada fila al m\xC3\xA1ximo.",
       "Cu\xC3\xA1nto contraataca la CPU, en % de lo del juego. AUTO: lo del juego. Desde el pr\xC3\xB3ximo combate.",
@@ -398,15 +414,19 @@ constexpr ScreenTexts kScreenTexts[] = {
       "como el juego.",
       "La CPU busca armas m\xC3\xA1s a menudo. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el juego.",
       "Si sales del ring, la CPU va a por ti en vez de esperar. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el "
-      "juego."},
+      "juego.",
+      "S\xC3\x8D: en un combate por el t\xC3\xADtulo, el cintur\xC3\xB3n est\xC3\xA1 junto a la campana; "
+      "c\xC3\xB3gelo y \xC3\xBAsalo como arma. NO: como el juego."},
      {"AUTO", "LEGEND+", "PROPIO"},
      "NO",
      "ARRIBA / ABAJO  FILA      IZQUIERDA / DERECHA  CAMBIAR      B  VOLVER",
-     {"ORIGINAL", "IA LISTA"}},
+     {"ORIGINAL", "IA LISTA"},
+     "S\xC3\x8D"},
     {"IA DELLA CPU",
      {"PREIMPOSTAZIONE", "CONTROMOSSE DELLA CPU", "TASSI DI CONTROMOSSA", "DANNI", "FINESTRA DI CONTROMOSSA",
       "BARRA DI SCHIENAMENTO DA DANNI", "MOMENTUM", "IA DELLA CPU", "IA: AGGRESSIVIT\xC3\x80", "IA: VARIET\xC3\x80",
-      "IA: FINISHER", "IA: SCHIENAMENTI", "IA: SI LIBERA", "IA: ARMI", "IA: TI SEGUE FUORI"},
+      "IA: FINISHER", "IA: SCHIENAMENTI", "IA: SI LIBERA", "IA: ARMI", "IA: TI SEGUE FUORI",
+      "CINTURA A BORDO RING"},
      {"AUTO: la CPU secondo la DIFFICOLT\xC3\x80 scelta nel gioco. LEGEND+: pi\xC3\xB9 difficile di LEGGENDA, "
       "ogni riga al massimo.",
       "Quanto spesso la CPU contrattacca, in % di quella del gioco. AUTO: quella del gioco. Dal prossimo incontro.",
@@ -424,11 +444,14 @@ constexpr ScreenTexts kScreenTexts[] = {
       "Una CPU poco ferita si libera pi\xC3\xB9 spesso dallo schienamento. AUTO: come IA DELLA CPU, NO: come il "
       "gioco.",
       "La CPU prende armi pi\xC3\xB9 spesso. AUTO: come IA DELLA CPU, NO: come il gioco.",
-      "Se esci dal ring, la CPU ti insegue invece di aspettare. AUTO: come IA DELLA CPU, NO: come il gioco."},
+      "Se esci dal ring, la CPU ti insegue invece di aspettare. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "S\xC3\x8C: in un incontro titolato la cintura \xC3\xA8 accanto alla campana; raccoglila e usala come "
+      "arma. NO: come il gioco."},
      {"AUTO", "LEGEND+", "PERSONALE"},
      "NO",
      "SU / GI\xC3\x99  RIGA      SINISTRA / DESTRA  CAMBIA      B  INDIETRO",
-     {"ORIGINALE", "IA FURBA"}},
+     {"ORIGINALE", "IA FURBA"},
+     "S\xC3\x8C"},
 };
 const ScreenTexts &ST() { return kScreenTexts[CurrentLang()]; }
 
@@ -440,6 +463,8 @@ std::string ScreenValue(int row) {
   const int i = ScreenIndex(row);
   if (d.kind == 's')
     return s.smart[i ? 1 : 0];
+  if (d.kind == 'b')
+    return i ? s.on : s.off;
   if (i == 0)
     return d.kind == 'o' ? s.off : "AUTO";
   const int v = d.values[i];
@@ -474,7 +499,7 @@ void Step(int row, int dir) {  // (g_screen_mutex held) left / right on a row
   if (row == kPresetRow) {
     const bool hard = Preset() != 1;  // AUTO <-> LEGEND+ (CUSTOM: either way, by the direction)
     const bool to_hard = Preset() == 2 ? dir > 0 : hard;
-    for (int r = kChanceRow; r < kScreenRows; ++r)
+    for (int r = kChanceRow; r < kBeltRow; ++r)
       SetRow(r, to_hard ? Def(r).hard : Def(r).values[0]);
     BD_INFO("[cpu ai] screen: preset {}", to_hard ? "LEGEND+" : "AUTO");
     return;
@@ -501,7 +526,10 @@ void SaveChanged() {  // (g_screen_mutex held)
   if (!f.Load(g_toml_path))
     return;
   for (int r : g_changed_rows)
-    f.SetInt(Def(r).key, CvarOf(r));  // (only the rows changed: no key in the shipped wwe12.toml)
+    if (Def(r).kind == 's' || Def(r).kind == 'b')  // (booleans: "true" / "false", as the cvar reads them)
+      f.SetBool(Def(r).key, CvarOf(r) != 0);
+    else
+      f.SetInt(Def(r).key, CvarOf(r));  // (only the rows changed: no key in the shipped wwe12.toml)
   if (f.Save())
     BD_INFO("[cpu ai] settings saved to {}", rex::path_to_utf8(g_toml_path));
   g_changed_rows.clear();
