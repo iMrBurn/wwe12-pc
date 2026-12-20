@@ -542,11 +542,19 @@ class CpuScreen final : public rex::ui::ImGuiDialog {
       dl->AddText(f, px, ImVec2(x + 2 * k, y + 2 * k), IM_COL32(0, 0, 0, 200), str);
       dl->AddText(f, px, ImVec2(x, y), col, str);
     };
-    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 200));
+    // An opaque screen: the game's page under it (its rows, its ACCEPT / BACK bar) must not show (user's shot,
+    // 2026-12-20). Dark, a little lighter in the middle, as the game's menus.
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, H * 0.5f), IM_COL32(8, 8, 12, 255), IM_COL32(8, 8, 12, 255),
+                                IM_COL32(26, 26, 34, 255), IM_COL32(26, 26, 34, 255));
+    dl->AddRectFilledMultiColor(ImVec2(0, H * 0.5f), ImVec2(W, H), IM_COL32(26, 26, 34, 255),
+                                IM_COL32(26, 26, 34, 255), IM_COL32(8, 8, 12, 255), IM_COL32(8, 8, 12, 255));
     const float x0 = W * 0.5f - 640 * k, x1 = W * 0.5f + 640 * k, y0 = H * 0.08f, y1 = H * 0.92f;
-    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(18, 18, 24, 240), 6 * k);
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(16, 16, 22, 255), 6 * k);
     dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(185, 0, 0, 255), 6 * k, 0, 2 * k);
     const float pad = 30 * k, title_px = 46 * k;
+    // the title on a red band, as the game's OPTIONS headers
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + pad * 0.7f + title_px + 10 * k), IM_COL32(150, 0, 0, 255), 6 * k,
+                      ImDrawFlags_RoundCornersTop);
     put(bold, title_px, x0 + pad, y0 + pad * 0.7f, IM_COL32(255, 255, 255, 255), s.title);
     // the rows
     const float ly0 = y0 + pad * 0.7f + title_px + 24 * k, rh = 62 * k, gap = 8 * k;
