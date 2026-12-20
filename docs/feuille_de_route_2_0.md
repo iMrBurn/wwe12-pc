@@ -168,6 +168,26 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 **Plus tard peut-être** : GM Mode.
 **Retiré** : entrées avec mallettes (étude archivée dans docs/etude_entrees_mallette_2_0.md). « Weapons physics de SvR 2011 » n'est plus sur la liste.
 
+## État au 2026-12-20 — Univers en pause (choix de l'utilisateur)
+
+L'utilisateur met le codage de l'Univers en pause après la validation du menu court et de UNIVERSE OPTIONS (build du
+2026-12-20 11:55, commits locaux jusqu'à 50578f9, rien poussé). Détails : docs/univers.md, section « 2.0 : menu
+Univers court et écran UNIVERSE OPTIONS ».
+- **Validé** : menu Univers court à 6 lignes (activé par défaut) ; EDIT SUPERSTARS ouvre l'éditeur directement ; EDIT
+  UNIVERSE ouvre la boîte (EDIT TEAM, EDIT BRAND, titres, calendrier, matchs, UNIVERSE OPTIONS, tournois, reset) ;
+  écran UNIVERSE OPTIONS (une catégorie par page, valeurs changées sur place) ; tenues sur Y.
+- **Pas testé par l'utilisateur** : RIVALRIES ON/OFF en vraie partie ; TAG TEAM FORMATION / SPLITS.
+- **Retiré** : la page RELATIONS (jugée laide et redondante).
+- **Crédit** : la méthode de la ligne ajoutée au menu (copie plus longue des sprites, remise avant la mise à jour du
+  menu) vient du port SvR 2011 de Kaiko (licence MIT).
+- **Idées gardées en tête (rien de décidé)** : l'écran OPTIONS du jeu lui-même pour UNIVERSE OPTIONS (en réserve) ;
+  idées du mod Univers de BryanCisf pour SvR 2011 (Beta 0.8) : cartes de 7 à 12 matchs, 3e marque, shows
+  personnalisés, gestionnaire de rivalités, draft ; Money in the Bank (cash-in avant / pendant avec passage en Triple
+  Threat / après, cash-in de l'IA, mallette pour un titre midcard, entrées avec mallette pour le porteur) et enjeu de
+  l'Elimination Chamber (match de titre ou chance au titre à WrestleMania), demandés par l'utilisateur le 2026-12-20.
+  Le code de Bryan est dans des binaires fermés (rien à reprendre) ; ses entrées / sa scène viennent de 2K25 au format
+  SvR 2011 : jamais dans le dépôt, et il faudrait son accord.
+
 ## Phrases prêtes pour les notes de version 2.0 (anglais)
 - Switch the wrestler you control mid-match with BACK / Tab, any wrestler in the ring, or nobody; a small P1 marker shows who you control.
 - New GAUNTLET menu in HANDICAP: GAUNTLET TURMOIL (you against a team, one at a time, 3 to 6 superstars), GAUNTLET ELIMINATOR (two start, one more every minute, a pin or submission eliminates, last one standing wins) and GAUNTLET (one on one in turn: the winner stays and faces the next), 4 to 6 superstars. Thanks to Kaiko for the Gauntlet Eliminator idea from his SvR 2011 PC port.
@@ -190,3 +210,6 @@ Les deux cases du launcher (chrono, sans restriction) ne sont pas encore vues à
 - Skip the instant replay after matches (launcher option, off by default on Windows): now works in every mode, Universe included (as MATCH CREATOR's POST MATCH REPLAY = OFF; the save is not changed). On Mac / Linux through CrossOver or Wine it is on automatically, which fixes the freeze after the bell (#104); `--wwe12_wine_replay=true` brings the replay back there.
 - Universe: on MATCH CARDS, LB opens MATCH OPTIONS: TITLE AT STAKE, or MYSTERY to hide any superstar of a match as ??? until the entrance (shown in the button bar).
 - Memory: the game's 184 MB of working memory now lives outside the console's 512 MB limit (method from Jarrodfeng's WWE 2K14 recomp, credited), so the graphics side gets much more room: big mod superstars (tested: a 3.6 MB body and 5 MB of hair), bigger hair and many more added superstars no longer crash the game, and the Universe's own memory no longer shrinks when mods ask for bigger heaps (Windows; Android keeps the old layout for now).
+- Universe: a shorter main menu, as in WWE '13: MATCH CARDS, SCHEDULE, RANKINGS, NEWS, EDIT SUPERSTARS (straight to the editor) and EDIT UNIVERSE (EDIT TEAM, EDIT BRAND, titles, calendar, matches, UNIVERSE OPTIONS, tournaments, reset). Thanks to Kaiko (SvR 2011 PC port) for the way to add menu lines.
+- Universe: UNIVERSE OPTIONS is now a real options screen: one category a page (LB / RB), change a value in place with left / right, saved at once.
+- Universe: new RIVALRIES option (ON by default): OFF stops the game from starting new stories between superstars.

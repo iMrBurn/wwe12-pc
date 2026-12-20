@@ -1651,3 +1651,29 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
 - **EDIT > SAVE** (`sub_826C63D8`) garde +1 mais remet +6 au numéro du match : un match d'aspirant (le nôtre ou celui
   du jeu) perdait son statut. Notre crochet `sub_82548F80` remet +6 = 10 et le titre, sauf si l'édition en a fait un
   match de titre (« kept after SAVE »).
+
+
+## 2.0 : menu Univers court et écran UNIVERSE OPTIONS (2026-12-20, validé en jeu ; Univers ensuite en pause)
+
+- **Menu court** (`wwe12_universe_short_menu`, activé par défaut) : 6 lignes comme WWE '13 : MATCH CARDS, SCHEDULE,
+  RANKINGS, NEWS, EDIT SUPERSTARS, EDIT UNIVERSE. Méthode de Kaiko (port SvR 2011, MIT, crédité) : après chaque mise à
+  jour du menu, l'enregistrement qui le dessine (+112 liste de sprites, +76 nombre) pointe sur une copie plus longue de
+  ses sprites ; on reporte ce que le jeu y écrit et on le remet **seulement avant la mise à jour du menu lui-même**
+  (pas celle des autres écrans du layout, sinon la copie n'est jamais dessinée). Layout à [S+4]+0x184. La ligne 5
+  reçoit le texte EDIT SUPERSTARS, la 6 le texte d'EDIT TEAM devenu EDIT UNIVERSE, la 7 (EDIT BRAND) est cachée et
+  sautée (bas sur 6 → 0, haut sur 0 → 6). A sur 4 : action du jeu directe (éditeur). A sur 5 : boîte EDIT UNIVERSE
+  (EDIT TEAM / EDIT BRAND = écrans du jeu via le curseur 5 / 6 et leur panneau, puis titres, calendrier, matchs,
+  UNIVERSE OPTIONS, tournois, reset). Le panneau de droite sous EDIT UNIVERSE reste celui d'EDIT TEAM (accepté).
+  Barres rouges : une ligne plus bas que leur texte. Couleur de texte : copiée d'une ligne du jeu (+184, 12 octets).
+- **UNIVERSE OPTIONS** (`wwe12_universe_options_panel_v2`, activé ; à false, la boîte d'avant) : panneau RANKINGS
+  avec notre tableau, 4 catégories (MATCHES AND TITLES, SUPERSTARS, TAG TEAMS, STORIES), une par page (LB / RB),
+  haut / bas, gauche / droite ou A change la valeur (enregistrée tout de suite), B sort. Mise en page validée :
+  logo de marque caché (éléments 894-896), titre 897 et sous-titre 898 à x 155 (colonne des noms), valeurs à x 337,
+  y−11, taille 0,8, largeur de case +20 passée de 18 à 70 (sinon le texte est comprimé ; +20 ne déplace pas
+  l'élément), « < valeur > » sur la ligne choisie, flèches 900 / 901 cachées ; tout est remis en sortant.
+  Échelle mesurée : 1 unité ≈ 3,55 px sur un écran de 1920 (x 96 ≈ 555 px).
+- **RIVALRIES** (`wwe12_universe_rivalries`, ON) : OFF fait rendre 0 à `sub_826E9338` (histoire du jour). Pas encore
+  testé en vraie partie par l'utilisateur, comme TAG TEAM FORMATION / SPLITS.
+- **Retiré** : la page RELATIONS (laide et redondante, selon l'utilisateur).
+- **En réserve** : l'écran OPTIONS du jeu lui-même (il faudrait un dump de son layout) ; idées de BryanCisf et
+  MITB / Chamber : voir docs/feuille_de_route_2_0.md, état au 2026-12-20.
