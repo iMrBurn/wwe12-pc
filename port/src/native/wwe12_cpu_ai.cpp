@@ -51,8 +51,18 @@ REXCVAR_DEFINE_INT32(wwe12_cpu_reversal_chance, -1, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_cpu_reversal_window, -1, "WWE12",
                      "Reversal window: the frames a reversal press counts, as at that difficulty (-1 = the game's "
                      "own, 0 EASY, 1 NORMAL, 2 HARD, 3 LEGEND).");
-REXCVAR_DEFINE_INT32(wwe12_cpu_kickouts, 0, "WWE12",
-                     "CPU kick-outs: a pinned CPU little hurt kicks out more (0 = the game's own, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_kickouts, -1, "WWE12",
+                     "CPU kick-outs: a pinned CPU little hurt kicks out more (-1 = AUTO, by wwe12_cpu_ai_smart; 0 = the "
+                     "game's own, 1-10).");
+REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_smart, false, "WWE12",
+                    "SMART AI: the CPU AI levers on AUTO (-1) follow the difficulty, as Kaiko's (false: the game's own AI).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_aggression, -1, "WWE12", "The CPU attacks more, taunts less (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_moves, -1, "WWE12", "The CPU varies its attacks (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_finishers, -1, "WWE12", "The CPU sets up its finisher more often (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_pins, -1, "WWE12", "The CPU pins a downed opponent more often (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_weapons, -1, "WWE12", "The CPU fetches weapons more often (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_INT32(wwe12_cpu_ai_ringout, -1, "WWE12", "The CPU follows an opponent out of the ring (-1 AUTO, 0 the game's, 1-10).");
+REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_log, false, "WWE12", "Log each CPU AI machine the levers change (dev).");
 REXCVAR_DEFINE_INT32(wwe12_pin_bar_by_damage, 0, "WWE12",
                      "The kick-out bar's green zone narrows with the damage taken (0 = the game's own, 1-10).");
 REXCVAR_DEFINE_BOOL(wwe12_cpu_ai_screen, true, "WWE12",
@@ -70,8 +80,12 @@ REXCVAR_DEFINE_BOOL(wwe12_pin_bar_humans_only, true, "WWE12",
 REXCVAR_DECLARE(uint32_t, user_language);
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -192,14 +206,19 @@ int Clamp(int v, int lo, int hi) { return std::clamp(v, lo, hi); }
 
 // ==== the CPU screen (lot 2a) ================================================================
 
-enum ScreenRow { kPresetRow, kChanceRow, kRatesRow, kDamageRow, kWindowRow, kPinRow, kMomentumRow, kKickRow, kScreenRows };
+enum ScreenRow {
+  kPresetRow, kChanceRow, kRatesRow, kDamageRow, kWindowRow, kPinRow, kMomentumRow,
+  kCpuAiRow, kAggrRow, kMovesRow, kFinRow, kPinsRow, kKickRow, kWeapRow, kRingOutRow, kScreenRows
+};
 struct RowDef {
   const char *key;
   std::vector<int> values;  // [0] = the game's own
   int hard;                 // LEGEND+'s
-  char kind;                // 'a' AUTO + numbers, 'p' AUTO + %, 'l' AUTO + levels, 'o' OFF + numbers
+  char kind;                // 'a' AUTO + numbers, 'p' AUTO + %, 'l' AUTO + levels, 'o' OFF + numbers,
+                            // 'v' AUTO, OFF, numbers (a lever), 's' ORIGINAL / SMART AI
 };
 const RowDef &Def(int row) {
+  static const std::vector<int> kLever = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
   static const RowDef kDefs[kScreenRows] = {
       {"", {0, 1}, 1, 'x'},
       {"wwe12_cpu_reversal_chance", {-1, 0, 25, 50, 75, 100, 125, 150, 175, 200}, 200, 'p'},
@@ -208,7 +227,14 @@ const RowDef &Def(int row) {
       {"wwe12_cpu_reversal_window", {-1, 0, 1, 2, 3}, 3, 'l'},
       {"wwe12_pin_bar_by_damage", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 10, 'o'},
       {"wwe12_cpu_momentum_level", {-1, 0, 1, 2, 3}, 3, 'l'},
-      {"wwe12_cpu_kickouts", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 10, 'o'},
+      {"wwe12_cpu_ai_smart", {0, 1}, 1, 's'},
+      {"wwe12_cpu_ai_aggression", kLever, 10, 'v'},
+      {"wwe12_cpu_ai_moves", kLever, 10, 'v'},
+      {"wwe12_cpu_ai_finishers", kLever, 10, 'v'},
+      {"wwe12_cpu_ai_pins", kLever, 10, 'v'},
+      {"wwe12_cpu_kickouts", kLever, 10, 'v'},
+      {"wwe12_cpu_ai_weapons", kLever, 10, 'v'},
+      {"wwe12_cpu_ai_ringout", kLever, 10, 'v'},
   };
   return kDefs[row];
 }
@@ -221,7 +247,14 @@ int CvarOf(int row) {
   case kWindowRow: return REXCVAR_GET(wwe12_cpu_reversal_window);
   case kPinRow: return REXCVAR_GET(wwe12_pin_bar_by_damage);
   case kMomentumRow: return REXCVAR_GET(wwe12_cpu_momentum_level);
+  case kCpuAiRow: return REXCVAR_GET(wwe12_cpu_ai_smart) ? 1 : 0;
+  case kAggrRow: return REXCVAR_GET(wwe12_cpu_ai_aggression);
+  case kMovesRow: return REXCVAR_GET(wwe12_cpu_ai_moves);
+  case kFinRow: return REXCVAR_GET(wwe12_cpu_ai_finishers);
+  case kPinsRow: return REXCVAR_GET(wwe12_cpu_ai_pins);
   case kKickRow: return REXCVAR_GET(wwe12_cpu_kickouts);
+  case kWeapRow: return REXCVAR_GET(wwe12_cpu_ai_weapons);
+  case kRingOutRow: return REXCVAR_GET(wwe12_cpu_ai_ringout);
   default: return 0;
   }
 }
@@ -229,7 +262,7 @@ int CvarOf(int row) {
 int ScreenIndex(int row) {  // the value shown: the nearest of the row's
   const RowDef &d = Def(row);
   const int v = CvarOf(row);
-  if (v < 0)
+  if (v < d.values[0])
     return 0;
   int best = 0;
   for (int i = 1; i < int(d.values.size()); ++i)
@@ -250,12 +283,13 @@ int Preset() {
 }
 
 struct ScreenTexts {
-  const char *title, *label[kScreenRows], *help[kScreenRows], *preset[3], *off, *keys;
+  const char *title, *label[kScreenRows], *help[kScreenRows], *preset[3], *off, *keys, *smart[2];
 };
 constexpr ScreenTexts kScreenTexts[] = {
     {"CPU AI",
      {"PRESET", "CPU REVERSAL CHANCE", "CPU REVERSAL RATES", "DAMAGE", "REVERSAL WINDOW", "PIN BAR BY DAMAGE",
-      "MOMENTUM", "AI: KICK-OUTS"},
+      "MOMENTUM", "CPU AI", "AI: AGGRESSION", "AI: MOVE VARIETY", "AI: FINISHERS", "AI: PINS", "AI: KICK-OUTS",
+      "AI: WEAPONS", "AI: FOLLOWS YOU OUT"},
      {"AUTO: the CPU as the DIFFICULTY you pick in the game. LEGEND+: harder than LEGEND - every row below at its "
       "hard end.",
       "How often the CPU reverses, % of the game's own for the difficulty. AUTO: the game's. From the next match.",
@@ -265,14 +299,23 @@ constexpr ScreenTexts kScreenTexts[] = {
       "How long a reversal press counts, as at this difficulty (for everyone). AUTO: the match's difficulty.",
       "The kick-out bar's green zone narrows as you take damage. OFF: the game's.",
       "The momentum rates as at this difficulty. AUTO: the match's difficulty.",
-      "A pinned CPU that is little hurt kicks out more often. OFF: the game's."},
+      "ORIGINAL: the game's own AI. SMART AI: the rows below on AUTO follow the difficulty (keener on each).",
+      "The CPU attacks more and taunts less. AUTO: as CPU AI says, OFF: the game's.",
+      "The CPU varies its attacks: strong grapples, combos, corner moves. AUTO: as CPU AI says, OFF: the game's.",
+      "The CPU goes for its finisher set-ups more often. AUTO: as CPU AI says, OFF: the game's.",
+      "The CPU pins a downed opponent more often. AUTO: as CPU AI says, OFF: the game's.",
+      "A pinned CPU that is little hurt kicks out more often. AUTO: as CPU AI says, OFF: the game's.",
+      "The CPU fetches weapons more often. AUTO: as CPU AI says, OFF: the game's.",
+      "With you outside the ring, the CPU comes after you instead of waiting. AUTO: as CPU AI says, OFF: the game's."},
      {"AUTO", "LEGEND+", "CUSTOM"},
      "OFF",
-     "UP / DOWN  ROW      LEFT / RIGHT  CHANGE      B  BACK"},
+     "UP / DOWN  ROW      LEFT / RIGHT  CHANGE      B  BACK",
+     {"ORIGINAL", "SMART AI"}},
     {"IA DU CPU",
      {"PR\xC3\x89R\xC3\x89GLAGE", "CHANCE DE CONTRE DU CPU", "TAUX DE CONTRE DU CPU", "D\xC3\x89" "G\xC3\x82" "TS",
       "FEN\xC3\x8A" "TRE DE CONTRE", "BARRE DE TOMB\xC3\x89" " SELON D\xC3\x89" "G\xC3\x82" "TS", "MOMENTUM",
-      "IA : D\xC3\x89" "GAGEMENTS"},
+      "IA DU CPU", "IA : AGRESSIVIT\xC3\x89", "IA : VARI\xC3\x89T\xC3\x89 DES PRISES", "IA : FINISHERS",
+      "IA : TOMB\xC3\x89S", "IA : D\xC3\x89" "GAGEMENTS", "IA : ARMES", "IA : TE SUIT DEHORS"},
      {"AUTO : le CPU selon la DIFFICULT\xC3\x89 choisie dans le jeu. LEGEND+ : plus dur que LEGEND, chaque ligne "
       "\xC3\xA0 son maximum.",
       "La fr\xC3\xA9quence des contres du CPU, en % de celle du jeu. AUTO : celle du jeu. D\xC3\xA8s le prochain "
@@ -285,13 +328,26 @@ constexpr ScreenTexts kScreenTexts[] = {
       "La zone verte de la barre de tomb\xC3\xA9 r\xC3\xA9tr\xC3\xA9" "cit quand vous \xC3\xAAtes bless\xC3\xA9. "
       "NON : comme le jeu.",
       "La vitesse du momentum comme \xC3\xA0 cette difficult\xC3\xA9. AUTO : celle du match.",
-      "Un CPU tomb\xC3\xA9 et peu bless\xC3\xA9 se d\xC3\xA9gage plus souvent. NON : comme le jeu."},
+      "D'ORIGINE : l'IA du jeu. IA MALIGNE : les lignes ci-dessous sur AUTO suivent la difficult\xC3\xA9.",
+      "Le CPU attaque plus et provoque moins. AUTO : selon IA DU CPU, NON : comme le jeu.",
+      "Le CPU varie ses attaques : prises fortes, encha\xC3\xAEnements, coins. AUTO : selon IA DU CPU, NON : comme "
+      "le jeu.",
+      "Le CPU pr\xC3\xA9pare plus souvent son finisher. AUTO : selon IA DU CPU, NON : comme le jeu.",
+      "Le CPU fait plus souvent le tomb\xC3\xA9 sur un adversaire au sol. AUTO : selon IA DU CPU, NON : comme le "
+      "jeu.",
+      "Un CPU tomb\xC3\xA9 et peu bless\xC3\xA9 se d\xC3\xA9gage plus souvent. AUTO : selon IA DU CPU, NON : comme "
+      "le jeu.",
+      "Le CPU va chercher des armes plus souvent. AUTO : selon IA DU CPU, NON : comme le jeu.",
+      "Quand vous sortez du ring, le CPU vient vous chercher au lieu d'attendre. AUTO : selon IA DU CPU, NON : "
+      "comme le jeu."},
      {"AUTO", "LEGEND+", "PERSO"},
      "NON",
-     "HAUT / BAS  LIGNE      GAUCHE / DROITE  CHANGER      B  RETOUR"},
+     "HAUT / BAS  LIGNE      GAUCHE / DROITE  CHANGER      B  RETOUR",
+     {"D'ORIGINE", "IA MALIGNE"}},
     {"CPU-KI",
      {"VOREINSTELLUNG", "KONTER-CHANCE DER CPU", "KONTER-RATEN DER CPU", "SCHADEN", "KONTER-ZEITFENSTER",
-      "PIN-LEISTE NACH SCHADEN", "MOMENTUM", "KI: BEFREIEN"},
+      "PIN-LEISTE NACH SCHADEN", "MOMENTUM", "CPU-KI", "KI: AGGRESSIVIT\xC3\x84T", "KI: GRIFF-VIELFALT",
+      "KI: FINISHER", "KI: PINS", "KI: BEFREIEN", "KI: WAFFEN", "KI: FOLGT DIR RAUS"},
      {"AUTO: die CPU wie die im Spiel gew\xC3\xA4hlte SCHWIERIGKEIT. LEGEND+: schwerer als LEGENDE - jede Zeile am "
       "harten Ende.",
       "Wie oft die CPU kontert, in % der des Spiels. AUTO: die des Spiels. Ab dem n\xC3\xA4" "chsten Match.",
@@ -302,13 +358,23 @@ constexpr ScreenTexts kScreenTexts[] = {
       "Matches.",
       "Die gr\xC3\xBCne Zone der Befreiungsleiste wird mit dem Schaden kleiner. AUS: wie das Spiel.",
       "Das Momentum wie auf dieser Schwierigkeit. AUTO: die des Matches.",
-      "Eine wenig verletzte CPU befreit sich \xC3\xB6" "fter aus dem Pin. AUS: wie das Spiel."},
+      "ORIGINAL: die KI des Spiels. SMART-KI: die Zeilen darunter auf AUTO folgen der Schwierigkeit.",
+      "Die CPU greift mehr an und posiert weniger. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Die CPU variiert ihre Angriffe: starke Griffe, Kombos, Ecken. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Die CPU bereitet \xC3\xB6" "fter ihren Finisher vor. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Die CPU pinnt einen liegenden Gegner \xC3\xB6" "fter. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Eine wenig verletzte CPU befreit sich \xC3\xB6" "fter aus dem Pin. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Die CPU holt \xC3\xB6" "fter Waffen. AUTO: wie CPU-KI, AUS: wie das Spiel.",
+      "Bist du au\xC3\x9F" "erhalb des Rings, kommt die CPU dir nach, statt zu warten. AUTO: wie CPU-KI, AUS: wie "
+      "das Spiel."},
      {"AUTO", "LEGEND+", "EIGENE"},
      "AUS",
-     "OBEN / UNTEN  ZEILE      LINKS / RECHTS  \xC3\x84NDERN      B  ZUR\xC3\x9C" "CK"},
+     "OBEN / UNTEN  ZEILE      LINKS / RECHTS  \xC3\x84NDERN      B  ZUR\xC3\x9C" "CK",
+     {"ORIGINAL", "SMART-KI"}},
     {"IA DE LA CPU",
      {"PREAJUSTE", "CONTRAATAQUES DE LA CPU", "TASAS DE CONTRAATAQUE", "DA\xC3\x91O", "VENTANA DE CONTRAATAQUE",
-      "BARRA DE PIN SEG\xC3\x9AN DA\xC3\x91O", "MOMENTUM", "IA: SE LIBERA"},
+      "BARRA DE PIN SEG\xC3\x9AN DA\xC3\x91O", "MOMENTUM", "IA DE LA CPU", "IA: AGRESIVIDAD", "IA: VARIEDAD",
+      "IA: FINISHERS", "IA: PINES", "IA: SE LIBERA", "IA: ARMAS", "IA: TE SIGUE FUERA"},
      {"AUTO: la CPU seg\xC3\xBAn la DIFICULTAD elegida en el juego. LEGEND+: m\xC3\xA1s dif\xC3\xAD" "cil que "
       "LEYENDA, cada fila al m\xC3\xA1ximo.",
       "Cu\xC3\xA1nto contraataca la CPU, en % de lo del juego. AUTO: lo del juego. Desde el pr\xC3\xB3ximo combate.",
@@ -318,13 +384,25 @@ constexpr ScreenTexts kScreenTexts[] = {
       "Cu\xC3\xA1nto tiempo cuenta un contraataque, como en esta dificultad (para todos). AUTO: la del combate.",
       "La zona verde de la barra de pin se reduce con el da\xC3\xB1o. NO: como el juego.",
       "El momentum como en esta dificultad. AUTO: la del combate.",
-      "Una CPU poco da\xC3\xB1" "ada se libera m\xC3\xA1s a menudo del pin. NO: como el juego."},
+      "ORIGINAL: la IA del juego. IA LISTA: las filas de abajo en AUTO siguen la dificultad.",
+      "La CPU ataca m\xC3\xA1s y provoca menos. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el juego.",
+      "La CPU var\xC3\xAD" "a sus ataques: llaves fuertes, combos, esquinas. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: "
+      "como el juego.",
+      "La CPU prepara su finisher m\xC3\xA1s a menudo. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el juego.",
+      "La CPU cubre m\xC3\xA1s a menudo a un rival en el suelo. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el juego.",
+      "Una CPU poco da\xC3\xB1" "ada se libera m\xC3\xA1s a menudo del pin. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: "
+      "como el juego.",
+      "La CPU busca armas m\xC3\xA1s a menudo. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el juego.",
+      "Si sales del ring, la CPU va a por ti en vez de esperar. AUTO: seg\xC3\xBAn IA DE LA CPU, NO: como el "
+      "juego."},
      {"AUTO", "LEGEND+", "PROPIO"},
      "NO",
-     "ARRIBA / ABAJO  FILA      IZQUIERDA / DERECHA  CAMBIAR      B  VOLVER"},
+     "ARRIBA / ABAJO  FILA      IZQUIERDA / DERECHA  CAMBIAR      B  VOLVER",
+     {"ORIGINAL", "IA LISTA"}},
     {"IA DELLA CPU",
      {"PREIMPOSTAZIONE", "CONTROMOSSE DELLA CPU", "TASSI DI CONTROMOSSA", "DANNI", "FINESTRA DI CONTROMOSSA",
-      "BARRA DI SCHIENAMENTO DA DANNI", "MOMENTUM", "IA: SI LIBERA"},
+      "BARRA DI SCHIENAMENTO DA DANNI", "MOMENTUM", "IA DELLA CPU", "IA: AGGRESSIVIT\xC3\x80", "IA: VARIET\xC3\x80",
+      "IA: FINISHER", "IA: SCHIENAMENTI", "IA: SI LIBERA", "IA: ARMI", "IA: TI SEGUE FUORI"},
      {"AUTO: la CPU secondo la DIFFICOLT\xC3\x80 scelta nel gioco. LEGEND+: pi\xC3\xB9 difficile di LEGGENDA, "
       "ogni riga al massimo.",
       "Quanto spesso la CPU contrattacca, in % di quella del gioco. AUTO: quella del gioco. Dal prossimo incontro.",
@@ -334,10 +412,19 @@ constexpr ScreenTexts kScreenTexts[] = {
       "Quanto conta una contromossa, come a questa difficolt\xC3\xA0 (per tutti). AUTO: quella dell'incontro.",
       "La zona verde della barra di schienamento si riduce con i danni. NO: come il gioco.",
       "Il momentum come a questa difficolt\xC3\xA0. AUTO: quella dell'incontro.",
-      "Una CPU poco ferita si libera pi\xC3\xB9 spesso dallo schienamento. NO: come il gioco."},
+      "ORIGINALE: l'IA del gioco. IA FURBA: le righe sotto su AUTO seguono la difficolt\xC3\xA0.",
+      "La CPU attacca di pi\xC3\xB9 e provoca di meno. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "La CPU varia gli attacchi: prese forti, combo, angoli. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "La CPU prepara pi\xC3\xB9 spesso la sua finisher. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "La CPU schiena pi\xC3\xB9 spesso un avversario a terra. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "Una CPU poco ferita si libera pi\xC3\xB9 spesso dallo schienamento. AUTO: come IA DELLA CPU, NO: come il "
+      "gioco.",
+      "La CPU prende armi pi\xC3\xB9 spesso. AUTO: come IA DELLA CPU, NO: come il gioco.",
+      "Se esci dal ring, la CPU ti insegue invece di aspettare. AUTO: come IA DELLA CPU, NO: come il gioco."},
      {"AUTO", "LEGEND+", "PERSONALE"},
      "NO",
-     "SU / GI\xC3\x99  RIGA      SINISTRA / DESTRA  CAMBIA      B  INDIETRO"},
+     "SU / GI\xC3\x99  RIGA      SINISTRA / DESTRA  CAMBIA      B  INDIETRO",
+     {"ORIGINALE", "IA FURBA"}},
 };
 const ScreenTexts &ST() { return kScreenTexts[CurrentLang()]; }
 
@@ -347,9 +434,13 @@ std::string ScreenValue(int row) {
     return s.preset[Preset()];
   const RowDef &d = Def(row);
   const int i = ScreenIndex(row);
+  if (d.kind == 's')
+    return s.smart[i ? 1 : 0];
   if (i == 0)
     return d.kind == 'o' ? s.off : "AUTO";
   const int v = d.values[i];
+  if (d.kind == 'v' && v == 0)
+    return s.off;
   switch (d.kind) {
   case 'p': return std::to_string(v) + "%";
   case 'l': return kTexts[CurrentLang()].level[std::clamp(v, 0, 3)];
@@ -665,6 +756,23 @@ std::string Wwe12CpuAiText(uint32_t id) {
   return {};
 }
 
+// ==== the levers' values (lot 2b) =========================================================
+
+namespace {
+enum Lever { kLeverAggr, kLeverMoves, kLeverFin, kLeverPins, kLeverKick, kLeverWeap, kLeverRingOut, kLevers };
+// SMART AI's AUTO by difficulty (EASY .. LEGEND), Kaiko's kSmartAuto (aggression, moves, finishers, pins, kick-outs,
+// weapons, ring-out).
+constexpr int kSmartAuto[4][kLevers] = {
+    {3, 5, 4, 3, 2, 3, 5}, {5, 6, 6, 5, 4, 4, 7}, {7, 8, 8, 7, 7, 6, 8}, {9, 9, 10, 9, 8, 8, 9}};
+int MatchDifficulty() { return std::clamp(int(bd::mem::load<u8>(0x8317C850u + 12382)), 0, 3); }
+// A lever's value now: its row (0-10), or on AUTO (-1) SMART AI's for the difficulty (0 with the game's AI).
+int EffectiveLever(int row_value, int lever) {
+  if (row_value >= 0)
+    return std::clamp(row_value, 0, 10);
+  return REXCVAR_GET(wwe12_cpu_ai_smart) ? kSmartAuto[MatchDifficulty()][lever] : 0;
+}
+}  // namespace
+
 // ==== the hooks ==========================================================================
 
 // CPU REVERSAL CHANCE: a CPU's reversal object made (r3), PROB at +8.
@@ -697,7 +805,7 @@ REX_EXTERN(__imp__sub_8298B630);  // a pinned CPU's damage colour, 0 white .. 3 
 namespace {
 // The share of the kick-out's delay / extra hold a pinned CPU keeps (r3 = its pin behaviour).
 double KickoutKeep(PPCContext &ctx, u8 *base, u32 behaviour) {
-  const int level = Clamp(REXCVAR_GET(wwe12_cpu_kickouts), 0, 10);
+  const int level = EffectiveLever(REXCVAR_GET(wwe12_cpu_kickouts), kLeverKick);
   if (!level || !behaviour)
     return 1.0;
   PPCContext x = ctx;
@@ -847,4 +955,305 @@ extern "C" REX_FUNC(sub_8224A818) {
 REX_EXTERN(__imp__sub_8224AA70);
 extern "C" REX_FUNC(sub_8224AA70) {
   WithLevel(ctx, base, __imp__sub_8224AA70, REXCVAR_GET(wwe12_cpu_momentum_level));
+}
+
+// ==== lot 2b: the AI levers =====================================================================
+//
+// The AI's decisions are state machines in com.pac AIE/S999 (the "JUDE" format, as SvR 2011's: Kaiko's docs/CPU_AI.md).
+// A state is 32 bytes: the name id (AIDB/STR) at +0, four slots (type u16, a u16, b u16) at +4 + k x 6, four next
+// states (bytes) at +28 + k, a next state number k at first + k x 32. The runner sub_829B7BD0 (SvR 2011's
+// sub_828526E0; its object: +0 the machine's first state, +4 the current one) plays one: type 5 "go-chance" (carry on
+// with chance a %, else give the machine up), type 3 the percentage pick sub_829B79F0 (the slots' a sum to 100),
+// type 4 a condition branch, actions from 10 up. Kaiko's way, kept: for one run, the machine's chances as the levers
+// have them, then the game's back. No draw added, no state or branch added or removed.
+// WWE '12's data (read 2026-12-20): its attack machines have no pin go-chance (SvR 2011's 5 % after an attack on a
+// hurt opponent); its pins come from picks whose branch pins (actions 22 PinFall, 336 PinFallH: DownNearN's 40 %), so
+// PINS moves those picks' pin branches up to 80 % at 10. Ring-out: WalkROWeapon and NoCountOutAct's "go out" branches
+// (actions 196 / 197 / 181 / 253 in any slot) up to 85 %.
+
+namespace {
+enum MachineClass : u8 { kClsNone, kClsAttack, kClsSetup, kClsRingOut, kClsWeapon };
+const std::unordered_map<u32, MachineClass> &MachineClasses() {
+  static const std::unordered_map<u32, MachineClass> map = {
+#include "wwe12_cpu_ai_machines.inc"
+  };
+  return map;
+}
+
+constexpr u32 kStateSize = 32, kMaxStates = 64;
+struct SmState {
+  u8 *p;
+  u32 R16(u32 o) const { return u32(p[o]) << 8 | p[o + 1]; }
+  u32 type(int k) const { return R16(4 + k * 6); }
+  u32 a(int k) const { return R16(6 + k * 6); }
+  u32 next(int k) const { return p[28 + k]; }
+  bool used(int k) const { return type(k) || a(k) || R16(8 + k * 6); }
+  void set_a(int k, u32 v) { p[6 + k * 6] = u8(v >> 8), p[7 + k * 6] = u8(v); }
+};
+enum SmKind { kSmOther, kSmEmote, kSmTaunt, kSmSelectEmote, kSmCentre, kSmGoOut, kSmPinCheck, kSmLevel, kSmPin };
+
+struct SmTuning {
+  int aggr = 0, moves = 0, fin = 0, pins = 0, weap = 0, ringout = 0;
+  bool operator==(const SmTuning &) const = default;
+  bool none() const { return *this == SmTuning{}; }
+};
+struct SmMachine {
+  u32 name = 0, states = 0;
+  std::vector<u8> own, changed;  // the game's bytes, and the levers'
+  SmTuning tuning{-1, -1, -1, -1, -1, -1};
+  int changes = 0;
+};
+std::recursive_mutex g_sm_mutex;
+std::unordered_map<u32, SmMachine> g_sm;  // by the first state's address
+thread_local int t_sm_depth = 0;
+
+u32 SmReach(const u8 *first) {  // the states a machine reaches (the highest + 1); 0: not a machine
+  bool seen[kMaxStates] = {true};
+  u32 stack[kMaxStates] = {0}, top = 1, count = 1;
+  while (top) {
+    SmState s{const_cast<u8 *>(first) + stack[--top] * kStateSize};
+    for (int k = 0; k < 4; ++k) {
+      if (!s.used(k) && !s.next(k))
+        continue;
+      const u32 n = s.next(k);
+      if (n >= kMaxStates)
+        return 0;
+      if (!seen[n])
+        seen[n] = true, stack[top++] = n, count = std::max(count, n + 1);
+    }
+  }
+  return count;
+}
+
+SmKind SmKindOf(u8 *bytes, u32 states, u32 i, int depth = 0) {
+  if (i >= states)
+    return kSmOther;
+  SmState s{bytes + i * kStateSize};
+  const u32 t0 = s.type(0);
+  if (t0 == 13)
+    return kSmTaunt;
+  if (t0 == 195)
+    return kSmCentre;
+  if (t0 == 4 && s.a(0) >= 192 && s.a(0) <= 197)
+    return kSmPinCheck;
+  if (t0 == 4 && s.a(0) == 200)
+    return kSmLevel;
+  bool any = false, all8 = true, all3 = true, emotes = true, out = false, pin = false;
+  for (int k = 0; k < 4; ++k) {
+    if (!s.used(k))
+      continue;
+    any = true;
+    const u32 t = s.type(k);
+    out = out || t == 196 || t == 197 || t == 181 || t == 253;
+    pin = pin || t == 22 || t == 336;
+    if (t != 8)
+      all8 = false;
+    if (t != 3)
+      all3 = false;
+    else if (depth || SmKindOf(bytes, states, s.next(k), 1) != kSmEmote)
+      emotes = false;
+  }
+  if (out)
+    return kSmGoOut;
+  if (pin)
+    return kSmPin;
+  if (any && all8)
+    return kSmEmote;
+  if (any && all3 && emotes)
+    return kSmSelectEmote;
+  return kSmOther;
+}
+
+void SmSetPick(SmState s, const std::array<double, 4> &w, int total) {
+  int sum = 0, big = -1;
+  std::array<int, 4> v{};
+  for (int k = 0; k < 4; ++k) {
+    if (s.type(k) != 3)
+      continue;
+    v[k] = std::clamp(int(std::lround(w[k])), 0, 100);
+    sum += v[k];
+    if (big < 0 || v[k] > v[big])
+      big = k;
+  }
+  if (big < 0)
+    return;
+  v[big] = std::clamp(v[big] + total - sum, 0, 100);
+  for (int k = 0; k < 4; ++k)
+    if (s.type(k) == 3)
+      s.set_a(k, u32(v[k]));
+}
+
+// A pick's branches of one kind moved to `want` of the total (the others scaled to keep the sum).
+bool SmRaise(std::array<double, 4> &w, const std::array<SmKind, 4> &kind, SmState o, int total, SmKind which,
+             double share, int lever) {
+  double go = 0;
+  for (int k = 0; k < 4; ++k)
+    if (o.type(k) == 3 && kind[k] == which)
+      go += w[k];
+  const double want = go + (share * total - go) * lever / 10.0;
+  if (!(go > 0 && go < total && want > go))
+    return false;
+  for (int k = 0; k < 4; ++k)
+    if (o.type(k) == 3)
+      w[k] *= kind[k] == which ? want / go : (total - want) / (total - go);
+  return true;
+}
+
+int SmTransform(SmMachine &m, MachineClass cls, const SmTuning &t) {
+  m.changed = m.own;
+  u8 *own = m.own.data();
+  int changes = 0;
+  std::vector<bool> level_step(m.states, false);
+  for (u32 i = 0; i < m.states; ++i)
+    if (SmKindOf(own, m.states, i) == kSmLevel) {
+      SmState s{own + i * kStateSize};
+      for (int k = 0; k < 4; ++k)
+        if (s.type(k) == 4 && s.next(k) < m.states)
+          level_step[s.next(k)] = true;
+    }
+  for (u32 i = 0; i < m.states; ++i) {
+    SmState o{own + i * kStateSize}, s{m.changed.data() + i * kStateSize};
+    const u32 t0 = o.type(0);
+    if (t0 == 5) {  // a go-chance
+      const int a = int(o.a(0));
+      int b = a;
+      const SmKind after = SmKindOf(own, m.states, o.next(0));
+      if (cls == kClsAttack && after == kSmPinCheck) {
+        if (a < 80)
+          b = a + (80 - a) * t.pins / 10;
+      } else if (cls == kClsAttack && a > 0 && a < 100) {
+        b = a + int(std::lround((100 - a) * t.aggr * 0.09));
+      } else if (cls == kClsSetup && level_step[i]) {
+        b = a + int(std::lround((100 - a) * t.fin * 0.08));
+      } else if (cls == kClsWeapon && a > 0 && a < 50) {
+        b = a + (50 - a) * t.weap / 10;
+      }
+      b = std::clamp(b, 0, 100);
+      if (b != a)
+        s.set_a(0, u32(b)), ++changes;
+      continue;
+    }
+    if (t0 != 3)
+      continue;  // a percentage pick
+    std::array<double, 4> w{};
+    std::array<SmKind, 4> kind{};
+    int total = 0, picks = 0;
+    for (int k = 0; k < 4; ++k)
+      if (o.type(k) == 3)
+        w[k] = double(o.a(k)), total += int(o.a(k)), kind[k] = SmKindOf(own, m.states, o.next(k)), ++picks;
+    if (picks < 2 || total <= 0)
+      continue;
+    const std::array<double, 4> was = w;
+    if (cls == kClsAttack) {
+      if (t.pins > 0)
+        SmRaise(w, kind, o, total, kSmPin, 0.8, t.pins);
+      auto idle = [&](int k) {
+        return kind[k] == kSmEmote || kind[k] == kSmTaunt || kind[k] == kSmSelectEmote || kind[k] == kSmCentre;
+      };
+      double busy = 0, freed = 0;
+      int busy_n = 0;
+      for (int k = 0; k < 4; ++k)
+        if (o.type(k) == 3 && !idle(k))
+          busy += w[k], ++busy_n;
+      if (busy > 0 && t.aggr > 0) {  // (taunts and emotes down, their share to the attacks)
+        for (int k = 0; k < 4; ++k)
+          if (o.type(k) == 3 && idle(k))
+            freed += w[k] * 0.08 * t.aggr, w[k] -= w[k] * 0.08 * t.aggr;
+        for (int k = 0; k < 4; ++k)
+          if (o.type(k) == 3 && !idle(k))
+            w[k] += freed * w[k] / busy;
+        busy += freed;
+      }
+      bool has_pin = false;
+      for (int k = 0; k < 4; ++k)
+        has_pin = has_pin || (o.type(k) == 3 && kind[k] == kSmPin);
+      if (busy_n >= 2 && t.moves > 0 && !has_pin) {  // (the attacks evened out: the rare branches up)
+        const double mean = busy / busy_n;
+        for (int k = 0; k < 4; ++k)
+          if (o.type(k) == 3 && !idle(k))
+            w[k] += (mean - w[k]) * t.moves * 0.075;
+      }
+    } else if (cls == kClsRingOut && t.ringout > 0) {
+      SmRaise(w, kind, o, total, kSmGoOut, 0.85, t.ringout);
+    }
+    if (w != was) {
+      SmSetPick(s, w, total);
+      for (int k = 0; k < 4; ++k)
+        if (s.a(k) != o.a(k)) {
+          ++changes;
+          break;
+        }
+    }
+  }
+  return changes;
+}
+
+u32 SmName(u32 first) {  // the entry state's name id (a u32, or a u16 in either half)
+  const u32 v = bd::mem::try_load<u32>(first);
+  return v > 0xFFFF ? v >> 16 : v;
+}
+
+SmMachine *SmPrepare(u8 *base, u32 first, const SmTuning &t) {
+  const auto cls = MachineClasses().find(SmName(first));
+  if (cls == MachineClasses().end())
+    return nullptr;
+  u8 *guest = base + first;
+  if (SmState{guest}.type(0) != 1)
+    return nullptr;  // (not an entry state: the layout is not the one read)
+  SmMachine &m = g_sm[first];
+  if (m.name != cls->first || m.own.empty() || std::memcmp(m.own.data(), guest, m.own.size()) != 0) {
+    const u32 states = SmReach(guest);
+    if (!states)
+      return nullptr;
+    m.name = cls->first, m.states = states, m.own.assign(guest, guest + states * kStateSize);
+    m.tuning = SmTuning{-1, -1, -1, -1, -1, -1};
+  }
+  if (!(m.tuning == t)) {
+    m.tuning = t;
+    m.changes = SmTransform(m, cls->second, t);
+    if (REXCVAR_GET(wwe12_cpu_ai_log))
+      BD_INFO("[cpu ai] machine {} (class {}, {} states): {} chances changed (aggression {} moves {} finishers {} pins "
+              "{} weapons {} ring-out {})",
+              m.name, int(cls->second), m.states, m.changes, t.aggr, t.moves, t.fin, t.pins, t.weap, t.ringout);
+  }
+  return m.changes ? &m : nullptr;
+}
+
+SmTuning CurrentTuning() {
+  SmTuning t;
+  t.aggr = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_aggression), kLeverAggr);
+  t.moves = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_moves), kLeverMoves);
+  t.fin = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_finishers), kLeverFin);
+  t.pins = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_pins), kLeverPins);
+  t.weap = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_weapons), kLeverWeap);
+  t.ringout = EffectiveLever(REXCVAR_GET(wwe12_cpu_ai_ringout), kLeverRingOut);
+  return t;
+}
+}  // namespace
+
+// A machine's run: its chances as the levers have them, for the call (the game's bytes back after).
+REX_EXTERN(__imp__sub_829B7BD0);
+extern "C" REX_FUNC(sub_829B7BD0) {
+  const u32 obj = ctx.r3.u32;
+  const u32 first = obj ? bd::mem::try_load<u32>(obj) : 0;
+  if (!first || !bd::mem::try_load<u32>(obj + 4) || t_sm_depth > 0) {
+    __imp__sub_829B7BD0(ctx, base);
+    return;
+  }
+  const SmTuning t = CurrentTuning();
+  if (t.none()) {
+    __imp__sub_829B7BD0(ctx, base);
+    return;
+  }
+  std::lock_guard<std::recursive_mutex> lock(g_sm_mutex);
+  SmMachine *m = SmPrepare(base, first, t);
+  if (!m) {
+    __imp__sub_829B7BD0(ctx, base);
+    return;
+  }
+  std::memcpy(base + first, m->changed.data(), m->changed.size());
+  ++t_sm_depth;
+  __imp__sub_829B7BD0(ctx, base);
+  --t_sm_depth;
+  std::memcpy(base + first, m->own.data(), m->own.size());
 }

@@ -56,7 +56,10 @@ Projets dont ce portage s'inspire :
   pourcentages par couleur de dégâts) et PIN BAR BY DAMAGE (sa formule). Fonctions retrouvées dans le code de WWE '12,
   même notice MIT gardée dans le fichier. Lot 2a (2026-12-20) : l'écran a la disposition de son onglet CPU (PRESET
   AUTO / LEGEND+, une ligne d'aide), et les lignes CPU REVERSAL RATES, DAMAGE et MOMENTUM reprennent sa méthode
-  (le niveau de difficulté lu pendant un seul appel, ses taux de contre).
+  (le niveau de difficulté lu pendant un seul appel, ses taux de contre). Lot 2b : les leviers de l'IA (agressivité, variété des
+  prises, finishers, tombés, armes, poursuite hors du ring, IA MALIGNE et ses valeurs par difficulté) reprennent sa
+  méthode et ses formules (`cpu_smart.cpp`) et sa liste de machines (`cpu_smart_machines.inc`), retrouvées par leur
+  nom dans le com.pac de WWE '12 (`port/src/native/wwe12_cpu_ai_machines.inc`).
   Caméra de match (2026-11-27, Rendu) : sa méthode pour SvR 2011 (crocheter la fonction « vue depuis l'œil et la
   direction », changer l'œil juste avant l'appel puis remettre celui du jeu ; l'œil et la direction côte à côte dans
   la caméra qui suit) guide la sonde `port/src/native/wwe12_camera_probe.cpp` et l'étude
