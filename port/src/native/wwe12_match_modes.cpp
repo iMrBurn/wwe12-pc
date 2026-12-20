@@ -1012,9 +1012,11 @@ void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12
 bool Wwe12SrefDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_sref.cpp: a row of it chosen?
 bool Wwe12SrefOn();                   // wwe12_sref.cpp: the mode is on (cvar wwe12_sref)
 
+void Wwe12CpuAiBalancingMenu(PPCContext &ctx);  // wwe12_cpu_ai.cpp: BALANCING > CPU AI
 void Wwe12SpecialtyMenu(PPCContext &ctx);  // wwe12_specialty_rows.cpp: SPECIALTY > SLOBBER KNOCKER / 3 STAGES OF HELL
 
 extern "C" REX_FUNC(sub_82DE92F8) {
+  Wwe12CpuAiBalancingMenu(ctx);  // wwe12_cpu_ai.cpp: BALANCING > CPU AI, appended (before the shifts below)
   Wwe12SpecialtyMenu(ctx);  // (first: the ids after SPECIALTY shifted, the others read the table as it is then)
   Wwe12SrefMenu(ctx);
   Wwe12TornadoMenu(ctx);  // wwe12_tornado.cpp: 6-MAN / HANDICAP's tornado rows

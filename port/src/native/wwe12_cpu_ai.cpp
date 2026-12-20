@@ -98,6 +98,7 @@ REXCVAR_DECLARE(uint32_t, user_language);
 #include <vector>
 
 #include <imgui.h>
+#include <rex/runtime.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 
@@ -1269,4 +1270,67 @@ extern "C" REX_FUNC(sub_829B7BD0) {
   __imp__sub_829B7BD0(ctx, base);
   --t_sm_depth;
   std::memcpy(base + first, m->own.data(), m->own.size());
+}
+
+// (2.0) BALANCING's 4th entry, CPU AI, in the menus' table as the game parses it (sub_82DE92F8(menus, table r4, size r5),
+// hooked in wwe12_match_modes.cpp, which calls this FIRST, before SPECIALTY's / SREF's / the tornado's / the gauntlet's
+// rows). Done in menu.pac first (b1ab37c), the record was past the table's size the parser gets: the SPECIALTY copy
+// (n = the records the size holds) cut it, the list showed 3 entries (user's capture, 2026-12-20). Here the copy given to
+// the parser is one record longer: header +4 (records) and +8 (shown) + 1, size + 0x74. Parsed layout (records from
+// +0x28): label +0x00, page +0x18, id +0x1C, parent +0x38, kind +0x3C, hide +0x40, link +0x54, +0x58 (menu.pac's +0x70).
+// BALANCING's three (A.I. REVERSALS, DAMAGE, GENERAL) are the table's last records: ours goes after GENERAL with the
+// next id (= its index, as SPECIALTY's shift wants), kind 7 (GENERAL becomes 5), link 1304 (the IN-GAME OPTIONS page:
+// its script swapped, its Init opens the CPU screen, as the GRAPHICS entry did).
+void Wwe12CpuAiBalancingMenu(PPCContext &ctx) {
+  if (!REXCVAR_GET(wwe12_cpu_ai_page) || !REXCVAR_GET(wwe12_cpu_ai_balancing) || !bd::mem::ready())
+    return;
+  constexpr u32 kRec = 0x74, kHead = 0x28;
+  constexpr u32 kLabel = 0x00, kPage = 0x18, kId = 0x1C, kParent = 0x38, kKind = 0x3C, kLink = 0x54, kLink2 = 0x58;
+  const u32 table = ctx.r4.u32, size = ctx.r5.u32;
+  if (!table || size < kHead + 4 * kRec)
+    return;
+  const u8 *t = bd::mem::at<u8>(table);
+  auto be = [](const u8 *p) { return (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | p[3]; };
+  auto put = [](u8 *p, u32 v) {
+    p[0] = u8(v >> 24);
+    p[1] = u8(v >> 16);
+    p[2] = u8(v >> 8);
+    p[3] = u8(v);
+  };
+  const u32 total = be(t + 4), shown = be(t + 8);
+  const u32 n = std::min(total, (size - kHead) / kRec);
+  if (n < 4 || shown > total)
+    return;
+  auto rec = [&](u32 i) { return t + kHead + i * kRec; };
+  const u8 *last[3] = {rec(n - 3), rec(n - 2), rec(n - 1)};
+  const u32 parent = be(last[2] + kParent), page = be(last[2] + kPage);
+  for (const u8 *r : last)
+    if (be(r + kParent) != parent || be(r + kPage) != page)
+      return;
+  if (be(last[0] + kKind) != 5 || be(last[1] + kKind) != 5 || be(last[2] + kKind) != 7 || be(last[2] + kId) != n - 1)
+    return;
+  bool balancing = false;  // (their parent is BALANCING: label 41143)
+  for (u32 i = 0; i < n && !balancing; ++i)
+    balancing = be(rec(i) + kId) == parent && be(rec(i) + kLabel) == 41143;
+  if (!balancing)
+    return;
+  std::vector<u8> out(t, t + kHead + n * kRec);
+  out.insert(out.end(), last[2], last[2] + kRec);
+  u8 *r = out.data() + kHead + n * kRec;
+  put(r + kLabel, kWwe12CpuAiText);
+  put(r + kId, n);
+  put(r + kKind, 7);
+  put(r + kLink, 1304);
+  put(r + kLink2, 2);
+  put(out.data() + kHead + (n - 1) * kRec + kKind, 5);  // (GENERAL: no longer the last)
+  out.insert(out.end(), t + kHead + n * kRec, t + size);
+  put(out.data() + 4, total + 1);
+  put(out.data() + 8, shown + 1);
+  const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(u32(out.size()), 0x10);
+  if (!copy)
+    return;
+  std::memcpy(bd::mem::at<u8>(copy), out.data(), out.size());
+  BD_INFO("[cpu ai] menu : BALANCING (id {}) gets a 4th entry, CPU AI (id {}); {} records -> {}", parent, n, n, n + 1);
+  ctx.r4.u64 = copy;
+  ctx.r5.u64 = u32(out.size());
 }

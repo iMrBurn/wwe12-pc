@@ -117,52 +117,8 @@ bool PatchGraphicsPages(std::vector<uint8_t> &d, size_t base) {
   return n == 3;
 }
 
-// (2.0, Gameplay) OPTIONS > GAMEPLAY > MATCH OPTIONS > BALANCING gets a 4th entry, CPU AI (wwe12_cpu_ai.cpp; user's
-// wish of 2026-12-20, in place of the GRAPHICS one). BALANCING's three entries (A.I. REVERSALS, DAMAGE, GENERAL: parent
-// BALANCING, page 46) are the table's last three records, in both tables of menu.pac: a record appended after them
-// carries on their run of same-page records, and no record moves (the 2026-10 8th main-menu entry was inserted in
-// the middle: every record after it moved, and B's way back broke). The free bytes after each table (0x188 / 0x1FC
-// zeros before the next data) take it: the file keeps its size. The record: GENERAL's copied, label kWwe12CpuAiText,
-// id = the count, kind 7 (a list's last; GENERAL becomes 5), link 1304 (the IN-GAME OPTIONS page, as GRAPHICS'
-// entries: its script swapped, its Init opens the CPU screen); the header's count and both kept counts + 1 (the
-// 8th-entry test: the game loads an appended record once the kept count grows too).
-bool PatchBalancingEntry(std::vector<uint8_t> &d, size_t base) {
-  const uint32_t count = Be32(&d[base + 4]);
-  if (count < 4)
-    return false;
-  const size_t end = base + 0x10 + size_t(count) * kRecordSize;
-  if (end + kRecordSize > d.size())
-    return false;
-  const uint8_t *last[3] = {&d[end - 3 * kRecordSize], &d[end - 2 * kRecordSize], &d[end - kRecordSize]};
-  const uint32_t parent = Be32(last[2] + 0x50), page = Be32(last[2] + 0x30);
-  for (const uint8_t *r : last)
-    if (Be32(r + 0x50) != parent || Be32(r + 0x30) != page)
-      return false;
-  if (Be32(last[0] + 0x54) != 5 || Be32(last[1] + 0x54) != 5 || Be32(last[2] + 0x54) != 7)
-    return false;
-  bool balancing = false;  // (the parent is BALANCING: label 41143, a sub-menu)
-  for (uint32_t k = 0; k < count && !balancing; ++k) {
-    const uint8_t *r = &d[base + 0x10 + size_t(k) * kRecordSize];
-    balancing = Be32(r + 0x34) == parent && Be32(r + 0x18) == 41143 && Be32(r + 0x54) == 1;
-  }
-  if (!balancing || Be32(last[2] + 0x34) != count - 1)
-    return false;
-  for (size_t k = end; k < end + kRecordSize; ++k)
-    if (d[k] != 0)
-      return false;  // (no free room after the table: left as it is)
-  std::memcpy(&d[end], last[2], kRecordSize);
-  uint8_t *r = &d[end];
-  SetBe32(r + 0x18, kWwe12CpuAiText);
-  SetBe32(r + 0x34, count);
-  SetBe32(r + 0x54, 7);
-  SetBe32(r + 0x6C, 1304);
-  SetBe32(r + 0x70, 2);
-  SetBe32(&d[end - kRecordSize + 0x54], 5);  // (GENERAL: no longer the last)
-  SetBe32(&d[base + 4], count + 1);
-  SetBe32(&d[base + 8], Be32(&d[base + 8]) + 1);
-  SetBe32(&d[base + 12], Be32(&d[base + 12]) + 1);
-  return true;
-}
+// (2.0, Gameplay) BALANCING > CPU AI: added in the parsed table (wwe12_cpu_ai.cpp, Wwe12CpuAiBalancingMenu), not here:
+// a record appended to menu.pac is past the table size the parser gets (b1ab37c, the list kept 3 entries).
 
 // OPTIONS > JUKEBOX (wwe12_jukebox_menu, wwe12_jukebox.cpp): the OPTIONS menu's CREDITS record
 // (label 41039, kind 5 = a screen, link 1315) becomes JUKEBOX (label kWwe12JukeboxText), linked to
@@ -232,10 +188,6 @@ void Wwe12MountMenuPatch(rex::filesystem::VirtualFileSystem *fs, const std::stri
     if (native_graphics && PatchGraphicsPages(d, p)) {
       ++patched;
       REXLOG_INFO("Menu : OPTIONS > GRAPHICS dans les menus du jeu (table à 0x{:X})", p);
-    }
-    if (native_graphics && Wwe12CpuAiMenuEnabled() && Wwe12CpuAiInBalancing() && PatchBalancingEntry(d, p)) {
-      ++patched;
-      REXLOG_INFO("Menu : BALANCING gets a 4th entry, CPU AI (table at 0x{:X}, now {} records)", p, Be32(&d[p + 4]));
     }
     if (jukebox && PatchJukeboxEntry(d, p)) {
       ++patched;
