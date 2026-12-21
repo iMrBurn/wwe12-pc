@@ -10191,7 +10191,9 @@ extern "C" REX_FUNC(sub_826CCD90) {
     t_show_holder = ctx.r3.u32;
 }
 void Wwe12RumbleArenaCommit(PPCContext &ctx, uint8_t *base);  // wwe12_rumble_arena.cpp
+void Wwe12StoryArenaStage(const PPCContext &ctx);  // wwe12_story_arenas.cpp (a probe, off)
 extern "C" REX_FUNC(sub_828AC150) {
+  Wwe12StoryArenaStage(ctx);
   if (ctx.lr == 0x826BBE88 && REXCVAR_GET(wwe12_universe_added_arenas)) {
     // (the holder from sub_826CCD90, whose +0 is the record, as sub_826CBE50 / sub_826CBFB8 read it)
     const u32 stage = ctx.r4.u32, holder = t_show_holder;
