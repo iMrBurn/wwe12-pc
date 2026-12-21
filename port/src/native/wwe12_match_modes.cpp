@@ -541,7 +541,6 @@ const char *Wwe12TornadoText(uint32_t id);  // wwe12_tornado.cpp: our rows' labe
 const char *Wwe12GauntletText(uint32_t id);  // wwe12_gauntlet_eliminator.cpp: the same for GAUNTLET ELIMINATOR's rows
 const char *Wwe12ThreeStagesText(uint32_t id);  // wwe12_three_stages.cpp: 3 STAGES OF HELL's rows, its match's name
 const char *Wwe12MysteryOpponentText(uint32_t id);  // wwe12_mystery_opponent.cpp: the MYSTERY OPPONENT row's label
-const char *Wwe12AttireEntrancesText(uint32_t id);  // wwe12_attire_entrances.cpp: its attire box's question
 thread_local const char *g_tornado_text = nullptr;
 
 std::string Wwe12DamagePageText(uint32_t id);  // wwe12_damage_page.cpp: BALANCING > DAMAGE's labels
@@ -580,8 +579,7 @@ u32 Wwe12MatchModesGameText(u32 id) {
     return id;
   }
   if (const char *t = Wwe12TornadoText(id); t || (t = Wwe12GauntletText(id)) || (t = Wwe12ThreeStagesText(id)) ||
-                                              (t = Wwe12MysteryOpponentText(id)) ||
-                                              (t = Wwe12AttireEntrancesText(id))) {  // (the tornado / gauntlet rows' labels of ours)
+                                              (t = Wwe12MysteryOpponentText(id))) {  // (the tornado / gauntlet rows' labels of ours)
     g_tornado_text = t;
     return id;
   }
