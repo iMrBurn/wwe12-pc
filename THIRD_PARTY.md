@@ -67,6 +67,8 @@ Projets dont ce portage s'inspire :
   `attire<N>_entrance=` et sa méthode (`superstar_mods.cpp`, `port/docs/ENTRANCE_ATTIRES.md` : les trois « getters » du
   numéro d'entrée crochetés, sauf entrée créée ou d'équipe), refaites sur les getters de WWE '12 (sub_828C82E8,
   sub_828C9390, sub_828C93E8).
+  Son étage 2 (une entrée par tenue pour les catcheurs du jeu, fichier à part) : `port/src/native/wwe12_attire_entrances.cpp`
+  (2026-12-21), notre propre fichier `attire_entrances.bin` et notre crochet sur sub_828C7EC0.
   Caméra de match (2026-11-27, Rendu) : sa méthode pour SvR 2011 (crocheter la fonction « vue depuis l'œil et la
   direction », changer l'œil juste avant l'appel puis remettre celui du jeu ; l'œil et la direction côte à côte dans
   la caméra qui suit) guide la sonde `port/src/native/wwe12_camera_probe.cpp` et l'étude
