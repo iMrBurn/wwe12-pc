@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <rex/cvar.h>
@@ -29,6 +30,7 @@ REXCVAR_DEFINE_BOOL(wwe12_story_arenas_probe, false, "WWE12",
                     "Test: log Create a Story's match moments (arena row, played matches) for the added arenas.");
 
 REX_EXTERN(__imp__sub_827AEBF0);  // story editor: the arena select's choice into the match moment
+REX_EXTERN(__imp__sub_82775B30);  // story editor: () -> the moment under the cursor's part at +8
 
 int Wwe12ArenaChosen();  // wwe12_arena_pages.cpp
 
@@ -79,12 +81,64 @@ void DumpMatch(u32 match, u32 index) {
   }
 }
 
+// 3a bis (the user's run of 2026-12-21: no line - the match's place was picked on the LOCATION list, ARENA /
+// BACKSTAGE / CUSTOM ARENA, not on the arena select sub_827AEBF0 is the choice of): the moment's first 64 bytes are
+// watched wherever the editor asks for it (sub_82775B30, the getter every editor page calls), each change logged.
+u32 g_watched = 0;
+u8 g_seen[64];
+
+void Watch(u32 part, const char *from) {
+  if (!part)
+    return;
+  u8 now[64];
+  for (u32 k = 0; k < 64; ++k)
+    now[k] = bd::mem::try_load<u8>(part + k);
+  if (part != g_watched) {
+    g_watched = part;
+    std::memcpy(g_seen, now, 64);
+    const u32 story = Story();
+    BD_INFO("[story arenas] {}: moment at {:08X} (story {:08X}, index {}), type {} arena {} +4 {}, mode {}", from, part,
+            story, story ? (part - kMatchPart - story - kMoments) / kMomentSize : 0, bd::mem::try_load<u16>(part),
+            bd::mem::try_load<u16>(part + 2), now[4], bd::mem::try_load<u32>(kGame + kMode));
+    return;
+  }
+  for (u32 k = 0; k < 64; ++k)
+    if (now[k] != g_seen[k])
+      BD_INFO("[story arenas]   moment {:08X} +{}: {} -> {}", part, k, g_seen[k], now[k]);
+  if (std::memcmp(now, g_seen, 64) != 0) {
+    std::memcpy(g_seen, now, 64);
+    BD_INFO("[story arenas]   now type {} arena {}, added arena chosen {}", bd::mem::try_load<u16>(part),
+            bd::mem::try_load<u16>(part + 2), Wwe12ArenaChosen());
+  }
+}
+
+void Armed(const char *hook) {
+  BD_INFO("[story arenas] probe armed: first call of {}", hook);
+}
+
 }  // namespace
+
+extern "C" REX_FUNC(sub_82775B30) {
+  __imp__sub_82775B30(ctx, base);
+  if (!REXCVAR_GET(wwe12_story_arenas_probe))
+    return;
+  static bool s_armed = false;
+  if (!s_armed) {
+    s_armed = true;
+    Armed("sub_82775B30 (the moment getter)");
+  }
+  Watch(ctx.r3.u32, "editor");
+}
 
 extern "C" REX_FUNC(sub_827AEBF0) {
   if (!REXCVAR_GET(wwe12_story_arenas_probe)) {
     __imp__sub_827AEBF0(ctx, base);
     return;
+  }
+  static bool s_armed = false;
+  if (!s_armed) {
+    s_armed = true;
+    Armed("sub_827AEBF0 (the arena select's choice)");
   }
   u32 index = 0xFFFF;
   const u32 story = Story(), match = EditedMatch(story, index);
