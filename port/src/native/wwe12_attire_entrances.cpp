@@ -175,48 +175,82 @@ REX_EXTERN(__imp__sub_829EC6E0);
 REX_EXTERN(__imp__sub_829ED2D0);
 REX_EXTERN(__imp__sub_829EDBD0);
 
-extern "C" REX_FUNC(sub_829EC6E0) {
-  const PPCContext in = ctx;
+namespace {
+// Start the swap for an edit screen of superstar `id` (kind 3 = a team's: left alone).
+void StartSwap(const PPCContext &in, uint8_t *base, const char *screen, uint32_t kind, uint32_t id) {
   Recover(in, base);
   const uint32_t attire = uint32_t(REXCVAR_GET(wwe12_attire_entrances_edit));
-  const uint32_t id = in.r5.u32;
-  REXLOG_INFO("[attire entrances] edit screen built: r4 {} superstar {} (test attire {})", in.r4.u32, id, attire);
+  REXLOG_INFO("[attire entrances] {} edit screen built: kind {} superstar {} (test attire {})", screen, kind, id, attire);
   // (2a: John Cena only, a test; 2b gives the choice)
-  if (!g_swap.on && attire >= 1 && attire <= 4 && id == 139) {
-    if (const uint32_t p = Profile(in, base, id)) {
-      g_swap.p0 = GetBlock(p + 464);
-      const fs::path m = EditMarker();
-      std::ofstream f(m, std::ios::binary | std::ios::trunc);
-      const uint8_t head[4] = {uint8_t(id), uint8_t(id >> 8), uint8_t(attire), 0};
-      f.write(reinterpret_cast<const char *>(head), 4);
-      f.write(reinterpret_cast<const char *>(g_swap.p0.data()), kBlock);
-      f.close();
-      if (!m.empty() && f) {
-        g_swap = {true, id, attire, p, g_swap.p0};
-        const Records records = Load(File());
-        const auto it = records.find({id, attire});
-        if (it != records.end())
-          PutBlock(p + 464, it->second);
-        REXLOG_INFO("[attire entrances] editing superstar {} attire {} ({})", id, attire,
-                    it != records.end() ? "its own entrance" : "from his entrance");
-      } else {
-        REXLOG_WARN("[attire entrances] marker not written: superstar {} edited as the game does", id);
-      }
-    }
+  if (g_swap.on || attire < 1 || attire > 4 || id != 139 || kind == 3)
+    return;
+  const uint32_t p = Profile(in, base, id);
+  if (!p)
+    return;
+  const Block p0 = GetBlock(p + 464);
+  const fs::path m = EditMarker();
+  if (m.empty())
+    return;
+  std::ofstream f(m, std::ios::binary | std::ios::trunc);
+  const uint8_t head[4] = {uint8_t(id), uint8_t(id >> 8), uint8_t(attire), 0};
+  f.write(reinterpret_cast<const char *>(head), 4);
+  f.write(reinterpret_cast<const char *>(p0.data()), kBlock);
+  f.close();
+  if (!f) {
+    REXLOG_WARN("[attire entrances] marker not written: superstar {} edited as the game does", id);
+    return;
   }
+  g_swap = {true, id, attire, p, p0};
+  const Records records = Load(File());
+  const auto it = records.find({id, attire});
+  if (it != records.end())
+    PutBlock(p + 464, it->second);
+  REXLOG_INFO("[attire entrances] editing superstar {} attire {} ({})", id, attire,
+              it != records.end() ? "its own entrance" : "from his entrance");
+}
+}  // namespace
+
+// ADVANCED CREATION's screen: sub_829EC6E0(screen, kind, superstar); written by sub_829ED2D0; torn down by
+// sub_829EDBD0.
+extern "C" REX_FUNC(sub_829EC6E0) {
+  StartSwap(ctx, base, "ADVANCED", ctx.r4.u32, ctx.r5.u32);
   __imp__sub_829EC6E0(ctx, base);
 }
 
 extern "C" REX_FUNC(sub_829ED2D0) {
-  REXLOG_INFO("[attire entrances] edit written to superstar {}'s profile", bd::mem::load<uint32_t>(ctx.r3.u32 + 4732));
+  REXLOG_INFO("[attire entrances] ADVANCED edit written to superstar {}'s profile",
+              bd::mem::load<uint32_t>(ctx.r3.u32 + 4732));
   __imp__sub_829ED2D0(ctx, base);
   EndSwap(true, "edit saved");
 }
 
 extern "C" REX_FUNC(sub_829EDBD0) {
-  REXLOG_INFO("[attire entrances] edit screen closed");
+  REXLOG_INFO("[attire entrances] ADVANCED edit screen closed");
   EndSwap(false, "edit screen closed");
   __imp__sub_829EDBD0(ctx, base);
+}
+
+// EASY CREATION's screen (read 2026-12-21, the second test): sub_829F04F0(screen, kind +76 (3 a team), +80, superstar
+// +84), its sub_829F14C8 writes the profile's music / video / entrance numbers (+195 cleared), torn down by
+// sub_829F0678.
+REX_EXTERN(__imp__sub_829F04F0);
+REX_EXTERN(__imp__sub_829F14C8);
+REX_EXTERN(__imp__sub_829F0678);
+extern "C" REX_FUNC(sub_829F04F0) {
+  StartSwap(ctx, base, "EASY", ctx.r4.u32, ctx.r6.u32);
+  __imp__sub_829F04F0(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_829F14C8) {
+  REXLOG_INFO("[attire entrances] EASY edit written to superstar {}'s profile", bd::mem::load<uint32_t>(ctx.r3.u32 + 84));
+  __imp__sub_829F14C8(ctx, base);
+  EndSwap(true, "edit saved");
+}
+
+extern "C" REX_FUNC(sub_829F0678) {
+  REXLOG_INFO("[attire entrances] EASY edit screen closed");
+  EndSwap(false, "edit screen closed");
+  __imp__sub_829F0678(ctx, base);
 }
 
 REX_EXTERN(__imp__sub_828C7EC0);
