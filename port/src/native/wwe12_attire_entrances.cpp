@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <cstdint>
@@ -211,6 +213,20 @@ struct BoxState {
 BoxState g_box;
 uint32_t g_passed = 0;  // the request already answered (let through until its screen is built)
 
+// ---- A6: "< ATTIRE n >" in the EASY / ADVANCED CREATION box (as Kaiko's SvR 2011 port) ----
+// The superstar select screen (shared by every mode; its mode at +6460, 14 = CREATE AN ENTRANCE) draws its little
+// box every frame with sub_82596A38(screen, ...): two lines (cursor +72), in mode 14 texts 8016 / 8017 (EASY /
+// ADVANCED CREATION) put in the box's elements (array r29: line texts at +1400 / +1640). Here, in mode 14 only, the
+// attire shown under the two lines; LEFT / RIGHT (hidden from the game while the box is open) change it, 1-4; the
+// line's attire is the one the edit is for (1: the game's own, the superstar's profile).
+std::atomic<uint32_t> g_line_attire{1};
+std::atomic<int64_t> g_line_seen{0};  // when the box was last drawn in mode 14 (steady clock, ms)
+int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+bool LineOpen() { return NowMs() - g_line_seen.load() < 150; }
+
 int Lang() {
   switch (REXCVAR_GET(user_language)) {
   case 3: return 2;
@@ -298,6 +314,17 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32
                  uint32_t kind, uint32_t id) {
   if (!REXCVAR_GET(wwe12_attire_entrances) || request == g_passed)
     return false;
+  if (g_box.step == Box::kIdle && NowMs() - g_line_seen.load() < 5000) {
+    // (A6: the box's ATTIRE line was there: its attire, no box of ours)
+    const uint32_t a = g_line_attire.load();
+    g_passed = request;
+    if (kind == 3 || id >= 1000)
+      return false;
+    g_chosen = {id, a <= 1 ? 0 : a};
+    REXLOG_INFO("[attire entrances] {} edit asked: kind {} superstar {}: attire {} (the box's line)", screen, kind, id,
+                a);
+    return false;
+  }
   if (g_box.step == Box::kIdle) {
     const uint32_t loader = bd::mem::load<uint32_t>(loader_at);
     if (!loader || bd::mem::load<uint32_t>(loader + 4) < 12)
@@ -362,6 +389,94 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32
   }
 }
 }  // namespace
+
+REX_EXTERN(__imp__sub_82596A38);
+REX_EXTERN(__imp__sub_824C5490);
+extern "C" REX_FUNC(sub_82596A38) {
+  const PPCContext in = ctx;
+  __imp__sub_82596A38(ctx, base);
+  const uint32_t screen = in.r3.u32;
+  if (!REXCVAR_GET(wwe12_attire_entrances) || !screen || bd::mem::load<uint32_t>(screen + 6460) != 14)
+    return;
+  // (r29 as the game finds it: element 38 of the screen's layout, its child +176, then +112)
+  const uint32_t layout = bd::mem::load<uint32_t>(screen + 276);
+  const uint32_t e = layout ? Call(in, base, __imp__sub_824C5490, layout, in.r4.u32, 38) : 0;
+  const uint32_t child = e ? bd::mem::load<uint32_t>(e + 176) : 0;
+  const uint32_t arr = child ? bd::mem::load<uint32_t>(child + 112) : 0;
+  if (!arr)
+    return;
+  if (!LineOpen()) {
+    g_line_attire = 1;  // (the box just opened: attire 1)
+    REXLOG_INFO("[attire entrances] EASY / ADVANCED box shown (mode 14)");
+  }
+  static uint32_t s_calls = 0;
+  if (++s_calls % 120 == 1)
+    REXLOG_INFO("[attire entrances] box drawn {} time(s), attire {}", s_calls, g_line_attire.load());
+  g_line_seen = NowMs();
+  // Probe, once: the box's elements (240 bytes each from arr: +0 kind, +4 x, +8 y, +12 / +16 scale, +176 parent,
+  // +180 hidden, +200 text), to place a line of its own next.
+  static bool s_dumped = false;
+  if (!s_dumped) {
+    s_dumped = true;
+    REXLOG_INFO("[attire entrances] box elements at {:08X} (child {:08X}, +108 {:08X}, +116 {:08X})", arr, child,
+                bd::mem::load<uint32_t>(child + 108), bd::mem::load<uint32_t>(child + 116));
+    for (uint32_t k = 0; k < 12; ++k) {
+      const uint32_t el = arr + k * 240;
+      const uint32_t text = bd::mem::load<uint32_t>(el + 200);
+      std::string t;
+      for (uint32_t i = 0; text && i < 40; ++i) {
+        const char c = char(bd::mem::load<uint8_t>(text + i));
+        if (!c)
+          break;
+        t += c;
+      }
+      REXLOG_INFO("[attire entrances]  el {}: kind {} x {} y {} sx {} sy {} parent {:08X} hidden {} text '{}'", k,
+                  bd::mem::load<uint32_t>(el), bd::mem::load<float>(el + 4), bd::mem::load<float>(el + 8),
+                  bd::mem::load<float>(el + 12), bd::mem::load<float>(el + 16), bd::mem::load<uint32_t>(el + 176),
+                  bd::mem::load<uint32_t>(el + 180), t);
+    }
+  }
+  // The line, for now: the second line's text "ADVANCED CREATION\n< ATTIRE n >" (a text element draws \n as a new
+  // line), until the probe gives a free element to place it on its own.
+  const uint32_t adv = bd::mem::load<uint32_t>(arr + 1640);
+  if (!adv)
+    return;
+  std::string t;
+  for (uint32_t i = 0; i < 60; ++i) {
+    const char c = char(bd::mem::load<uint8_t>(adv + i));
+    if (!c)
+      break;
+    t += c;
+  }
+  static uint32_t s_buf = 0;
+  if (!s_buf)
+    s_buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(128, 0x10);
+  if (!s_buf)
+    return;
+  const std::string line = t + "\n< " + Fmt(3, g_line_attire.load()) + " >";
+  for (uint32_t i = 0; i < 128; ++i)
+    bd::mem::store<uint8_t>(s_buf + i, i < line.size() && i < 127 ? uint8_t(line[i]) : 0);
+  bd::mem::store<uint32_t>(arr + 1640, s_buf);
+}
+
+// From the XInputGetState hook (wwe12_match_modes.cpp, Wwe12MatchPad): LEFT / RIGHT change the line's attire while
+// the box is open in mode 14 (hidden from the game then).
+uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons) {
+  static std::atomic<uint16_t> s_before[4];
+  if (user >= 4)
+    return 0;
+  const uint16_t before = s_before[user].exchange(buttons);
+  if (!REXCVAR_GET(wwe12_attire_entrances) || !LineOpen())
+    return 0;
+  const uint16_t newly = uint16_t(buttons & ~before);
+  constexpr uint16_t kLeft = 0x0004, kRight = 0x0008;
+  if (newly & (kLeft | kRight)) {
+    uint32_t a = g_line_attire.load();
+    a = (newly & kRight) ? (a % 4) + 1 : (a + 2) % 4 + 1;
+    g_line_attire = a;
+  }
+  return uint16_t(kLeft | kRight);
+}
 
 extern "C" REX_FUNC(sub_829EDB50) {
   const uint32_t r = ctx.r3.u32;
