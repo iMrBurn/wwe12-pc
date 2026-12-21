@@ -33,6 +33,10 @@ REXCVAR_DEFINE_BOOL(wwe12_attire_entrances_test, false, "WWE12",
                     "Test (2.0, entrance per attire): John Cena in attire 2 gets his champion's entrance as his "
                     "entrance (written to attire_entrances.bin).");
 
+REXCVAR_DEFINE_INT32(wwe12_attire_entrances_edit, 0, "WWE12",
+                     "Test (2.0, entrance per attire, lot 2a): CREATE AN ENTRANCE edits John Cena's entrance for this "
+                     "attire (1-4; 0 = the game's), kept in attire_entrances.bin; his save keeps its own.");
+
 namespace {
 namespace fs = std::filesystem;
 constexpr uint32_t kBlock = 280;
@@ -84,7 +88,133 @@ bool Save(const fs::path &p, const Records &r) {
   fs::rename(tmp, p, ec);
   return !ec;
 }
+// ---- Editing an attire's entrance (lot 2a) ----
+// Read 2026-12-21: sub_829EC6E0(screen, kind, superstar) builds CREATE AN ENTRANCE's edit screen for a superstar
+// (+4732), before anything is read from his profile; sub_829ED2D0(screen) writes the edit into his profile
+// (sub_82685CD8(id) + 464: the block, a created entrance's flag +195, USER PLAYLIST's name +200) when leaving with the
+// changes; sub_829EDBD0 tears the screen down (every way out). The swap: at the build his profile's block (P0) is kept
+// (here and in attire_entrances_edit.bin) and the attire's block, if any, put in; after the write the profile's block
+// goes to attire_entrances.bin and P0 back; at the tear-down P0 back in any case. So the save never keeps an attire's
+// block: a save written while editing would (none seen: the game saves after leaving), and a crash while editing
+// leaves the marker file, put back at the next edit screen or match.
+struct Swap {
+  bool on = false;
+  uint32_t id = 0, attire = 0, profile = 0;
+  Block p0{};
+};
+Swap g_swap;
+
+fs::path EditMarker() {
+  const fs::path f = File();
+  return f.empty() ? f : f.parent_path() / "attire_entrances_edit.bin";
+}
 }  // namespace
+
+REX_EXTERN(__imp__sub_82685CD8);
+namespace {
+uint32_t Profile(const PPCContext &ctx, uint8_t *base, uint32_t id) {
+  PPCContext x = ctx;
+  x.r3.u64 = id;
+  __imp__sub_82685CD8(x, base);
+  return x.r3.u32;
+}
+void PutBlock(uint32_t va, const Block &b) {
+  for (uint32_t i = 0; i < kBlock; ++i)
+    bd::mem::store<uint8_t>(va + i, b[i]);
+}
+Block GetBlock(uint32_t va) {
+  Block b;
+  for (uint32_t i = 0; i < kBlock; ++i)
+    b[i] = bd::mem::load<uint8_t>(va + i);
+  return b;
+}
+// A marker left by a crash while editing: its superstar's block put back.
+void Recover(const PPCContext &ctx, uint8_t *base) {
+  if (g_swap.on)
+    return;
+  const fs::path m = EditMarker();
+  std::error_code ec;
+  if (m.empty() || !fs::exists(m, ec))
+    return;
+  std::ifstream f(m, std::ios::binary);
+  uint8_t head[4] = {};
+  Block b;
+  if (f.read(reinterpret_cast<char *>(head), 4) && f.read(reinterpret_cast<char *>(b.data()), kBlock)) {
+    const uint32_t id = head[0] | (head[1] << 8);
+    if (const uint32_t p = Profile(ctx, base, id)) {
+      PutBlock(p + 464, b);
+      REXLOG_WARN("[attire entrances] superstar {}: his own entrance put back (left by an edit cut short)", id);
+    }
+  }
+  f.close();
+  fs::remove(m, ec);
+}
+void EndSwap(bool keep, const char *why) {
+  if (!g_swap.on)
+    return;
+  if (keep) {
+    const fs::path path = File();
+    Records records = Load(path);
+    records[{g_swap.id, g_swap.attire}] = GetBlock(g_swap.profile + 464);
+    const auto &b = records[{g_swap.id, g_swap.attire}];
+    if (!Save(path, records))
+      REXLOG_WARN("[attire entrances] {} not written", path.string());
+    else
+      REXLOG_INFO("[attire entrances] superstar {} attire {} saved: music {} video {} entrance {}", g_swap.id,
+                  g_swap.attire, (b[12] << 8) | b[13], (b[14] << 8) | b[15], (b[16] << 8) | b[17]);
+  }
+  PutBlock(g_swap.profile + 464, g_swap.p0);
+  g_swap.on = false;
+  std::error_code ec;
+  fs::remove(EditMarker(), ec);
+  REXLOG_INFO("[attire entrances] superstar {}: his own entrance back in his profile ({})", g_swap.id, why);
+}
+}  // namespace
+
+REX_EXTERN(__imp__sub_829EC6E0);
+REX_EXTERN(__imp__sub_829ED2D0);
+REX_EXTERN(__imp__sub_829EDBD0);
+
+extern "C" REX_FUNC(sub_829EC6E0) {
+  const PPCContext in = ctx;
+  Recover(in, base);
+  const uint32_t attire = uint32_t(REXCVAR_GET(wwe12_attire_entrances_edit));
+  const uint32_t id = in.r5.u32;
+  // (2a: John Cena only, a test; 2b gives the choice)
+  if (!g_swap.on && attire >= 1 && attire <= 4 && id == 139) {
+    if (const uint32_t p = Profile(in, base, id)) {
+      g_swap.p0 = GetBlock(p + 464);
+      const fs::path m = EditMarker();
+      std::ofstream f(m, std::ios::binary | std::ios::trunc);
+      const uint8_t head[4] = {uint8_t(id), uint8_t(id >> 8), uint8_t(attire), 0};
+      f.write(reinterpret_cast<const char *>(head), 4);
+      f.write(reinterpret_cast<const char *>(g_swap.p0.data()), kBlock);
+      f.close();
+      if (!m.empty() && f) {
+        g_swap = {true, id, attire, p, g_swap.p0};
+        const Records records = Load(File());
+        const auto it = records.find({id, attire});
+        if (it != records.end())
+          PutBlock(p + 464, it->second);
+        REXLOG_INFO("[attire entrances] editing superstar {} attire {} ({})", id, attire,
+                    it != records.end() ? "its own entrance" : "from his entrance");
+      } else {
+        REXLOG_WARN("[attire entrances] marker not written: superstar {} edited as the game does", id);
+      }
+    }
+  }
+  __imp__sub_829EC6E0(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_829ED2D0) {
+  __imp__sub_829ED2D0(ctx, base);
+  EndSwap(true, "edit saved");
+}
+
+extern "C" REX_FUNC(sub_829EDBD0) {
+  EndSwap(false, "edit screen closed");
+  __imp__sub_829EDBD0(ctx, base);
+}
 
 REX_EXTERN(__imp__sub_828C7EC0);
 REX_EXTERN(__imp__sub_823F8270);
@@ -92,6 +222,7 @@ REX_EXTERN(__imp__sub_8267CD30);
 
 extern "C" REX_FUNC(sub_828C7EC0) {
   const PPCContext in = ctx;
+  Recover(in, base);
   __imp__sub_828C7EC0(ctx, base);
   const uint32_t manager = in.r3.u32;
   const uint32_t mode = bd::mem::load<uint32_t>(0x8317C850u + 12460);
