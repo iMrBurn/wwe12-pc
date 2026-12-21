@@ -220,7 +220,9 @@ uint32_t g_passed = 0;  // the request already answered (let through until its s
 // attire shown under the two lines; LEFT / RIGHT (hidden from the game while the box is open) change it, 1-4; the
 // line's attire is the one the edit is for (1: the game's own, the superstar's profile).
 std::atomic<uint32_t> g_line_attire{1};
-std::atomic<int64_t> g_line_seen{0};  // when the box was last drawn in mode 14 (steady clock, ms)
+std::atomic<int64_t> g_line_seen{0};
+std::atomic<uint32_t> g_line_count{4};  // the superstar's attires (1-4): n stays within them
+std::atomic<uint32_t> g_hover_id{512};  // the superstar under the select grid's cursor before the box opened  // when the box was last drawn in mode 14 (steady clock, ms)
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
       .count();
@@ -440,6 +442,28 @@ std::string GuestText(uint32_t at) {
 }
 }  // namespace
 
+// The select grid's "what is in this cell" (sub_8256D928(list, column, row), each frame from the screen's update,
+// 0 = a superstar): the superstar there is read as sub_8256B108 / sub_828B6740 do (a plain table lookup), kept
+// while our box is closed, for the box's attire count.
+REX_EXTERN(__imp__sub_8256D928);
+REX_EXTERN(__imp__sub_828B6740);
+extern "C" REX_FUNC(sub_8256D928) {
+  const PPCContext in = ctx;
+  __imp__sub_8256D928(ctx, base);
+  if (ctx.r3.u32 != 0 || !REXCVAR_GET(wwe12_attire_entrances) || LineOpen() || !in.r3.u32)
+    return;
+  if (bd::mem::load<uint32_t>(in.r3.u32 + 30264) != 0)
+    return;
+  const uint32_t a = bd::mem::load<uint32_t>(in.r3.u32 + 33588);
+  const uint32_t inner = a ? bd::mem::load<uint32_t>(a + 16) : 0;
+  const uint32_t table = inner ? bd::mem::load<uint32_t>(inner + 33584) : 0;
+  if (!table)
+    return;
+  const uint32_t id = Call(in, base, __imp__sub_828B6740, table, in.r4.u32, in.r5.u32);
+  if (id < 512)
+    g_hover_id = id;
+}
+
 extern "C" REX_FUNC(sub_82596A38) {
   const PPCContext in = ctx;
   const uint32_t screen = in.r3.u32;
@@ -454,7 +478,15 @@ extern "C" REX_FUNC(sub_82596A38) {
     return;
   if (!LineOpen()) {
     g_line_attire = 1;  // (the box just opened: attire 1)
-    REXLOG_INFO("[attire entrances] EASY / ADVANCED box shown (mode 14)");
+    // its attires as the game counts them (sub_82A41D50, the attire table, locked ones too; a mod's added
+    // attires are in that table too); unknown superstar: 4
+    const uint32_t id = g_hover_id.load();
+    const uint32_t table = bd::mem::load<uint32_t>(0x8324E524);
+    uint32_t count = 4;
+    if (id < 512 && table)
+      count = std::clamp<uint32_t>(Call(in, base, __imp__sub_82A41D50, table, id, 0), 1, 4);
+    g_line_count = count;
+    REXLOG_INFO("[attire entrances] EASY / ADVANCED box shown (mode 14): superstar {}, {} attire(s)", id, count);
   }
   g_line_seen = NowMs();
   if (g_saved.on && g_saved.arr != arr)
@@ -534,7 +566,9 @@ uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons, int16_t lx) {
   const uint16_t newly = uint16_t(dir & ~before);
   if (newly & (kLeft | kRight)) {
     uint32_t a = g_line_attire.load();
-    a = (newly & kRight) ? (a % 4) + 1 : (a + 2) % 4 + 1;
+    const uint32_t n = std::clamp<uint32_t>(g_line_count.load(), 1, 4);
+    a = std::min(a, n);
+    a = (newly & kRight) ? (a % n) + 1 : (a + n - 2) % n + 1;
     g_line_attire = a;
     REXLOG_INFO("[attire entrances] pad {}: {} -> attire {}", user, (newly & kRight) ? "RIGHT" : "LEFT", a);
   }
