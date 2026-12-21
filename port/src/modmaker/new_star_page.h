@@ -756,11 +756,56 @@ class Page {
         }
         ImGui::EndCombo();
       }
+      DrawAttireEntrances(fr);
     }
     DrawOwnMoves(fr);
     DrawOwnEntrance(fr);
     DrawOwnVictory(fr);
     DrawOwnTheme(fr);
+  }
+
+  // Each attire's own entrance, music and video (2026-12-21, the user, validated in the game with a Kurt Angle mod:
+  // manifest attire<N>_entrance= / _music= / _titantron= <superstar id>, read by the game, Gameplay's side): only when
+  // the mod has 2 attires or more; by default the superstar's (no line written).
+  void DrawAttireEntrances(bool fr) {
+    if (look_ != 3 || !all_attires_ || attires_made_ < 2)
+      return;
+    static const char *kWhat_en[3] = {"Entrance", "Music", "Video"}, *kWhat_fr[3] = {"Entrée", "Musique", "Vidéo"};
+    const std::string same = fr ? "Comme le catcheur" : "Same as the superstar";
+    for (int n = 0; n < attires_made_ && n < 4; ++n) {
+      char head[48];
+      snprintf(head, sizeof(head), fr ? "Tenue %d##attent%d" : "Attire %d##attent%d", n + 1, n);
+      if (!ImGui::TreeNode(head))
+        continue;
+      for (int w = 0; w < 3; ++w) {
+        int &pick = attire_pick_[n][w];
+        char label[64];
+        snprintf(label, sizeof(label), fr ? "%s de la tenue %d" : "%s of attire %d", fr ? kWhat_fr[w] : kWhat_en[w], n + 1);
+        ImGui::SetNextItemWidth(300);
+        if (ImGui::BeginCombo(label, pick < 0 ? same.c_str() : stars_[size_t(pick)].name.c_str(),
+                              ImGuiComboFlags_HeightLarge)) {
+          char *filter = attire_filter_[n][w];
+          ImGui::SetNextItemWidth(-1);
+          if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+          ImGui::InputTextWithHint("##filter", fr ? "Rechercher" : "Search", filter, sizeof(attire_filter_[n][w]));
+          if (!filter[0] && ImGui::Selectable(same.c_str(), pick < 0))
+            pick = -1;
+          std::string b = filter;
+          std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+          for (int i = 0; i < int(stars_.size()); ++i) {
+            std::string a = stars_[size_t(i)].name;
+            std::transform(a.begin(), a.end(), a.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (!b.empty() && a.find(b) == std::string::npos)
+              continue;
+            if (ImGui::Selectable(stars_[size_t(i)].name.c_str(), i == pick))
+              pick = i;
+          }
+          ImGui::EndCombo();
+        }
+      }
+      ImGui::TreePop();
+    }
   }
 
   // The superstar of the same name in WWE '12, if there is one and the player chose no base: the base, so the new
@@ -2098,6 +2143,7 @@ class Page {
         ++attires;
       }
     }
+    attires_made_ = attires;
     if (!base_outfit.empty() && std::none_of(w.root.kids.begin(), w.root.kids.end(),
                                              [&](const auto &k) { return k.name == base_outfit; })) {
       svrfmt::ArchiveTouch(w.root);
@@ -2174,7 +2220,7 @@ class Page {
                          : std::string()) +
                     "\nps2_attire=" + std::to_string(ps2_attire_) + "\nportrait=" +
                     u8(custom_portrait_) + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
-                    (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + "\nown_attributes=" +
+                    (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + AttireEntranceLines() + "\nown_attributes=" +
                     (own_attributes_ ? "1" : "0") + "\nattributes=";
     for (size_t i = 0; i < attributes_.size(); ++i)
       t += std::to_string(attributes_[i]) + (i + 1 < attributes_.size() ? "," : "");
@@ -2220,6 +2266,14 @@ class Page {
     for (int i = 0, e = atoi(value("entrance").c_str()); e > 0 && i < int(stars_.size()); ++i)
       if (stars_[size_t(i)].id == e)
         entrance_ = i;
+    for (int n = 0; n < 4; ++n)
+      for (int w = 0; w < 3; ++w) {
+        attire_pick_[n][w] = -1;
+        const int e = atoi(value(("attire" + std::to_string(n + 1) + kAttireKeys[w]).c_str()).c_str());
+        for (int i = 0; e > 0 && i < int(stars_.size()); ++i)
+          if (stars_[size_t(i)].id == e)
+            attire_pick_[n][w] = i;
+      }
     svr_attires_.clear();
     svr_file_.clear();
     OpenBase(fr, disc);
@@ -2561,6 +2615,9 @@ class Page {
       manifest += "moves=" + moveset_port::ManifestValue(mv) + "\n";  // (the game puts them over the base's)
     if (entrance_ >= 0 && entrance_ != base_)  // (another superstar's entrance)
       manifest += "entrance=" + std::to_string(stars_[size_t(entrance_)].id) + "\n";
+    if (look_ == 3 && all_attires_ && attires_made_ >= 2)  // (an attire's own, only when chosen)
+      if (const std::string a = AttireEntranceLines(attires_made_); !a.empty())
+        manifest += a.substr(1) + "\n";
     const bool own_entrance = use_own_entrance_ && own_entrance_number_ > 0 && !own_entrance_.empty();
     if (own_entrance)  // (its WWE '13 entrance: superstar/entrance/, served by the game under that number)
       manifest += "entrance_own=" + std::to_string(own_entrance_number_) + "\n";
@@ -2718,6 +2775,19 @@ class Page {
   std::unique_ptr<Page> face_helper_;  // (finds them, PortraitsFor)  // ... a 2K15 "one-take" (entrance13::OneTake)
   bool use_own_entrance_ = true;  // its entrance: another superstar's (index in stars_), else -1: the base's
   char entrance_filter_[64] = {};
+  int attires_made_ = 1;          // (attires the last port made: 2 or more = each its entrance, music, video)
+  int attire_pick_[4][3] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};  // (index in stars_, -1: the superstar's)
+  char attire_filter_[4][3][48] = {};
+  static constexpr const char *kAttireKeys[3] = {"_entrance", "_music", "_titantron"};
+  // "\nattire<N>_entrance=<id>"... for each choice made (none: "").
+  std::string AttireEntranceLines(int attires = 4) const {
+    std::string t;
+    for (int n = 0; n < attires && n < 4; ++n)
+      for (int w = 0; w < 3; ++w)
+        if (const int i = attire_pick_[n][w]; i >= 0 && i < int(stars_.size()))
+          t += "\nattire" + std::to_string(n + 1) + kAttireKeys[w] + "=" + std::to_string(stars_[size_t(i)].id);
+    return t;
+  }
   bool own_attributes_ = false;           // its own attributes (else the base's)
   int ratings_from_ = -1;                 // the superstar (game x 1000 + number) OwnRatings took them from last
   uint32_t ratings_game_ = 0;  // ... its game

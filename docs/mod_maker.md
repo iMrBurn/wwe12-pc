@@ -593,3 +593,14 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Testé hors jeu sur une copie du `.pt` de `wwe12_test` : import page 1 et page 2, relecture, vidage ; `pt_check.py`
   trouve les 20 sommes et le mot final justes ; l'image en 256 couleurs est propre (logo du jeu 512 × 512).
 - Non vu : l'écran dans la fenêtre du Mod Maker ; en jeu, un logo importé (Paint Tool, CAW) : test de l'utilisateur.
+
+## Entrée, musique et vidéo par tenue (2026-12-21, demande validée par l'utilisateur, relayée par Main)
+
+- NOUVEAU CATCHEUR, sous « Entrance (music, video, entrance) » : quand le mod a 2 tenues ou plus (« All its attires »
+  de WWE '13 / 2K), un bloc repliable « Attire N » par tenue, avec 3 listes à recherche (Entrance / Music / Video of
+  attire N), « Same as the superstar » par défaut.
+- Manifeste : `attire<N>_entrance=<id>`, `attire<N>_music=<id>`, `attire<N>_titantron=<id>` (id d'un catcheur du jeu),
+  écrits seulement pour un choix fait et pour les tenues que le portage a faites. Le jeu les lit (Gameplay). Gardés
+  dans le projet (mêmes clés), rechargés.
+- Le Mod Doctor ne signale pas de clé inconnue : rien à changer.
+- Pas dans ce lot : les tenues d'un catcheur du jeu (mods « attire »).
