@@ -36,6 +36,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -77,6 +78,9 @@ REXCVAR_DEFINE_BOOL(wwe12_belt_donor, true, "WWE12",
 // (wwe12_arena_pages.cpp) a ribbon / wall movie the game can play: 180 frames or more, 1.8 MB at most
 bool OwnScreenFits(const std::filesystem::path &p);
 void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
+// (wwe12_superstar_looks.cpp) SUPERSTAR LOOKS: a CAW part on a superstar's attire, made at startup (cvar off)
+void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt::Bytes &)> &read_game,
+                            const std::filesystem::path &user_root, std::vector<superstar_pack::Attire> &attires);
 
 namespace {
 
@@ -1116,6 +1120,8 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       attires.push_back(std::move(at));
     }
   }
+  // SUPERSTAR LOOKS (wwe12_superstar_looks.cpp, cvar wwe12_superstar_looks, off): one more attire made here.
+  Wwe12SuperstarLooksAdd([vfs](const std::string &rel, Bytes &out) { return ReadGame(vfs, rel, out); }, user_root, attires);
   // The media mods' portraits of the game's superstars (media/portraits/NNN/SSFx_HD.dds, SSFx_SD.dds).
   std::vector<superstar_pack::MediaPortraits> media;
   {
