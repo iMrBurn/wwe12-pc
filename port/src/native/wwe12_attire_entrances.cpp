@@ -17,7 +17,10 @@
 #include <rex/ppc/func.h>
 #include <rex/runtime.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdio>
+#include <string>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -33,9 +36,12 @@ REXCVAR_DEFINE_BOOL(wwe12_attire_entrances_test, false, "WWE12",
                     "Test (2.0, entrance per attire): John Cena in attire 2 gets his champion's entrance as his "
                     "entrance (written to attire_entrances.bin).");
 
-REXCVAR_DEFINE_INT32(wwe12_attire_entrances_edit, 0, "WWE12",
-                     "Test (2.0, entrance per attire, lot 2a): CREATE AN ENTRANCE edits John Cena's entrance for this "
-                     "attire (1-4; 0 = the game's), kept in attire_entrances.bin; his save keeps its own.");
+REXCVAR_DECLARE(uint32_t, user_language);
+
+REXCVAR_DEFINE_BOOL(wwe12_attire_entrances, false, "WWE12",
+                    "An entrance per attire (2.0): CREATE AN ENTRANCE asks ALL ATTIRES or one attire of the superstar; "
+                    "an attire's entrance is kept in attire_entrances.bin (the save keeps the superstar's own) and "
+                    "used in matches when he wears it.");
 
 namespace {
 namespace fs = std::filesystem;
@@ -175,14 +181,197 @@ REX_EXTERN(__imp__sub_829EC6E0);
 REX_EXTERN(__imp__sub_829ED2D0);
 REX_EXTERN(__imp__sub_829EDBD0);
 
+// ---- The box (lot 2b, 2026-12-21): which attire the edit is for ----
+// Both edit screens are made by a request the game calls every frame until it is done (ADVANCED sub_829EDB50,
+// request +8 kind, +12 superstar, ready when sub_829F9AE8(+20); EASY sub_829F2E20, +12 kind, +20 superstar, ready
+// when sub_829F9AE8(+28)): while our box is open the request is held (the game's function not called). The game's
+// choice box (*0x8324DEF0's list mode, sub_8260DD80(-, text, lines, count, B cancels, 0); closed when sub_8254E8C8
+// (&answer) says so, the box's word +20 = 0 after B; as wwe12_universe.cpp uses it) shows 2 lines: ALL ATTIRES /
+// CHOOSE AN ATTIRE, then ATTIRE 1 / ATTIRE 2 (with more than 2 attires, ATTIRE 1 OR 2 / ATTIRE 3 OR 4 first). B
+// anywhere = all attires (the game's edit). A superstar with one attire, or a team: no box.
+REX_EXTERN(__imp__sub_829F9AE8);
+REX_EXTERN(__imp__sub_829EDB50);
+REX_EXTERN(__imp__sub_829F2E20);
+REX_EXTERN(__imp__sub_8260DD80);
+REX_EXTERN(__imp__sub_8254E8C8);
+REX_EXTERN(__imp__sub_82A41D50);
+namespace {
+struct Chosen {
+  uint32_t id = 0, attire = 0;
+};
+Chosen g_chosen;  // the attire chosen for the next edit screen of superstar id
+enum class Box { kIdle, kFirst, kHalf, kPair };
+struct BoxState {
+  Box step = Box::kIdle;
+  uint32_t request = 0, id = 0, count = 0, first = 1;  // (first: the pair's first attire)
+};
+BoxState g_box;
+
+int Lang() {
+  switch (REXCVAR_GET(user_language)) {
+  case 3: return 2;
+  case 4: return 1;
+  case 5: return 3;
+  case 6: return 4;
+  default: return 0;
+  }
+}
+const char *Word(int k) {
+  // 0 question, 1 ALL ATTIRES, 2 CHOOSE AN ATTIRE, 3 ATTIRE %u, 4 ATTIRE %u OR %u
+  static const char *const kWords[5][5] = {
+      {"ENTRANCE TO EDIT", "ALL ATTIRES", "CHOOSE AN ATTIRE", "ATTIRE %u", "ATTIRE %u OR %u"},
+      {"ENTR\xC3\x89" "E \xC3\x80 MODIFIER", "TOUTES LES TENUES", "CHOISIR UNE TENUE", "TENUE %u", "TENUE %u OU %u"},
+      {"ZU BEARBEITENDER EINZUG", "ALLE OUTFITS", "OUTFIT W\xC3\x84HLEN", "OUTFIT %u", "OUTFIT %u ODER %u"},
+      {"ENTRADA QUE EDITAR", "TODOS LOS ATUENDOS", "ELEGIR UN ATUENDO", "ATUENDO %u", "ATUENDO %u O %u"},
+      {"INGRESSO DA MODIFICARE", "TUTTI I COSTUMI", "SCEGLI UN COSTUME", "COSTUME %u", "COSTUME %u O %u"}};
+  return kWords[Lang()][k];
+}
+}  // namespace
+
+constexpr uint32_t kQuestionText = 43950;  // (our question's text id, served by wwe12_match_modes.cpp's text hook)
+const char *Wwe12AttireEntrancesText(uint32_t id) {
+  return id == kQuestionText && g_box.step != Box::kIdle ? Word(0) : nullptr;
+}
+
+namespace {
+uint32_t Call(const PPCContext &in, uint8_t *base, void (*fn)(PPCContext &, uint8_t *), uint32_t a, uint32_t b = 0,
+              uint32_t c = 0, uint32_t d = 0, uint32_t e = 0, uint32_t f = 0) {
+  PPCContext x = in;
+  x.r3.u64 = a;
+  x.r4.u64 = b;
+  x.r5.u64 = c;
+  x.r6.u64 = d;
+  x.r7.u64 = e;
+  x.r8.u64 = f;
+  fn(x, base);
+  return x.r3.u32;
+}
+
+void OpenBox(const PPCContext &in, uint8_t *base, const std::string &a, const std::string &b) {
+  static uint32_t s_lines = 0, s_text = 0;
+  if (!s_lines) {
+    s_lines = REX_KERNEL_MEMORY()->SystemHeapAlloc(8, 0x10);
+    s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(2 * 64, 0x10);
+  }
+  if (!s_lines || !s_text)
+    return;
+  for (uint32_t i = 0; i < 2; ++i) {
+    const std::string &t = i ? b : a;
+    const uint32_t at = s_text + i * 64;
+    for (uint32_t k = 0; k < 64; ++k)
+      bd::mem::store<uint8_t>(at + k, k < t.size() && k < 63 ? uint8_t(t[k]) : 0);
+    bd::mem::store<uint32_t>(s_lines + i * 4, at);
+  }
+  Call(in, base, __imp__sub_8260DD80, 0, kQuestionText, s_lines, 2, 1, 0);  // 1: B closes the box
+}
+
+// The box closed? answer: the chosen line, or -1 after B.
+bool BoxClosed(const PPCContext &in, uint8_t *base, int &answer) {
+  static uint32_t s_answer = 0;
+  if (!s_answer)
+    s_answer = REX_KERNEL_MEMORY()->SystemHeapAlloc(16, 0x10);
+  answer = -1;
+  if (!s_answer)
+    return true;
+  bd::mem::store<uint32_t>(s_answer, 0xFFFFFFFFu);
+  if (!Call(in, base, __imp__sub_8254E8C8, s_answer))
+    return false;
+  answer = int(bd::mem::load<uint32_t>(s_answer));
+  const uint32_t box = bd::mem::load<uint32_t>(0x8324DEF0);
+  if (box && bd::mem::load<uint32_t>(box + 20) == 0)
+    answer = -1;  // (B)
+  return true;
+}
+
+std::string Fmt(int k, uint32_t a, uint32_t b = 0) {
+  char t[64];
+  std::snprintf(t, sizeof(t), Word(k), a, b);
+  return t;
+}
+
+// The request's hook: true = held (our box is open), false = let the game build the screen now.
+bool HoldRequest(const PPCContext &in, uint8_t *base, uint32_t request, uint32_t ready_at, uint32_t kind,
+                 uint32_t id) {
+  if (!REXCVAR_GET(wwe12_attire_entrances))
+    return false;
+  if (g_box.step == Box::kIdle) {
+    if (!Call(in, base, __imp__sub_829F9AE8, bd::mem::load<uint32_t>(ready_at)))
+      return false;  // (not ready: the game's function waits as it does)
+    if (kind == 3 || id >= 1000)
+      return false;  // (a team's entrance)
+    const uint32_t table = bd::mem::load<uint32_t>(0x8324E524);
+    const uint32_t count = std::min<uint32_t>(table ? Call(in, base, __imp__sub_82A41D50, table, id, 0) : 0, 4);
+    REXLOG_INFO("[attire entrances] superstar {}: {} attire(s)", id, count);
+    if (count < 2)
+      return false;
+    g_box = {Box::kFirst, request, id, count, 1};
+    OpenBox(in, base, Word(1), Word(2));
+    return true;
+  }
+  if (g_box.request != request)
+    return false;  // (another request: not ours)
+  int answer = -1;
+  if (!BoxClosed(in, base, answer))
+    return true;
+  auto done = [&](uint32_t attire) {
+    g_chosen = {g_box.id, attire};
+    REXLOG_INFO("[attire entrances] superstar {}: {}", g_box.id,
+                attire ? "attire " + std::to_string(attire) : std::string("all attires"));
+    g_box = {};
+    return false;
+  };
+  if (answer < 0 || answer > 1)
+    return done(0);
+  switch (g_box.step) {
+  case Box::kFirst:
+    if (answer == 0)
+      return done(0);
+    if (g_box.count > 2) {
+      g_box.step = Box::kHalf;
+      OpenBox(in, base, Fmt(4, 1, 2), g_box.count == 3 ? Fmt(3, 3) : Fmt(4, 3, 4));
+      return true;
+    }
+    g_box.step = Box::kPair;
+    g_box.first = 1;
+    OpenBox(in, base, Fmt(3, 1), Fmt(3, 2));
+    return true;
+  case Box::kHalf:
+    if (answer == 1 && g_box.count == 3)
+      return done(3);
+    g_box.step = Box::kPair;
+    g_box.first = answer ? 3 : 1;
+    OpenBox(in, base, Fmt(3, g_box.first), Fmt(3, g_box.first + 1));
+    return true;
+  case Box::kPair:
+    return done(g_box.first + uint32_t(answer));
+  default:
+    return done(0);
+  }
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_829EDB50) {
+  const uint32_t r = ctx.r3.u32;
+  if (HoldRequest(ctx, base, r, r + 20, bd::mem::load<uint32_t>(r + 8), bd::mem::load<uint32_t>(r + 12)))
+    return;
+  __imp__sub_829EDB50(ctx, base);
+}
+extern "C" REX_FUNC(sub_829F2E20) {
+  const uint32_t r = ctx.r3.u32;
+  if (HoldRequest(ctx, base, r, r + 28, bd::mem::load<uint32_t>(r + 12), bd::mem::load<uint32_t>(r + 20)))
+    return;
+  __imp__sub_829F2E20(ctx, base);
+}
+
 namespace {
 // Start the swap for an edit screen of superstar `id` (kind 3 = a team's: left alone).
 void StartSwap(const PPCContext &in, uint8_t *base, const char *screen, uint32_t kind, uint32_t id) {
   Recover(in, base);
-  const uint32_t attire = uint32_t(REXCVAR_GET(wwe12_attire_entrances_edit));
-  REXLOG_INFO("[attire entrances] {} edit screen built: kind {} superstar {} (test attire {})", screen, kind, id, attire);
-  // (2a: John Cena only, a test; 2b gives the choice)
-  if (g_swap.on || attire < 1 || attire > 4 || id != 139 || kind == 3)
+  // (the attire chosen in our box for this superstar's screen, 0 = all: the game's)
+  const uint32_t attire = g_chosen.id == id ? g_chosen.attire : 0;
+  g_chosen = {};
+  REXLOG_INFO("[attire entrances] {} edit screen built: kind {} superstar {} (attire {})", screen, kind, id, attire);
+  if (g_swap.on || attire < 1 || attire > 4 || kind == 3)
     return;
   const uint32_t p = Profile(in, base, id);
   if (!p)
@@ -270,7 +459,7 @@ extern "C" REX_FUNC(sub_828C7EC0) {
     return;
   std::error_code ec;
   const bool test = REXCVAR_GET(wwe12_attire_entrances_test);
-  if (!test && !fs::exists(path, ec))
+  if (!test && (!REXCVAR_GET(wwe12_attire_entrances) || !fs::exists(path, ec)))
     return;
   Records records = Load(path);
   bool changed = false;
