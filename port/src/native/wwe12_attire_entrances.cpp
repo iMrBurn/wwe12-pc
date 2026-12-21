@@ -180,6 +180,7 @@ extern "C" REX_FUNC(sub_829EC6E0) {
   Recover(in, base);
   const uint32_t attire = uint32_t(REXCVAR_GET(wwe12_attire_entrances_edit));
   const uint32_t id = in.r5.u32;
+  REXLOG_INFO("[attire entrances] edit screen built: r4 {} superstar {} (test attire {})", in.r4.u32, id, attire);
   // (2a: John Cena only, a test; 2b gives the choice)
   if (!g_swap.on && attire >= 1 && attire <= 4 && id == 139) {
     if (const uint32_t p = Profile(in, base, id)) {
@@ -207,11 +208,13 @@ extern "C" REX_FUNC(sub_829EC6E0) {
 }
 
 extern "C" REX_FUNC(sub_829ED2D0) {
+  REXLOG_INFO("[attire entrances] edit written to superstar {}'s profile", bd::mem::load<uint32_t>(ctx.r3.u32 + 4732));
   __imp__sub_829ED2D0(ctx, base);
   EndSwap(true, "edit saved");
 }
 
 extern "C" REX_FUNC(sub_829EDBD0) {
+  REXLOG_INFO("[attire entrances] edit screen closed");
   EndSwap(false, "edit screen closed");
   __imp__sub_829EDBD0(ctx, base);
 }
