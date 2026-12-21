@@ -657,9 +657,16 @@ class CpuScreen final : public rex::ui::ImGuiDialog {
 
 // From the XInputGetState hook (wwe12_intros.cpp), every pad: -1 = the screen is open (the whole pad hidden from the
 // game); else the buttons to hide (still held from the screen).
+uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons, int16_t lx);  // wwe12_attire_entrances.cpp
 int Wwe12CpuAiPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly) {
   if (user >= 4)
     return 0;
+  // (CREATE AN ENTRANCE's ATTIRE line: LEFT / RIGHT while its box is open; never with our screen open)
+  if (!g_screen_open.load())
+    if (const uint16_t attire = Wwe12AttireEntrancesPad(user, buttons, lx)) {
+      g_pad_before[user] = buttons;
+      return attire;
+    }
   const u16 before = g_pad_before[user];
   g_pad_before[user] = buttons;
   if (!g_screen_open.load()) {

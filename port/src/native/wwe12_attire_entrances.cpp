@@ -390,6 +390,18 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32
 }
 }  // namespace
 
+namespace {
+std::string Font(uint32_t el) {  // (+80: the element's font / picture name)
+  std::string f;
+  for (uint32_t i = 0; i < 24; ++i) {
+    const char c = char(bd::mem::try_load<uint8_t>(el + 80 + i));
+    if (c < 32 || c > 126)
+      break;
+    f += c;
+  }
+  return f;
+}
+}  // namespace
 REX_EXTERN(__imp__sub_82596A38);
 REX_EXTERN(__imp__sub_824C5490);
 extern "C" REX_FUNC(sub_82596A38) {
@@ -420,7 +432,7 @@ extern "C" REX_FUNC(sub_82596A38) {
     s_dumped = true;
     REXLOG_INFO("[attire entrances] box elements at {:08X} (child {:08X}, +108 {:08X}, +116 {:08X})", arr, child,
                 bd::mem::load<uint32_t>(child + 108), bd::mem::load<uint32_t>(child + 116));
-    for (uint32_t k = 0; k < 12; ++k) {
+    for (uint32_t k = 0; k < 40; ++k) {
       const uint32_t el = arr + k * 240;
       const uint32_t text = bd::mem::load<uint32_t>(el + 200);
       std::string t;
@@ -430,10 +442,14 @@ extern "C" REX_FUNC(sub_82596A38) {
           break;
         t += c;
       }
-      REXLOG_INFO("[attire entrances]  el {}: kind {} x {} y {} sx {} sy {} parent {:08X} hidden {} text '{}'", k,
+      if (!bd::mem::try_load<uint32_t>(el, 0xFFFFFFFFu) && !bd::mem::try_load<uint32_t>(el + 176))
+        break;
+      REXLOG_INFO("[attire entrances]  el {}: kind {} x {} y {} sx {} sy {} parent {:08X} hidden {} rgba {} {} {} {} "
+                  "font '{}' text '{}'", k,
                   bd::mem::load<uint32_t>(el), bd::mem::load<float>(el + 4), bd::mem::load<float>(el + 8),
                   bd::mem::load<float>(el + 12), bd::mem::load<float>(el + 16), bd::mem::load<uint32_t>(el + 176),
-                  bd::mem::load<uint32_t>(el + 180), t);
+                  bd::mem::load<uint32_t>(el + 180), bd::mem::load<float>(el + 184), bd::mem::load<float>(el + 188),
+                  bd::mem::load<float>(el + 192), bd::mem::load<float>(el + 196), Font(el), t);
     }
   }
   // The line, for now: the second line's text "ADVANCED CREATION\n< ATTIRE n >" (a text element draws \n as a new
@@ -459,21 +475,31 @@ extern "C" REX_FUNC(sub_82596A38) {
   bd::mem::store<uint32_t>(arr + 1640, s_buf);
 }
 
-// From the XInputGetState hook (wwe12_match_modes.cpp, Wwe12MatchPad): LEFT / RIGHT change the line's attire while
-// the box is open in mode 14 (hidden from the game then).
-uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons) {
+// From the XInputGetState hook (wwe12_intros.cpp, through wwe12_cpu_ai.cpp's Wwe12CpuAiPad): LEFT / RIGHT (d-pad or
+// left stick) change the line's attire while the box is open in mode 14 (the d-pad's hidden from the game then).
+// (A6 v1 took it from Wwe12MatchPad's chain: the user's LEFT / RIGHT changed nothing; each press is logged now.)
+uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons, int16_t lx) {
   static std::atomic<uint16_t> s_before[4];
   if (user >= 4)
     return 0;
-  const uint16_t before = s_before[user].exchange(buttons);
+  constexpr uint16_t kLeft = 0x0004, kRight = 0x0008;
+  uint16_t dir = uint16_t(buttons & (kLeft | kRight));
+  if (lx < -16000)
+    dir |= kLeft;
+  if (lx > 16000)
+    dir |= kRight;
+  const uint16_t before = s_before[user].exchange(dir);
   if (!REXCVAR_GET(wwe12_attire_entrances) || !LineOpen())
     return 0;
-  const uint16_t newly = uint16_t(buttons & ~before);
-  constexpr uint16_t kLeft = 0x0004, kRight = 0x0008;
+  static std::atomic<uint16_t> s_raw[4];
+  if (s_raw[user].exchange(buttons) != buttons)  // (probe: what the pad gives while the box is open)
+    REXLOG_INFO("[attire entrances] pad {}: buttons {:04X} lx {}", user, buttons, lx);
+  const uint16_t newly = uint16_t(dir & ~before);
   if (newly & (kLeft | kRight)) {
     uint32_t a = g_line_attire.load();
     a = (newly & kRight) ? (a % 4) + 1 : (a + 2) % 4 + 1;
     g_line_attire = a;
+    REXLOG_INFO("[attire entrances] pad {}: {} -> attire {}", user, (newly & kRight) ? "RIGHT" : "LEFT", a);
   }
   return uint16_t(kLeft | kRight);
 }

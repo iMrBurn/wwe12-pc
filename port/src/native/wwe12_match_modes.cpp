@@ -769,12 +769,11 @@ u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons);  // wwe12_announcer_table.cpp
 
 u16 Wwe12PaintProbePad(u32 user, u16 buttons);  // wwe12_paint_probe.cpp: Paint Tool probe (hides nothing)
 u16 Wwe12PaintPagesPad(u32 user, u16 buttons);  // wwe12_paint_pages.cpp: LB / RB in the logo grid (hides nothing)
-u16 Wwe12AttireEntrancesPad(u32 user, u16 buttons);  // wwe12_attire_entrances.cpp: LEFT / RIGHT on the ATTIRE line
 
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt) {
   const u16 hide = u16(Wwe12IQuitPad(user, buttons) | Wwe12TagSwitchPad(user, buttons) |
                        Wwe12AnnouncerTablePad(user, buttons) | Wwe12PaintProbePad(user, buttons) |
-                       Wwe12PaintPagesPad(user, buttons) | Wwe12AttireEntrancesPad(user, buttons));
+                       Wwe12PaintPagesPad(user, buttons));
   static u8 s_down[4] = {};
   static u16 s_buttons[4] = {};
   if (user >= 4)
