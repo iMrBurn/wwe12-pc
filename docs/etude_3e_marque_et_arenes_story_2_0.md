@@ -1,0 +1,149 @@
+# Étude : ECW en 3e marque, shows créés comme marques, arènes modées dans le Story Designer (2.0)
+
+Étude du 2026-12-21, **lecture seule** : aucun code, aucune compilation, aucun lancement. Demande de l'utilisateur
+(points 2 et 3 de sa liste Kaiko). Sources : le port SvR 2011 de Kaiko (MIT, clone du 2026-12-17 :
+`port/docs/EXTRA_UNIVERSE.md` §49, `port/src/story_arenas.cpp`, notes 2.2.7 / 2.2.8), nos docs (`univers.md` §45,
+« CREATE A SHOW », arènes de l'Univers ; `etude_story_designer_univers.md`) et notre code
+(`wwe12_arena_pages.cpp`, `wwe12_story_probe.cpp`, `wwe12_universe.cpp`). Le dossier « SVR 2011 KAIKO » du bureau
+ne contient que le jeu, les mods et des journaux : pas de guide ni de captures.
+
+Légende : **[PROUVÉ]** lu dans le code ou un journal ; **[PROBABLE]** déduit ; **[À VOIR]** une sonde ou un essai le
+dira.
+
+## 1. En bref
+
+- **Point 2 (ECW + shows créés comme marques) : faisable, gros (4 lots).** Le jeu sait déjà ranger un catcheur dans
+  une autre marque que RAW / SmackDown et un show sait quelles marques il prend ; ce qui manque, c'est que le booker
+  choisisse dans cette marque. On le fera comme Kaiko : le jeu fait sa carte, puis on remplace les catcheurs par ceux
+  de la marque.
+- **Point 3 (arènes modées dans le Story Designer) : faisable, moyen (2 lots).** Nos arènes ajoutées marchent déjà
+  dans l'Univers par un fichier à côté de la sauvegarde ; il faut la même chose pour un match d'histoire, et une sonde
+  d'abord pour lire le match d'histoire de WWE '12.
+- **Ordre conseillé : 3 puis 2.** Le 3 est plus court, réutilise du code validé et ne touche pas la sauvegarde de
+  l'Univers ; le 2 est long et touche le booking.
+
+## 2. Point 2 : ECW en 3e marque et shows créés comme marques
+
+### 2.1 Ce qui existe déjà
+
+- **La marque d'un catcheur [PROUVÉ]** : octet +27 de sa fiche (`univers.md`, « Marques »). 0 RAW, 1 SmackDown,
+  6 sans marque ; **2 et 4 sont acceptées par le jeu**, sens inconnu chez nous. Chez Kaiko (SvR 2011, même famille de
+  code) : 2 = ECW, 4 = légendes, 5 = WCW, 6 = agents libres [PROBABLE pour WWE '12].
+- **L'effectif d'un show [PROUVÉ]** : les catcheurs dont la marque est cochée dans la fiche du show
+  (U + 27360 + k × 984, octets +929 + marque, `sub_826CC0B8`). Un show peut donc « prendre » la marque 2.
+- **Les shows créés [PROUVÉ, 2.0]** : CREATE A SHOW / DELETE A SHOW (EDIT CALENDAR), jusqu'à 6 shows dans les fiches
+  cachées 4-9, dont un nommé « ECW » ; ils copient RAW, SmackDown ou Superstars et bookent avec ce show de base.
+- **L'essai NXT (§45, coupé, pas fini) [PROUVÉ]** : la fiche de NXT avec la marque 2 est bien lue, mais **le choix des
+  catcheurs ne passe pas par elle** : la carte prend toujours des paires RAW / SmackDown (filtres de marque du booker,
+  vtable 0x8203E3A0). C'est le vrai mur, et la raison de passer par un « re-cast » après le booking.
+- **EDIT BRAND du jeu [PROUVÉ, dump]** : page d'une marque avec BRAND NAME, CHANGE BRAND LOGO, MANAGE SUPERSTARS,
+  SAVE, ROSTER SIZE. On ne sait pas encore si sa liste de marques peut montrer une 3e marque [À VOIR].
+
+### 2.2 Ce qui manque
+
+1. **Booker** : sur la soirée d'ECW (ou d'un show-marque), remplacer après coup les catcheurs de la carte du jeu par
+   des membres de la marque (même genre, même nombre, pas de champion d'une autre marque ; enjeu de titre retiré s'il
+   n'a plus de sens). Kaiko : `ThirdBrandNight`, cartes refaites une par une, une carte gardée et notée au journal
+   quand il manque du monde.
+2. **Qui est dans quelle marque** : ECW = marque 2 sans ligne dans un fichier ; un show-marque = marque 2 + une ligne
+   `member <id> <show>` dans un fichier à côté de la sauvegarde (la sauvegarde ne garde que l'octet +27).
+3. **Écrans** : rejoindre / quitter la marque. Menus du jeu d'abord : MANAGE SUPERSTARS d'EDIT BRAND s'il accepte une
+   3e marque, sinon notre boîte de choix (comme EDIT UNIVERSE).
+4. **PPV d'une marque** : un mois réservé à ECW ou à un show-marque (Kaiko 6d) ; il faut 14 membres pour une carte
+   pleine, sinon les cartes de trop gardent les catcheurs du jeu.
+5. **Sortie propre** : « rendre les membres à RAW / SmackDown » avant de couper l'option, et quand on supprime un show.
+
+### 2.3 Ce que l'utilisateur verrait
+
+- EDIT UNIVERSE → EDIT BRAND : RAW, SMACKDOWN, **ECW**, puis un show créé marqué « sa propre marque » ; pour chacun
+  ses membres et « 8 NÉCESSAIRES » s'il en manque.
+- MANAGE SUPERSTARS (ou notre boîte) : envoyer un catcheur à ECW ou à NXT ; un champion est refusé (« libère le titre
+  d'abord »), comme le fait le jeu.
+- Le soir d'ECW : une carte avec seulement des membres d'ECW ; les autres soirs, plus aucun d'eux.
+- EDIT CALENDAR → un PPV : « ECW » ou un show-marque comme hôte.
+
+### 2.4 Risques (sauvegardes)
+
+- L'octet +27 = 2 est **dans la sauvegarde**. Option coupée ensuite : le jeu les traite comme des catcheurs parqués
+  (aucun show ne les prend) ; d'où la commande « rendre les membres » et une copie de la sauvegarde avant le premier
+  passage.
+- Le résultat d'un match (`sub_826CEF28`) **remet un catcheur hors RAW / SmackDown dans la plus petite des deux** : à
+  neutraliser pour les membres d'une 3e marque, sinon ils reviennent seuls [PROUVÉ que la fonction le fait ; effet à
+  voir].
+- Effectif minimum 15 de RAW / SmackDown (contrats, transferts) : vider une marque vers ECW peut déclencher les refus
+  du jeu ; notre réglage de minimum existe déjà.
+- Les champions, les équipes partagées entre deux marques, les rivalités : à vérifier sur plusieurs semaines simulées.
+
+### 2.5 Lots proposés (option `wwe12_universe_third_brand`, coupée par défaut ; aucune clé toml)
+
+| Lot | Contenu | Essai de l'utilisateur |
+|---|---|---|
+| 2a | Sonde : liste des marques d'EDIT BRAND et de MANAGE SUPERSTARS, valeur +27 de chaque logo, où le résultat de match déplace un catcheur | aucun (journal seul) |
+| 2b | ECW : membres (+27 = 2), show ECW (un show créé « ECW » ou Superstars), re-cast de ses soirées, refus des champions, garde contre `sub_826CEF28` | 1 |
+| 2c | Shows créés comme marques : fichier des membres, ligne BRAND dans le show, re-cast, « rendre les membres » | 1 |
+| 2d | PPV d'une marque (hôte ECW / show-marque, 14 membres), puis polissage des écrans | 1 |
+
+Ce que je teste avant de dire « prêt » : sur une copie dans `Documents\wwe12_test`, journal des cartes avant / après
+re-cast sur 2 semaines simulées, sauvegarde rechargée, option coupée = jeu d'origine (cartes identiques).
+
+## 3. Point 3 : arènes modées dans les matchs du Story Designer
+
+### 3.1 Ce qui existe déjà
+
+- **Arènes ajoutées [PROUVÉ, validé]** : pages en plus sur l'écran ARENAS (`sub_825A67A0`) ; une arène ajoutée joue
+  sous le numéro de son arène de base, dont on sert le fichier (`Serve`).
+- **Dans l'Univers [PROUVÉ, validé 1.1]** : la fiche du show garde le numéro de BASE et `universe_arenas.txt`
+  (show → id du mod) dit quelle arène ajoutée joue ; avant chaque match, `Wwe12ArenaPlay`. Mod retiré = la base joue.
+- **Story Designer** : seule une sonde de la liste LOCATION des scènes (`wwe12_story_probe`) ; rien pour les matchs.
+- **Aujourd'hui [PROBABLE]** : si la ligne ARENA d'un match d'histoire ouvre le même écran ARENAS, nos pages s'y
+  montrent déjà (elles ne sont limitées que dans l'Univers) ; mais l'histoire ne garde que le numéro de base, et
+  l'arène choisie en dernier joue dans **tous** les matchs suivants sur cette base, jusqu'au retour au menu principal.
+  C'est le défaut que Kaiko a corrigé.
+
+### 3.2 Comment Kaiko l'a fait (SvR 2011, `story_arenas.cpp`, MIT)
+
+Un match d'histoire garde son type à +0 et son arène à +2. Il pose une **étiquette** (hachage du dossier du mod) dans
+deux octets que le jeu met à zéro, ne lit jamais et copie avec le moment (+366) ; +2 garde l'arène de base. Un
+fichier `story_arenas.txt` (étiquette → arène, dossier) ; avant chaque match joué, il lit le moment joué et sert le
+mod. Copie des fichiers d'histoire avant la première étiquette. Changer le type de match remet l'arène.
+
+### 3.3 Ce qui manque chez nous
+
+1. **Sonde** : dans WWE '12, la taille et l'agencement d'un moment de match, la fonction « moment édité » et
+   « moment joué », et s'il existe deux octets libres comme chez Kaiko (sinon : un fichier histoire → moment → mod,
+   moins solide quand on copie / déplace un moment). Vérifier aussi `*0x8324E51C` dans l'éditeur d'histoires.
+2. **Choix** : sur la ligne ARENA d'un match d'histoire, l'arène ajoutée choisie est gardée pour CE match (étiquette
+   ou fichier), la base dans l'histoire.
+3. **Jeu** : avant le chargement d'un match d'histoire joué (mode 3), servir l'arène de ce match (ou la base), comme
+   `Wwe12ArenaPlay` dans l'Univers ; remettre l'état après l'histoire.
+
+### 3.4 Ce que l'utilisateur verrait
+
+Dans le Story Designer, ligne ARENA d'un match : les pages des arènes ajoutées (LB / RB), avec leur bannière ; le
+match joue dans l'arène choisie, chaque match la sienne. Sans le mod, l'arène de base joue. Matchs seulement, pas
+les scènes (les lieux des scènes sont une autre liste).
+
+### 3.5 Risques
+
+- Fichiers d'histoire de l'utilisateur : une étiquette y est écrite ; copie de sauvegarde avant la première.
+- Une arène ajoutée qui reste servie après l'histoire (un match d'exhibition ensuite dans la mauvaise arène) : la
+  remise à zéro au menu principal existe déjà, à vérifier en sortie d'histoire.
+- Le piège de l'Univers (`g_reload_vs` laissé = scène -1, plantage) peut exister ici aussi.
+
+### 3.6 Lots proposés (option `wwe12_story_added_arenas`, coupée par défaut)
+
+| Lot | Contenu | Essai de l'utilisateur |
+|---|---|---|
+| 3a | Sonde : moment édité / joué, agencement d'un match (+0 type, +2 arène ?, octets libres), écran ouvert par ARENA | 1 court (ouvrir un match d'histoire, choisir une arène, le jouer) |
+| 3b | Étiquette ou fichier, copie des histoires, service avant chaque match joué, remise à zéro | 1 |
+
+Ce que je teste avant « prêt » : journal du moment lu / écrit, de l'arène servie avant chaque match d'histoire et de
+la remise à zéro ; un match d'exhibition après l'histoire dans la bonne arène.
+
+## 4. Ordre conseillé
+
+1. **3a puis 3b** (arènes du Story Designer) : 2 essais, code déjà validé réutilisé, pas de sauvegarde d'Univers.
+2. **2a, 2b, 2c, 2d** (3e marque) : 3 essais au moins, plus de risques pour la sauvegarde de l'Univers.
+
+Crédits : idées et méthodes de Kaiko (port SvR 2011, MIT) ; l'idée d'ECW en marque vient du mod Univers de
+BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est nécessaire.
