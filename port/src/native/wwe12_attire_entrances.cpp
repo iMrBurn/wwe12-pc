@@ -390,89 +390,126 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32
 }
 }  // namespace
 
-namespace {
-std::string Font(uint32_t el) {  // (+80: the element's font / picture name)
-  std::string f;
-  for (uint32_t i = 0; i < 24; ++i) {
-    const char c = char(bd::mem::try_load<uint8_t>(el + 80 + i));
-    if (c < 32 || c > 126)
-      break;
-    f += c;
-  }
-  return f;
-}
-}  // namespace
 REX_EXTERN(__imp__sub_82596A38);
 REX_EXTERN(__imp__sub_824C5490);
-extern "C" REX_FUNC(sub_82596A38) {
-  const PPCContext in = ctx;
-  __imp__sub_82596A38(ctx, base);
-  const uint32_t screen = in.r3.u32;
-  if (!REXCVAR_GET(wwe12_attire_entrances) || !screen || bd::mem::load<uint32_t>(screen + 6460) != 14)
-    return;
-  // (r29 as the game finds it: element 38 of the screen's layout, its child +176, then +112)
+// The box's elements (240 bytes each from the array the game finds as r29: element 38 of the screen's layout, its
+// parent +176, then +112), read in the log on 2026-12-21: 0 / 1 / 2 its frame (status_waku, y -18 / 0 / 18), 3 / 4
+// the cursor line's red bar (red_line02, y 0 / 20, the other one hidden), 5 / 6 the two texts (font001, y -10 /
+// +10). The layout's 3-line box (another group) has its frame at -28 / 0 / 28, texts -20 / 0 / 20, bars -10 / 10 /
+// 30: our box takes that frame; the texts become two blocks of three lines at y 0 (a text element draws \n as a new
+// line and is centred on its y), 5 white with the cursor's line blank, 6 red with only the cursor's line (as
+// Universe's validated long box), so the third line "< ATTIRE n >" stays white. It is not a cursor line: LEFT /
+// RIGHT change it from either line. The elements are put back (y, hidden, texts) as soon as the box is drawn for
+// another mode, before the game draws it.
+namespace {
+constexpr uint32_t kBoxEls = 7;
+struct BoxSaved {
+  bool on = false;
+  uint32_t arr = 0;
+  float y[kBoxEls] = {};
+  uint32_t hidden[kBoxEls] = {}, text[kBoxEls] = {};
+};
+BoxSaved g_saved;
+uint32_t BoxArray(const PPCContext &in, uint8_t *base, uint32_t screen) {
   const uint32_t layout = bd::mem::load<uint32_t>(screen + 276);
   const uint32_t e = layout ? Call(in, base, __imp__sub_824C5490, layout, in.r4.u32, 38) : 0;
-  const uint32_t child = e ? bd::mem::load<uint32_t>(e + 176) : 0;
-  const uint32_t arr = child ? bd::mem::load<uint32_t>(child + 112) : 0;
+  const uint32_t parent = e ? bd::mem::load<uint32_t>(e + 176) : 0;
+  return parent ? bd::mem::load<uint32_t>(parent + 112) : 0;
+}
+void PutBack() {
+  if (!g_saved.on)
+    return;
+  for (uint32_t k = 0; k < kBoxEls; ++k) {
+    const uint32_t el = g_saved.arr + k * 240;
+    bd::mem::store<float>(el + 8, g_saved.y[k]);
+    bd::mem::store<uint32_t>(el + 180, g_saved.hidden[k]);
+    bd::mem::store<uint32_t>(el + 200, g_saved.text[k]);
+  }
+  g_saved.on = false;
+  REXLOG_INFO("[attire entrances] box put back as the game's");
+}
+std::string GuestText(uint32_t at) {
+  std::string t;
+  for (uint32_t i = 0; at && i < 80; ++i) {
+    const char c = char(bd::mem::load<uint8_t>(at + i));
+    if (!c)
+      break;
+    t += c;
+  }
+  return t;
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_82596A38) {
+  const PPCContext in = ctx;
+  const uint32_t screen = in.r3.u32;
+  const bool ours = REXCVAR_GET(wwe12_attire_entrances) && screen && bd::mem::load<uint32_t>(screen + 6460) == 14;
+  if (!ours)
+    PutBack();  // (another mode's box, or the option off: the game's box as it was)
+  __imp__sub_82596A38(ctx, base);
+  if (!ours)
+    return;
+  const uint32_t arr = BoxArray(in, base, screen);
   if (!arr)
     return;
   if (!LineOpen()) {
     g_line_attire = 1;  // (the box just opened: attire 1)
     REXLOG_INFO("[attire entrances] EASY / ADVANCED box shown (mode 14)");
   }
-  static uint32_t s_calls = 0;
-  if (++s_calls % 120 == 1)
-    REXLOG_INFO("[attire entrances] box drawn {} time(s), attire {}", s_calls, g_line_attire.load());
   g_line_seen = NowMs();
-  // Probe, once: the box's elements (240 bytes each from arr: +0 kind, +4 x, +8 y, +12 / +16 scale, +176 parent,
-  // +180 hidden, +200 text), to place a line of its own next.
-  static bool s_dumped = false;
-  if (!s_dumped) {
-    s_dumped = true;
-    REXLOG_INFO("[attire entrances] box elements at {:08X} (child {:08X}, +108 {:08X}, +116 {:08X})", arr, child,
-                bd::mem::load<uint32_t>(child + 108), bd::mem::load<uint32_t>(child + 116));
-    for (uint32_t k = 0; k < 40; ++k) {
-      const uint32_t el = arr + k * 240;
-      const uint32_t text = bd::mem::load<uint32_t>(el + 200);
-      std::string t;
-      for (uint32_t i = 0; text && i < 40; ++i) {
-        const char c = char(bd::mem::load<uint8_t>(text + i));
-        if (!c)
-          break;
-        t += c;
-      }
-      if (!bd::mem::try_load<uint32_t>(el, 0xFFFFFFFFu) && !bd::mem::try_load<uint32_t>(el + 176))
-        break;
-      REXLOG_INFO("[attire entrances]  el {}: kind {} x {} y {} sx {} sy {} parent {:08X} hidden {} rgba {} {} {} {} "
-                  "font '{}' text '{}'", k,
-                  bd::mem::load<uint32_t>(el), bd::mem::load<float>(el + 4), bd::mem::load<float>(el + 8),
-                  bd::mem::load<float>(el + 12), bd::mem::load<float>(el + 16), bd::mem::load<uint32_t>(el + 176),
-                  bd::mem::load<uint32_t>(el + 180), bd::mem::load<float>(el + 184), bd::mem::load<float>(el + 188),
-                  bd::mem::load<float>(el + 192), bd::mem::load<float>(el + 196), Font(el), t);
+  if (g_saved.on && g_saved.arr != arr)
+    PutBack();
+  const auto el = [&](uint32_t k) { return arr + k * 240; };
+  // (the game's texts this frame: it sets 8016 / 8017 in mode 14 each time)
+  const uint32_t easy_at = bd::mem::load<uint32_t>(el(5) + 200), adv_at = bd::mem::load<uint32_t>(el(6) + 200);
+  if (!g_saved.on) {
+    g_saved.on = true;
+    g_saved.arr = arr;
+    for (uint32_t k = 0; k < kBoxEls; ++k) {
+      g_saved.y[k] = bd::mem::load<float>(el(k) + 8);
+      g_saved.hidden[k] = bd::mem::load<uint32_t>(el(k) + 180);
+      g_saved.text[k] = bd::mem::load<uint32_t>(el(k) + 200);
     }
-  }
-  // The line, for now: the second line's text "ADVANCED CREATION\n< ATTIRE n >" (a text element draws \n as a new
-  // line), until the probe gives a free element to place it on its own.
-  const uint32_t adv = bd::mem::load<uint32_t>(arr + 1640);
-  if (!adv)
-    return;
-  std::string t;
-  for (uint32_t i = 0; i < 60; ++i) {
-    const char c = char(bd::mem::load<uint8_t>(adv + i));
-    if (!c)
-      break;
-    t += c;
   }
   static uint32_t s_buf = 0;
   if (!s_buf)
-    s_buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(128, 0x10);
-  if (!s_buf)
+    s_buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(512, 0x10);
+  const std::string easy = GuestText(easy_at == s_buf ? g_saved.text[5] : easy_at);
+  const std::string adv = GuestText(adv_at == s_buf + 256 ? g_saved.text[6] : adv_at);
+  if (!s_buf || easy.empty() || adv.empty())
     return;
-  const std::string line = t + "\n< " + Fmt(3, g_line_attire.load()) + " >";
-  for (uint32_t i = 0; i < 128; ++i)
-    bd::mem::store<uint8_t>(s_buf + i, i < line.size() && i < 127 ? uint8_t(line[i]) : 0);
-  bd::mem::store<uint32_t>(arr + 1640, s_buf);
+  const uint32_t cursor = std::min<uint32_t>(bd::mem::load<uint32_t>(screen + 72), 1);
+  const std::string attire = "< " + Fmt(3, g_line_attire.load()) + " >";
+  const std::string white = (cursor == 0 ? std::string(" ") : easy) + "\n" + (cursor == 1 ? std::string(" ") : adv) +
+                            "\n" + attire;
+  const std::string red = (cursor == 0 ? easy : std::string(" ")) + "\n" + (cursor == 1 ? adv : std::string(" ")) +
+                          "\n ";
+  const auto put = [&](uint32_t at, const std::string &t) {
+    for (uint32_t i = 0; i < 256; ++i)
+      bd::mem::store<uint8_t>(at + i, i < t.size() && i < 255 ? uint8_t(t[i]) : 0);
+  };
+  put(s_buf, white);
+  put(s_buf + 256, red);
+  // frame as the 3-line box; the red bar under the cursor's line (texts at -20 / 0 / 20, bars 10 lower)
+  bd::mem::store<float>(el(0) + 8, -28.0f);
+  bd::mem::store<float>(el(2) + 8, 28.0f);
+  bd::mem::store<float>(el(3) + 8, cursor ? 10.0f : -10.0f);
+  bd::mem::store<uint32_t>(el(3) + 180, 0);
+  bd::mem::store<uint32_t>(el(4) + 180, 1);
+  static const float kRed[4] = {1, 0, 0, 0.43529427f}, kRedText[4] = {1, 0, 0, 1}, kWhite[4] = {1, 1, 1, 1};
+  for (uint32_t c = 0; c < 4; ++c) {
+    bd::mem::store<float>(el(3) + 184 + c * 4, kRed[c]);
+    bd::mem::store<float>(el(5) + 184 + c * 4, kWhite[c]);
+    bd::mem::store<float>(el(6) + 184 + c * 4, kRedText[c]);
+  }
+  bd::mem::store<float>(el(5) + 8, 0.0f);
+  bd::mem::store<float>(el(6) + 8, 0.0f);
+  bd::mem::store<uint32_t>(el(5) + 200, s_buf);
+  bd::mem::store<uint32_t>(el(6) + 200, s_buf + 256);
+  static uint32_t s_calls = 0;
+  if (++s_calls % 300 == 1)
+    REXLOG_INFO("[attire entrances] box drawn {} time(s): cursor {}, attire {}", s_calls, cursor,
+                g_line_attire.load());
 }
 
 // From the XInputGetState hook (wwe12_intros.cpp, through wwe12_cpu_ai.cpp's Wwe12CpuAiPad): LEFT / RIGHT (d-pad or
