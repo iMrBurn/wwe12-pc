@@ -44,6 +44,8 @@ REXCVAR_DEFINE_BOOL(wwe12_attire_entrances, false, "WWE12",
                     "An entrance per attire (2.0): CREATE AN ENTRANCE asks ALL ATTIRES or one attire of the superstar; "
                     "an attire's entrance is kept in attire_entrances.bin (the save keeps the superstar's own) and "
                     "used in matches when he wears it.");
+REXCVAR_DEFINE_INT32(wwe12_attire_line_scale, 78, "WWE12",
+                     "CREATE AN ENTRANCE box: size of its three lines, in hundredths (40-100)");
 
 namespace {
 namespace fs = std::filesystem;
@@ -220,9 +222,8 @@ uint32_t g_passed = 0;  // the request already answered (let through until its s
 // attire shown under the two lines; LEFT / RIGHT (hidden from the game while the box is open) change it, 1-4; the
 // line's attire is the one the edit is for (1: the game's own, the superstar's profile).
 std::atomic<uint32_t> g_line_attire{1};
-std::atomic<int64_t> g_line_seen{0};
+std::atomic<int64_t> g_line_seen{0};  // when the box was last drawn in mode 14 (steady clock, ms)
 std::atomic<uint32_t> g_line_count{4};  // the superstar's attires (1-4): n stays within them
-std::atomic<uint32_t> g_hover_id{512};  // the superstar under the select grid's cursor before the box opened  // when the box was last drawn in mode 14 (steady clock, ms)
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
       .count();
@@ -408,7 +409,7 @@ constexpr uint32_t kBoxEls = 7;
 struct BoxSaved {
   bool on = false;
   uint32_t arr = 0;
-  float y[kBoxEls] = {};
+  float y[kBoxEls] = {}, sx[kBoxEls] = {}, sy[kBoxEls] = {};
   uint32_t hidden[kBoxEls] = {}, text[kBoxEls] = {};
 };
 BoxSaved g_saved;
@@ -424,6 +425,8 @@ void PutBack() {
   for (uint32_t k = 0; k < kBoxEls; ++k) {
     const uint32_t el = g_saved.arr + k * 240;
     bd::mem::store<float>(el + 8, g_saved.y[k]);
+    bd::mem::store<float>(el + 12, g_saved.sx[k]);
+    bd::mem::store<float>(el + 16, g_saved.sy[k]);
     bd::mem::store<uint32_t>(el + 180, g_saved.hidden[k]);
     bd::mem::store<uint32_t>(el + 200, g_saved.text[k]);
   }
@@ -442,28 +445,6 @@ std::string GuestText(uint32_t at) {
 }
 }  // namespace
 
-// The select grid's "what is in this cell" (sub_8256D928(list, column, row), each frame from the screen's update,
-// 0 = a superstar): the superstar there is read as sub_8256B108 / sub_828B6740 do (a plain table lookup), kept
-// while our box is closed, for the box's attire count.
-REX_EXTERN(__imp__sub_8256D928);
-REX_EXTERN(__imp__sub_828B6740);
-extern "C" REX_FUNC(sub_8256D928) {
-  const PPCContext in = ctx;
-  __imp__sub_8256D928(ctx, base);
-  if (ctx.r3.u32 != 0 || !REXCVAR_GET(wwe12_attire_entrances) || LineOpen() || !in.r3.u32)
-    return;
-  if (bd::mem::load<uint32_t>(in.r3.u32 + 30264) != 0)
-    return;
-  const uint32_t a = bd::mem::load<uint32_t>(in.r3.u32 + 33588);
-  const uint32_t inner = a ? bd::mem::load<uint32_t>(a + 16) : 0;
-  const uint32_t table = inner ? bd::mem::load<uint32_t>(inner + 33584) : 0;
-  if (!table)
-    return;
-  const uint32_t id = Call(in, base, __imp__sub_828B6740, table, in.r4.u32, in.r5.u32);
-  if (id < 512)
-    g_hover_id = id;
-}
-
 extern "C" REX_FUNC(sub_82596A38) {
   const PPCContext in = ctx;
   const uint32_t screen = in.r3.u32;
@@ -480,7 +461,17 @@ extern "C" REX_FUNC(sub_82596A38) {
     g_line_attire = 1;  // (the box just opened: attire 1)
     // its attires as the game counts them (sub_82A41D50, the attire table, locked ones too; a mod's added
     // attires are in that table too); unknown superstar: 4
-    const uint32_t id = g_hover_id.load();
+    // the superstar the box is for: the screen's player selection record, as the game's own box setup reads it
+    // (sub_82595CD0: sub_828A9878(*0x8324DEFC, screen +284) -> +0 the superstar id -> its profile sub_82A32DA0);
+    // sub_828A9878 is a plain address sum (manager +124 + manager[15960] * 1596 + slot * 244). (A6d read the select
+    // grid instead: always 512, nobody.)
+    uint32_t id = 512;
+    if (const uint32_t mgr = bd::mem::load<uint32_t>(0x8324DEFC)) {
+      const uint32_t slot = bd::mem::load<uint32_t>(screen + 284);
+      const uint32_t rec = mgr + 124 + bd::mem::load<uint32_t>(mgr + 15960) * 1596 + slot * 244;
+      if (slot < 8)
+        id = bd::mem::load<uint32_t>(rec);
+    }
     const uint32_t table = bd::mem::load<uint32_t>(0x8324E524);
     uint32_t count = 4;
     if (id < 512 && table)
@@ -499,6 +490,8 @@ extern "C" REX_FUNC(sub_82596A38) {
     g_saved.arr = arr;
     for (uint32_t k = 0; k < kBoxEls; ++k) {
       g_saved.y[k] = bd::mem::load<float>(el(k) + 8);
+      g_saved.sx[k] = bd::mem::load<float>(el(k) + 12);
+      g_saved.sy[k] = bd::mem::load<float>(el(k) + 16);
       g_saved.hidden[k] = bd::mem::load<uint32_t>(el(k) + 180);
       g_saved.text[k] = bd::mem::load<uint32_t>(el(k) + 200);
     }
@@ -534,8 +527,14 @@ extern "C" REX_FUNC(sub_82596A38) {
     bd::mem::store<float>(el(5) + 184 + c * 4, kWhite[c]);
     bd::mem::store<float>(el(6) + 184 + c * 4, kRedText[c]);
   }
-  bd::mem::store<float>(el(5) + 8, 0.0f);
-  bd::mem::store<float>(el(6) + 8, 0.0f);
+  // (A6c, user: the three lines went past the frame: the font's own line step is more than the box's 20; the
+  // blocks are drawn smaller, cvar wwe12_attire_line_scale in hundredths)
+  const float scale = float(std::clamp(REXCVAR_GET(wwe12_attire_line_scale), 40, 100)) / 100.0f;
+  for (uint32_t k = 5; k <= 6; ++k) {
+    bd::mem::store<float>(el(k) + 8, 0.0f);
+    bd::mem::store<float>(el(k) + 12, scale);
+    bd::mem::store<float>(el(k) + 16, scale);
+  }
   bd::mem::store<uint32_t>(el(5) + 200, s_buf);
   bd::mem::store<uint32_t>(el(6) + 200, s_buf + 256);
   static uint32_t s_calls = 0;
