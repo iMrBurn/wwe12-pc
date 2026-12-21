@@ -44,8 +44,6 @@ REXCVAR_DEFINE_BOOL(wwe12_attire_entrances, false, "WWE12",
                     "An entrance per attire (2.0): CREATE AN ENTRANCE asks ALL ATTIRES or one attire of the superstar; "
                     "an attire's entrance is kept in attire_entrances.bin (the save keeps the superstar's own) and "
                     "used in matches when he wears it.");
-REXCVAR_DEFINE_INT32(wwe12_attire_line_scale, 78, "WWE12",
-                     "CREATE AN ENTRANCE box: size of its three lines, in hundredths (40-100)");
 
 namespace {
 namespace fs = std::filesystem;
@@ -395,53 +393,90 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32
 
 REX_EXTERN(__imp__sub_82596A38);
 REX_EXTERN(__imp__sub_824C5490);
-// The box's elements (240 bytes each from the array the game finds as r29: element 38 of the screen's layout, its
-// parent +176, then +112), read in the log on 2026-12-21: 0 / 1 / 2 its frame (status_waku, y -18 / 0 / 18), 3 / 4
-// the cursor line's red bar (red_line02, y 0 / 20, the other one hidden), 5 / 6 the two texts (font001, y -10 /
-// +10). The layout's 3-line box (another group) has its frame at -28 / 0 / 28, texts -20 / 0 / 20, bars -10 / 10 /
-// 30: our box takes that frame; the texts become two blocks of three lines at y 0 (a text element draws \n as a new
-// line and is centred on its y), 5 white with the cursor's line blank, 6 red with only the cursor's line (as
-// Universe's validated long box), so the third line "< ATTIRE n >" stays white. It is not a cursor line: LEFT /
-// RIGHT change it from either line. The elements are put back (y, hidden, texts) as soon as the box is drawn for
-// another mode, before the game draws it.
+// The box (A6f, as Kaiko's SvR 2011 port: the game's own 3-line box, the third line "< ATTIRE n >" a real cursor
+// line). Read in the log on 2026-12-21 and in the code:
+// - sub_82596A38(screen, group) shows element 38 of the screen's layout group (+180 = 0); its +176 is a sub-layout
+//   record (144 bytes, in the layout's array at +4, count +20; +76 its element count, +112 its elements, as
+//   sub_824C5618 reads them). Elements 0-6 of that array are the 2-line box: 0-2 frame (status_waku, y -18 / 0 /
+//   18), 3 / 4 the red bar of each line (red_line02, the cursor's one shown), 5 / 6 the texts (font001, y -10 / 10,
+//   8016 / 8017 put there in mode 14 each frame).
+// - Elements 7-15 just after are the layout's 3-line box: 7-9 frame (-28 / 0 / 28), 10-12 bars (-10 / 10 / 30),
+//   13-15 texts (-20 / 0 / 20), with nothing in them. If the 2-line record counts 16 or more elements they are its
+//   own (then the 2-line box's seven are hidden); else they are another record's, shown by another element of the
+//   group (found by its +176; then element 38 is hidden and that one shown).
+// - The box's cursor is screen +72 (sub_82595CD0 sets it with the line count 2 at +76; sub_82596A38 reds the line
+//   equal to it). Our cursor g_v (0-2): on lines 0 / 1 it is the game's; on line 2 (ATTIRE) UP / DOWN / A are ours
+//   (hidden from the game), LEFT / RIGHT change n within the superstar's attires; leaving it sets +72.
+// Everything we change is copied first and put back as soon as the box is drawn for another mode (or the option is
+// off), before the game draws it.
 namespace {
-constexpr uint32_t kBoxEls = 7;
-struct BoxSaved {
-  bool on = false;
-  uint32_t arr = 0;
-  float y[kBoxEls] = {}, sx[kBoxEls] = {}, sy[kBoxEls] = {};
-  uint32_t hidden[kBoxEls] = {}, text[kBoxEls] = {};
+struct SavedEl {
+  uint32_t at;
+  std::array<uint8_t, 240> bytes;
 };
-BoxSaved g_saved;
-uint32_t BoxArray(const PPCContext &in, uint8_t *base, uint32_t screen) {
-  const uint32_t layout = bd::mem::load<uint32_t>(screen + 276);
-  const uint32_t e = layout ? Call(in, base, __imp__sub_824C5490, layout, in.r4.u32, 38) : 0;
-  const uint32_t parent = e ? bd::mem::load<uint32_t>(e + 176) : 0;
-  return parent ? bd::mem::load<uint32_t>(parent + 112) : 0;
+std::vector<SavedEl> g_saved;
+std::atomic<int> g_v{0};             // our cursor, 0-2
+std::atomic<int> g_cursor_set{-1};   // the game's cursor to set at the next draw (leaving line 2)
+uint32_t g_gc_last = 0;              // the game's cursor at the last draw
+struct BoxB {
+  uint32_t arr = 0;   // the 2-line box's elements (the key)
+  uint32_t els = 0;   // the 3-line box's 9 elements (0 = not found)
+  uint32_t node = 0;  // the group element that shows them (0 = the 2-line record holds them)
+};
+BoxB g_b;
+void SaveEl(uint32_t at) {
+  for (const SavedEl &e : g_saved)
+    if (e.at == at)
+      return;
+  SavedEl e{at, {}};
+  std::memcpy(e.bytes.data(), bd::mem::at<uint8_t>(at), 240);
+  g_saved.push_back(e);
 }
 void PutBack() {
-  if (!g_saved.on)
+  if (g_saved.empty())
     return;
-  for (uint32_t k = 0; k < kBoxEls; ++k) {
-    const uint32_t el = g_saved.arr + k * 240;
-    bd::mem::store<float>(el + 8, g_saved.y[k]);
-    bd::mem::store<float>(el + 12, g_saved.sx[k]);
-    bd::mem::store<float>(el + 16, g_saved.sy[k]);
-    bd::mem::store<uint32_t>(el + 180, g_saved.hidden[k]);
-    bd::mem::store<uint32_t>(el + 200, g_saved.text[k]);
-  }
-  g_saved.on = false;
+  for (const SavedEl &e : g_saved)
+    std::memcpy(bd::mem::at<uint8_t>(e.at), e.bytes.data(), 240);
+  g_saved.clear();
   REXLOG_INFO("[attire entrances] box put back as the game's");
 }
-std::string GuestText(uint32_t at) {
-  std::string t;
-  for (uint32_t i = 0; at && i < 80; ++i) {
-    const char c = char(bd::mem::load<uint8_t>(at + i));
-    if (!c)
-      break;
-    t += c;
+void FindBoxB(uint32_t layout, uint32_t group, uint32_t node38, uint32_t record, uint32_t arr) {
+  g_b = {arr, 0, 0};
+  const uint32_t count38 = bd::mem::load<uint32_t>(record + 76);
+  const uint32_t want = arr + 7 * 240;
+  static const uint32_t kKinds[9] = {3046, 3046, 3046, 3044, 3044, 3044, 1001, 1001, 1001};
+  for (uint32_t k = 0; k < 9; ++k)
+    if (bd::mem::load<uint32_t>(want + k * 240) != kKinds[k]) {
+      REXLOG_WARN("[attire entrances] 3-line box not found (element {} kind {}): the 2-line box stays", 7 + k,
+                  bd::mem::load<uint32_t>(want + k * 240));
+      return;
+    }
+  if (count38 >= 16) {
+    g_b.els = want;
+    REXLOG_INFO("[attire entrances] 3-line box: elements 7-15 of the box's own record ({} elements)", count38);
+    return;
   }
-  return t;
+  // its record, then the group element showing it
+  const uint32_t records = bd::mem::load<uint32_t>(layout + 4), nrec = bd::mem::load<uint32_t>(layout + 20);
+  uint32_t rec_b = 0;
+  for (uint32_t r = 0; records && r < nrec && r < 4096; ++r)
+    if (bd::mem::load<uint32_t>(records + r * 144 + 112) == want) {
+      rec_b = records + r * 144;
+      break;
+    }
+  const uint32_t groups = bd::mem::load<uint32_t>(layout + 12);
+  const uint32_t n = groups && group < bd::mem::load<uint32_t>(layout + 28) ? bd::mem::load<uint32_t>(groups + group * 16)
+                                                                              : 0;
+  const uint32_t els = n ? bd::mem::load<uint32_t>(groups + group * 16 + 4) : 0;
+  for (uint32_t k = 0; rec_b && els && k < n && k < 4096; ++k)
+    if (bd::mem::load<uint32_t>(els + k * 240 + 176) == rec_b && els + k * 240 != node38) {
+      g_b.els = want;
+      g_b.node = els + k * 240;
+      REXLOG_INFO("[attire entrances] 3-line box: record {:08X}, shown by element {} of group {}", rec_b, k, group);
+      return;
+    }
+  REXLOG_WARN("[attire entrances] 3-line box: its record ({:08X}) has no element showing it: the 2-line box stays "
+              "(box record {} elements)", rec_b, count38);
 }
 }  // namespace
 
@@ -451,26 +486,38 @@ extern "C" REX_FUNC(sub_82596A38) {
   const bool ours = REXCVAR_GET(wwe12_attire_entrances) && screen && bd::mem::load<uint32_t>(screen + 6460) == 14;
   if (!ours)
     PutBack();  // (another mode's box, or the option off: the game's box as it was)
+  if (ours && LineOpen()) {
+    const int set = g_cursor_set.exchange(-1);
+    if (set >= 0) {
+      bd::mem::store<uint32_t>(screen + 72, uint32_t(set));
+      g_gc_last = uint32_t(set);
+    }
+  }
   __imp__sub_82596A38(ctx, base);
   if (!ours)
     return;
-  const uint32_t arr = BoxArray(in, base, screen);
+  const uint32_t layout = bd::mem::load<uint32_t>(screen + 276);
+  const uint32_t node38 = layout ? Call(in, base, __imp__sub_824C5490, layout, in.r4.u32, 38) : 0;
+  const uint32_t record = node38 ? bd::mem::load<uint32_t>(node38 + 176) : 0;
+  const uint32_t arr = record ? bd::mem::load<uint32_t>(record + 112) : 0;
   if (!arr)
     return;
+  const uint32_t gc = std::min<uint32_t>(bd::mem::load<uint32_t>(screen + 72), 1);
   if (!LineOpen()) {
-    g_line_attire = 1;  // (the box just opened: attire 1)
-    // its attires as the game counts them (sub_82A41D50, the attire table, locked ones too; a mod's added
-    // attires are in that table too); unknown superstar: 4
+    g_line_attire = 1;  // (the box just opened: attire 1, the game's cursor)
+    g_v = int(gc);
+    g_cursor_set = -1;
+    g_gc_last = gc;
     // the superstar the box is for: the screen's player selection record, as the game's own box setup reads it
     // (sub_82595CD0: sub_828A9878(*0x8324DEFC, screen +284) -> +0 the superstar id -> its profile sub_82A32DA0);
     // sub_828A9878 is a plain address sum (manager +124 + manager[15960] * 1596 + slot * 244). (A6d read the select
-    // grid instead: always 512, nobody.)
+    // grid instead: always 512, nobody.) Its attires as the game counts them (sub_82A41D50, the attire table,
+    // locked ones too, a mod's added ones too); unknown superstar: 4.
     uint32_t id = 512;
     if (const uint32_t mgr = bd::mem::load<uint32_t>(0x8324DEFC)) {
       const uint32_t slot = bd::mem::load<uint32_t>(screen + 284);
-      const uint32_t rec = mgr + 124 + bd::mem::load<uint32_t>(mgr + 15960) * 1596 + slot * 244;
       if (slot < 8)
-        id = bd::mem::load<uint32_t>(rec);
+        id = bd::mem::load<uint32_t>(mgr + 124 + bd::mem::load<uint32_t>(mgr + 15960) * 1596 + slot * 244);
     }
     const uint32_t table = bd::mem::load<uint32_t>(0x8324E524);
     uint32_t count = 4;
@@ -478,92 +525,107 @@ extern "C" REX_FUNC(sub_82596A38) {
       count = std::clamp<uint32_t>(Call(in, base, __imp__sub_82A41D50, table, id, 0), 1, 4);
     g_line_count = count;
     REXLOG_INFO("[attire entrances] EASY / ADVANCED box shown (mode 14): superstar {}, {} attire(s)", id, count);
+    if (g_b.arr != arr)
+      FindBoxB(layout, in.r4.u32, node38, record, arr);
   }
   g_line_seen = NowMs();
-  if (g_saved.on && g_saved.arr != arr)
-    PutBack();
-  const auto el = [&](uint32_t k) { return arr + k * 240; };
-  // (the game's texts this frame: it sets 8016 / 8017 in mode 14 each time)
-  const uint32_t easy_at = bd::mem::load<uint32_t>(el(5) + 200), adv_at = bd::mem::load<uint32_t>(el(6) + 200);
-  if (!g_saved.on) {
-    g_saved.on = true;
-    g_saved.arr = arr;
-    for (uint32_t k = 0; k < kBoxEls; ++k) {
-      g_saved.y[k] = bd::mem::load<float>(el(k) + 8);
-      g_saved.sx[k] = bd::mem::load<float>(el(k) + 12);
-      g_saved.sy[k] = bd::mem::load<float>(el(k) + 16);
-      g_saved.hidden[k] = bd::mem::load<uint32_t>(el(k) + 180);
-      g_saved.text[k] = bd::mem::load<uint32_t>(el(k) + 200);
-    }
+  // our cursor: the game's on its two lines; on line 2 until the game's own moves (the stick: not ours)
+  if (gc != g_gc_last) {
+    g_v = int(gc);
+  } else {
+    int cur = g_v.load();  // (the pad thread may just have gone to line 2: kept)
+    if (cur != 2)
+      g_v.compare_exchange_strong(cur, int(gc));
   }
+  g_gc_last = gc;
+  if (!g_b.els)
+    return;  // (no 3-line box: the game's box; LEFT / RIGHT still change the attire, unseen)
+  const auto a = [&](uint32_t k) { return arr + k * 240; };     // the 2-line box
+  const auto b = [&](uint32_t k) { return g_b.els + k * 240; };  // the 3-line box
+  for (uint32_t k = 0; k < 7; ++k)
+    SaveEl(a(k));
+  for (uint32_t k = 0; k < 9; ++k)
+    SaveEl(b(k));
+  SaveEl(node38);
+  if (g_b.node)
+    SaveEl(g_b.node);
   static uint32_t s_buf = 0;
   if (!s_buf)
-    s_buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(512, 0x10);
-  const std::string easy = GuestText(easy_at == s_buf ? g_saved.text[5] : easy_at);
-  const std::string adv = GuestText(adv_at == s_buf + 256 ? g_saved.text[6] : adv_at);
-  if (!s_buf || easy.empty() || adv.empty())
+    s_buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(64, 0x10);
+  if (!s_buf)
     return;
-  const uint32_t cursor = std::min<uint32_t>(bd::mem::load<uint32_t>(screen + 72), 1);
   const std::string attire = "< " + Fmt(3, g_line_attire.load()) + " >";
-  const std::string white = (cursor == 0 ? std::string(" ") : easy) + "\n" + (cursor == 1 ? std::string(" ") : adv) +
-                            "\n" + attire;
-  const std::string red = (cursor == 0 ? easy : std::string(" ")) + "\n" + (cursor == 1 ? adv : std::string(" ")) +
-                          "\n ";
-  const auto put = [&](uint32_t at, const std::string &t) {
-    for (uint32_t i = 0; i < 256; ++i)
-      bd::mem::store<uint8_t>(at + i, i < t.size() && i < 255 ? uint8_t(t[i]) : 0);
-  };
-  put(s_buf, white);
-  put(s_buf + 256, red);
-  // frame as the 3-line box; the red bar under the cursor's line (texts at -20 / 0 / 20, bars 10 lower)
-  bd::mem::store<float>(el(0) + 8, -28.0f);
-  bd::mem::store<float>(el(2) + 8, 28.0f);
-  bd::mem::store<float>(el(3) + 8, cursor ? 10.0f : -10.0f);
-  bd::mem::store<uint32_t>(el(3) + 180, 0);
-  bd::mem::store<uint32_t>(el(4) + 180, 1);
-  static const float kRed[4] = {1, 0, 0, 0.43529427f}, kRedText[4] = {1, 0, 0, 1}, kWhite[4] = {1, 1, 1, 1};
-  for (uint32_t c = 0; c < 4; ++c) {
-    bd::mem::store<float>(el(3) + 184 + c * 4, kRed[c]);
-    bd::mem::store<float>(el(5) + 184 + c * 4, kWhite[c]);
-    bd::mem::store<float>(el(6) + 184 + c * 4, kRedText[c]);
+  for (uint32_t i = 0; i < 64; ++i)
+    bd::mem::store<uint8_t>(s_buf + i, i < attire.size() && i < 63 ? uint8_t(attire[i]) : 0);
+  // the 3-line box shown, the 2-line one hidden
+  if (g_b.node) {
+    bd::mem::store<uint32_t>(node38 + 180, 1);
+    bd::mem::store<uint32_t>(g_b.node + 180, 0);
+  } else {
+    for (uint32_t k = 0; k < 7; ++k)
+      bd::mem::store<uint32_t>(a(k) + 180, 1);
   }
-  // (A6c, user: the three lines went past the frame: the font's own line step is more than the box's 20; the
-  // blocks are drawn smaller, cvar wwe12_attire_line_scale in hundredths)
-  const float scale = float(std::clamp(REXCVAR_GET(wwe12_attire_line_scale), 40, 100)) / 100.0f;
-  for (uint32_t k = 5; k <= 6; ++k) {
-    bd::mem::store<float>(el(k) + 8, 0.0f);
-    bd::mem::store<float>(el(k) + 12, scale);
-    bd::mem::store<float>(el(k) + 16, scale);
+  const uint32_t v = uint32_t(std::clamp(g_v.load(), 0, 2));
+  const uint32_t texts[3] = {bd::mem::load<uint32_t>(a(5) + 200), bd::mem::load<uint32_t>(a(6) + 200), s_buf};
+  static const float kBar[4] = {1, 0, 0, 0.43529427f}, kRed[4] = {1, 0, 0, 1}, kWhite[4] = {1, 1, 1, 1};
+  for (uint32_t k = 0; k < 3; ++k) {
+    bd::mem::store<uint32_t>(b(k) + 180, 0);                  // frame
+    bd::mem::store<uint32_t>(b(3 + k) + 180, k == v ? 0 : 1);  // the cursor line's bar
+    bd::mem::store<uint32_t>(b(6 + k) + 180, 0);
+    bd::mem::store<uint32_t>(b(6 + k) + 200, texts[k]);
+    for (uint32_t c = 0; c < 4; ++c) {
+      bd::mem::store<float>(b(3 + k) + 184 + c * 4, kBar[c]);
+      bd::mem::store<float>(b(6 + k) + 184 + c * 4, (k == v ? kRed : kWhite)[c]);
+    }
   }
-  bd::mem::store<uint32_t>(el(5) + 200, s_buf);
-  bd::mem::store<uint32_t>(el(6) + 200, s_buf + 256);
   static uint32_t s_calls = 0;
   if (++s_calls % 300 == 1)
-    REXLOG_INFO("[attire entrances] box drawn {} time(s): cursor {}, attire {}", s_calls, cursor,
-                g_line_attire.load());
+    REXLOG_INFO("[attire entrances] box drawn {} time(s): line {}, attire {}", s_calls, v, g_line_attire.load());
 }
 
-// From the XInputGetState hook (wwe12_intros.cpp, through wwe12_cpu_ai.cpp's Wwe12CpuAiPad): LEFT / RIGHT (d-pad or
-// left stick) change the line's attire while the box is open in mode 14 (the d-pad's hidden from the game then).
-// (A6 v1 took it from Wwe12MatchPad's chain: the user's LEFT / RIGHT changed nothing; each press is logged now.)
+// From the XInputGetState hook (wwe12_intros.cpp, through wwe12_cpu_ai.cpp's Wwe12CpuAiPad), while the box is open
+// in mode 14: UP / DOWN reach the ATTIRE line (line 2, after ADVANCED, before EASY going up), A there does nothing,
+// LEFT / RIGHT (d-pad or left stick) change the attire there; what we use is hidden from the game while held.
 uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons, int16_t lx) {
-  static std::atomic<uint16_t> s_before[4];
+  static std::atomic<uint16_t> s_before[4], s_hold[4];
   if (user >= 4)
     return 0;
-  constexpr uint16_t kLeft = 0x0004, kRight = 0x0008;
-  uint16_t dir = uint16_t(buttons & (kLeft | kRight));
+  constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kA = 0x1000;
+  uint16_t now = buttons;
   if (lx < -16000)
-    dir |= kLeft;
+    now |= kLeft;
   if (lx > 16000)
-    dir |= kRight;
-  const uint16_t before = s_before[user].exchange(dir);
-  if (!REXCVAR_GET(wwe12_attire_entrances) || !LineOpen())
-    return 0;
-  static std::atomic<uint16_t> s_raw[4];
-  if (s_raw[user].exchange(buttons) != buttons)  // (probe: what the pad gives while the box is open)
-    REXLOG_INFO("[attire entrances] pad {}: buttons {:04X} lx {}", user, buttons, lx);
-  const uint16_t newly = uint16_t(dir & ~before);
-  if (newly & (kLeft | kRight)) {
+    now |= kRight;
+  const uint16_t newly = uint16_t(now & ~s_before[user].exchange(now));
+  if (!REXCVAR_GET(wwe12_attire_entrances) || !LineOpen()) {
+    s_hold[user] = uint16_t(s_hold[user].load() & buttons);
+    return s_hold[user].load();
+  }
+  uint16_t hide = 0;
+  int v = g_v.load();
+  if (newly & kUp) {
+    if (v == 2) {
+      v = 1;
+      g_cursor_set = 1;
+      hide |= kUp;
+    } else if (v == 0) {
+      v = 2;
+      hide |= kUp;
+    }
+  } else if (newly & kDown) {
+    if (v == 2) {
+      v = 0;
+      g_cursor_set = 0;
+      hide |= kDown;
+    } else if (v == 1) {
+      v = 2;
+      hide |= kDown;
+    }
+  }
+  g_v = v;
+  if (v == 2 && (newly & kA))
+    hide |= kA;
+  if (v == 2 && (newly & (kLeft | kRight))) {
     uint32_t a = g_line_attire.load();
     const uint32_t n = std::clamp<uint32_t>(g_line_count.load(), 1, 4);
     a = std::min(a, n);
@@ -571,7 +633,8 @@ uint16_t Wwe12AttireEntrancesPad(uint32_t user, uint16_t buttons, int16_t lx) {
     g_line_attire = a;
     REXLOG_INFO("[attire entrances] pad {}: {} -> attire {}", user, (newly & kRight) ? "RIGHT" : "LEFT", a);
   }
-  return uint16_t(kLeft | kRight);
+  s_hold[user] = uint16_t((s_hold[user].load() | hide) & buttons);
+  return uint16_t(s_hold[user].load() | kLeft | kRight);
 }
 
 extern "C" REX_FUNC(sub_829EDB50) {
