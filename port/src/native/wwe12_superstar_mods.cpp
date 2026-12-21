@@ -1601,6 +1601,9 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       Wwe12DisplayNotice("Mods: " + list + " is gone but still in the pack - new superstar mods are not added. "
                          "Fix it in the Mod Maker (CHECK MODS).",
                          8.0);
+      for (const auto &at : attires)  // (SUPERSTAR LOOKS: its attire goes in only with a new pack)
+        if (at.key == "superstar_looks")
+          REXLOG_WARN("[looks] {} not served: the pack is kept as it was (superstar mod gone: {})", at.entry, list);
       g_records.clear();  // (the kept pack's records are the save's already; its videos keep their numbers)
       g_moves.clear();
       // The kept pack's motion banks are still ours to serve (user's test of 2026-11-15: a superstar mod taken out by
@@ -1736,6 +1739,9 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   }
   if (!why.empty())
     REXLOG_WARN("[superstar mods] {}", why);
+  for (const auto &at : attires)
+    if (at.key == "superstar_looks")
+      REXLOG_INFO("[looks] {} served: put in pack {} as superstar {}'s attire", at.entry, kPackName, at.superstar);
   if (!zmvm_log.empty())
     REXLOG_INFO("[superstar mods] added moves: {}", zmvm_log);
   // (the situation sets the pack serves, by their game names: the lookup hook below tries ours first)
