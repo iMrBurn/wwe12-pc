@@ -183,13 +183,14 @@ REX_EXTERN(__imp__sub_829EDBD0);
 
 // ---- The box (lot 2b, 2026-12-21): which attire the edit is for ----
 // Both edit screens are made by a request the game calls every frame until it is done (ADVANCED sub_829EDB50,
-// request +8 kind, +12 superstar, ready when sub_829F9AE8(+20); EASY sub_829F2E20, +12 kind, +20 superstar, ready
-// when sub_829F9AE8(+28)): while our box is open the request is held (the game's function not called). The game's
+// request +8 kind, +12 superstar; EASY sub_829F2E20, +12 kind, +20 superstar; each step runs sub_829F9AE8(+20 /
+// +28), a loading state machine: not to be called by us, the first test's box never opened): our box opens at the
+// request's first call, and while it is open the request is held (the game's function not called, its loading
+// waits); once answered, the request goes on as the game's. The game's
 // choice box (*0x8324DEF0's list mode, sub_8260DD80(-, text, lines, count, B cancels, 0); closed when sub_8254E8C8
 // (&answer) says so, the box's word +20 = 0 after B; as wwe12_universe.cpp uses it) shows 2 lines: ALL ATTIRES /
 // CHOOSE AN ATTIRE, then ATTIRE 1 / ATTIRE 2 (with more than 2 attires, ATTIRE 1 OR 2 / ATTIRE 3 OR 4 first). B
 // anywhere = all attires (the game's edit). A superstar with one attire, or a team: no box.
-REX_EXTERN(__imp__sub_829F9AE8);
 REX_EXTERN(__imp__sub_829EDB50);
 REX_EXTERN(__imp__sub_829F2E20);
 REX_EXTERN(__imp__sub_8260DD80);
@@ -206,6 +207,7 @@ struct BoxState {
   uint32_t request = 0, id = 0, count = 0, first = 1;  // (first: the pair's first attire)
 };
 BoxState g_box;
+uint32_t g_passed = 0;  // the request already answered (let through until its screen is built)
 
 int Lang() {
   switch (REXCVAR_GET(user_language)) {
@@ -290,13 +292,13 @@ std::string Fmt(int k, uint32_t a, uint32_t b = 0) {
 }
 
 // The request's hook: true = held (our box is open), false = let the game build the screen now.
-bool HoldRequest(const PPCContext &in, uint8_t *base, uint32_t request, uint32_t ready_at, uint32_t kind,
+bool HoldRequest(const PPCContext &in, uint8_t *base, const char *screen, uint32_t request, uint32_t kind,
                  uint32_t id) {
-  if (!REXCVAR_GET(wwe12_attire_entrances))
+  if (!REXCVAR_GET(wwe12_attire_entrances) || request == g_passed)
     return false;
   if (g_box.step == Box::kIdle) {
-    if (!Call(in, base, __imp__sub_829F9AE8, bd::mem::load<uint32_t>(ready_at)))
-      return false;  // (not ready: the game's function waits as it does)
+    REXLOG_INFO("[attire entrances] {} edit asked: kind {} superstar {}", screen, kind, id);
+    g_passed = request;  // (asked once per request)
     if (kind == 3 || id >= 1000)
       return false;  // (a team's entrance)
     const uint32_t table = bd::mem::load<uint32_t>(0x8324E524);
@@ -304,6 +306,7 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, uint32_t request, uint32_t
     REXLOG_INFO("[attire entrances] superstar {}: {} attire(s)", id, count);
     if (count < 2)
       return false;
+    g_passed = 0;
     g_box = {Box::kFirst, request, id, count, 1};
     OpenBox(in, base, Word(1), Word(2));
     return true;
@@ -315,6 +318,7 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, uint32_t request, uint32_t
     return true;
   auto done = [&](uint32_t attire) {
     g_chosen = {g_box.id, attire};
+    g_passed = request;
     REXLOG_INFO("[attire entrances] superstar {}: {}", g_box.id,
                 attire ? "attire " + std::to_string(attire) : std::string("all attires"));
     g_box = {};
@@ -352,13 +356,13 @@ bool HoldRequest(const PPCContext &in, uint8_t *base, uint32_t request, uint32_t
 
 extern "C" REX_FUNC(sub_829EDB50) {
   const uint32_t r = ctx.r3.u32;
-  if (HoldRequest(ctx, base, r, r + 20, bd::mem::load<uint32_t>(r + 8), bd::mem::load<uint32_t>(r + 12)))
+  if (HoldRequest(ctx, base, "ADVANCED", r, bd::mem::load<uint32_t>(r + 8), bd::mem::load<uint32_t>(r + 12)))
     return;
   __imp__sub_829EDB50(ctx, base);
 }
 extern "C" REX_FUNC(sub_829F2E20) {
   const uint32_t r = ctx.r3.u32;
-  if (HoldRequest(ctx, base, r, r + 28, bd::mem::load<uint32_t>(r + 12), bd::mem::load<uint32_t>(r + 20)))
+  if (HoldRequest(ctx, base, "EASY", r, bd::mem::load<uint32_t>(r + 12), bd::mem::load<uint32_t>(r + 20)))
     return;
   __imp__sub_829F2E20(ctx, base);
 }
@@ -370,6 +374,7 @@ void StartSwap(const PPCContext &in, uint8_t *base, const char *screen, uint32_t
   // (the attire chosen in our box for this superstar's screen, 0 = all: the game's)
   const uint32_t attire = g_chosen.id == id ? g_chosen.attire : 0;
   g_chosen = {};
+  g_passed = 0;  // (the next request asks again)
   REXLOG_INFO("[attire entrances] {} edit screen built: kind {} superstar {} (attire {})", screen, kind, id, attire);
   if (g_swap.on || attire < 1 || attire > 4 || kind == 3)
     return;
