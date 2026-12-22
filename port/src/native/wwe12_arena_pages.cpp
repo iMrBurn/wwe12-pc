@@ -743,18 +743,22 @@ void SaveEntrancesCache(const fs::path &out, const std::string &key,
 
 // entrance_slots over the game's files, when it has something to serve.
 void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &out) {
-  if (g_entrances.empty() && g_replaced.empty())
+  // (every table whose places are in those copies: the scripts of a look, alone, were answered at the end of the disc's
+  // Nyujyo1.pac, the copy not served, and the loading before John Cena's entrance waited forever, 2026-12-22)
+  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_look_scripts.empty())
     return;
   auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, out, true);
   if (!overlay->Initialize() || !vfs->RegisterOverlay(game_device, std::move(overlay))) {
     REXLOG_WARN("[entrances] could not serve {}", rex::path_to_utf8(out));
     g_entrances.clear();
     g_replaced.clear();
+    g_mitb_blue.clear();
+    g_look_scripts.clear();
     g_mod_screens.clear();
     return;
   }
-  REXLOG_INFO("[entrances] {} added entrance entries, {} replaced, served from {}", g_entrances.size(), g_replaced.size(),
-              rex::path_to_utf8(out));
+  REXLOG_INFO("[entrances] {} added entrance entries, {} replaced, {} for the looks, served from {}", g_entrances.size(),
+              g_replaced.size(), g_look_scripts.size(), rex::path_to_utf8(out));
 }
 
 // ---- The blue briefcase (1.4, the user: "the red briefcase for RAW, a blue one for SmackDown"; with the Universe's
