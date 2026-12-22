@@ -30,6 +30,9 @@
 #include "gpu/native_texture_mirror.h"
 #include "gpu/physical_buffers.h"
 #include "gpu/surface_registry.h"
+#if defined(SVR_NATIVE_RENDERER)
+#include "wwe12_frame_interp.h"
+#endif
 
 namespace bd::gpu {
 
@@ -42,6 +45,9 @@ void BeginCommandList(VideoState &s) {
     return;
   const u32 cur = s.frame.load(std::memory_order_relaxed);
   s.command_list = s.command_lists[cur].get();
+#if defined(WWE12_FRAME_INTERP)
+  s.command_list = InterpWrapList(s.command_list);
+#endif
   s.draw_framebuffer_bound = false;
   s.last_resolved_dst = nullptr;
   s.command_list->begin();
@@ -242,6 +248,9 @@ void AdvanceAndWaitReused(VideoState &s) {
 void SubmitOpenListLocked(VideoState &s) {
   if (!s.command_list_open)
     return;
+#if defined(WWE12_FRAME_INTERP)
+  InterpFlushPlain(s);
+#endif
   const u32 cur = s.frame.load(std::memory_order_relaxed);
   s.command_lists[cur]->end();
   s.command_list_open = false;

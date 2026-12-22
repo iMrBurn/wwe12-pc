@@ -1,0 +1,38 @@
+# Images intermédiaires : 120 / 180 / 240 images par seconde (2.0, Rendu, 2026-12-22)
+
+État : **codé et compilé, jamais lancé**. Coupé par défaut (`wwe12_frame_interp`, pas de clé toml).
+
+## Ce que c'est
+Le jeu reste à 60 (vitesse, animations, commandes, 3 modes de cadence inchangés). Entre deux images du jeu, le rendu
+en dessine 1, 2 ou 3 de plus, à mi-chemin. Utile seulement sur un écran de 120 Hz et plus. Prix : jusqu'à 2 à 4 fois
+plus de travail pour la carte graphique, et une image affichée jusqu'à 1/60 s plus tard.
+
+`wwe12_frame_interp` : 0 coupé, 1 selon l'écran, 2 = 120, 3 = 180, 4 = 240. Avec la V-sync, jamais plus que l'écran.
+Matchs à 60 seulement (ni entrées, ni menus, ni mode 30). Vulkan et DirectX 12 ; rien en DirectX 11 ni sur Android.
+
+## Chez Kaiko
+`native_frame_interp` (SvR 2011, version récente). Sa source n'est pas dans notre clone (celui-ci s'arrête au
+8 décembre) : lu seulement les textes de son exe (rejeu du dessin, coupes de caméra, images avec relecture écartées).
+Aucun code repris. **À voir avec l'utilisateur** : télécharger sa version à jour pour comparer.
+
+## Chez nous (`port/src/native/wwe12_frame_interp.cpp`)
+1. En match, la liste de commandes de l'image est remplacée par un enregistreur ; rien ne part avant Present.
+2. Chaque dessin est associé au même dessin de l'image d'avant.
+3. Present rejoue l'enregistrement par image intermédiaire, avec les constantes mélangées (caméra c56-59, matrices et
+   os c76 et suivants), puis une fois telle quelle.
+4. Différence avec SvR 2011 : WWE '12 calcule la peau des catcheurs sur le processeur. Les tampons de sommets
+   qui changent sont donc mélangés aussi (positions et normales).
+5. Un fil à part possède l'écran pendant ce temps et montre les images à intervalles réguliers.
+
+Une image du jeu passe sans intermédiaire : coupe de caméra, relecture vers la mémoire du jeu, texture nouvelle, dessin
+par-dessus une texture gardée (le sang serait peint deux fois). Sous 55 images du jeu par seconde : coupé 10 s, puis
+deux fois plus longtemps à chaque fois.
+
+## Limites connues
+- Affichage 2D (HUD), particules et sommets donnés directement par le jeu : à 60, mais vus par la caméra mélangée.
+- Un objet sans paire suit seulement la caméra.
+- Le compteur d'images du jeu continue d'afficher 60 ; le vrai nombre affiché est dans le journal.
+
+## Essai
+`tools\dev\lancer_test_120fps.bat`, un match simple. Lignes `[interp]` toutes les 10 s : images affichées par seconde,
+part des dessins associés, raisons des images sans intermédiaire, coût en ms.

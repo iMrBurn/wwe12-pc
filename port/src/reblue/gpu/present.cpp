@@ -49,6 +49,9 @@
 #include "gpu/output.h"
 #include "gpu/settings.h"
 #include "platform/platform.h"
+#if defined(SVR_NATIVE_RENDERER)
+#include "wwe12_frame_interp.h"
+#endif
 
 bool Wwe12LoadTurboSkipPresent();  // native/wwe12_load_turbo.cpp
 #if defined(WWE12_DEV_PROBES)
@@ -188,6 +191,9 @@ void AbandonFrame(VideoState &s, std::unique_lock<std::mutex> &lock, AbandonReas
     return;
   SubmitOpenListLocked(s);
   AdvanceAndWaitReused(s);
+#if defined(WWE12_FRAME_INTERP)
+  InterpFrameEnd(s, false);
+#endif
   const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
   lock.unlock();
   DrainSlot(s, reclaimed);
@@ -441,6 +447,10 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
 
 } // namespace
 
+#if defined(WWE12_FRAME_INTERP)
+void InterpApplyVsync(VideoState &s) { ApplyVsync(s); }
+#endif
+
 #if defined(__ANDROID__)
 void NoteSwapChainWindow(plume::RenderWindow window) {
 #if !defined(REBLUE_D3D12)
@@ -688,6 +698,35 @@ void Video::Present(GuestTexture *frontBuffer) {
 
   const bool resize_requested =
       s.resize_requested.exchange(false, std::memory_order_acq_rel);
+#if defined(WWE12_FRAME_INTERP)
+  // In-between frames (wwe12_frame_interp): a recorded frame is drawn into pictures that another thread shows. On
+  // any trouble (window resized, nothing to show), it goes on below like any frame, that thread idle.
+  if (InterpRecording() && s.swap_chain && !resize_requested && !s.framebuffers.empty() &&
+      !s.swap_chain->needsResize()) {
+    GuestTexture *shown = SelectPresentSource(s, frontBuffer);
+    if (shown && shown->texture && shown->descriptorIndex != kInvalidDescriptorIndex &&
+        shown->sampleCount == plume::RenderSampleCount::COUNT_1 && InterpPresent(s, shown, RecordPresentPass)) {
+      const auto fence_start = FrameStats::Clock::now();
+      AdvanceAndWaitReused(s);
+      const double gpu_wait_ms = MsSince(fence_start);
+      g_frames_shown.fetch_add(1, std::memory_order_relaxed);
+      const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
+      s.frame_present_committed = true;
+      InterpFrameEnd(s, true);
+      Video::SyncBackBufferSizeLocked();
+      lock.unlock();
+      DrainSlot(s, reclaimed);
+      const auto pace_start = FrameStats::Clock::now();
+      PaceFrame();
+      const double pace_ms = MsSince(pace_start);
+      g_frame_stats.wait_ms += gpu_wait_ms + pace_ms;
+      FrameStatsPresented(gpu_wait_ms, pace_ms);
+      return;
+    }
+  }
+  InterpDrain();
+  InterpFlushPlain(s);
+#endif
 #if defined(__ANDROID__) && !defined(REBLUE_D3D12)
   if (plume::RenderWindow window = NewAndroidWindow())
     RebuildSwapChain(s, window);
@@ -745,6 +784,9 @@ void Video::Present(GuestTexture *frontBuffer) {
   }
 
   BeginCommandList(s);
+#if defined(WWE12_FRAME_INTERP)
+  InterpFlushPlain(s);  // (a list opened just now)
+#endif
   RecordPresentPass(s, rt, back, back_fb);
 
   const u32 cur = s.frame.load(std::memory_order_relaxed);
@@ -793,6 +835,9 @@ void Video::Present(GuestTexture *frontBuffer) {
   g_frames_shown.fetch_add(1, std::memory_order_relaxed);
   const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
   s.frame_present_committed = true;
+#if defined(WWE12_FRAME_INTERP)
+  InterpFrameEnd(s, false);
+#endif
   BD_FRAME_MARK();
   Video::SyncBackBufferSizeLocked();
   lock.unlock();

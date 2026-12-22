@@ -37,6 +37,7 @@
 #if defined(SVR_NATIVE_RENDERER)
 #include "svr_draw_log.h"
 #include "svr_geometry.h"
+#include "wwe12_frame_interp.h"
 
 #if defined(SVR_NATIVE_RENDERER)
 // Graphics option (0.8, like Kaiko's SvR 2011 port): the crowd off. WWE '12 draws its crowd as a few
@@ -370,6 +371,10 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
   auto *cmd_list = s.command_list;
   if (!cmd_list)
     return;
+#if defined(WWE12_FRAME_INTERP)
+  bd::gpu::InterpNoteDraw(s, device_guest, args.vertexOrIndexCount, args.indexed ? args.startIndex : args.startVertex,
+                          args.baseVertexIndex);
+#endif
 
   if (primitive_type == 13) {
     u32 quads = args.vertexOrIndexCount / 4;

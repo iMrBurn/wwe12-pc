@@ -149,3 +149,5 @@ dans `port/dist/THIRD_PARTY_NOTICES.txt` (livré avec chaque version, textes dan
 - Manettes Android (2.0, `android/game/gamecontrollerdb.txt`, copiée dans le dossier de l'appli et lue par SDL) : les lignes
   `platform:Android` de [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (licence zlib,
   Copyright (C) 1997-2025 Sam Lantinga). Fichier modifié (filtré sur Android), la mention est dans son en-tête.
+- Images intermédiaires (2.0, `wwe12_frame_interp`, `port/src/native/wwe12_frame_interp.cpp`) : idée de KaikoClanworth1
+  (`native_frame_interp` de son portage de SvR 2011), écrite par nous d'après sa description (aucun code repris).

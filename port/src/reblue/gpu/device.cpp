@@ -53,6 +53,9 @@
 #include "gpu/settings.h"
 #include "gpu/surface_registry.h"
 #include "platform/platform.h"
+#if defined(SVR_NATIVE_RENDERER)
+#include "wwe12_frame_interp.h"
+#endif
 
 namespace plume {
 #if defined(REBLUE_D3D11)
@@ -732,6 +735,9 @@ void Video::Shutdown(const std::function<void()> &ui_pump) {
     return;
   }
 
+#if defined(WWE12_FRAME_INTERP)
+  InterpDrain();
+#endif
   // Whatever the guest was recording is abandoned: ending the list keeps plume
   // consistent, and it is never submitted.
   if (s.command_list_open && s.command_list) {

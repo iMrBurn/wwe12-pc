@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <fmt/format.h>
 #include <xxhash.h>
@@ -42,6 +43,7 @@
 #include "gpu/resources.h"
 #include "svr_hook.h"
 #include "svr_resources.h"
+#include "wwe12_frame_interp.h"
 
 #include <rex/cvar.h>
 // 1.2: 4096 (was 32 KiB): 97 % of the bytes hashed each frame were in buffers under 32 KiB; at 4096
@@ -255,6 +257,15 @@ bool ResolveLocked(u32 address, u32 size, u32 endian, bool index, u64 frame,
   if (changes >= kDynamicAfterChanges && size <= kMaxRingBytes) {
     const ConstantAllocation alloc = AllocateUploadBytes(size, 256);
     if (alloc.memory) {
+#if defined(WWE12_FRAME_INTERP)
+      if (!index && InterpActive()) {  // in-between frames: a copy the CPU can read back
+        static std::vector<u8> copy;
+        copy.resize(size);
+        CopyAsGpuReads(copy.data(), src, size, endian);
+        std::memcpy(alloc.memory, copy.data(), size);
+        InterpNoteStream(alloc.ref, copy.data(), size, (endian & 3u) == 2);
+      } else
+#endif
       CopyAsGpuReads(alloc.memory, src, size, endian);
       fresh_ring = alloc.ref;
     }
