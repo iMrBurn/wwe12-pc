@@ -162,3 +162,14 @@ la remise à zéro ; un match d'exhibition après l'histoire dans la bonne arèn
 
 Crédits : idées et méthodes de Kaiko (port SvR 2011, MIT) ; l'idée d'ECW en marque vient du mod Univers de
 BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est nécessaire.
+
+## Crash au 2e match (2026-12-22, essai 3b) : cause pas encore trouvée
+
+- **Prouvé** (dump 15908) : le fil de dessin exécute la commande 36 (attacher une texture, `sub_82826080`, mise en
+  file par `sub_828223B8`) sur une texture déjà détruite (table de base 0x82058250) ; le jeu s'arrête lui-même
+  (`sub_82A779E8`, KeBugCheck). `sub_8281B328` détruit une liste de textures tout de suite, sans attendre la file.
+- **Quand** : chargement de fin d'entrées du 2e match, 13 s après le rechargement du décor (fini sans erreur).
+- **Pas prouvé** : quelle texture, et qui la détruit. Ni l'option 3b, ni SUPERSTAR LOOKS (active aussi), ni le jeu
+  d'origine ne sont mis hors de cause. Le dump ne contient pas la mémoire du jeu.
+- **Sonde** `wwe12_dead_texture_probe` (coupée par défaut, active dans `lancer_test_story_arenes_3b.bat`, looks
+  coupés) : ligne `[dead texture]` avec le nom, qui a détruit et qui a mis en file ; le dessin fautif est sauté.
