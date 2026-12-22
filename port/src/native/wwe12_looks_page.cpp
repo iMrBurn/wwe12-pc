@@ -147,6 +147,7 @@ struct File {
 REXCVAR_DECLARE(bool, wwe12_superstar_looks);
 REXCVAR_DECLARE(uint32_t, user_language);
 REX_EXTERN(__imp__sub_82A32DB8);  // a superstar: a woman?
+REX_EXTERN(__imp__sub_82A339B0);  // a superstar's record: his overall (0: a referee, an announcer...)
 
 void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
 
@@ -291,11 +292,16 @@ const std::vector<int> &Models() {
   return it != s_known.end() ? it->second : (s_known[key] = Wwe12LooksRecords(key.first, g_woman));
 }
 
-void FindStars() {
+void FindStars(const PPCContext &ctx, u8 *base) {
   g_stars.clear();
   for (u32 n = 50; n < 373; ++n) {
     const std::string name = NameOf(n);
     if (name.empty() || (n < 100 && OwnedState(n) != 2) || AttiresOf(int(n)).empty())
+      continue;
+    PPCContext x = ctx;
+    x.r3.u64 = bd::mem::try_load<u32>(kRoster) + bd::mem::try_load<u16>(kRosterIndex + n * 2) * 286u;  // his record
+    __imp__sub_82A339B0(x, base);
+    if (!x.r3.u32)
       continue;
     g_stars.push_back({int(n), name});
   }
@@ -470,7 +476,7 @@ const uint8_t *Wwe12LooksPageScript(size_t *size) {
 void Wwe12LooksPageInit(uint32_t array, const PPCContext &ctx, uint8_t *base) {
   const int number = g_star < int(g_stars.size()) ? g_stars[g_star].number : 0, attire = g_attire;
   ReadFile();
-  FindStars();
+  FindStars(ctx, base);
   // the superstar shown last time, else the first one with a look, else the first
   const int want = number ? number : g_file.attires.empty() ? 0 : g_file.attires.begin()->first.first;
   g_star = 0;
