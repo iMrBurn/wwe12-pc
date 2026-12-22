@@ -1006,6 +1006,7 @@ void Wwe12MysteryOpponentChosen(bool mystery);      // a match chosen (its row o
 void Wwe12SrefMenu(PPCContext &ctx);
 void Wwe12TornadoMenu(PPCContext &ctx);                              // wwe12_tornado.cpp
 void Wwe12GauntletMenu(PPCContext &ctx);                             // wwe12_gauntlet_eliminator.cpp
+void Wwe12LooksMenu(PPCContext &ctx);  // wwe12_looks_page.cpp: CREATE MODES > SUPERSTAR > SUPERSTAR LOOKS
 void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_gauntlet_eliminator.cpp
 void Wwe12ThreeStagesDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_three_stages.cpp
 void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_tornado.cpp  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
@@ -1016,6 +1017,7 @@ void Wwe12CpuAiBalancingMenu(PPCContext &ctx);  // wwe12_cpu_ai.cpp: BALANCING >
 void Wwe12SpecialtyMenu(PPCContext &ctx);  // wwe12_specialty_rows.cpp: SPECIALTY > SLOBBER KNOCKER / 3 STAGES OF HELL
 
 extern "C" REX_FUNC(sub_82DE92F8) {
+  Wwe12LooksMenu(ctx);  // wwe12_looks_page.cpp: a hidden row of the game used, no id shifted
   Wwe12CpuAiBalancingMenu(ctx);  // wwe12_cpu_ai.cpp: BALANCING > CPU AI, appended (before the shifts below)
   Wwe12SpecialtyMenu(ctx);  // (first: the ids after SPECIALTY shifted, the others read the table as it is then)
   Wwe12SrefMenu(ctx);

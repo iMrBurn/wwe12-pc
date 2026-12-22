@@ -58,6 +58,7 @@
 #include <rex/cvar.h>
 
 #include "core/logging.h"
+#include "wwe12_superstar_looks.h"
 #include "../modmaker/superstar_pack.h"
 #endif
 
@@ -441,6 +442,18 @@ bool PartSupported(int category) {
 class Builder {
  public:
   explicit Builder(ReadGame read) : read_(std::move(read)) {}
+
+  // The records of a category's list with a model, for a man or a woman.
+  std::vector<int> List(int category, bool woman) {
+    std::vector<int> out;
+    const Bytes *recs = Records(category);
+    for (int i = 0; recs && recs->size() >= 12 && i < Le16(recs->data()) && 12 + 72 * size_t(i + 1) <= recs->size(); ++i) {
+      const uint8_t *r = recs->data() + 12 + 72 * size_t(i);
+      if (Le16(r + 12) != 0xFFFF && (r[23] == 0 || (r[23] == 2) == woman))
+        out.push_back(i);
+    }
+    return out;
+  }
 
   // The superstar's file holding only this attire, its body wearing the look's parts. False (why in log): not made.
   // A part that can't be put on is left out, said in the log.
@@ -1630,12 +1643,40 @@ REXCVAR_DEFINE_BOOL(wwe12_superstar_looks, false, "WWE12",
 static std::vector<std::array<int, 4>> g_worn;
 const std::vector<std::array<int, 4>> &Wwe12SuperstarLooksWorn() { return g_worn; }
 
+// For the native page (wwe12_looks_page.cpp), kept from startup.
+static std::function<bool(const std::string &, svrfmt::Bytes &)> g_read_game;
+static std::function<bool(const std::string &, uint32_t, svrfmt::Bytes &)> g_read_head;  // a file's first bytes
+static std::filesystem::path g_user_root;
+bool Wwe12LooksReadGame(const std::string &rel, std::vector<uint8_t> &out) { return g_read_game && g_read_game(rel, out); }
+const std::filesystem::path &Wwe12LooksFolder() { return g_user_root; }
+std::vector<int> Wwe12LooksRecords(int category, bool woman) {
+  static looks::Builder builder([](const std::string &rel, svrfmt::Bytes &out) { return Wwe12LooksReadGame(rel, out); });
+  return builder.List(category, woman);
+}
+std::vector<int> Wwe12LooksAttires(int superstar) {
+  std::vector<int> out;
+  svrfmt::Bytes list;  // (only the file's list of entries, before 0x4000: the files are 4 MB each)
+  if (!g_read_head || !g_read_head("pac/ch/ch" + std::to_string(superstar) + ".pac", 0x4000, list))
+    return out;
+  for (int a = 0; a < 4; ++a) {
+    char entry[16];
+    snprintf(entry, sizeof(entry), "%06d%d2", superstar, a);
+    if (std::search(list.begin(), list.end(), entry, entry + 8) != list.end())
+      out.push_back(a);
+  }
+  return out;
+}
+
 // Called by the superstar mods (wwe12_superstar_mods.cpp) at startup, before the pack is built.
 void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt::Bytes &)> &read_game,
+                            const std::function<bool(const std::string &, uint32_t, svrfmt::Bytes &)> &read_head,
                             const std::filesystem::path &user_root, std::vector<superstar_pack::Attire> &attires) {
   g_worn.clear();
   if (!REXCVAR_GET(wwe12_superstar_looks) || user_root.empty())
     return;
+  g_read_game = read_game;
+  g_read_head = read_head;
+  g_user_root = user_root;
   std::ifstream f(user_root / "superstar_looks.txt");
   if (!f) {
     REXLOG_INFO("[looks] no superstar_looks.txt: nothing to make");

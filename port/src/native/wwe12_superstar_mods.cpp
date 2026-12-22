@@ -80,6 +80,7 @@ bool OwnScreenFits(const std::filesystem::path &p);
 void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
 // (wwe12_superstar_looks.cpp) SUPERSTAR LOOKS: a CAW part on a superstar's attire, made at startup (cvar off)
 void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt::Bytes &)> &read_game,
+                            const std::function<bool(const std::string &, uint32_t, svrfmt::Bytes &)> &read_head,
                             const std::filesystem::path &user_root, std::vector<superstar_pack::Attire> &attires);
 
 namespace {
@@ -1121,7 +1122,9 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
     }
   }
   // SUPERSTAR LOOKS (wwe12_superstar_looks.cpp, cvar wwe12_superstar_looks, off): one more attire made here.
-  Wwe12SuperstarLooksAdd([vfs](const std::string &rel, Bytes &out) { return ReadGame(vfs, rel, out); }, user_root, attires);
+  Wwe12SuperstarLooksAdd([vfs](const std::string &rel, Bytes &out) { return ReadGame(vfs, rel, out); },
+                         [vfs](const std::string &rel, uint32_t size, Bytes &out) { return ReadGamePart(vfs, rel, 0, size, out); },
+                         user_root, attires);
   // The media mods' portraits of the game's superstars (media/portraits/NNN/SSFx_HD.dds, SSFx_SD.dds).
   std::vector<superstar_pack::MediaPortraits> media;
   {

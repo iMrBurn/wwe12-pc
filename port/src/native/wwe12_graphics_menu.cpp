@@ -509,6 +509,7 @@ uint32_t Wwe12RelabelGraphicsEntry(uint8_t *region_start, uint8_t *region_end) {
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 #include "wwe12_jukebox.h"
+#include "wwe12_superstar_looks.h"  // (Gameplay, 2.0: SUPERSTAR LOOKS)
 #include "wwe12_cpu_ai.h"  // (Gameplay, 2.0: OPTIONS > GRAPHICS > CPU AI)
 
 REX_EXTERN(__imp__sub_827E74A8);  // lua_tointeger (L, index)
@@ -523,6 +524,7 @@ constexpr u32 kIngameOptionsScriptSize = 5158;  // "/MENS/0014", the script we r
 
 int g_pending_tab = -1;  // an entry was chosen, its page script not loaded yet
 int g_native_tab = -1;   // the page shown
+bool g_looks_open = false;  // the same for SUPERSTAR LOOKS
 bool g_jukebox_open = false;  // the JUKEBOX page is open (its subtitle replaces "IN-GAME OPTIONS")
 std::vector<Setting> g_native_settings;
 std::vector<int> g_native_rows;  // indices into g_native_settings, for g_native_tab
@@ -614,6 +616,7 @@ void SaveNativeSettings() {
 int NativePageArg(const PPCContext &ctx, u8 *base) {
   if (g_native_tab < 0 || (g_native_tab == kWwe12JukeboxPage ? !Wwe12JukeboxMenuEnabled()
                             : g_native_tab == kWwe12CpuAiPage ? !Wwe12CpuAiMenuEnabled()
+                            : g_native_tab == kWwe12LooksPage ? !Wwe12LooksMenuEnabled()
                                                               : !REXCVAR_GET(wwe12_graphics_menu)))
     return -1;
   PPCContext x = ctx;
@@ -624,6 +627,8 @@ int NativePageArg(const PPCContext &ctx, u8 *base) {
     return kWwe12JukeboxPage;  // OPTIONS > JUKEBOX (wwe12_jukebox.cpp)
   if (arg == kNativePage + kWwe12CpuAiPage && g_native_tab == kWwe12CpuAiPage)
     return kWwe12CpuAiPage;  // OPTIONS > GRAPHICS > CPU AI (wwe12_cpu_ai.cpp)
+  if (g_native_tab == kWwe12LooksPage)  // SUPERSTAR LOOKS (wwe12_looks_page.cpp): + 1 a row changed, + 2 undone
+    return arg >= kNativePage + kWwe12LooksPage && arg < kNativePage + kWwe12LooksPage + 3 ? arg - kNativePage : -1;
   if (g_native_tab == kWwe12JukeboxPage && arg >= kNativePage + kWwe12JukeboxPlaylistPage &&
       arg < kNativePage + kWwe12JukeboxPlaylistPage + 3)
     return arg - kNativePage;  // (Univers, 2.0) its FromSub handlers: MY PLAYLIST
@@ -633,10 +638,15 @@ int NativePageArg(const PPCContext &ctx, u8 *base) {
 }  // namespace
 
 void Wwe12GraphicsNativeDecide(uint32_t label) {
-  g_jukebox_open = false;
+  g_jukebox_open = g_looks_open = false;
   if (label == kWwe12JukeboxText && Wwe12JukeboxMenuEnabled()) {
     g_pending_tab = kWwe12JukeboxPage;
     BD_INFO("[graphics] jukebox page chosen");
+    return;
+  }
+  if (label == kWwe12LooksText && Wwe12LooksMenuEnabled()) {
+    g_pending_tab = kWwe12LooksPage;
+    BD_INFO("[looks page] chosen");
     return;
   }
   if (!REXCVAR_GET(wwe12_graphics_menu))
@@ -652,9 +662,26 @@ void Wwe12GraphicsNativeDecide(uint32_t label) {
   }
 }
 
-bool Wwe12GraphicsNativeEnabled() { return REXCVAR_GET(wwe12_graphics_menu) || Wwe12JukeboxMenuEnabled(); }
+bool Wwe12GraphicsNativeEnabled() { return REXCVAR_GET(wwe12_graphics_menu) || Wwe12JukeboxMenuEnabled() || Wwe12LooksMenuEnabled(); }
 
 uint32_t Wwe12NativeGraphicsGuestText(uint32_t id) {
+  if (Wwe12LooksMenuEnabled()) {
+    const std::string text = Wwe12LooksText(id == kWwe12JukeboxSubtitleText && g_looks_open ? kWwe12LooksText : id);
+    if (!text.empty()) {
+      static std::map<u32, std::pair<u32, std::string>> s_slots;
+      auto &slot = s_slots[id];
+      if (!slot.first)
+        slot.first = REX_KERNEL_MEMORY()->SystemHeapAlloc(128, 0x20);
+      if (!slot.first)
+        return 0;
+      if (slot.second != text) {
+        std::memset(bd::mem::at<char>(slot.first), 0, 128);
+        std::memcpy(bd::mem::at<char>(slot.first), text.data(), std::min<size_t>(text.size(), 127));
+        slot.second = text;
+      }
+      return slot.first;
+    }
+  }
   if (Wwe12JukeboxMenuEnabled()) {
     const std::string text =
         id == kWwe12JukeboxSubtitleText ? (g_jukebox_open ? Wwe12JukeboxSubtitle() : std::string()) : Wwe12JukeboxText(id);
@@ -721,7 +748,24 @@ bool Wwe12DamagePageNative(bool update, PPCContext &ctx, u8 *base);
 REX_EXTERN(__imp__sub_827E9418);
 extern "C" REX_FUNC(sub_827E9418) {
   Wwe12DamagePageLoad(ctx);  // (Gameplay: the DAMAGE page's script, its own size; nothing else changes here)
-  g_jukebox_open = false;
+  g_jukebox_open = g_looks_open = false;
+  if (g_pending_tab == kWwe12LooksPage && ctx.r5.u32 == kIngameOptionsScriptSize &&
+      bd::mem::try_load<u8>(ctx.r4.u32) == 0x1B) {
+    g_pending_tab = -1;
+    size_t size = 0;
+    const uint8_t *script = Wwe12LooksPageScript(&size);
+    static u32 s_buffer = 0;
+    if (!s_buffer)
+      s_buffer = REX_KERNEL_MEMORY()->SystemHeapAlloc(u32(size), 0x20);
+    if (s_buffer) {
+      std::memcpy(bd::mem::at<u8>(s_buffer), script, size);
+      ctx.r4.u64 = s_buffer;
+      ctx.r5.u64 = size;
+      g_native_tab = kWwe12LooksPage;
+      g_looks_open = true;
+      BD_INFO("[looks page] script of {} bytes", size);
+    }
+  }
   if (g_pending_tab == kWwe12JukeboxPage && ctx.r5.u32 == kIngameOptionsScriptSize &&
       bd::mem::try_load<u8>(ctx.r4.u32) == 0x1B) {
     g_pending_tab = -1;
@@ -792,6 +836,12 @@ extern "C" REX_FUNC(sub_82DEDD70) {
     return;
   }
   const u32 array = PageArray();
+  if (tab == kWwe12LooksPage) {
+    if (array)
+      Wwe12LooksPageInit(array, ctx, base);
+    ctx.r3.u64 = 0;
+    return;
+  }
   if (tab == kWwe12JukeboxPage) {
     if (array)
       Wwe12JukeboxPageInit(array);
@@ -822,6 +872,12 @@ extern "C" REX_FUNC(sub_82DEC528) {
   if (Wwe12DamagePageNative(true, ctx, base))  // (Gameplay: UpdateInGameOptions(130) of the DAMAGE page)
     return;
   const int tab = NativePageArg(ctx, base);
+  if (g_native_tab == kWwe12LooksPage && tab >= kWwe12LooksPage) {
+    if (const u32 array = PageArray())
+      Wwe12LooksPageUpdate(tab - kWwe12LooksPage, array, ctx, base);
+    ctx.r3.u64 = 0;
+    return;
+  }
   if (tab < 0 || tab != g_native_tab) {
     __imp__sub_82DEC528(ctx, base);
     return;
