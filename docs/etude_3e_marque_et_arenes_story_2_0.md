@@ -37,7 +37,7 @@ dira.
   catcheurs ne passe pas par elle** : la carte prend toujours des paires RAW / SmackDown (filtres de marque du booker,
   vtable 0x8203E3A0). C'est le vrai mur, et la raison de passer par un « re-cast » après le booking.
 - **EDIT BRAND du jeu [PROUVÉ, dump]** : page d'une marque avec BRAND NAME, CHANGE BRAND LOGO, MANAGE SUPERSTARS,
-  SAVE, ROSTER SIZE. On ne sait pas encore si sa liste de marques peut montrer une 3e marque [À VOIR].
+  SAVE, ROSTER SIZE. Sa grille a 12 marques, dont 6 vides à créer : voir § 2.6.
 
 ### 2.2 Ce qui manque
 
@@ -67,9 +67,9 @@ dira.
 - L'octet +27 = 2 est **dans la sauvegarde**. Option coupée ensuite : le jeu les traite comme des catcheurs parqués
   (aucun show ne les prend) ; d'où la commande « rendre les membres » et une copie de la sauvegarde avant le premier
   passage.
-- Le résultat d'un match (`sub_826CEF28`) **remet un catcheur hors RAW / SmackDown dans la plus petite des deux** : à
-  neutraliser pour les membres d'une 3e marque, sinon ils reviennent seuls [PROUVÉ que la fonction le fait ; effet à
-  voir].
+- Le résultat d'un match (`sub_826CEF28`) ne remet un catcheur dans la plus petite des marques RAW / SmackDown que s'il
+  **gagne le Royal Rumble** (test `sub_82A2FA18` : types 20-23 ; `sub_826CCA20` écrit U + 51000) [PROUVÉ, corrigé le
+  2026-12-22]. Un match ordinaire ne déplace personne.
 - Effectif minimum 15 de RAW / SmackDown (contrats, transferts) : vider une marque vers ECW peut déclencher les refus
   du jeu ; notre réglage de minimum existe déjà.
 - Les champions, les équipes partagées entre deux marques, les rivalités : à vérifier sur plusieurs semaines simulées.
@@ -79,12 +79,45 @@ dira.
 | Lot | Contenu | Essai de l'utilisateur |
 |---|---|---|
 | 2a | Sonde : liste des marques d'EDIT BRAND et de MANAGE SUPERSTARS, valeur +27 de chaque logo, où le résultat de match déplace un catcheur | aucun (journal seul) |
-| 2b | ECW : membres (+27 = 2), show ECW (un show créé « ECW » ou Superstars), re-cast de ses soirées, refus des champions, garde contre `sub_826CEF28` | 1 |
+| 2b | ECW = marque 7 (§ 2.6) : show ECW (un show créé « ECW »), sa marque dans la fiche du show, re-cast de ses soirées, champions, vainqueur du Rumble gardé | 1 |
 | 2c | Shows créés comme marques : fichier des membres, ligne BRAND dans le show, re-cast, « rendre les membres » | 1 |
 | 2d | PPV d'une marque (hôte ECW / show-marque, 14 membres), puis polissage des écrans | 1 |
 
 Ce que je teste avant de dire « prêt » : sur une copie dans `Documents\wwe12_test`, journal des cartes avant / après
 re-cast sur 2 semaines simulées, sauvegarde rechargée, option coupée = jeu d'origine (cartes identiques).
+
+### 2.6 Lot 2a fait en lecture (2026-12-22) : oui, le menu du jeu accepte une 3e marque
+
+Lu dans le code et dans la sauvegarde de `wwe12_test` ; aucun code écrit, rien d'essayé en jeu.
+
+- **La table des marques [PROUVÉ]** : 13 fiches de 53 octets à U + 0xC348 (nom de 46 octets, +49 logo, +50 bit 0x80 =
+  marque active), lues par `sub_826CCE28(vue, marque)`. Elles sont **dans la sauvegarde**. Contenu : 0 RAW,
+  1 SmackDown, **2 NXT**, 3 Diva, 4 LEGENDS, 5 WCW, 6 FREE AGENT ; **7 à 12 vides et inactives**. La 2 n'est donc
+  pas ECW, au contraire de SvR 2011 : ECW doit prendre une fiche vide (7).
+- **Grille d'EDIT BRAND [PROUVÉ]** : 4 lignes de 3, liste à 0x83071040 = {0, 1, 2, 5, 4, 6, 7, 8, 9, 10, 11, 12}.
+  Son test de case répond toujours oui (`sub_8244D640`), et A ouvre l'éditeur avec le numéro de la case, même vide
+  (`sub_82558348` → `sub_8258AAC0(this, marque)`, texte 784 comme nom par défaut).
+- **Éditeur [PROUVÉ]** : ajouter des catcheurs écrit +27 = la marque ouverte, quelle qu'elle soit (`sub_8258B5F0`) ;
+  en retirer un le met à 6, FREE AGENT (`sub_8258B248`). SAVE copie la fiche (`sub_8258AFC8` → `sub_826CC290`).
+  Choisir un logo pose le logo et le bit « active » (`sub_8258AD58` → `sub_826CC398`, `sub_826CC2D8`), donc une marque
+  sans logo reste sans doute inactive [PROBABLE]. Le jeu a un logo ECW (0x82022E74, 7e : `PPV_ECW`).
+- **EDIT SHOW, marques d'un show [PROUVÉ]** : même grille (0x82026AF0), mais une marque doit être active et pas déjà
+  prise par l'autre show ; 3, 4 et 6 sont toujours refusées (`sub_82587808`, `sub_825819F8`). RAW ou SmackDown
+  peuvent donc prendre la marque 7.
+- **Ce que le jeu ne fait pas** : une marque n'est pas un show. Sans show qui la prend, ses catcheurs ne sont sur
+  aucune carte de la semaine. Des endroits du booker ne regardent que RAW et SmackDown (Royal Rumble `sub_826F0290` :
+  marques 0 et 1, puis 6 et 4).
+- **Pas trouvé** : pourquoi la carte de NXT prenait des paires RAW / SmackDown (§ 45 d'univers.md). Le remplacement
+  après coup reste la solution prévue, à prouver par le journal avant tout essai.
+
+**Ce que l'utilisateur verrait** : EDIT UNIVERSE → EDIT BRAND, une case vide ; il l'ouvre, met le nom ECW, le logo ECW,
+ajoute ses catcheurs, SAVE. C'est l'écran du jeu, sans code de notre part. Notre travail : que le show créé « ECW »
+prenne cette marque et que sa carte n'ait que ses membres (lot 2b). Les membres et la marque restent dans la
+sauvegarde même option coupée, comme le permet déjà le jeu d'origine.
+
+**Pour 2b** : une ligne « marque du show » dans CREATE A SHOW (marques actives), la marque écrite dans la fiche du show
+(+929 + marque), le remplacement de la carte, copie de la sauvegarde avant le premier écrit. NXT (2) et WCW (5), déjà
+actives, marcheraient de la même façon, ce qui couvre une bonne part de 2c.
 
 ## 3. Point 3 : arènes modées dans les matchs du Story Designer
 
