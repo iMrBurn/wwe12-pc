@@ -219,4 +219,6 @@ BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est n
   sans verrou ; seule la copie `devices_snapshot_` en a un. Deux fils en même temps abîmeraient le tas. Cause
   probable, pas prouvée : le dump ne montre pas de deuxième fil dedans.
 - Même code d'erreur et même adresse dans ntdll les 7 et 12 décembre, avant le lot 3b et la sonde (piles non gardées).
-- Correction proposée (SDK, à décider par la Main) : un verrou sur les entrées publiques d'`InputSystem`.
+- **Corrigé par Gameplay (2026-12-22, commit local e75ab37a)** : verrou dans `InputSystem`. Hors du jeu, 4 fils sans
+  verrou plantent 3 fois sur 3 ; avec le verrou, plus aucun plantage (résultat donné par Gameplay). Le lien avec le
+  dump 13008 reste probable, pas prouvé.
