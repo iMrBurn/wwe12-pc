@@ -37,6 +37,7 @@
 #include "media_page.h"
 #include "mod_doctor.h"
 #include "share_mod.h"
+#include "scenes_page.h"
 #include "signs_page.h"
 #include "mods.h"
 #include "moves_page.h"
@@ -200,7 +201,7 @@ void OpenFolder(const fs::path &p) {
 // ---------------------------------------------------------------------------------------------
 // State
 
-enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos };
+enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos, kScenes };
 Page g_page = kHome;
 bool g_fr = false;  // the game's language (wwe12.toml user_language = 4)
 TomlFile g_toml;
@@ -223,6 +224,7 @@ backgrounds_page::Page g_backgrounds;
 caw_page::Page g_caw;
 logo_page::Page g_logos;
 objects_page::Page g_objects;
+scenes_page::Page g_scenes;
 look_page::Page g_look;
 ComPtr<ID3D11ShaderResourceView> g_logo;
 int g_logo_w = 0, g_logo_h = 0;
@@ -592,6 +594,19 @@ const Guide kGuides[] = {
       "l'Univers (SHOW EDIT).",
       "Choisissez-en un, donnez votre image (PNG, JPG...), puis créez le pack : le jeu la met partout où il la montre.",
       "On ne peut pas encore en ajouter (les listes du jeu sont pleines) : remplacez ceux dont vous ne vous servez pas."}},
+    {"More scenes for Create a Story",
+     "Plus de scènes pour Créer une histoire",
+     {"STORY SCENES: 30 scenes WWE '13, 2K14 and 2K15 have and WWE '12 hasn't (attacks, betrayals, a handshake, a belt "
+      "handed over...).",
+      "Pick one of these games from your discs, untick what you don't want, then make the mod. It is for you alone: it "
+      "can't be shared.",
+      "You write the lines, there are no voices. Being tested: the game needs the option wwe12_story_scenes = true."},
+     {"SCÈNES : 30 scènes que WWE '13, 2K14 et 2K15 ont et que WWE '12 n'a pas (attaques, trahisons, une poignée de main, "
+      "une ceinture tendue...).",
+      "Choisissez un de ces jeux parmi vos disques, décochez ce que vous ne voulez pas, puis créez le mod. Il est pour vous "
+      "seul : il ne se partage pas.",
+      "Vous écrivez les dialogues, il n'y a pas de voix. À l'essai : le jeu a besoin de l'option wwe12_story_scenes = "
+      "true."}},
     {"A new arena (from another game)",
      "Une nouvelle arène (d'un autre jeu)",
      {"ARENAS, tab New arena.",
@@ -906,7 +921,7 @@ void DrawUi() {
       {-1, "CREATE", "CRÉER"},           {kNewStar, nullptr, nullptr},     {kMoves, nullptr, nullptr},
       {kArenas, nullptr, nullptr},       {kStars, nullptr, nullptr},       {kVideos, nullptr, nullptr},
       {kMedia, nullptr, nullptr},        {kSigns, nullptr, nullptr},       {kBackgrounds, nullptr, nullptr},
-      {kMenuPics, nullptr, nullptr},     {kObjects, nullptr, nullptr},
+      {kMenuPics, nullptr, nullptr},     {kObjects, nullptr, nullptr},     {kScenes, nullptr, nullptr},
       {-1, "PORTING", "PORTAGE"},        {kDiscs, nullptr, nullptr},
       {-1, "SAVES", "SAUVEGARDES"},      {kCaw, nullptr, nullptr},         {kLogos, nullptr, nullptr},
       {-1, "LOOK", "REGARDER"},          {kLook, nullptr, nullptr},        {kFiles, nullptr, nullptr},
@@ -916,10 +931,10 @@ void DrawUi() {
   int headers = 0;
   for (const auto &r : kRail)
     headers += r.page < 0;
-  // The rail fits the window's height (19 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
+  // The rail fits the window's height (20 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
   // smaller, then the buttons again (down to 20); a 1080p screen was too short for all of them (HELP cut off,
   // 2026-10-26). Buttons closer together than the page's items.
-  constexpr int kPages = kLogos + 1;
+  constexpr int kPages = kScenes + 1;
   constexpr float kHeaderH = 20;
   const float gap = 5, title_h = 42, room = H - 18 - title_h - 48 - headers * kHeaderH;
   const float logo_full = g_logo ? (kSide - 60) * float(g_logo_h) / float(g_logo_w) : 0;
@@ -941,9 +956,9 @@ void DrawUi() {
   ImGui::PopFont();
   ImGui::Dummy(ImVec2(0, 8));
   const char *names_en[] = {"HOME",       "VIDEOS",     "TEXTURES",     "ARENAS", "SUPERSTARS",
-                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS"};
+                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS", "STORY SCENES"};
   const char *names_fr[] = {"ACCUEIL", "VIDÉOS",   "TEXTURES",   "ARÈNES",  "CATCHEURS",
-                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS"};
+                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS", "SCÈNES"};
   static_assert(sizeof(names_en) / sizeof(*names_en) == kPages && sizeof(names_fr) / sizeof(*names_fr) == kPages);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, gap));
   for (const auto &r : kRail) {
@@ -995,6 +1010,14 @@ void DrawUi() {
     g_objects.Draw(g_fr, g_device.Get(), g_disc, g_mods);
     if (g_objects.want_discs_) {  // ("Add its disc": MY GAME DISCS)
       g_objects.want_discs_ = false;
+      g_page = kDiscs;
+    }
+    break;
+  case kScenes:
+    Title(g_fr ? "SCÈNES D'HISTOIRE" : "STORY SCENES");
+    g_scenes.Draw(g_fr, g_device.Get(), g_disc, g_mods);
+    if (g_scenes.want_discs_) {
+      g_scenes.want_discs_ = false;
       g_page = kDiscs;
     }
     break;
@@ -1118,6 +1141,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_new_star.discs_ = &g_discs;
   g_moves_page.discs_ = &g_discs;
   g_objects.discs_ = &g_discs;
+  g_scenes.discs_ = &g_discs;
   g_stars.discs_ = &g_discs;
   g_stars.user_root_ = UserRoot();
   g_new_star.user_root_ = UserRoot();

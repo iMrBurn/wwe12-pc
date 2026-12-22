@@ -620,3 +620,23 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Non vu : la carte dans la fenêtre du Mod Maker ; aucune arène PS2 en jeu. Rampe : beaucoup font 1,2 m contre 1,8 m
   pour la base, à surveiller aux entrées. Note de Kaiko : une arène PS2 à la place de SmackDown (numéro 0) figeait son
   jeu avant le menu ; commencer par une arène ajoutée, pas un remplacement.
+
+## Scènes de WWE '13, 2K14, 2K15 pour Créer une histoire (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- Page STORY SCENES / SCÈNES (`scenes_page.h`, convertisseur `scenes12.h`) : le joueur choisit un de ces trois jeux dans
+  ses disques, coche les scènes, le mod (`type=scenes`, `private=1`, dossier `.svrmods\Scenes`) est créé et installé.
+  Les trois jeux ont les mêmes 30 scènes (18 lignes : 14 seules et 4 questions à 3 suites) : un disque suffit.
+- Côté jeu : `wwe12_story_scenes.cpp`, option **`wwe12_story_scenes`, éteinte par défaut** (pas encore vue en jeu, pas
+  dans le toml). Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
+  questions à une copie servie de `sas.pac` (`/SASE/DATA`) ; textes numérotés à partir de 61000.
+- Format : les scripts de « 13 » et 2K14 sont ceux de « 12 » à quelques octets près (201 scènes comparées). 2K15 :
+  emplacements plus longs, ramenés à ceux de « 12 », question réécrite ; ses textes ont disparu du jeu, remplacés par
+  les nôtres. Catégories de 2K14 décalées d'un cran après 6.
+- Retiré : 61 commandes que « 12 » ne connaît pas (0, 53, 54, 55 : liens de la ceinture ; 186 : effet d'écran de la
+  caméra) et un numéro de son impossible (4373).
+- Laissé de côté : les scènes de l'APA (bureau et accessoires absents) et les ouvertures de shows (leurs arènes).
+- Testé hors jeu : 30 scènes sur 30 depuis les trois disques ; la bibliothèque passe de 197 à 227 scènes, les 197 du jeu
+  inchangées.
+- Non vu : la page dans la fenêtre, et toute scène en jeu. À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
+  les visages (figés ?), pas de vignette dans la liste. Une histoire qui utilise une de ces scènes, ouverte sans le
+  mod ou l'option éteinte, peut planter (`sub_82787468`).

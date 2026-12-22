@@ -1,0 +1,263 @@
+// Added scenes for the Story Designer (Create a Story), 2.0: the ones of WWE '13, 2K14 and 2K15 WWE '12 hasn't, made by
+// the player from their own disc in the Mod Maker (type=scenes, port/src/modmaker/scenes12.h; the idea: Kaiko's SvR
+// 2011 PC port; docs/etude_story_designer_univers.md section 3). wwe12_story_scenes = false (the default until it has
+// been tried in the game): nothing is read, the game's own library.
+//
+// A scene needs its script and tracks (/EVPx/N, /EVZx/N: the game tries every letter, sub_828CCC10), a record in the
+// library (pac\menu\sas.pac SASE/DATA, piece 0, in one of the 17 categories the game knows), its place (piece 6), its
+// question's row (piece 3) and its texts. The files are given to MountEntrances (wwe12_arena_pages.cpp), which appends
+// them to served copies of RSC0-3.pac / evtobj.pac / sas.pac; the texts get numbers from kStoryText, which no
+// string.pac table has (the attires' are from 60000), answered by the text lookup hook of wwe12_superstar_mods.cpp.
+//
+// A story keeps its scenes' numbers: with the mod taken out, a story that uses one of them may stop the game
+// (sub_82787468 reads the record without checking it).
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <rex/cvar.h>
+
+#include "../modmaker/svrfmt/archive.h"
+#include "core/logging.h"
+#include "wwe12_story_scenes.h"
+
+REXCVAR_DEFINE_BOOL(wwe12_story_scenes, false, "WWE12",
+                    "Story Designer: the scenes of the installed scenes mods (WWE '13, 2K14, 2K15, made in the Mod Maker) "
+                    "added to the library.");
+
+void Wwe12AddText(uint32_t number, const std::string &text);  // wwe12_superstar_mods.cpp
+
+namespace {
+
+namespace fs = std::filesystem;
+using Bytes = std::vector<uint8_t>;
+
+constexpr uint32_t kStoryText = 61000, kStoryTexts = 1000;
+
+struct Added {
+  fs::path dir;  // its mod's scenes folder
+  Bytes record, place, question;
+};
+struct Read {
+  std::map<int, Added> scenes;
+  std::map<uint32_t, std::string> texts;  // the number served -> the text
+};
+
+uint32_t Le32(const Bytes &b, size_t o) {
+  return o + 4 <= b.size() ? uint32_t(b[o]) | uint32_t(b[o + 1]) << 8 | uint32_t(b[o + 2]) << 16 | uint32_t(b[o + 3]) << 24 : 0u;
+}
+void SetLe32(Bytes &b, size_t o, uint32_t v) {
+  for (int i = 0; i < 4; ++i)
+    b[o + size_t(i)] = uint8_t(v >> (8 * i));
+}
+uint32_t Le16(const Bytes &b, size_t o) { return Le32(b, o) & 0xFFFF; }
+
+bool ReadFile(const fs::path &p, Bytes &out) {
+  std::ifstream f(p, std::ios::binary);
+  if (!f)
+    return false;
+  out.assign(std::istreambuf_iterator<char>(f), {});
+  return true;
+}
+
+Bytes Unhex(const std::string &s) {
+  Bytes b;
+  for (size_t i = 0; i + 2 <= s.size(); i += 2)
+    b.push_back(uint8_t(strtoul(s.substr(i, 2).c_str(), nullptr, 16)));
+  return b;
+}
+
+// The installed scenes mods, in the order of their folders' names (a scene two of them have: the first's). The texts are
+// numbered in that order: the same mods give the same numbers, those the kept copies hold (EntrancesKey).
+Read ReadMods(const fs::path &mods) {
+  Read out;
+  std::error_code ec;
+  std::vector<fs::path> dirs;
+  for (fs::directory_iterator it(mods / ".svrmods" / "Scenes", ec), end; !ec && it != end; it.increment(ec))
+    if (it->is_directory(ec) && !fs::exists(it->path() / "disabled", ec))
+      dirs.push_back(it->path());
+  std::sort(dirs.begin(), dirs.end());
+  uint32_t next = kStoryText;
+  for (const auto &d : dirs) {
+    std::ifstream f(d / "scenes" / "list.txt", std::ios::binary);
+    std::map<int, Added> mine;
+    std::map<uint32_t, uint32_t> number;  // the mod's text number -> ours
+    for (std::string line; f && std::getline(f, line);) {
+      if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+      std::istringstream in(line);
+      std::string what, a, b;
+      uint32_t n = 0;
+      in >> what >> n;
+      if (what == "scene" && in >> a >> b) {
+        Added s{d / "scenes", Unhex(a), Unhex(b), {}};
+        if (n >= 4000 && n < 5000 && s.record.size() == 24 && s.place.size() == 88 && s.record[0] < 17 &&
+            Le16(s.record, 12) == n && Le16(s.place, 0) == n && fs::exists(s.dir / ("EVP_" + std::to_string(n) + ".bin"), ec) &&
+            fs::exists(s.dir / ("EVZ_" + std::to_string(n) + ".bin"), ec))
+          mine[int(n)] = std::move(s);
+      } else if (what == "question" && in >> a) {
+        Bytes row = Unhex(a);
+        if (const auto s = mine.find(int(n)); s != mine.end() && row.size() == 44 && Le16(row, 40) == n)
+          s->second.question = std::move(row);
+      } else if (what == "text" && next < kStoryText + kStoryTexts) {
+        std::string t;
+        std::getline(in, t);
+        if (!t.empty() && t[0] == ' ')
+          t.erase(0, 1);
+        for (size_t at = 0; (at = t.find("\\n", at)) != std::string::npos; ++at)
+          t.replace(at, 2, "\n");
+        number[n] = next;
+        out.texts[next++] = t;
+      }
+    }
+    auto ours = [&](Bytes &b, size_t at) {
+      const auto it = number.find(Le32(b, at));
+      SetLe32(b, at, it == number.end() ? 0 : it->second);
+    };
+    for (auto &[n, s] : mine) {
+      ours(s.record, 16), ours(s.record, 20);
+      if (!s.question.empty()) {
+        for (size_t k = 0; k < 3; ++k)
+          if (Le32(s.question, 12 * k) != 65535)
+            ours(s.question, 12 * k + 4), ours(s.question, 12 * k + 8);
+        ours(s.question, 36);
+      }
+      out.scenes.emplace(n, std::move(s));
+    }
+  }
+  return out;
+}
+
+// The library with the scenes: SASE/DATA, a little-endian PACH of 7 pieces. The scenes it has already are taken out of
+// `scenes`. Empty when it isn't as expected.
+Bytes Library(const Bytes &b, std::map<int, Added> &scenes) {
+  if (b.size() < 8 || memcmp(b.data(), "PACH", 4) || Le32(b, 4) != 7)
+    return {};
+  const size_t n = 7, base = 8 + 12 * n;
+  std::vector<std::pair<uint32_t, Bytes>> pieces;
+  for (size_t i = 0; i < n; ++i) {
+    const size_t at = base + Le32(b, 8 + 12 * i + 4), size = Le32(b, 8 + 12 * i + 8);
+    if (Le32(b, 8 + 12 * i) != i || at > b.size() || size > b.size() - at)
+      return {};
+    pieces.push_back({uint32_t(i), Bytes(b.begin() + long(at), b.begin() + long(at + size))});
+  }
+  const Bytes &lib = pieces[0].second;
+  if (Le32(lib, 0) != 17)
+    return {};
+  struct Category {
+    Bytes head, records;
+  };
+  std::vector<Category> cats;
+  size_t at = 4;
+  for (int c = 0; c < 17; ++c) {
+    const size_t size = 24 * size_t(Le16(lib, at + 2));
+    if (at + 12 + size > lib.size() || lib[at] != c)
+      return {};
+    cats.push_back({Bytes(lib.begin() + long(at), lib.begin() + long(at + 12)),
+                    Bytes(lib.begin() + long(at + 12), lib.begin() + long(at + 12 + size))});
+    for (size_t r = 0; r < size; r += 24)
+      scenes.erase(int(Le16(cats.back().records, r + 12)));
+    at += 12 + size;
+  }
+  Bytes &ask = pieces[3].second, &places = pieces[6].second;
+  if (at != lib.size() || ask.size() != 8 + 44 * size_t(Le32(ask, 4)) || places.size() % 88)
+    return {};
+  for (const auto &[number, s] : scenes) {
+    auto &records = cats[s.record[0]].records;
+    records.insert(records.end(), s.record.begin(), s.record.end());
+    bool placed = false;  // (the game's file has places for scenes of its own that are not listed)
+    for (size_t p = 0; p < places.size(); p += 88)
+      placed = placed || int(Le16(places, p)) == number;
+    if (!placed)
+      places.insert(places.end(), s.place.begin(), s.place.end());
+    if (!s.question.empty()) {
+      ask.insert(ask.end(), s.question.begin(), s.question.end());
+      SetLe32(ask, 4, Le32(ask, 4) + 1);
+    }
+  }
+  Bytes out(4, 0);
+  SetLe32(out, 0, 17);
+  for (auto &c : cats) {
+    const uint32_t count = uint32_t(c.records.size() / 24);
+    c.head[2] = uint8_t(count), c.head[3] = uint8_t(count >> 8);
+    out.insert(out.end(), c.head.begin(), c.head.end());
+    out.insert(out.end(), c.records.begin(), c.records.end());
+  }
+  pieces[0].second = std::move(out);
+  Bytes file(base, 0), data;
+  memcpy(file.data(), "PACH", 4);
+  SetLe32(file, 4, 7);
+  for (size_t i = 0; i < n; ++i) {
+    SetLe32(file, 8 + 12 * i, uint32_t(i));
+    SetLe32(file, 8 + 12 * i + 4, uint32_t(data.size()));
+    SetLe32(file, 8 + 12 * i + 8, uint32_t(pieces[i].second.size()));
+    data.insert(data.end(), pieces[i].second.begin(), pieces[i].second.end());
+    data.resize((data.size() + 3) & ~size_t(3), 0);
+  }
+  file.insert(file.end(), data.begin(), data.end());
+  return file;
+}
+
+}  // namespace
+
+bool Wwe12StoryScenesOn() { return REXCVAR_GET(wwe12_story_scenes); }
+
+std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, bool parts,
+                                        const std::function<bool(const std::string &, Bytes &)> &read_game) {
+  std::vector<StoryPart> out;
+  if (!REXCVAR_GET(wwe12_story_scenes))
+    return out;
+  Read r = ReadMods(mods);
+  for (const auto &[n, t] : r.texts)
+    Wwe12AddText(n, t);
+  if (r.scenes.empty() || !parts)
+    return out;
+  Bytes pac;
+  svrfmt::Archive a;
+  Bytes library;
+  if (read_game("pac/menu/sas.pac", pac) && svrfmt::ArchiveOpen(pac, a, nullptr))
+    for (auto &k : a.root.kids)
+      if (k.group.rfind("SASE", 0) == 0)
+        library = Library(svrfmt::Unpack(svrfmt::ArchiveData(k)), r.scenes);
+  if (library.empty() || r.scenes.empty()) {
+    REXLOG_WARN("[story] the Story Designer's library isn't as expected: no scene added");
+    return out;
+  }
+  std::set<std::string> props;
+  int added = 0;
+  for (const auto &[n, s] : r.scenes) {
+    // (its file and letter as the game's own of that hundred; 44xx to 49xx, which it hasn't, with the 43xx)
+    const int h = std::min((n - 4000) / 100, 3);
+    const std::string rel = "pac/evt/RSC" + std::to_string(h) + ".pac", name = std::to_string(n);
+    for (const char *kind : {"EVP", "EVZ"}) {
+      StoryPart p{rel, std::string(kind) + char('U' + h), name, {}, false};
+      ReadFile(s.dir / (std::string(kind) + "_" + name + ".bin"), p.data);
+      out.push_back(std::move(p));
+    }
+    std::error_code ec;
+    for (fs::directory_iterator it(s.dir, ec), end; !ec && it != end; it.increment(ec)) {
+      const std::string f = it->path().filename().string();
+      if (f.rfind("SOBJ_", 0) != 0 || it->path().extension() != ".bin" || !props.insert(f).second)
+        continue;
+      StoryPart p{"pac/evt/evtobj.pac", "SOBJ", std::to_string(atoi(f.c_str() + 5)), {}, false};
+      ReadFile(it->path(), p.data);
+      out.push_back(std::move(p));
+    }
+    ++added;
+  }
+  out.push_back({"pac/menu/sas.pac", "SASE", "DATA", std::move(library), true});
+  REXLOG_INFO("[story] {} scene(s) added to the Story Designer", added);
+  return out;
+}

@@ -2397,6 +2397,9 @@ extern "C" REX_FUNC(sub_827D98D8) {
   __imp__sub_827D98D8(ctx, base);
 }
 
+// A text of ours under a number no string.pac table has (the Story Designer's added scenes, wwe12_story_scenes.cpp).
+void Wwe12AddText(uint32_t number, const std::string &text) { g_attire_texts[number] = text; }
+
 // The game's texts by number: sub_827DB6D0(texts, table, number) -> the text (guest address) or 0, by a binary search
 // of each loaded string.pac table ({position, length, number, 0} rows); sub_827DB610, the same search, -> a byte of
 // the table it is in (255: none). The attires' own names (kAttireText...) are answered when no table has them.

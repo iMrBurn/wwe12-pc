@@ -103,6 +103,7 @@
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
+#include "wwe12_story_scenes.h"
 
 #include "../modmaker/bpe_like.h"
 #include "../modmaker/svrfmt/archive.h"
@@ -614,7 +615,8 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
-                                        std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2))};
+                                        std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
+                                        (Wwe12StoryScenesOn() ? "s" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -995,6 +997,8 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     fs::remove_all(out, ec);
     return;
   }
+  const auto read_game = [&](const std::string &rel, std::vector<uint8_t> &file) { return ReadForGame(vfs, mods, rel, file); };
+  Wwe12StoryScenes(mods, false, read_game);  // (the added scenes' texts: also when the kept copies serve)
   // (the cache: see EntrancesKey)
   const bool cacheable = !g_arena_movies_served && !fs::exists(user_root / "arena_movies" / "pac" / "evt" / "evtmov.pac", ec);
   const std::string key = cacheable ? EntrancesKey(user_root, mods) : std::string();
@@ -1483,6 +1487,14 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     part.data = std::move(l.data);
     part.look = l.attires;
     parts[l.rel].push_back(std::move(part));
+  }
+  for (auto &s : Wwe12StoryScenes(mods, true, read_game)) {
+    Part part;
+    part.group = s.group;
+    part.name = s.name;
+    part.data = std::move(s.data);
+    part.replace = s.replace;
+    parts[s.rel].push_back(std::move(part));
   }
   for (auto &[rel, list] : parts) {
     std::vector<uint8_t> pac;
@@ -2462,6 +2474,14 @@ extern "C" REX_FUNC(sub_827F29F0) {
       REXLOG_INFO("[entrances] {}: a mod's own", r->first);
     }
   }
+  // The Story Designer's library with the added scenes (wwe12_story_scenes.cpp): its name is one of the image's strings
+  // ("/SASE/DATA", 0x820429D0), which the lookup above leaves out.
+  if (name && out && ctx.r3.u32 && Wwe12StoryScenesOn() && strcmp(bd::mem::str(name), "/SASE/DATA") == 0)
+    if (const auto r = g_replaced.find("/SASE/DATA"); r != g_replaced.end()) {
+      bd::mem::store<u32>(out, r->second.sector);
+      bd::mem::store<u32>(out + 8, r->second.units);
+      REXLOG_INFO("[story] the library with the added scenes");
+    }
   // A Money in the Bank scene with the blue briefcase (SmackDown's, 1.4): the answer gets its copy's place and size
   // (g_mitb_blue) when the Universe says the briefcase of this scene is SmackDown's.
   if (name && out && ctx.r3.u32 && !g_mitb_blue.empty() && (name < 0x82000000 || name >= 0x84000000)) {
