@@ -194,6 +194,8 @@ float Dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 V3 Cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 float Len(V3 a) { return std::sqrt(Dot(a, a)); }
 V3 Pos(const svrfmt::Vertex &v) { return {v.pos[0], v.pos[1], v.pos[2]}; }
+// (the files' normals point into the body: 139, 205, 101, 272, 338 measured, 2026-12-22)
+V3 Outward(const svrfmt::Vertex &v) { return {-v.normal[0], -v.normal[1], -v.normal[2]}; }
 
 // The nodes' places in the bind pose.
 std::map<std::string, V3> NodePlaces(const std::vector<svrfmt::Node> &nodes) {
@@ -526,7 +528,11 @@ private:
     for (const auto &p : look.parts) {
       snprintf(buf, sizeof(buf), "%d:%d ", p.category, p.record);
       log += buf;
-      if (Wear(p, seq, star, body, bundle, log))
+      const size_t before = body.meshes.size();
+      const bool put = Wear(p, seq, star, body, bundle, log);
+      if (put && p.category != 35)
+        Follow(body, own_meshes, before);
+      if (put)
         ++worn, ++seq, boots |= p.category == 35;
       log += "; ";
     }
@@ -917,6 +923,153 @@ private:
     log += buf;
   }
 
+  // The clothes (the meshes from `first`) bend as the skin under them: a CAW's cloth has other weights than a
+  // superstar's skin (his belly: Bip Spine 0.29 against 0.54), and as soon as he moved the two came apart
+  // (2026-12-22). A cloth's point takes the weights of the nearest place of the body's own surface, less
+  // and less from 3 to 9 cm away (a loose cloth keeps its own).
+  static void Follow(svrfmt::Model &body, size_t own, size_t first) {
+    using Bones = std::map<int, float>;  // (node + 1 -> weight)
+    const auto nz = NodeZones(body.nodes);
+    auto bones = [](const svrfmt::Mesh &m, size_t v) {
+      Bones b;
+      for (const auto &inf : m.weights)
+        if (v < inf.size() && inf[v].weight > 0 && inf[v].bones[0] < m.palette.size())
+          b[m.palette[inf[v].bones[0]]] += inf[v].weight;
+      return b;
+    };
+    struct Tri {
+      V3 p[3];
+      float lo[3], hi[3];
+      size_t mesh;
+      std::array<uint16_t, 3> v;
+      int zone;
+    };
+    std::vector<Tri> tris;
+    for (size_t mi = 0; mi < own; ++mi) {
+      const auto &m = body.meshes[mi];
+      if (m.shader.rfind("yCh_skin", 0) != 0 && m.shader != "yCh_gear")
+        continue;
+      const auto pz = PaletteZones(m, nz);
+      for (const auto &f : Triangles(m)) {
+        Tri t{{Pos(m.verts[f[0]]), Pos(m.verts[f[1]]), Pos(m.verts[f[2]])}, {}, {}, mi, f, VertexZone(m, f[0], pz)};
+        for (int k = 0; k < 3; ++k) {
+          const float c[3] = {m.verts[f[0]].pos[k], m.verts[f[1]].pos[k], m.verts[f[2]].pos[k]};
+          t.lo[k] = *std::min_element(c, c + 3);
+          t.hi[k] = *std::max_element(c, c + 3);
+        }
+        tris.push_back(t);
+      }
+    }
+    // The nearest place of a triangle, as its corners' shares.
+    auto nearest = [](const Tri &t, V3 p, float share[3]) {
+      auto edge = [&](int i, int j, float out[3]) {
+        const V3 d = t.p[j] - t.p[i];
+        const float dd = Dot(d, d), k = dd > 1e-9f ? std::clamp(Dot(p - t.p[i], d) / dd, 0.0f, 1.0f) : 0.0f;
+        out[0] = out[1] = out[2] = 0;
+        out[i] = 1 - k;
+        out[j] = k;
+        return Len(p - (t.p[i] + d * k));
+      };
+      const V3 e1 = t.p[1] - t.p[0], e2 = t.p[2] - t.p[0], n = Cross(e1, e2), q = p - t.p[0];
+      const float nn = Dot(n, n);
+      if (nn > 1e-9f) {
+        const float b = Dot(Cross(q, e2), n) / nn, c = Dot(Cross(e1, q), n) / nn;
+        if (b >= 0 && c >= 0 && b + c <= 1) {
+          share[0] = 1 - b - c, share[1] = b, share[2] = c;
+          return std::fabs(Dot(q, n)) / std::sqrt(nn);
+        }
+      }
+      float best = 1e9f, one[3];
+      for (int i = 0; i < 3; ++i)
+        if (const float d = edge(i, (i + 1) % 3, one); d < best)
+          best = d, std::copy(one, one + 3, share);
+      return best;
+    };
+    constexpr float kNear = 3, kFar = 9;
+    for (size_t mi = first; mi < body.meshes.size(); ++mi) {
+      auto &m = body.meshes[mi];
+      if (m.weights.empty() || m.shader != "yCh_gear")
+        continue;
+      const auto pz = PaletteZones(m, nz);
+      std::vector<Bones> want(m.verts.size());
+      std::map<int, float> total;
+      for (size_t v = 0; v < m.verts.size(); ++v) {
+        want[v] = bones(m, v);
+        const int z = VertexZone(m, v, pz);
+        const V3 p = Pos(m.verts[v]);
+        float best = kFar, share[3] = {};
+        const Tri *from = nullptr;
+        if (z != kHead)
+          for (const auto &t : tris) {
+            // (never the other leg's or arm's skin)
+            if (t.zone != z && t.zone != kTorso && z != kTorso)
+              continue;
+            bool far = false;
+            for (int k = 0; k < 3; ++k)
+              far |= m.verts[v].pos[k] < t.lo[k] - best || m.verts[v].pos[k] > t.hi[k] + best;
+            float one[3];
+            if (far)
+              continue;
+            if (const float d = nearest(t, p, one); d < best)
+              best = d, from = &t, std::copy(one, one + 3, share);
+          }
+        if (from) {
+          const float k = std::clamp((kFar - best) / (kFar - kNear), 0.0f, 1.0f);
+          Bones b;
+          for (const auto &[n, w] : want[v])
+            b[n] += w * (1 - k);
+          for (int c = 0; c < 3; ++c)
+            for (const auto &[n, w] : bones(body.meshes[from->mesh], from->v[size_t(c)]))
+              b[n] += w * share[c] * k;
+          want[v] = std::move(b);
+        }
+        for (const auto &[n, w] : want[v])
+          total[n] += w;
+      }
+      // At most 20 bones a mesh (the game's palette): a little used one's points go to its nearest kept ancestor.
+      std::vector<std::pair<float, int>> order;
+      for (const auto &[n, w] : total)
+        order.push_back({w, n});
+      std::sort(order.rbegin(), order.rend());
+      if (order.empty())
+        continue;
+      if (order.size() > 20)
+        order.resize(20);
+      std::vector<int32_t> palette;
+      for (const auto &o : order)
+        palette.push_back(o.second);
+      auto slot = [&](int node) {
+        for (int depth = 0; node > 0 && size_t(node) <= body.nodes.size() && depth < 64;
+             node = body.nodes[size_t(node) - 1].parent + 1, ++depth)
+          for (size_t i = 0; i < palette.size(); ++i)
+            if (palette[i] == node)
+              return int(i);
+        return 0;
+      };
+      const size_t layers = std::max<size_t>(m.weights.size(), 4);
+      std::vector<std::vector<svrfmt::Weight>> out(layers, std::vector<svrfmt::Weight>(m.verts.size()));
+      for (size_t v = 0; v < m.verts.size(); ++v) {
+        std::map<int, float> by;
+        for (const auto &[n, w] : want[v])
+          by[slot(n)] += w;
+        std::vector<std::pair<float, int>> l;
+        for (const auto &[i, w] : by)
+          l.push_back({w, i});
+        std::sort(l.rbegin(), l.rend());
+        if (l.size() > 4)
+          l.resize(4);
+        float sum = 0;
+        for (const auto &x : l)
+          sum += x.first;
+        for (size_t j = 0; j < layers; ++j)
+          out[j][v] = {{uint8_t(j < l.size() ? l[j].second : l.empty() ? 0 : l[0].second), 0, 0, 0},
+                       j < l.size() && sum > 0 ? l[j].first / sum : j ? 0.0f : 1.0f};
+      }
+      m.palette = std::move(palette);
+      m.weights = std::move(out);
+    }
+  }
+
   // Takes out the body's own triangles the clothes cover, but near what is still seen; under boots: its feet.
   std::set<size_t> Hide(const Star &star, svrfmt::Model &body, size_t own, bool boots, std::string &log) {
     Surface cloth;
@@ -950,7 +1103,7 @@ private:
         }
         // Along the skin's own direction too (the crotch, the shoulders: no straight way from the bone).
         if (z != kHead || p.y > base_of_head) {
-          const V3 n = {m.verts[v].normal[0], m.verts[v].normal[1], m.verts[v].normal[2]};
+          const V3 n = Outward(m.verts[v]);
           if (const float l = Len(n); l > 0.1f) {
             const V3 u = n * (1 / l), o = p - u * 5.0f;
             float g = 0;
@@ -984,7 +1137,7 @@ private:
           // (kept near an edge, but under the cloth: pressed in a little)
           if (!hid[mi][v] && over[mi][v] < 0.7f)
             for (int k = 0; k < 3; ++k)
-              m.verts[v].pos[k] -= m.verts[v].normal[k] * (0.7f - over[mi][v]);
+              m.verts[v].pos[k] += m.verts[v].normal[k] * (0.7f - over[mi][v]);
         }
       const auto all = Triangles(m);
       std::vector<std::array<uint16_t, 3>> kept;
@@ -1462,9 +1615,15 @@ REXCVAR_DEFINE_BOOL(wwe12_superstar_looks, false, "WWE12",
                     "SUPERSTAR LOOKS (test): Create a Superstar parts worn by the game's superstars, made at startup from "
                     "superstar_looks.txt (the save is only read)");
 
+// The looks served: {superstar, attire 0-3, clothes or a hat, glasses}, for his entrance's own hat or glasses, props of
+// its script (wwe12_arena_pages.cpp).
+static std::vector<std::array<int, 4>> g_worn;
+const std::vector<std::array<int, 4>> &Wwe12SuperstarLooksWorn() { return g_worn; }
+
 // Called by the superstar mods (wwe12_superstar_mods.cpp) at startup, before the pack is built.
 void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt::Bytes &)> &read_game,
                             const std::filesystem::path &user_root, std::vector<superstar_pack::Attire> &attires) {
+  g_worn.clear();
   if (!REXCVAR_GET(wwe12_superstar_looks) || user_root.empty())
     return;
   std::ifstream f(user_root / "superstar_looks.txt");
@@ -1495,6 +1654,13 @@ void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt
     at.superstar = l.superstar;
     REXLOG_INFO("[looks] {} made in {} ms: {}", at.entry, ms, log);
     attires.push_back(std::move(at));
+    std::array<int, 4> worn = {l.superstar, l.attire - 1, 0, 0};
+    for (const auto &p : l.parts)
+      if (p.category == 18)
+        worn[3] = 1;
+      else if (p.category != 44 && p.category != 45)
+        worn[2] = 1;
+    g_worn.push_back(worn);
   }
 }
 

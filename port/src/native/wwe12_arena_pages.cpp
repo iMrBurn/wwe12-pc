@@ -148,6 +148,7 @@ bool Wwe12MenuPictureEntry(const std::string &name, bool sd, uint32_t &sector, u
 // (wwe12_universe.cpp, 1.4: two Money in the Bank briefcases; whether the scene being read shows SmackDown's, blue)
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_briefcases);
 bool Wwe12MitbBlue();
+const std::vector<std::array<int, 4>> &Wwe12SuperstarLooksWorn();  // wwe12_superstar_looks.cpp
 bool Wwe12ZmotOurs(const std::string &name);  // wwe12_superstar_mods.cpp: a game's motion bank the pack serves a copy of
 uint32_t Wwe12EnteringSuperstar(const PPCContext &ctx, uint8_t *base);
 
@@ -238,6 +239,9 @@ std::map<std::string, AddedEntrance> g_replaced;
 // The Money in the Bank scenes with the blue briefcase (1.4, two briefcases: SmackDown's blue, RAW's the game's red):
 // their own name ("/EVP7/1360") -> the place of their copy whose briefcase objects are the blue copies (BlueBriefcases)
 std::map<std::string, AddedEntrance> g_mitb_blue;
+// The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
+// ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
+std::map<std::string, AddedEntrance> g_look_scripts;
 std::set<std::pair<uint32_t, uint32_t>> g_mod_screens;
 // The mods' own entrances (entrance_own=), for CREATE AN ENTRANCE's lists: number, name shown.
 std::vector<std::pair<int, std::string>> g_mod_entrances;
@@ -615,6 +619,8 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
   }
+  for (const auto &w : Wwe12SuperstarLooksWorn())
+    extra.push_back("look " + std::to_string(w[0]) + " " + std::to_string(w[1]) + " " + std::to_string(w[2]) + std::to_string(w[3]));
   return InputsKey(extra, mods);
 }
 
@@ -656,6 +662,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     switch (l[0]) {
       case 'E':
       case 'R':
+      case 'L':
       case 'U': {
         if (v.size() != 4) {
           ok = false;
@@ -665,7 +672,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
         e.sector = u32(strtoul(v[1].c_str(), nullptr, 10));
         e.units = u32(strtoul(v[2].c_str(), nullptr, 10));
         e.like = v[3];
-        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : g_mitb_blue)[v[0]] = e;
+        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : g_mitb_blue)[v[0]] = e;
         break;
       }
       case 'S':
@@ -704,6 +711,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     g_entrances.clear();
     g_replaced.clear();
     g_mitb_blue.clear();
+    g_look_scripts.clear();
     g_mod_screens.clear();
     g_mod_entrances.clear();
     g_belt_length.clear();
@@ -714,9 +722,9 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
 void SaveEntrancesCache(const fs::path &out, const std::string &key,
                         const std::vector<std::pair<std::string, uint64_t>> &written) {
   std::string t = "key=" + key + "\n";
-  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue})
+  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_look_scripts})
     for (const auto &[name, e] : *table)
-      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
+      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
            std::to_string(e.units) + "\t" + e.like + "\n";
   for (const auto &[kind, n] : g_mod_screens)
     t += "S " + std::to_string(kind) + "\t" + std::to_string(n) + "\n";
@@ -893,6 +901,77 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
   return out;
 }
 
+// The entrance scripts of the superstars whose look has clothes or a hat (or glasses), without the hat (or glasses) the
+// entrance itself puts on him: props of the script, not of his outfit (John Cena's cap stayed over his flowered shirt,
+// 2026-12-22). A prop is hidden as entrance13::OutfitProps does (seen in game): model 2001 with no slot shown.
+struct LookScript {
+  std::string rel, group, name, attires;
+  std::vector<uint8_t> data;
+};
+static std::vector<LookScript> LookScripts(rex::filesystem::VirtualFileSystem *vfs, const fs::path &mods) {
+  static const struct {
+    int superstar;
+    uint32_t model;
+    bool glasses;
+  } kProps[] = {{139, 2081, false}, {139, 3081, false}, {139, 2620, false}, {139, 2649, false},  // Cena's cap, its shadow
+                {103, 2071, false}, {103, 3071, false},                                          // the Undertaker's hat
+                {177, 2077, true},  {177, 3077, true}};                                          // sunglasses
+  std::vector<LookScript> out;
+  std::map<int, std::pair<std::string, std::set<uint32_t>>> of;  // (superstar -> his attires with a look, the props to hide)
+  for (const auto &w : Wwe12SuperstarLooksWorn())
+    for (const auto &p : kProps)
+      if (p.superstar == w[0] && w[p.glasses ? 3 : 2]) {
+        auto &[attires, models] = of[w[0]];
+        if (attires.find(char('0' + w[1])) == std::string::npos)
+          attires += char('0' + w[1]);
+        models.insert(p.model);
+      }
+  if (of.empty())
+    return out;
+  for (const char *c = "0123456789A"; *c; ++c) {
+    const std::string rel = std::string("pac/evt/Nyujyo") + *c + ".pac";
+    std::vector<uint8_t> pac;
+    svrfmt::Archive a;
+    if (!ReadForGame(vfs, mods, rel, pac) || !svrfmt::ArchiveOpen(pac, a, nullptr))
+      continue;
+    for (const auto &k : a.root.kids) {
+      const std::string group = Trimmed(k.group), name = Trimmed(k.name);
+      const int n = atoi(name.c_str());
+      const auto it = of.find(n >= 10000 ? n % 1000 : n);  // (his script and its segments, 1x<number>)
+      if (group.rfind("EVP", 0) != 0 || it == of.end())
+        continue;
+      std::vector<uint8_t> d = svrfmt::ArchiveData(k);
+      if (svrfmt::IsBpe(d))
+        d = svrfmt::Unpack(d);
+      if (d.size() < 0x50 || memcmp(d.data(), "0FOP", 4))
+        continue;
+      const auto be = [&](size_t o) {
+        return uint32_t(d[o]) << 24 | uint32_t(d[o + 1]) << 16 | uint32_t(d[o + 2]) << 8 | d[o + 3];
+      };
+      const uint32_t count = be(0x40) & 0xFFFF;
+      const size_t t = size_t(be(0x48)) + 8;
+      int hidden = 0;
+      for (uint32_t i = 0; i < count && t + 32 * size_t(i + 1) <= d.size(); ++i) {
+        const size_t q = t + 32 * size_t(i);
+        if (be(q + 8) != 0x100 || !it->second.second.count(be(q + 4)))
+          continue;
+        d[q + 4] = d[q + 5] = 0, d[q + 6] = uint8_t(2001 >> 8), d[q + 7] = uint8_t(2001 & 0xFF);
+        const uint32_t slots = be(q + 24) >> 16;
+        const size_t s = size_t(be(q + 28)) + 8;
+        for (uint32_t j = 0; j < slots && s + 212 * size_t(j) + 4 <= d.size(); ++j)
+          d[s + 212 * size_t(j) + 2] = 0;
+        ++hidden;
+      }
+      if (hidden) {
+        REXLOG_INFO("[looks] /{}/{}: {} hat or glasses prop(s) hidden, for attire(s) {} (0 = the first)", group, name, hidden,
+                    it->second.first);
+        out.push_back({rel, group, name, it->second.first, std::move(d)});
+      }
+    }
+  }
+  return out;
+}
+
 void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &user_root,
                     const fs::path &mods) {
   const fs::path out = user_root / "entrance_slots";
@@ -904,6 +983,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   g_entrances.clear();
   g_replaced.clear();
   g_mitb_blue.clear();
+  g_look_scripts.clear();
   g_mod_screens.clear();
   g_mod_entrances.clear();
   g_belt_length.clear();
@@ -928,6 +1008,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::string group, name;
     std::vector<uint8_t> data;
     bool replace = false;  // (the game's own entry of that name, if it has one, replaced)
+    std::string look;      // (a script without its hat, for these attires of its superstar: LookScripts)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
   };
   std::map<std::string, std::vector<Part>> parts;
@@ -1391,6 +1472,14 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       part.blue = b.blue;
       parts[b.rel].push_back(std::move(part));
     }
+  for (auto &l : LookScripts(vfs, mods)) {
+    Part part;
+    part.group = l.group;
+    part.name = l.name;
+    part.data = std::move(l.data);
+    part.look = l.attires;
+    parts[l.rel].push_back(std::move(part));
+  }
   for (auto &[rel, list] : parts) {
     std::vector<uint8_t> pac;
     svrfmt::Archive a;
@@ -1426,6 +1515,16 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       const std::string &group = part.group, &name = part.name;
       const auto &have = names[group];
       if (std::find(have.begin(), have.end(), name) != have.end()) {
+        if (!part.look.empty()) {  // (beside the game's own, as the blue one below)
+          if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
+            part.data = svrfmt::BpeEncode(part.data);
+          AddedEntrance e;
+          Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
+          e.like = part.look;
+          part.data = {};
+          g_look_scripts[lead + group + "/" + name] = e;
+          continue;
+        }
         if (part.blue) {  // (beside the game's own: the directory's answer gets its place when the scene is the blue one)
           if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
             part.data = svrfmt::BpeEncode(part.data);
@@ -2276,6 +2375,19 @@ static std::array<u32, 4> Card(const Added &a) {
                      : std::array<u32, 4>{a.mb_sector, a.mb_units, a.mf_sector, a.mf_units};
 }
 
+// Whether the superstar is in the match in one of these attires ("02": the first, the third). The places' table: the
+// manager at *(0x8317C84C), records of 48 bytes from +132 (sub_8267CD30 / sub_82686058), +16 = number x 100 + attire x 10 + kind.
+static bool WearsLook(uint8_t *base, u32 superstar, const std::string &attires) {
+  (void)base;
+  const u32 manager = bd::mem::load<u32>(0x8317C84C);
+  for (u32 place = 0; manager && place < 16; ++place) {
+    const u32 key = bd::mem::load<u32>(manager + 132 + place * 48 + 16);
+    if (key / 100 == superstar && attires.find(char('0' + key % 100 / 10)) != std::string::npos)
+      return true;
+  }
+  return false;
+}
+
 // The file directory: the banner pack and the chosen added arena come from the data appended to their files.
 extern "C" REX_FUNC(sub_827F29F0) {
   const u32 directory = ctx.r3.u32, name = ctx.r4.u32, out = ctx.r5.u32;
@@ -2354,6 +2466,19 @@ extern "C" REX_FUNC(sub_827F29F0) {
       bd::mem::store<u32>(out, b->second.sector);
       bd::mem::store<u32>(out + 8, b->second.units);
       REXLOG_INFO("[mitb] {}: the blue briefcase's copy", b->first);
+    }
+  }
+  // The entrance of a superstar who wears a look: his script without its own hat (g_look_scripts), when he is in the match
+  // in an attire that has one (asked just after the attires are loaded).
+  if (name && out && ctx.r3.u32 && !g_look_scripts.empty() && (name < 0x82000000 || name >= 0x84000000)) {
+    const auto l = g_look_scripts.find(bd::mem::str(name));
+    if (l != g_look_scripts.end()) {
+      const int n = atoi(l->first.c_str() + l->first.rfind('/') + 1);
+      if (WearsLook(base, u32(n >= 10000 ? n % 1000 : n), l->second.like)) {
+        bd::mem::store<u32>(out, l->second.sector);
+        bd::mem::store<u32>(out + 8, l->second.units);
+        REXLOG_INFO("[looks] {}: without its own hat or glasses", l->first);
+      }
     }
   }
   // An added entrance the directory hasn't: asked again as an entry of the same file and name length, then its own
