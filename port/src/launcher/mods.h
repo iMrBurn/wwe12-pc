@@ -319,6 +319,7 @@ class Manager {
         {"textures", "Textures"}, {"files", "Files"},  // (files: ours, the Mod Maker's GAME FILES page)
         {"menupics", "MenuPictures"},  // (ours: the Universe's logos / match-up screens / arena photos)
         {"entrance", "Entrances"},     // (ours: an entrance alone, for CREATE AN ENTRANCE: the Mod Maker, 2026-11-12)
+        {"staff", "Staff"},            // (an added arena's referee / ring announcer: the Mod Maker, 2026-12-22)
         {"scenes", "Scenes"},          // (ours: Story Designer scenes of another game, the Mod Maker, 2026-12-22)
         {"belt", "Belts"}};            // (ours: a title belt of another game, the Mod Maker's BELTS & WEAPONS, 2026-11-18)
     const auto it = kinds.find(Lower(type));
@@ -663,7 +664,7 @@ class Manager {
                  n.rfind("superstar/", 0) == 0 || n.rfind("attire/", 0) == 0 || n.rfind("signs/", 0) == 0 ||
                  n.rfind("backgrounds/", 0) == 0 || n.rfind("media/", 0) == 0 || n.rfind("matchtype/", 0) == 0 ||
                  n.rfind("pictures/", 0) == 0 || n.rfind("belt/", 0) == 0 ||
-                 n.rfind("scenes/", 0) == 0;
+                 n.rfind("scenes/", 0) == 0 || n.rfind("staff/", 0) == 0;
         })) {
       message_ = t.no_files;
       return;

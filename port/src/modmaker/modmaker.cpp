@@ -38,6 +38,7 @@
 #include "mod_doctor.h"
 #include "share_mod.h"
 #include "scenes_page.h"
+#include "staff_page.h"
 #include "signs_page.h"
 #include "mods.h"
 #include "moves_page.h"
@@ -201,7 +202,7 @@ void OpenFolder(const fs::path &p) {
 // ---------------------------------------------------------------------------------------------
 // State
 
-enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos, kScenes };
+enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos, kScenes, kStaff };
 Page g_page = kHome;
 bool g_fr = false;  // the game's language (wwe12.toml user_language = 4)
 TomlFile g_toml;
@@ -225,6 +226,7 @@ caw_page::Page g_caw;
 logo_page::Page g_logos;
 objects_page::Page g_objects;
 scenes_page::Page g_scenes;
+staff_page::Page g_staff_page;
 look_page::Page g_look;
 ComPtr<ID3D11ShaderResourceView> g_logo;
 int g_logo_w = 0, g_logo_h = 0;
@@ -607,6 +609,14 @@ const Guide kGuides[] = {
       "seul : il ne se partage pas.",
       "Vous écrivez les dialogues, il n'y a pas de voix. À l'essai : le jeu a besoin de l'option wwe12_story_scenes = "
       "true."}},
+    {"An arena's own referee or ring announcer",
+     "L'arbitre ou l'annonceur d'une arène",
+     {"ARENA STAFF: pick one of your added arenas, the role, then the superstar whose look it gets.",
+      "Only the look changes, in that arena only. The mod is for you alone: it can't be shared.",
+      "Being tested: the game needs the option wwe12_arena_staff = true."},
+     {"ARBITRES : choisissez une de vos arènes ajoutées, le rôle, puis le catcheur dont il prend l'apparence.",
+      "Seule l'apparence change, dans cette arène seulement. Le mod est pour vous seul : il ne se partage pas.",
+      "À l'essai : le jeu a besoin de l'option wwe12_arena_staff = true."}},
     {"A new arena (from another game)",
      "Une nouvelle arène (d'un autre jeu)",
      {"ARENAS, tab New arena.",
@@ -922,6 +932,7 @@ void DrawUi() {
       {kArenas, nullptr, nullptr},       {kStars, nullptr, nullptr},       {kVideos, nullptr, nullptr},
       {kMedia, nullptr, nullptr},        {kSigns, nullptr, nullptr},       {kBackgrounds, nullptr, nullptr},
       {kMenuPics, nullptr, nullptr},     {kObjects, nullptr, nullptr},     {kScenes, nullptr, nullptr},
+      {kStaff, nullptr, nullptr},
       {-1, "PORTING", "PORTAGE"},        {kDiscs, nullptr, nullptr},
       {-1, "SAVES", "SAUVEGARDES"},      {kCaw, nullptr, nullptr},         {kLogos, nullptr, nullptr},
       {-1, "LOOK", "REGARDER"},          {kLook, nullptr, nullptr},        {kFiles, nullptr, nullptr},
@@ -931,10 +942,10 @@ void DrawUi() {
   int headers = 0;
   for (const auto &r : kRail)
     headers += r.page < 0;
-  // The rail fits the window's height (20 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
+  // The rail fits the window's height (21 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
   // smaller, then the buttons again (down to 20); a 1080p screen was too short for all of them (HELP cut off,
   // 2026-10-26). Buttons closer together than the page's items.
-  constexpr int kPages = kScenes + 1;
+  constexpr int kPages = kStaff + 1;
   constexpr float kHeaderH = 20;
   const float gap = 5, title_h = 42, room = H - 18 - title_h - 48 - headers * kHeaderH;
   const float logo_full = g_logo ? (kSide - 60) * float(g_logo_h) / float(g_logo_w) : 0;
@@ -956,9 +967,9 @@ void DrawUi() {
   ImGui::PopFont();
   ImGui::Dummy(ImVec2(0, 8));
   const char *names_en[] = {"HOME",       "VIDEOS",     "TEXTURES",     "ARENAS", "SUPERSTARS",
-                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS", "STORY SCENES"};
+                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS", "STORY SCENES", "ARENA STAFF"};
   const char *names_fr[] = {"ACCUEIL", "VIDÉOS",   "TEXTURES",   "ARÈNES",  "CATCHEURS",
-                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS", "SCÈNES"};
+                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS", "SCÈNES", "ARBITRES"};
   static_assert(sizeof(names_en) / sizeof(*names_en) == kPages && sizeof(names_fr) / sizeof(*names_fr) == kPages);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, gap));
   for (const auto &r : kRail) {
@@ -1020,6 +1031,10 @@ void DrawUi() {
       g_scenes.want_discs_ = false;
       g_page = kDiscs;
     }
+    break;
+  case kStaff:
+    Title(g_fr ? "ARBITRE ET ANNONCEUR D'ARÈNE" : "ARENA STAFF");
+    g_staff_page.Draw(g_fr, g_disc, g_mods);
     break;
   case kBackgrounds:
     Title(g_fr ? "FONDS DU MENU" : "MENU BACKGROUNDS");

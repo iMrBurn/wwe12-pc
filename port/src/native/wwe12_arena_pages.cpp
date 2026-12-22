@@ -114,6 +114,8 @@ REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
                     "Added arenas (arena mods with slot=new) on more pages of the arena select screen (LB / RB).");
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
+REXCVAR_DEFINE_BOOL(wwe12_arena_staff, false, "WWE12",
+                    "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
 REXCVAR_DEFINE_DOUBLE(wwe12_belt_scale_test, 0.0, "WWE12",
                       "Test: an added superstar's waist belt object's three floats at wwe12_belt_scale_at set to this (0: off).");
 REXCVAR_DEFINE_INT32(wwe12_belt_scale_at, 64, "WWE12", "Test: where in the belt object (bytes) the scale tried is.");
@@ -243,6 +245,10 @@ std::map<std::string, AddedEntrance> g_mitb_blue;
 // The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
 // ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
 std::map<std::string, AddedEntrance> g_look_scripts;
+// Staff mods (type=staff; Kaiko's idea, port/src/modmaker/staff12.h): "/EMD/00025500" (the referee; 18700 and 18800 the
+// ring announcers) + "|" + an added arena's folder -> the place of the model drawn for that person in that arena. The
+// game asks for them again at each match, after the arena is chosen (logs of 2026-11-11 and 2026-12-22).
+std::map<std::string, AddedEntrance> g_staff;
 std::set<std::pair<uint32_t, uint32_t>> g_mod_screens;
 // The mods' own entrances (entrance_own=), for CREATE AN ENTRANCE's lists: number, name shown.
 std::vector<std::pair<int, std::string>> g_mod_entrances;
@@ -616,7 +622,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
-                                        (Wwe12StoryScenesOn() ? "s" : "")};
+                                        (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -665,6 +671,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
       case 'E':
       case 'R':
       case 'L':
+      case 'T':
       case 'U': {
         if (v.size() != 4) {
           ok = false;
@@ -674,7 +681,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
         e.sector = u32(strtoul(v[1].c_str(), nullptr, 10));
         e.units = u32(strtoul(v[2].c_str(), nullptr, 10));
         e.like = v[3];
-        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : g_mitb_blue)[v[0]] = e;
+        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : g_mitb_blue)[v[0]] = e;
         break;
       }
       case 'S':
@@ -714,6 +721,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     g_replaced.clear();
     g_mitb_blue.clear();
     g_look_scripts.clear();
+    g_staff.clear();
     g_mod_screens.clear();
     g_mod_entrances.clear();
     g_belt_length.clear();
@@ -724,9 +732,9 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
 void SaveEntrancesCache(const fs::path &out, const std::string &key,
                         const std::vector<std::pair<std::string, uint64_t>> &written) {
   std::string t = "key=" + key + "\n";
-  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_look_scripts})
+  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_look_scripts, &g_staff})
     for (const auto &[name, e] : *table)
-      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
+      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
            std::to_string(e.units) + "\t" + e.like + "\n";
   for (const auto &[kind, n] : g_mod_screens)
     t += "S " + std::to_string(kind) + "\t" + std::to_string(n) + "\n";
@@ -747,7 +755,7 @@ void SaveEntrancesCache(const fs::path &out, const std::string &key,
 void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &out) {
   // (every table whose places are in those copies: the scripts of a look, alone, were answered at the end of the disc's
   // Nyujyo1.pac, the copy not served, and the loading before John Cena's entrance waited forever, 2026-12-22)
-  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_look_scripts.empty())
+  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_look_scripts.empty() && g_staff.empty())
     return;
   auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, out, true);
   if (!overlay->Initialize() || !vfs->RegisterOverlay(game_device, std::move(overlay))) {
@@ -756,6 +764,7 @@ void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     g_replaced.clear();
     g_mitb_blue.clear();
     g_look_scripts.clear();
+    g_staff.clear();
     g_mod_screens.clear();
     return;
   }
@@ -990,6 +999,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   g_replaced.clear();
   g_mitb_blue.clear();
   g_look_scripts.clear();
+  g_staff.clear();
   g_mod_screens.clear();
   g_mod_entrances.clear();
   g_belt_length.clear();
@@ -1017,6 +1027,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::vector<uint8_t> data;
     bool replace = false;  // (the game's own entry of that name, if it has one, replaced)
     std::string look;      // (a script without its hat, for these attires of its superstar: LookScripts)
+    std::string staff;     // (a staff mod's model, for this added arena)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
   };
   std::map<std::string, std::vector<Part>> parts;
@@ -1496,6 +1507,30 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     part.replace = s.replace;
     parts[s.rel].push_back(std::move(part));
   }
+  if (REXCVAR_GET(wwe12_arena_staff)) {
+    std::vector<fs::path> staff;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Staff", ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_directory(ec) && !fs::exists(it->path() / "disabled", ec))
+        staff.push_back(it->path());
+    ec.clear();
+    std::sort(staff.begin(), staff.end());
+    for (const auto &d : staff) {
+      std::vector<uint8_t> m;
+      if (!ReadHost(d / "manifest.txt", m))
+        continue;
+      const std::string text(m.begin(), m.end()), role = Value(text, "role"), arena = Value(text, "arena");
+      if (arena.empty() || (role != "referee" && role != "ring_announcer"))
+        continue;
+      for (int n : role == "referee" ? std::vector<int>{255} : std::vector<int>{187, 188}) {
+        Part part;
+        part.group = "EMD";
+        part.name = "000" + std::to_string(n) + "00";
+        part.staff = arena;
+        if (ReadHost(d / "staff" / "body.bin", part.data) && !part.data.empty())
+          parts["pac/ch/ch" + std::to_string(n) + ".pac"].push_back(std::move(part));
+      }
+    }
+  }
   for (auto &[rel, list] : parts) {
     std::vector<uint8_t> pac;
     svrfmt::Archive a;
@@ -1520,7 +1555,9 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     // the game's entries of this file, by group and name; whether each is stored BPE-packed
     std::map<std::string, std::vector<std::string>> names;
     std::set<std::string> packed;
+    std::map<std::string, size_t> sizes;
     for (const auto &k : a.root.kids) {
+      sizes["/" + Trimmed(k.group) + "/" + Trimmed(k.name)] = k.stored.size();
       names[Trimmed(k.group)].push_back(Trimmed(k.name));
       if (svrfmt::IsBpe(k.stored))
         packed.insert("/" + Trimmed(k.group) + "/" + Trimmed(k.name));
@@ -1539,6 +1576,18 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
           e.like = part.look;
           part.data = {};
           g_look_scripts[lead + group + "/" + name] = e;
+          continue;
+        }
+        if (!part.staff.empty()) {  // (beside the game's own; never bigger: these people have a small fixed room, Kaiko)
+          if (part.data.size() > sizes[lead + group + "/" + name]) {
+            REXLOG_WARN("[staff] {}: the model for {} is too big ({} bytes, {} at most): left out", name, part.staff,
+                        part.data.size(), sizes[lead + group + "/" + name]);
+            continue;
+          }
+          AddedEntrance e;
+          Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
+          part.data = {};
+          g_staff[lead + group + "/" + name + "|" + part.staff] = e;
           continue;
         }
         if (part.blue) {  // (beside the game's own: the directory's answer gets its place when the scene is the blue one)
@@ -2472,6 +2521,15 @@ extern "C" REX_FUNC(sub_827F29F0) {
       bd::mem::store<u32>(out, r->second.sector);
       bd::mem::store<u32>(out + 8, r->second.units);
       REXLOG_INFO("[entrances] {}: a mod's own", r->first);
+    }
+  }
+  // The played added arena's own referee or ring announcer (g_staff).
+  if (name && out && ctx.r3.u32 && g_chosen >= 0 && !g_staff.empty() && (name < 0x82000000 || name >= 0x84000000)) {
+    const auto p = g_staff.find(std::string(bd::mem::str(name)) + "|" + g_added[size_t(g_chosen)].id);
+    if (p != g_staff.end()) {
+      bd::mem::store<u32>(out, p->second.sector);
+      bd::mem::store<u32>(out + 8, p->second.units);
+      REXLOG_INFO("[staff] {}: the arena's own", p->first);
     }
   }
   // The Story Designer's library with the added scenes (wwe12_story_scenes.cpp): its name is one of the image's strings

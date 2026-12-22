@@ -640,3 +640,34 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Non vu : la page dans la fenêtre, et toute scène en jeu. À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
   les visages (figés ?), pas de vignette dans la liste. Une histoire qui utilise une de ces scènes, ouverte sans le
   mod ou l'option éteinte, peut planter (`sub_82787468`).
+
+## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`) : une arène ajoutée, un rôle, un catcheur (du jeu
+  ou ajouté) dont l'arbitre ou l'annonceur prend l'apparence. Mod `type=staff`, `private=1`, `role=referee` ou
+  `ring_announcer`, `arena=<dossier de l'arène>`, modèle `staff/body.bin`, dossier `.svrmods\Staff`.
+- Mêmes numéros que SvR 2011 : arbitre 255, annonceurs 187 et 188. Leur place est petite (un modèle de catcheur entier
+  plantait chez Kaiko) : on ne garde que les parties qu'ils ont dans le jeu et on réduit les images. Limites : 1 901 568
+  octets pour l'arbitre, 1 087 232 pour l'annonceur (la plus petite des deux), aussi une fois décompressé.
+- Côté jeu (`wwe12_arena_pages.cpp`) : option **`wwe12_arena_staff`, éteinte par défaut**, pas dans le toml. Le modèle est
+  ajouté à la copie servie de `chNNN.pac` et donné seulement quand l'arène ajoutée est celle du match (journal `[staff]`).
+- Testé hors jeu : 72 modèles du jeu sur 72 tiennent dans la place, pour les deux rôles. Non vu : la page et le résultat
+  en jeu (la qualité des images réduites aussi).
+- Limites connues : arènes ajoutées seulement, pas celles du jeu ; pas les commentateurs (150, 153 : refusés aussi par
+  Kaiko).
+
+## Page Show pour les shows de l'Univers
+
+Pas faite : elle touche le mode Univers, à décider avec la session Univers. Chez Kaiko (`port/modmaker/show_page.cpp`) :
+`type=show`, `base=raw/smackdown/superstars`, nom, arène, `logo.png`, `banner.png`, `calendar.png`, `load.dds`.
+
+Avis de la session Univers (2026-12-22, pas revérifié ici) ; à faire seulement après le go de l'utilisateur, de
+préférence après l'essai du lot 2b (show ECW) :
+
+- Le jeu a 6 fiches de shows libres (4 à 9) dans la sauvegarde ; rien ne lit encore `Mods\Shows`.
+- Format prévu : `Mods\Shows\<id>\manifest.txt` avec `type=show`, `name` (31 caractères au plus), `base`, `arena` ou
+  `arena_mod`, `day` ; images en DDS. Aucun numéro de case dans le manifest : le lecteur les attribue.
+- Images, en remplaçant une case que la sauvegarde n'utilise pas : logo 256x128 (`PPV_Add_01..15`, numéros 24-38, table
+  0x82022CB8), bannière 512x128 (`PPVbg_origin01..10`, numéros 21-30, table 0x82022DF8).
+- Calendrier et image de chargement : pas trouvés dans WWE '12, à laisser de côté.
+- Partage proposé : Mods fait la page et les images ; Univers lit le manifest, choisit les cases et crée le show.
