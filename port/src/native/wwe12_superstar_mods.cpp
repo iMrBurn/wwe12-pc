@@ -2838,6 +2838,14 @@ extern "C" REX_FUNC(sub_828ADFB8) {
           put = std::move(m.record);
           merged_from = std::move(old);
           why_made += fmt::format("; the player's edits kept: {} number(s), {} from the mod", m.kept, m.updated);
+        } else if (!unsaved && now_h != applied->second) {
+          // (the mod's old record not kept - put in the save before this option -, but its hash says the copy isn't it
+          // any more: edited, kept whole, as Kaiko's SvR 2011 port does (own=, superstar_mods.cpp, MIT). Never edited:
+          // the mod's new one. The next update is told number by number)
+          put = now;
+          std::copy_n(mv.begin(), 6, put.begin());
+          merged_from = mv;
+          why_made += "; edited in the game, the mod's old record not known: kept whole";
         }
       }
     }

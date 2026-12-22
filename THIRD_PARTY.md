@@ -44,6 +44,10 @@ Projets dont ce portage s'inspire :
   d'après ses outils PS2 ; `scenes12.h` / `scenes_page.h` (scènes de WWE '13, 2K14, 2K15 pour Créer une histoire) et
   `staff12.h` / `staff_page.h` (arbitre et annonceur d'une arène, d'après `STAFF_MODS.md`) : ses idées, notre code.
   **SUPERSTAR LOOKS (2.0, accord général de Kaiko du 2026-12-07, licence MIT du dépôt)** : `port/src/native/wwe12_superstar_looks.cpp` d'après ses « stock looks » (`stock_looks.cpp`) : des pièces de Create a Superstar (accessoires, vêtements, couleurs) mises aux catcheurs du jeu, ajustées à leur visage et à leur corps, et ajoutées au modèle de leur tenue au démarrage. Réécrit pour les fichiers de WWE '12, notice MIT gardée dans le fichier : « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».
+  **Même catcheur deux fois, mods mis à jour (2.0, même accord, licence MIT)** : `port/src/native/wwe12_same_superstar.cpp`
+  (d'après `roster.cpp` et `title_new.cpp` : places des managers, titre par équipe gagné par un catcheur et lui-même) et
+  `wwe12_mods_keep_edits` dans `wwe12_superstar_mods.cpp` (d'après `superstar_mods.cpp` : la fiche modifiée en jeu
+  reconnue par son empreinte). Écrits pour le code de WWE '12.
   **Types de match (2.0, accord de Kaiko du 2026-12-07, licence MIT du dépôt)** : Gauntlet Eliminator
   (`port/src/native/wwe12_gauntlet_eliminator.cpp`) d'après son Gauntlet Eliminator (`port/src/gauntlet_eliminator.cpp`) :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le

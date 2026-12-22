@@ -443,13 +443,35 @@ class Builder {
  public:
   explicit Builder(ReadGame read) : read_(std::move(read)) {}
 
+  // A model file with something of its own in it: 15 of the 21 gloves are only painted on the CAW's skin, nothing to
+  // put on a superstar (every record of the page's lists tried, 2026-12-22: the gloves only. Kaiko's page leaves such
+  // records out too, stock_looks.cpp PartUsable).
+  bool HasModel(int category, int model) {
+    char name[8];
+    snprintf(name, sizeof(name), "M%03X", model);
+    svrfmt::Archive *ed = Ed(category);
+    svrfmt::ArcNode *me = ed ? Kid(ed->root, name) : nullptr;
+    if (!me || !svrfmt::ArchiveExpand(*me))
+      return false;
+    for (auto &k : me->kids) {
+      svrfmt::Model m;
+      if (k.id < 2002 || k.id > 2037 || k.id == 2032 || (k.id > 2006 && !OwnTexture(k.id)) ||
+          !svrfmt::JboyRead(svrfmt::ArchiveData(k), m, nullptr))
+        continue;
+      for (const auto &x : m.meshes)
+        if (x.shader.rfind("yCh_skin", 0) != 0 && x.shader.rfind("yCh_", 0) == 0 && !x.verts.empty())
+          return true;
+    }
+    return false;
+  }
+
   // The records of a category's list with a model, for a man or a woman.
   std::vector<int> List(int category, bool woman) {
     std::vector<int> out;
     const Bytes *recs = Records(category);
     for (int i = 0; recs && recs->size() >= 12 && i < Le16(recs->data()) && 12 + 72 * size_t(i + 1) <= recs->size(); ++i) {
       const uint8_t *r = recs->data() + 12 + 72 * size_t(i);
-      if (Le16(r + 12) != 0xFFFF && (r[23] == 0 || (r[23] == 2) == woman))
+      if (Le16(r + 12) != 0xFFFF && (r[23] == 0 || (r[23] == 2) == woman) && (category != 28 || HasModel(category, Le16(r + 12))))
         out.push_back(i);
     }
     return out;

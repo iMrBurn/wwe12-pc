@@ -250,3 +250,12 @@ BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est n
 - **Corrigé par Gameplay (2026-12-22, commit local e75ab37a)** : verrou dans `InputSystem`. Hors du jeu, 4 fils sans
   verrou plantent 3 fois sur 3 ; avec le verrou, plus aucun plantage (résultat donné par Gameplay). Le lien avec le
   dump 13008 reste probable, pas prouvé.
+
+## Les deux correctifs de Kaiko (sa version 2.2.9), lus le 2026-12-22 : ils n'expliquent pas nos deux plantages
+
+- **Démarrage** (`XThread::Create`) : la faute venait d'une recherche de noms de threads qu'il avait ajoutée pour son
+  journal. Notre SDK ne l'a pas. Son correctif change aussi 4 tests de `xmemory.cpp` (`page_number > size` devient `>=`) :
+  nos 4 tests ont encore `>`. Petite erreur réelle, sans lien montré avec un plantage chez nous ; rien changé.
+- **Fin de match / highlights** : des gardes sur le tas de blocs de SvR 2011 (`reel_save.cpp`) réparent un en-tête
+  écrasé ; la cause de l'écrasement n'a pas été trouvée dans ses sources. Notre crash du 2e match est une texture
+  détruite encore attendue par le dessin : autre signature. Pas cherché à fond si WWE '12 a le même tas.
