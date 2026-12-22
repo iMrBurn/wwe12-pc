@@ -66,6 +66,9 @@ final class MusicPage {
 
     // A name the game's font can write: accents removed, plain characters only, 39 at most.
     static String cleanName(String s) {
+        String[] whole = {"ß", "ss", "æ", "ae", "Æ", "AE", "œ", "oe", "Œ", "OE", "ø", "o", "Ø", "O", "ł", "l", "Ł", "L",
+                "đ", "d", "Đ", "D", "ı", "i", "’", "'"};  // letters without a separate accent
+        for (int i = 0; i < whole.length; i += 2) s = s.replace(whole[i], whole[i + 1]);
         String out = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("[^A-Za-z0-9 _'()&.-]", "")
                 .replaceAll(" +", " ").trim();
         if (out.length() > NAME_CHARS) out = out.substring(0, NAME_CHARS);

@@ -11,7 +11,7 @@ index de30f4f..47716f0 100644
 +  target_link_libraries(rexruntime PRIVATE mediandk)
 +endif()
 diff --git a/src/kernel/xam/apps/xmp_music.cpp b/src/kernel/xam/apps/xmp_music.cpp
-index d95ea78..08127c3 100644
+index d95ea78..15ce0f0 100644
 --- a/src/kernel/xam/apps/xmp_music.cpp
 +++ b/src/kernel/xam/apps/xmp_music.cpp
 @@ -6,6 +6,7 @@
@@ -52,7 +52,40 @@ index d95ea78..08127c3 100644
  }
  
  void StoreBe32(uint8_t* p, uint32_t v) {
-@@ -160,6 +175,163 @@ bool Decode(const std::filesystem::path& path, const std::atomic<bool>& cancel,
+@@ -89,8 +104,32 @@ struct PlayerState {
+   float volume = 1.0f;
+   bool paused = false;
+   std::u16string playing_path;  // the track currently playing; re-requests of it continue it
++#if REX_PLATFORM_ANDROID
++  int last_queued = -1;  // the queue's bytes at the last look, and since when (HasSound)
++  std::chrono::steady_clock::time_point queued_since{};
++#endif
+ };
+ 
++// Whether the stream still has sound to play (with st.mutex held, the song decoded to its end).
++bool HasSound(PlayerState& st) {
++  const int queued = st.stream ? SDL_GetAudioStreamQueued(st.stream) : 0;
++#if REX_PLATFORM_ANDROID
++  // On some phones the queue never reaches 0 (seen by KaikoClanworth1, SvR 2011 port, music.cpp): in its
++  // last second, a queue that stopped going down is empty.
++  const auto now = std::chrono::steady_clock::now();
++  if (queued != st.last_queued || st.paused) {
++    st.last_queued = queued;
++    st.queued_since = now;
++  }
++  SDL_AudioSpec spec{};
++  if (queued > 0 && SDL_GetAudioStreamFormat(st.stream, &spec, nullptr) &&
++      queued < spec.freq * spec.channels * int(sizeof(float)) &&
++      now - st.queued_since > std::chrono::milliseconds(250))
++    return false;
++#endif
++  return queued > 0;
++}
++
+ PlayerState& State() {
+   static PlayerState state;
+   return state;
+@@ -160,6 +199,169 @@ bool Decode(const std::filesystem::path& path, const std::atomic<bool>& cancel,
    reader->Release();
    return true;
  }
@@ -142,6 +175,7 @@ index d95ea78..08127c3 100644
 +      AMediaCodec_start(codec.get()) != AMEDIA_OK)
 +    return false;
 +
++  std::vector<float> chunk;
 +  int32_t channels = 0, rate = 0, encoding = 2;
 +  auto read_format = [&] {
 +    std::unique_ptr<AMediaFormat, decltype(&AMediaFormat_delete)> out(
@@ -152,18 +186,19 @@ index d95ea78..08127c3 100644
 +      return false;
 +    if (!AMediaFormat_getInt32(out.get(), "pcm-encoding", &e))
 +      e = 2;
-+    if (channels && (c != channels || r != rate))
-+      return false;  // the output stream is already open with the first format
-+    encoding = e;
-+    if (!channels) {
++    if (c != channels || r != rate) {  // the first format, or a change on the way
++      if (!chunk.empty()) {
++        on_chunk(chunk);
++        chunk.clear();
++      }
 +      channels = c;
 +      rate = r;
 +      on_format(int(channels), int(rate));
 +    }
++    encoding = e;
 +    return true;
 +  };
 +
-+  std::vector<float> chunk;
 +  bool input_done = false, output_done = false, failed = false;
 +  int idle = 0;  // waits in a row without any output, once the input is over or stuck
 +  while (!cancel && !output_done && !failed) {
@@ -198,7 +233,11 @@ index d95ea78..08127c3 100644
 +    } else if (index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
 +      failed = !read_format();
 +    } else if (index == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
-+      failed = ++idle > 1000;  // 5 s and more of silence: a stuck decoder
++      // Some phones' decoders never flag the end: 0.5 s without output after the last input is the
++      // end too (seen by KaikoClanworth1, SvR 2011 port, music.cpp). Before it, 5 s: stuck.
++      ++idle;
++      output_done = input_done && idle > 100;
++      failed = !input_done && idle > 1000;
 +    } else if (index != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
 +      failed = true;
 +    }
@@ -216,7 +255,7 @@ index d95ea78..08127c3 100644
  #endif
  
  // Gain bringing the RMS of the first seconds of the song to xmp_music_level_db, and its peak
-@@ -196,6 +368,18 @@ void Worker(Track track) {
+@@ -196,6 +398,18 @@ void Worker(Track track) {
    int channels = 2, rate = 48000;
    constexpr int kLeadSeconds = 15;
    auto flush = [&](const std::vector<float>& samples) {
@@ -235,7 +274,7 @@ index d95ea78..08127c3 100644
      std::vector<float> scaled(samples);
      for (float& s : scaled)
        s = std::clamp(s * gain, -1.0f, 1.0f);
-@@ -227,6 +411,8 @@ void Worker(Track track) {
+@@ -227,9 +441,21 @@ void Worker(Track track) {
    bool decoded = false;
  #if REX_PLATFORM_WIN32
    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -244,7 +283,20 @@ index d95ea78..08127c3 100644
    decoded = Decode(
        track.path, st.cancel,
        [&](int c, int r) {
-@@ -242,6 +428,8 @@ void Worker(Track track) {
++#if REX_PLATFORM_ANDROID
++        if (!started && !lead.empty())
++          start();  // the format changes on the way: what came before plays in its own
++        if (started) {
++          std::lock_guard lock(st.mutex);
++          const SDL_AudioSpec spec{SDL_AUDIO_F32, c, r};
++          if (st.stream)
++            SDL_SetAudioStreamFormat(st.stream, &spec, nullptr);
++        }
++#endif
+         channels = c;
+         rate = r;
+       },
+@@ -242,6 +468,8 @@ void Worker(Track track) {
          if (lead.size() >= size_t(kLeadSeconds) * rate * channels)
            start();
        });
@@ -253,3 +305,22 @@ index d95ea78..08127c3 100644
    CoUninitialize();
  #endif
    if (!decoded)
+@@ -317,8 +545,7 @@ void Play(const Track& track) {
+   {
+     std::lock_guard lock(st.mutex);
+     const std::atomic<bool>& decoding = st.decoding;
+-    const bool still_playing = decoding.load() || st.silent ||
+-                               (st.stream && SDL_GetAudioStreamQueued(st.stream) > 0);
++    const bool still_playing = decoding.load() || st.silent || HasSound(st);
+     if (st.playing_path == path16 && still_playing) {
+       // The game re-requests the track that is already playing (the victory
+       // scene after the match replay): keep it going instead of restarting.
+@@ -385,7 +612,7 @@ bool IsPlaying() {
+   if (st.decoding || st.silent)
+     return true;
+   std::lock_guard lock(st.mutex);
+-  return st.stream && SDL_GetAudioStreamQueued(st.stream) > 0;
++  return HasSound(st);
+ }
+ 
+ }  // namespace rex::kernel::xam::apps::music
