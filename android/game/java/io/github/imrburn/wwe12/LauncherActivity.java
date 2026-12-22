@@ -38,6 +38,7 @@ public class LauncherActivity extends Activity {
     static final int PICK_DRIVER = 2;
     static final int PICK_DLC = 3;
     static final int PICK_DLC_FOLDER = 4;
+    static final int PICK_MUSIC = 5;
     static final int YELLOW = Ui.YELLOW;   // same accent as the PC launcher
     static final int BG = Ui.BG;
     static final int PANEL = Ui.SURFACE;
@@ -51,6 +52,7 @@ public class LauncherActivity extends Activity {
     LinearLayout updateArea;     // UPDATE AVAILABLE panel, shown when GitHub has a newer version
     LinearLayout dlcBox;         // DLC panel content, rebuilt after add / remove
     TextView dlcStatus;
+    MusicPage music;             // MUSIC page: the player's own entrance songs
     LinearLayout deviceBox;      // device warning + summary, filled by checkDevice()
     volatile DeviceCheck device;
     Button forget;
@@ -152,6 +154,12 @@ public class LauncherActivity extends Activity {
         p.addView(go);
         p.addView(status);
         updateArea.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (music != null) music.pause();
     }
 
     @Override
@@ -258,14 +266,15 @@ public class LauncherActivity extends Activity {
 
     View buildUi(File dir) {
         // One page per section; the side menu (or the tabs on a phone held upright) shows one at a time.
-        pageNames = new String[] {"PLAY", "DLC", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
+        pageNames = new String[] {"PLAY", "DLC", "MUSIC", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
         pageViews = new LinearLayout[pageNames.length];
         for (int i = 0; i < pageViews.length; i++) {
             pageViews[i] = new LinearLayout(this);
             pageViews[i].setOrientation(LinearLayout.VERTICAL);
         }
-        LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], settingsPage = pageViews[2],
-                controlsPage = pageViews[3], driverPage = pageViews[4], debugPage = pageViews[5];
+        LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], musicPage = pageViews[2],
+                settingsPage = pageViews[3], controlsPage = pageViews[4], driverPage = pageViews[5],
+                debugPage = pageViews[6];
 
         // Device warning: what will stop the game, or make it run badly, on this phone. Filled by
         // checkDevice() (the check needs a background thread): a small loading bar until then.
@@ -312,6 +321,10 @@ public class LauncherActivity extends Activity {
         // DLC: packages copied into dlc/, installed by the game at its next start (as on PC)
         dlcBox = panel(dlcPage, "YOUR DLC");
         buildDlcPanel();
+
+        // The player's own songs for Create an Entrance, copied into music/ (as on PC)
+        if (music != null) music.stop();
+        music = new MusicPage(this, panel(musicPage, "ENTRANCE MUSIC"));
 
         // Quick presets for phones that drop frames.
         LinearLayout presets = panel(settingsPage, "QUICK PRESETS");
@@ -467,13 +480,19 @@ public class LauncherActivity extends Activity {
             sp.bottomMargin = Ui.dp(this, 18);
             sp.rightMargin = m16;
             side.addView(Ui.stripe(this, 5), sp);
+            // The sections scroll when the screen is too low for all of them; PLAY stays at the bottom.
+            LinearLayout nav = new LinearLayout(this);
+            nav.setOrientation(LinearLayout.VERTICAL);
             for (TextView n : navItems) {
                 LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 np.bottomMargin = Ui.dp(this, 7);
-                side.addView(n, np);
+                nav.addView(n, np);
             }
-            side.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));  // pushes PLAY down
+            ScrollView navScroll = new ScrollView(this);
+            navScroll.setVerticalScrollBarEnabled(false);
+            navScroll.addView(nav);
+            side.addView(navScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             pp.rightMargin = m16;
@@ -990,6 +1009,10 @@ public class LauncherActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == PICK_DLC || request == PICK_DLC_FOLDER) {
             if (result == RESULT_OK && data != null) addDlc(data, request == PICK_DLC_FOLDER);
+            return;
+        }
+        if (request == PICK_MUSIC) {
+            if (result == RESULT_OK && data != null) music.add(data);
             return;
         }
         if (request == PICK_DRIVER && result == RESULT_OK && data != null && data.getData() != null) {

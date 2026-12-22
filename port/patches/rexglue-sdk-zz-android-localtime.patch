@@ -1,0 +1,16 @@
+diff --git a/src/system/xam/content_manager.cpp b/src/system/xam/content_manager.cpp
+index 3ab05a8..ab73d62 100644
+--- a/src/system/xam/content_manager.cpp
++++ b/src/system/xam/content_manager.cpp
+@@ -95,7 +95,11 @@ void RescueForeignFiles(const std::filesystem::path& root, const std::filesystem
+     return;
+   const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+   std::tm tm{};
++#ifdef _WIN32
+   localtime_s(&tm, &now);
++#else
++  localtime_r(&now, &tm);
++#endif
+   char stamp[32];
+   std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &tm);
+   const fs::path dest_root = root / "SaveBackups" / (std::string(stamp) + "_rescued");

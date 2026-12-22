@@ -1,0 +1,255 @@
+diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
+index de30f4f..47716f0 100644
+--- a/src/kernel/CMakeLists.txt
++++ b/src/kernel/CMakeLists.txt
+@@ -72,3 +72,7 @@ if(WIN32)
+   # User music for the Xbox music player (xam/apps/xmp_music.cpp): Media Foundation decoding.
+   target_link_libraries(rexruntime PRIVATE mfplat mfreadwrite mfuuid ole32)
+ endif()
++if(ANDROID)
++  # The same with the phone's decoders (NDK media).
++  target_link_libraries(rexruntime PRIVATE mediandk)
++endif()
+diff --git a/src/kernel/xam/apps/xmp_music.cpp b/src/kernel/xam/apps/xmp_music.cpp
+index d95ea78..08127c3 100644
+--- a/src/kernel/xam/apps/xmp_music.cpp
++++ b/src/kernel/xam/apps/xmp_music.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <chrono>
+ #include <cmath>
+ #include <cstring>
+ #include <mutex>
+@@ -29,6 +30,14 @@
+ #include <mferror.h>
+ #include <mfidl.h>
+ #include <mfreadwrite.h>
++#elif REX_PLATFORM_ANDROID
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <memory>
++#include <media/NdkMediaCodec.h>
++#include <media/NdkMediaExtractor.h>
++#include <media/NdkMediaFormat.h>
+ #endif
+ 
+ REXCVAR_DEFINE_STRING(xmp_music_folder, "", "XMP",
+@@ -62,8 +71,14 @@ uint32_t Fnv1a32(const std::string& s) {
+ bool IsMusicFile(const std::filesystem::path& p) {
+   std::string ext = rex::string::to_utf8(p.extension().u16string());
+   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
++#if REX_PLATFORM_ANDROID
++  // The phone's decoders: no wma, but ogg.
++  return ext == ".mp3" || ext == ".m4a" || ext == ".aac" || ext == ".wav" || ext == ".flac" ||
++         ext == ".ogg";
++#else
+   return ext == ".mp3" || ext == ".m4a" || ext == ".aac" || ext == ".wma" || ext == ".wav" ||
+          ext == ".flac";
++#endif
+ }
+ 
+ void StoreBe32(uint8_t* p, uint32_t v) {
+@@ -160,6 +175,163 @@ bool Decode(const std::filesystem::path& path, const std::atomic<bool>& cancel,
+   reader->Release();
+   return true;
+ }
++#elif REX_PLATFORM_ANDROID
++// The same with the phone's own decoders (NDK media: AMediaExtractor + AMediaCodec).
++struct FdCloser {
++  int fd;
++  ~FdCloser() {
++    if (fd >= 0)
++      close(fd);
++  }
++};
++
++// Appends decoded PCM to `out` as float samples. Encodings: android.media.AudioFormat's ENCODING_PCM_*.
++bool AppendPcm(const uint8_t* data, size_t bytes, int encoding, std::vector<float>& out) {
++  switch (encoding) {
++    case 2:  // 16-bit
++      for (size_t i = 0; i + 2 <= bytes; i += 2) {
++        int16_t v;
++        std::memcpy(&v, data + i, 2);
++        out.push_back(float(v) / 32768.0f);
++      }
++      return true;
++    case 3:  // 8-bit unsigned
++      for (size_t i = 0; i < bytes; ++i)
++        out.push_back((float(data[i]) - 128.0f) / 128.0f);
++      return true;
++    case 4:  // float
++      for (size_t i = 0; i + 4 <= bytes; i += 4) {
++        float v;
++        std::memcpy(&v, data + i, 4);
++        out.push_back(v);
++      }
++      return true;
++    case 21:  // 24-bit packed
++      for (size_t i = 0; i + 3 <= bytes; i += 3) {
++        const int32_t v = int32_t(uint32_t(data[i]) << 8 | uint32_t(data[i + 1]) << 16 |
++                                  uint32_t(data[i + 2]) << 24);
++        out.push_back(float(double(v) / 2147483648.0));
++      }
++      return true;
++    case 22:  // 32-bit
++      for (size_t i = 0; i + 4 <= bytes; i += 4) {
++        int32_t v;
++        std::memcpy(&v, data + i, 4);
++        out.push_back(float(double(v) / 2147483648.0));
++      }
++      return true;
++    default:
++      return false;
++  }
++}
++
++template <typename OnFormat, typename OnChunk>
++bool Decode(const std::filesystem::path& path, const std::atomic<bool>& cancel, OnFormat on_format,
++            OnChunk on_chunk) {
++  const FdCloser file{open(path.c_str(), O_RDONLY | O_CLOEXEC)};
++  struct stat info {};
++  if (file.fd < 0 || fstat(file.fd, &info) != 0 || info.st_size <= 0)
++    return false;
++  std::unique_ptr<AMediaExtractor, decltype(&AMediaExtractor_delete)> extractor(
++      AMediaExtractor_new(), &AMediaExtractor_delete);
++  if (!extractor ||
++      AMediaExtractor_setDataSourceFd(extractor.get(), file.fd, 0, info.st_size) != AMEDIA_OK)
++    return false;
++
++  // The first sound track (an .m4a can hold its cover as another one).
++  std::unique_ptr<AMediaFormat, decltype(&AMediaFormat_delete)> format(nullptr,
++                                                                       &AMediaFormat_delete);
++  std::string mime;
++  const size_t tracks = AMediaExtractor_getTrackCount(extractor.get());
++  for (size_t i = 0; i < tracks && mime.empty(); ++i) {
++    format.reset(AMediaExtractor_getTrackFormat(extractor.get(), i));
++    const char* type = nullptr;
++    if (format && AMediaFormat_getString(format.get(), AMEDIAFORMAT_KEY_MIME, &type) && type &&
++        std::strncmp(type, "audio/", 6) == 0) {
++      mime = type;
++      AMediaExtractor_selectTrack(extractor.get(), i);
++    }
++  }
++  if (mime.empty())
++    return false;
++  std::unique_ptr<AMediaCodec, decltype(&AMediaCodec_delete)> codec(
++      AMediaCodec_createDecoderByType(mime.c_str()), &AMediaCodec_delete);
++  if (!codec ||
++      AMediaCodec_configure(codec.get(), format.get(), nullptr, nullptr, 0) != AMEDIA_OK ||
++      AMediaCodec_start(codec.get()) != AMEDIA_OK)
++    return false;
++
++  int32_t channels = 0, rate = 0, encoding = 2;
++  auto read_format = [&] {
++    std::unique_ptr<AMediaFormat, decltype(&AMediaFormat_delete)> out(
++        AMediaCodec_getOutputFormat(codec.get()), &AMediaFormat_delete);
++    int32_t c = 0, r = 0, e = 2;
++    if (!out || !AMediaFormat_getInt32(out.get(), AMEDIAFORMAT_KEY_CHANNEL_COUNT, &c) ||
++        !AMediaFormat_getInt32(out.get(), AMEDIAFORMAT_KEY_SAMPLE_RATE, &r) || c <= 0 || r <= 0)
++      return false;
++    if (!AMediaFormat_getInt32(out.get(), "pcm-encoding", &e))
++      e = 2;
++    if (channels && (c != channels || r != rate))
++      return false;  // the output stream is already open with the first format
++    encoding = e;
++    if (!channels) {
++      channels = c;
++      rate = r;
++      on_format(int(channels), int(rate));
++    }
++    return true;
++  };
++
++  std::vector<float> chunk;
++  bool input_done = false, output_done = false, failed = false;
++  int idle = 0;  // waits in a row without any output, once the input is over or stuck
++  while (!cancel && !output_done && !failed) {
++    if (!input_done) {
++      const ssize_t in = AMediaCodec_dequeueInputBuffer(codec.get(), 5000);
++      if (in >= 0) {
++        size_t capacity = 0;
++        uint8_t* buffer = AMediaCodec_getInputBuffer(codec.get(), size_t(in), &capacity);
++        const ssize_t size =
++            buffer ? AMediaExtractor_readSampleData(extractor.get(), buffer, capacity) : -1;
++        input_done = size < 0;
++        const int64_t time = AMediaExtractor_getSampleTime(extractor.get());
++        AMediaCodec_queueInputBuffer(codec.get(), size_t(in), 0, input_done ? 0 : size_t(size),
++                                     input_done || time < 0 ? 0 : uint64_t(time),
++                                     input_done ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0);
++        if (!input_done)
++          AMediaExtractor_advance(extractor.get());
++      }
++    }
++    AMediaCodecBufferInfo out{};
++    const ssize_t index = AMediaCodec_dequeueOutputBuffer(codec.get(), &out, 5000);
++    if (index >= 0) {
++      idle = 0;
++      if (!channels)
++        failed = !read_format();
++      size_t capacity = 0;
++      const uint8_t* data = AMediaCodec_getOutputBuffer(codec.get(), size_t(index), &capacity);
++      if (!failed && data && out.size > 0)
++        failed = !AppendPcm(data + out.offset, size_t(out.size), encoding, chunk);
++      output_done = out.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
++      AMediaCodec_releaseOutputBuffer(codec.get(), size_t(index), false);
++    } else if (index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
++      failed = !read_format();
++    } else if (index == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
++      failed = ++idle > 1000;  // 5 s and more of silence: a stuck decoder
++    } else if (index != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
++      failed = true;
++    }
++    if (channels && (chunk.size() >= size_t(rate) * size_t(channels) ||
++                     ((output_done || failed) && !chunk.empty()))) {
++      on_chunk(chunk);
++      chunk.clear();
++    }
++  }
++  AMediaCodec_stop(codec.get());
++  if (failed)
++    REXKRNL_ERROR("XMP music: the phone's {} decoder stopped early", mime);
++  return channels != 0;
++}
+ #endif
+ 
+ // Gain bringing the RMS of the first seconds of the song to xmp_music_level_db, and its peak
+@@ -196,6 +368,18 @@ void Worker(Track track) {
+   int channels = 2, rate = 48000;
+   constexpr int kLeadSeconds = 15;
+   auto flush = [&](const std::vector<float>& samples) {
++#if REX_PLATFORM_ANDROID
++    // A whole song decoded ahead is about 100 MB of samples: on a phone, 20 seconds are enough.
++    const int most = 20 * rate * channels * int(sizeof(float));
++    while (started && !st.cancel) {
++      {
++        std::lock_guard lock(st.mutex);
++        if (!st.stream || SDL_GetAudioStreamQueued(st.stream) < most)
++          break;
++      }
++      std::this_thread::sleep_for(std::chrono::milliseconds(50));
++    }
++#endif
+     std::vector<float> scaled(samples);
+     for (float& s : scaled)
+       s = std::clamp(s * gain, -1.0f, 1.0f);
+@@ -227,6 +411,8 @@ void Worker(Track track) {
+   bool decoded = false;
+ #if REX_PLATFORM_WIN32
+   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++#endif
++#if REX_PLATFORM_WIN32 || REX_PLATFORM_ANDROID
+   decoded = Decode(
+       track.path, st.cancel,
+       [&](int c, int r) {
+@@ -242,6 +428,8 @@ void Worker(Track track) {
+         if (lead.size() >= size_t(kLeadSeconds) * rate * channels)
+           start();
+       });
++#endif
++#if REX_PLATFORM_WIN32
+   CoUninitialize();
+ #endif
+   if (!decoded)

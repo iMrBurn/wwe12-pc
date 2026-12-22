@@ -52,7 +52,15 @@ Les shaders du jeu sont déjà dans `generated/native/`.
   si elle en utilise trop pour de vrai ; l'option « increased memory limit » de l'outil de sideload
   aidera sans doute. À mesurer.
 - **Commandes** : pas de tactile pour l'instant (celui d'Android est en JNI) ; manette Bluetooth.
-- **Pas repris** : lanceur UIKit de Ke619, pilotes GPU, musiques perso, en ligne (WWE '12 n'en a pas).
+- **Pas repris** : lanceur UIKit de Ke619, pilotes GPU, en ligne (WWE '12 n'en a pas).
+- **Musiques d'entrée du joueur** (faites sur Android le 2026-12-22, page MUSIC). Il faudrait, sur iOS :
+  1. *Lecture* : `xmp_music.cpp` (SDK) n'a de décodeur que pour Windows et Android ; les chansons de
+     `Documents/music` sont listées par le jeu mais muettes. Ajouter une branche Apple à `Decode` avec
+     `ExtAudioFile` (AudioToolbox : mp3, m4a, aac, wav, flac ; pas de wma ni d'ogg), lier AudioToolbox, et
+     étendre à Apple la limite de 20 s décodées d'avance (sinon ~100 Mo par chanson).
+  2. *Ajout* : dans `wwe12_launcher_ios.mm`, une section MUSIC avec un `UIDocumentPickerViewController`
+     (`UTTypeAudio`, plusieurs fichiers) qui copie vers `Documents/music`, avec les noms de `MusicPage.java`
+     (39 caractères, sans accents, « (2) » si pris). Déjà possible à la main avec l'app Fichiers.
 - **Rendu** : la fenêtre passe par `UIWindow` + `CAMetalLayer` (SDL), jamais essayé sur un iPhone.
   Ke619 le note aussi « not yet tested at run time » dans son `plume_ios.mm`.
 - Les patchs plume `android-driver` et `android-cache` sont appliqués par fidélité à `setup.ps1` ;
