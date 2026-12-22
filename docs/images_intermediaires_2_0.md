@@ -10,14 +10,23 @@ plus de travail pour la carte graphique, et une image affichée jusqu'à 1/60 s 
 `wwe12_frame_interp` : 0 coupé, 1 selon l'écran, 2 = 120, 3 = 180, 4 = 240. Avec la V-sync, jamais plus que l'écran.
 Matchs à 60 seulement (ni entrées, ni menus, ni mode 30). Vulkan et DirectX 12 ; rien en DirectX 11 ni sur Android.
 
-## Chez Kaiko
-`native_frame_interp` (SvR 2011, version récente). Sa source n'est pas dans notre clone (celui-ci s'arrête au
-8 décembre) : lu seulement les textes de son exe (rejeu du dessin, coupes de caméra, images avec relecture écartées).
-Aucun code repris. **À voir avec l'utilisateur** : télécharger sa version à jour pour comparer.
+## Chez Kaiko, et ce qu'on en a repris (sa source 2.2.9, lue le 2026-12-22 avec l'accord de l'utilisateur)
+Même principe que le nôtre (enregistrer, associer, rejouer). Il l'a essayé en jeu ; ses corrections valent pour nous :
+- copies d'un même objet associées à la plus proche (30 unités, 0,25 de rotation), vue par la même caméra, et non dans
+  l'ordre ; caméra en miroir (moitié des gradins) jamais associée à la normale ;
+- effets (mélangés sans écrire la profondeur) associés seulement s'ils sont tout près ; catcheur estompé reconnu à son
+  premier passage ;
+- os qui tourne de plus de 0,5 : pris tel quel ; matrice dont une ligne saute : prise tel quel en entier ;
+- coupe de caméra au-delà de 15 % ; rien quand l'image est figée ; seulement quand l'horloge du match tourne ;
+- table des matrices par shader (`tools/gen_interp_shaders.py`). Clé = XXH3 du `.xsc`, pas le nom du fichier.
+
+Gardé à notre façon : la peau des catcheurs (processeur chez nous, os dans les constantes chez lui), le fil d'affichage,
+et l'écran de 120 Hz accepté en mode 1 (chez lui il faut 123 Hz). Ses seuils viennent de SvR 2011 : à confirmer en jeu.
+Encore ouvert chez lui : un flash de la foule parfois visible seulement dans l'image intermédiaire.
 
 ## Chez nous (`port/src/native/wwe12_frame_interp.cpp`)
 1. En match, la liste de commandes de l'image est remplacée par un enregistreur ; rien ne part avant Present.
-2. Chaque dessin est associé au même dessin de l'image d'avant.
+2. Chaque dessin est associé au même dessin de l'image d'avant (le plus proche s'il y en a plusieurs).
 3. Present rejoue l'enregistrement par image intermédiaire, avec les constantes mélangées (caméra c56-59, matrices et
    os c76 et suivants), puis une fois telle quelle.
 4. Différence avec SvR 2011 : WWE '12 calcule la peau des catcheurs sur le processeur. Les tampons de sommets

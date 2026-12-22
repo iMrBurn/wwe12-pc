@@ -1,15 +1,16 @@
 // WWE '12: in-between frames (2026-12-22, Rendu; EXPERIMENTAL, off by default: wwe12_frame_interp).
 //
-// The idea is KaikoClanworth1's (SvR 2011 port, native_frame_interp); written here from its description, no code
-// taken. The game stays at its 60 frames a second (logic, animation, controls); between two of them the renderer
+// The idea is KaikoClanworth1's (SvR 2011 port, native_frame_interp, MIT); written here from its description, then set
+// against his source (2.2.9): the pairing rules (nearest copy, same camera, handedness, effects, faded models), the
+// step and bone rules, the 15 % cut and the table of matrices per shader follow his findings. The game stays at its 60 frames a second (logic, animation, controls); between two of them the renderer
 // draws 1, 2 or 3 more, half way (a third, a quarter...) between the previous frame and the new one, for screens
 // over 120 Hz. The picture is shown up to one game frame later than without it.
 //
 // How:
 // 1. In a match at 60, the frame's plume command list is replaced by a recorder (List): nothing goes to the driver
 //    until Present. The vertex shader constants of each draw and the vertex buffers the CPU rewrites are kept too.
-// 2. Each draw is paired with the same draw of the previous frame (shaders, index buffer, range, target, texture,
-//    n-th of its kind).
+// 2. Each draw is paired with the same draw of the previous frame (shaders, index buffer, range, target, texture; the
+//    nearest one when there are several, seen by the same camera).
 // 3. Present replays the recording once per in-between frame with the constants (camera c56.., world and bone
 //    matrices c76..) and the CPU-skinned vertices blended with the previous frame's, then once as it was. Unlike
 //    SvR 2011, WWE '12 skins its superstars on the CPU (sub_821E6C20): blending constants alone would leave them
@@ -90,15 +91,38 @@ constexpr u32 kMaxBetween = 3;
 constexpr u32 kBlockBytes = 4096;
 constexpr u32 kViewReg = 56;   // g_fm44ViewProj, 4 rows (313 of the game's 334 vertex shaders)
 constexpr u32 kWorldReg = 76;  // g_fm43WorldMatrixArray, 3 rows a matrix, translation in w
-// The registers that hold positions, matrices and bones: camera of the decals / post passes, view-projection,
-// light matrices and world matrices, mWVP, local world and camera. The others (colours, UV scrolls that wrap at 1,
-// time) are taken from the new frame.
-struct RegRange {
-  u32 first, last;
+// The rows of each vertex shader that are matrices (tools/gen_interp_shaders.py). The rows a shader doesn't declare hold
+// what another draw left there; the others (colours, UV scrolls that wrap at 1, time) are taken from the new frame.
+struct Rows {
+  u8 first, count;
 };
-constexpr RegRange kMoving[] = {{13, 24}, {56, 199}, {220, 223}, {228, 237}};
+struct Layout {
+  u8 camera, bones, blocks;
+  Rows block[6];
+};
+struct ShaderLayout {
+  u64 vs;
+  u8 layout;
+};
+#include "wwe12_interp_shaders.inc"
+constexpr u32 kNumLayouts = u32(std::size(kLayouts));
+// The layout's number, -1 for a shader not in the table (nothing of it is blended).
+i32 LayoutOf(u64 vs) {
+  const auto *end = std::end(kShaderLayouts);
+  const auto *it = std::lower_bound(std::begin(kShaderLayouts), end, vs,
+                                    [](const ShaderLayout &a, u64 v) { return a.vs < v; });
+  return it != end && it->vs == vs ? i32(it->layout) : -1;
+}
 // Units of the game's world (a superstar is ~180 high): more than this in one frame is another object, or a jump.
 constexpr float kMaxMove = 100.0f;
+// Kaiko's measures on SvR 2011 (same engine): two copies of a mesh are the same one within this distance and turn...
+constexpr float kPairMove = 30.0f, kPairTurn = 0.25f;
+// ...a bone that turned more than this is taken as it is now (half-way between two far turns it shrinks, then comes
+// out mirrored: his whole crowd vanished when their cheer started over)...
+constexpr float kBoneTurn = 0.5f;
+// ...a camera changing by more than this share of itself is another shot, and a camera that isn't the main one must
+// stay within this share, or follow the main one.
+constexpr float kCut = 0.15f, kViewPair = 0.03f;
 
 // Bytes without vector's zero fill.
 struct Bytes {
@@ -131,24 +155,37 @@ u64 BlockId(u64 gpu_address, const plume::RenderBufferReference &ref) {
 
 // ---- one frame's data ----
 struct Block {
-  i32 prev = -1;  // the same draw's block in the previous frame
+  i32 prev = -1;    // the same draw's block in the previous frame
+  i32 view = -1;    // its camera, for the draws that have no pair
+  u32 layouts = 0;  // of the paired draws made with it (a bit each)
 };
 struct Stream {
   size_t at = 0;
   u32 size = 0, stride = 0;
   bool floats = false;  // 32-bit words as the CPU reads them
   i32 prev = -1;
+  bool moved = false;   // (SettleStreams)
   u32 offsets[4] = {};  // float3 elements that move (position first)
   u32 elements = 0;
 };
 constexpr u32 kDrawStreams = 5;  // (the game uses streams 0-4)
 struct Draw {
-  i32 block = -1;
+  i32 block = -1, layout = -1, view = -1;
   i32 streams[kDrawStreams];
+  i32 next = -1;  // the next draw of the same kind
+  bool effect = false;
+  bool claimed = false;  // (previous frame: a draw of this frame's pair)
 };
-struct ViewCount {
+struct Group {
+  i32 first = -1, last = -1;
+  u32 count = 0;
+};
+struct View {
   float m[16];
-  u32 count;
+  u32 draws = 0;      // all
+  u32 scene = 0;      // full-size, depth-tested
+  i32 partner = -1;   // the same camera in the previous frame
+  float change = 1e9f;  // (by which share of itself it moved from the nearest one)
 };
 struct Frame {
   Bytes block_bytes, stream_bytes;
@@ -156,9 +193,10 @@ struct Frame {
   std::vector<Stream> streams;
   std::unordered_map<u64, u32> block_ids;
   std::map<std::pair<const plume::RenderBuffer *, u64>, u32> stream_refs;
-  std::unordered_map<u64, Draw> draws;
-  std::unordered_map<u64, u32> seen;
-  std::vector<ViewCount> views;
+  std::vector<Draw> draws;
+  std::unordered_map<u64, Group> groups;
+  std::vector<View> views;
+  float main_change = -1.0f;  // (the main camera's move, once met)
   bool valid = false;
   bool accumulates = false;  // draws over a texture kept from the previous frame
 
@@ -170,16 +208,18 @@ struct Frame {
     block_ids.clear();
     stream_refs.clear();
     draws.clear();
-    seen.clear();
+    groups.clear();
     views.clear();
+    main_change = -1.0f;
     valid = accumulates = false;
   }
-  const float *MainView() const {
-    const ViewCount *best = nullptr;
-    for (const ViewCount &v : views)
-      if (!best || v.count > best->count)
-        best = &v;
-    return best ? best->m : nullptr;
+  // The match camera: the one of the most scene draws.
+  i32 MainView() const {
+    i32 best = -1;
+    for (u32 i = 0; i < views.size(); ++i)
+      if (views[i].scene && (best < 0 || views[i].scene > views[best].scene))
+        best = i32(i);
+    return best;
   }
 };
 Frame g_frames[2];
@@ -636,8 +676,8 @@ List g_list;
 // ---- statistics (render thread; the shown / dropped counts come from the presenting thread) ----
 struct Stats {
   Clock::time_point start{};
-  u32 frames = 0, with = 0, drawn = 0, first = 0, readback = 0, new_texture = 0, accumulates = 0, cuts = 0, busy = 0;
-  u64 draws = 0, matched = 0, streams = 0, blended_streams = 0;
+  u32 frames = 0, with = 0, drawn = 0, first = 0, readback = 0, new_texture = 0, accumulates = 0, cuts = 0, busy = 0, still = 0;
+  u64 draws = 0, matched = 0, effects = 0, other_camera = 0, jumped = 0, stepped = 0, streams = 0, blended_streams = 0;
   double blend_ms = 0, replay_ms = 0, max_cut = 0;
 };
 Stats g_stats;
@@ -845,42 +885,184 @@ float ViewChange(const float *a, const float *b) {
   return worst;
 }
 
+float ViewShare(const float *a, const float *b) {
+  float change = 0, size = 0;
+  for (u32 i = 0; i < 16; ++i) {
+    change += std::fabs(b[i] - a[i]);
+    size += std::fabs(b[i]);
+  }
+  const float share = size > 0 ? change / size : 1e9f;
+  return share < 1e9f ? share : 1e9f;  // (NaN)
+}
+
+// A mirrored camera (half of an arena's stands can be drawn with one) looks near by its numbers: never a partner.
+bool Mirrored(const float *v) {
+  const float *x = v, *y = v + 4, *w = v + 12;
+  return x[0] * (y[1] * w[2] - y[2] * w[1]) - x[1] * (y[0] * w[2] - y[2] * w[0]) + x[2] * (y[0] * w[1] - y[1] * w[0]) < 0;
+}
+
+// The camera's place in this frame's list, with its partner in the previous frame.
+i32 ViewOf(Frame &cur, const Frame &prev, const float *m) {
+  for (u32 i = 0; i < cur.views.size(); ++i)
+    if (std::memcmp(cur.views[i].m, m, 64) == 0)
+      return i32(i);
+  if (cur.views.size() >= 256)
+    return -1;
+  View v;
+  std::memcpy(v.m, m, 64);
+  if (prev.valid) {
+    i32 best = -1;
+    for (u32 q = 0; q < prev.views.size(); ++q) {
+      if (Mirrored(prev.views[q].m) != Mirrored(m))
+        continue;
+      const float share = ViewShare(prev.views[q].m, m);
+      if (share < v.change)
+        v.change = share, best = i32(q);
+    }
+    const bool main = best >= 0 && best == prev.MainView();
+    if (main && v.change <= kCut)
+      cur.main_change = v.change;
+    const float follow = cur.main_change >= 0 ? std::min(kCut, 1.5f * cur.main_change + 0.01f) : 0.0f;
+    if (v.change <= (main ? kCut : std::max(kViewPair, follow)))
+      v.partner = best;
+  }
+  cur.views.push_back(v);
+  return i32(cur.views.size() - 1);
+}
+
+// The largest move and turn between two frames of `bones` world matrices.
+void WorldChange(const float *a, const float *b, u32 bones, float &move, float &turn) {
+  move = turn = 0;
+  for (u32 i = kWorldReg * 4; i < (kWorldReg + bones * 3) * 4; ++i) {
+    const float d = std::fabs(b[i] - a[i]);
+    float &worst = (i & 3) == 3 ? move : turn;
+    if (!(d <= worst))
+      worst = d < 1e9f ? d : 1e9f;
+  }
+}
+
 struct Blended {
   std::vector<u64> block_address;
   std::vector<plume::RenderBufferReference> block_ref, stream_ref;
 };
 
-bool SameMoving(const float *a, const float *b) {
-  for (const RegRange &r : kMoving)
-    if (std::memcmp(a + r.first * 4, b + r.first * 4, (r.last - r.first + 1) * 16) != 0)
+template <typename F> void EachLayout(u32 mask, F &&f) {
+  for (u32 l = 0; l < kNumLayouts; ++l)
+    if (mask >> l & 1)
+      f(kLayouts[l]);
+}
+
+bool SameMoving(const float *a, const float *b, u32 mask) {
+  bool same = true;
+  const auto differs = [&](u32 first, u32 rows) { return std::memcmp(a + first * 4, b + first * 4, rows * 16) != 0; };
+  EachLayout(mask, [&](const Layout &l) {
+    if ((l.camera && differs(kViewReg, 4)) || (l.bones && differs(kWorldReg, l.bones * 3u)))
+      same = false;
+    for (u32 i = 0; i < l.blocks && same; ++i)
+      same = !differs(l.block[i].first, l.block[i].count);
+  });
+  return same;
+}
+
+// A matrix with a row that changed by over half its size was switched, not moved: taken as it is now, whole (rows of
+// two frames in one matrix tear what is drawn with it).
+bool Stepped(const float *a, const float *b, const Rows &rows) {
+  for (u32 row = rows.first; row < u32(rows.first) + rows.count; ++row) {
+    float change = 0, size = 0;
+    for (u32 k = row * 4; k < row * 4 + 4; ++k) {
+      change = std::max(change, std::fabs(b[k] - a[k]));
+      size = std::max({size, std::fabs(a[k]), std::fabs(b[k])});
+    }
+    if (change > 0.5f * size)
+      return true;
+  }
+  return false;
+}
+
+void BlendRows(float *out, const float *a, const float *b, u32 mask, float t) {
+  EachLayout(mask, [&](const Layout &l) {
+    if (l.camera)
+      BlendFloats(out + kViewReg * 4, a + kViewReg * 4, b + kViewReg * 4, t, 16);
+    for (u32 bone = 0; bone < l.bones; ++bone) {
+      const u32 at = (kWorldReg + bone * 3) * 4;
+      float turn = 0;
+      for (u32 i = 0; i < 12; ++i)
+        if ((i & 3) != 3)
+          turn = std::max(turn, std::fabs(b[at + i] - a[at + i]));
+      if (turn <= kBoneTurn)
+        BlendFloats(out + at, a + at, b + at, t, 12);
+    }
+    for (u32 i = 0; i < l.blocks; ++i)
+      if (!Stepped(a, b, l.block[i]))
+        BlendFloats(out + l.block[i].first * 4, a + l.block[i].first * 4, b + l.block[i].first * 4, t, l.block[i].count * 4u);
+      else
+        ++g_stats.stepped;
+  });
+}
+
+// Before the replays: which vertex buffers moved, and which jumped (as a whole: a mesh with some of its vertices moved
+// and the others not is torn).
+void SettleStreams() {
+  Frame &cur = Cur();
+  const Frame &prev = Prev();
+  for (Stream &c : cur.streams) {
+    if (c.prev < 0 || !c.elements)
+      continue;
+    const u8 *a = prev.stream_bytes.data.get() + prev.streams[u32(c.prev)].at;
+    const u8 *b = cur.stream_bytes.data.get() + c.at;
+    if (std::memcmp(a, b, c.size) == 0)
+      continue;
+    float move = 0;
+    for (u32 v = 0, n = c.size / c.stride; v < n; ++v) {
+      float pa[3], pb[3];
+      std::memcpy(pa, a + size_t(v) * c.stride + c.offsets[0], 12);
+      std::memcpy(pb, b + size_t(v) * c.stride + c.offsets[0], 12);
+      for (u32 j = 0; j < 3; ++j)
+        move = std::max(move, std::fabs(pb[j] - pa[j]));
+    }
+    if (move > kMaxMove)
+      ++g_stats.jumped;
+    else
+      c.moved = true;
+  }
+}
+
+// Nothing to put between the two frames (a held picture).
+bool NothingMoved() {
+  const Frame &cur = Cur(), &prev = Prev();
+  for (const View &v : cur.views)
+    if (v.partner >= 0 && std::memcmp(v.m, prev.views[u32(v.partner)].m, 64) != 0)
+      return false;
+  for (const Stream &c : cur.streams)
+    if (c.moved)
+      return false;
+  for (u32 i = 0; i < cur.blocks.size(); ++i)
+    if (cur.blocks[i].prev >= 0 && !SameMoving(prev.BlockAt(u32(cur.blocks[i].prev)), cur.BlockAt(i), cur.blocks[i].layouts))
       return false;
   return true;
 }
 
-void BlendFrame(float t, const float *view_a, const float *view_b, Blended &out) {
+void BlendFrame(float t, Blended &out) {
   const Frame &cur = Cur(), &prev = Prev();
   out.block_address.assign(cur.blocks.size(), 0);
   out.block_ref.assign(cur.blocks.size(), {});
   out.stream_ref.assign(cur.streams.size(), {});
-  const bool view_moved = std::memcmp(view_a, view_b, 64) != 0;
-  float view[16];
-  BlendFloats(view, view_a, view_b, t, 16);
   alignas(16) float work[kBlockBytes / 4];
   for (u32 i = 0; i < cur.blocks.size(); ++i) {
     const float *b = cur.BlockAt(i);
-    const i32 p = cur.blocks[i].prev;
-    if (p >= 0) {
-      const float *a = prev.BlockAt(u32(p));
-      if (SameMoving(a, b))
+    const Block &block = cur.blocks[i];
+    if (block.prev >= 0) {
+      const float *a = prev.BlockAt(u32(block.prev));
+      if (SameMoving(a, b, block.layouts))
         continue;
       std::memcpy(work, b, kBlockBytes);
-      for (const RegRange &r : kMoving)
-        BlendFloats(work + r.first * 4, a + r.first * 4, b + r.first * 4, t, (r.last - r.first + 1) * 4);
+      BlendRows(work, a, b, block.layouts, t);
     } else {
-      if (!view_moved || std::memcmp(b + kViewReg * 4, view_b, 64) != 0)
+      const i32 partner = block.view >= 0 ? cur.views[u32(block.view)].partner : -1;
+      if (partner < 0 || std::memcmp(prev.views[u32(partner)].m, b + kViewReg * 4, 64) == 0)
         continue;
       std::memcpy(work, b, kBlockBytes);
-      std::memcpy(work + kViewReg * 4, view, 64);
+      BlendFloats(work + kViewReg * 4, prev.views[u32(partner)].m, b + kViewReg * 4, t, 16);
     }
     const ConstantAllocation mem = AllocateUploadBytes(kBlockBytes, 256);
     if (!mem.memory)
@@ -893,13 +1075,11 @@ void BlendFrame(float t, const float *view_a, const float *view_b, Blended &out)
   }
   for (u32 i = 0; i < cur.streams.size(); ++i) {
     const Stream &c = cur.streams[i];
-    if (c.prev < 0 || !c.elements)
+    if (!c.moved)
       continue;
     const Stream &q = prev.streams[u32(c.prev)];
     const u8 *a = prev.stream_bytes.data.get() + q.at;
     const u8 *b = cur.stream_bytes.data.get() + c.at;
-    if (std::memcmp(a, b, c.size) == 0)
-      continue;
     const ConstantAllocation mem = AllocateUploadBytes(c.size, 256);
     if (!mem.memory)
       return;
@@ -908,19 +1088,13 @@ void BlendFrame(float t, const float *view_a, const float *view_b, Blended &out)
     const u32 count = c.size / c.stride;
     for (u32 v = 0; v < count; ++v, a += c.stride, b += c.stride, dst += c.stride) {
       std::memcpy(vertex, b, c.stride);
-      float pa[3], pb[3];
-      std::memcpy(pa, a + c.offsets[0], 12);
-      std::memcpy(pb, b + c.offsets[0], 12);
-      const bool jump = !(std::fabs(pa[0] - pb[0]) < kMaxMove && std::fabs(pa[1] - pb[1]) < kMaxMove &&
-                          std::fabs(pa[2] - pb[2]) < kMaxMove);
-      if (!jump)
-        for (u32 e = 0; e < c.elements; ++e) {
-          std::memcpy(pa, a + c.offsets[e], 12);
-          std::memcpy(pb, b + c.offsets[e], 12);
-          for (u32 j = 0; j < 3; ++j)
-            pb[j] = pa[j] + (pb[j] - pa[j]) * t;
-          std::memcpy(vertex + c.offsets[e], pb, 12);
-        }
+      for (u32 e = 0; e < c.elements; ++e) {
+        float pa[3], pb[3];
+        std::memcpy(pa, a + c.offsets[e], 12);
+        std::memcpy(pb, b + c.offsets[e], 12);
+        BlendFloats(pb, pa, pb, t, 3);
+        std::memcpy(vertex + c.offsets[e], pb, 12);
+      }
       std::memcpy(dst, vertex, c.stride);
     }
     if (const u32 rest = c.size - count * c.stride)
@@ -971,8 +1145,18 @@ u32 WantedBetween(VideoState &s) {
   return between;
 }
 
+// The match's own clock runs (frames, read by the game's sub_82257EB0): not the entrances (their stage lights jump from
+// frame to frame), the pause, the scenes, nor the menus after a first match.
+bool ClockRuns() {
+  static u32 s_last = 0, s_stood = 1000;
+  const u32 clock = bd::mem::load<u32>(0x8317B7D4);
+  s_stood = clock != s_last ? 0 : std::min(s_stood + 1, 1000u);
+  s_last = clock;
+  return s_stood < 30;
+}
+
 bool MatchAt60() {
-  return Wwe12MatchSeen() && !Wwe12SceneMode() && !Wwe12LoadingScreenUp() && bd::mem::load<u32>(0x8324CE28 + 8) == 60;
+  return ClockRuns() && Wwe12MatchSeen() && !Wwe12SceneMode() && !Wwe12LoadingScreenUp() && bd::mem::load<u32>(0x8324CE28 + 8) == 60;
 }
 
 // A PC that no longer holds the game's 60 with them goes without for a while (10 s, then twice as long each time).
@@ -995,8 +1179,13 @@ bool HoldsSpeed() {
   const double fps = s_frames * 1000.0 / ms;
   s_window = now;
   s_frames = 0;
-  if (fps >= 55.0)
+  static u32 s_good = 0;
+  if (fps >= 55.0) {
+    if (++s_good >= 10)  // (half a minute without trouble)
+      s_pause = 10.0;
     return true;
+  }
+  s_good = 0;
   s_off_until = now + FromMs(s_pause * 1000.0);
   BD_INFO("[interp] {:.1f} game frames a second: no in-between frames for {:.0f} s", fps, s_pause);
   s_pause = std::min(s_pause * 2, 160.0);
@@ -1013,12 +1202,14 @@ void Report() {
     return;
   const double n = st.frames;
   BD_INFO("[interp] {:.1f} game frames/s, {:.1f} shown/s ({} dropped) | {} of {} frames with in-between ones ({} drawn) "
-          "| without: {} first, {} read-back, {} new texture, {} painting over a kept texture, {} cuts, {} no picture "
-          "free | draws paired {:.1f} % of {:.0f}, moving vertex buffers {:.0f} ({:.0f} blended) a frame | blend {:.2f} "
-          "ms, replay {:.2f} ms a frame | largest camera move kept {:.2f} (cut: 1)",
+          "| without: {} first, {} read-back, {} new texture, {} painting over a kept texture, {} cuts, {} nothing "
+          "moved, {} no picture free | draws paired {:.1f} % of {:.0f} (effects {:.0f}, another camera {:.0f} a frame), "
+          "jumps {}, matrices switched {}, moving vertex buffers {:.0f} ({:.0f} blended) a frame | blend {:.2f} "
+          "ms, replay {:.2f} ms a frame | largest camera move kept {:.1f} % (cut: 15)",
           n / s, g_shown.exchange(0) / s, g_dropped.exchange(0), st.with, st.frames, st.drawn, st.first, st.readback,
-          st.new_texture, st.accumulates, st.cuts, st.busy, st.draws ? 100.0 * st.matched / st.draws : 0.0, st.draws / n,
-          st.streams / n, st.blended_streams / n, st.blend_ms / n, st.replay_ms / n, st.max_cut);
+          st.new_texture, st.accumulates, st.cuts, st.still, st.busy, st.draws ? 100.0 * st.matched / st.draws : 0.0, st.draws / n,
+          st.effects / n, st.other_camera / n, st.jumped, st.stepped,
+          st.streams / n, st.blended_streams / n, st.blend_ms / n, st.replay_ms / n, st.max_cut * 100.0);
   st = Stats{};
   st.start = now;
 }
@@ -1106,7 +1297,7 @@ void InterpNoteDraw(VideoState &s, u32 device_guest, u32 count, u32 start, i32 b
   if (!g_list.recording)
     return;
   Frame &cur = Cur();
-  const Frame &prev = Prev();
+  Frame &prev = Prev();
   const GuestTexture *rt = s.render_target;
   // Blending over what a target kept from the previous frame (the skin textures): not to be done twice.
   if (rt && rt->texture && s.pipelineState.colorWriteEnable) {
@@ -1126,10 +1317,13 @@ void InterpNoteDraw(VideoState &s, u32 device_guest, u32 count, u32 start, i32 b
                        u64(reinterpret_cast<uintptr_t>(rt)),
                        u64(reinterpret_cast<uintptr_t>(s.textures[0]))};
   const u64 kind = XXH3_64bits(parts, sizeof(parts));
-  const u64 key = kind + 0x9E3779B97F4A7C15ull * (++cur.seen[kind]);
 
   Draw d;
   d.block = g_list.cur_block;
+  d.layout = LayoutOf(parts[0]);
+  if (d.layout < 0)
+    return;
+  const Layout &layout = kLayouts[d.layout];
   for (u32 n = 0; n < kDrawStreams; ++n) {
     d.streams[n] = -1;
     if (cur.streams.empty() || !s.vertex_views[n].buffer.ref)
@@ -1142,47 +1336,112 @@ void InterpNoteDraw(VideoState &s, u32 device_guest, u32 count, u32 start, i32 b
     if (it->first.first == ref.ref && ref.offset < it->first.second + cur.streams[it->second].size)
       d.streams[n] = i32(it->second);
   }
-  cur.draws[key] = d;
   ++g_stats.draws;
 
   const float *b = cur.BlockAt(u32(d.block));
-  // The match camera: the view-projection of the most scene draws (full-size, depth-tested, perspective).
-  if (u32(dev->viewport.Width) >= 1152 && u32(dev->viewport.Height) >= 640 &&
-      (bd::mem::load<u32>(device_guest + 0x2934) & 2u)) {
-    const float *v = b + kViewReg * 4;
-    if (std::fabs(v[12]) + std::fabs(v[13]) + std::fabs(v[14]) > 1e-5f) {
-      auto it = std::find_if(cur.views.begin(), cur.views.end(),
-                             [&](const ViewCount &c) { return std::memcmp(c.m, v, sizeof(c.m)) == 0; });
-      if (it != cur.views.end()) {
-        ++it->count;
-      } else if (cur.views.size() < 32) {
-        ViewCount c;
-        std::memcpy(c.m, v, sizeof(c.m));
-        c.count = 1;
-        cur.views.push_back(c);
-      }
+  Block &block = cur.blocks[u32(d.block)];
+  if (layout.camera) {
+    d.view = ViewOf(cur, prev, b + kViewReg * 4);
+    if (block.view < 0)
+      block.view = d.view;
+    if (d.view >= 0) {
+      View &v = cur.views[u32(d.view)];
+      ++v.draws;
+      v.scene += u32(dev->viewport.Width) >= 1152 && u32(dev->viewport.Height) >= 640 &&
+                 (bd::mem::load<u32>(device_guest + 0x2934) & 2u) &&
+                 std::fabs(v.m[12]) + std::fabs(v.m[13]) + std::fabs(v.m[14]) > 1e-5f;  // (perspective)
     }
   }
+  Group &group = cur.groups[kind];
+  // Blended without writing depth: an effect (a crowd flash is at another seat each time), only paired when really near
+  // - unless the same mesh was drawn just before at the same place, a faded superstar's second pass.
+  if (s.pipelineState.alphaBlendEnable && !s.pipelineState.zWriteEnable) {
+    d.effect = true;
+    for (i32 q = group.first; q >= 0 && d.effect; q = cur.draws[u32(q)].next) {
+      const Draw &other = cur.draws[u32(q)];
+      d.effect = other.effect || std::memcmp(other.streams, d.streams, sizeof(d.streams)) != 0 ||
+                 std::memcmp(cur.BlockAt(u32(other.block)) + kWorldReg * 4, b + kWorldReg * 4, layout.bones * 48u) != 0;
+    }
+    g_stats.effects += d.effect;
+  }
+  const i32 self = i32(cur.draws.size());
+  cur.draws.push_back(d);
+  if (group.last >= 0)
+    cur.draws[u32(group.last)].next = self;
+  else
+    group.first = self;
+  group.last = self;
+  ++group.count;
 
   if (!prev.valid)
     return;
-  const auto it = prev.draws.find(key);
-  if (it == prev.draws.end())
+  const auto found = prev.groups.find(kind);
+  if (found == prev.groups.end())
     return;
-  const float *a = prev.BlockAt(u32(it->second.block));
-  for (u32 row = 0; row < 3; ++row)
-    if (!(std::fabs(a[(kWorldReg + row) * 4 + 3] - b[(kWorldReg + row) * 4 + 3]) < kMaxMove))
-      return;  // another object of the same kind, or a jump: with the camera only
+  // The nearest of the previous frame's draws of this kind not taken yet, seen by the same camera. (By order, a copy
+  // that comes into view shifts all the others: each would slide to its neighbour's place.)
+  const bool alone = found->second.count == 1 && group.count == 1 && !d.effect;
+  i32 best = -1;
+  float best_distance = 1e9f;
+  bool other_camera = false;
+  for (i32 q = found->second.first; q >= 0; q = prev.draws[u32(q)].next) {
+    const Draw &old = prev.draws[u32(q)];
+    if (old.claimed)
+      continue;
+    const float *a = prev.BlockAt(u32(old.block));
+    float move = 0, turn = 0;
+    // (an effect: all of its bones; a copy: its place)
+    WorldChange(a, b, d.effect ? layout.bones : std::min<u32>(layout.bones, 1), move, turn);
+    if (!alone && (move > kPairMove || turn > kPairTurn))
+      continue;
+    if (layout.camera &&
+        (d.view < 0 || cur.views[u32(d.view)].partner < 0 || old.view != cur.views[u32(d.view)].partner)) {
+      other_camera = true;
+      continue;
+    }
+    // Superstars skinned on the CPU all have the same world matrix: the first vertex tells two copies apart.
+    float apart = 0;
+    if (!alone && d.streams[0] >= 0 && old.streams[0] >= 0) {
+      const Stream &now = cur.streams[u32(d.streams[0])], &then = prev.streams[u32(old.streams[0])];
+      if (now.floats && then.floats && now.size >= 12 && then.size >= 12) {
+        float pa[3], pb[3];
+        std::memcpy(pa, prev.stream_bytes.data.get() + then.at, 12);
+        std::memcpy(pb, cur.stream_bytes.data.get() + now.at, 12);
+        for (u32 j = 0; j < 3; ++j)
+          apart = std::max(apart, std::fabs(pb[j] - pa[j]));
+        if (apart > kMaxMove)
+          continue;
+      }
+    }
+    const float distance = move + 100.0f * turn + apart;
+    if (distance < best_distance)
+      best_distance = distance, best = q;
+    if (distance == 0)
+      break;
+  }
+  if (best < 0) {
+    g_stats.other_camera += other_camera;
+    return;
+  }
+  Draw &old_draw = prev.draws[u32(best)];
+  old_draw.claimed = true;
+  float move = 0, turn = 0;
+  WorldChange(prev.BlockAt(u32(old_draw.block)), b, layout.bones, move, turn);
+  if (move > kMaxMove) {  // put somewhere else, not moved: with the camera only
+    ++g_stats.jumped;
+    return;
+  }
   ++g_stats.matched;
-  Block &block = cur.blocks[u32(d.block)];
   if (block.prev < 0)
-    block.prev = it->second.block;
+    block.prev = old_draw.block;
+  if (block.prev == old_draw.block)
+    block.layouts |= 1u << d.layout;
   const auto *decl = s.pipelineState.vertexDeclaration;
   for (u32 n = 0; n < kDrawStreams && decl; ++n) {
-    if (d.streams[n] < 0 || it->second.streams[n] < 0)
+    if (d.streams[n] < 0 || old_draw.streams[n] < 0)
       continue;
     Stream &st = cur.streams[u32(d.streams[n])];
-    const Stream &old = prev.streams[u32(it->second.streams[n])];
+    const Stream &old = prev.streams[u32(old_draw.streams[n])];
     const u32 stride = u32(s.input_slots[n].stride);
     if (st.prev >= 0 || !st.floats || !old.floats || old.size != st.size || stride < 12 || stride > 256)
       continue;
@@ -1203,7 +1462,7 @@ void InterpNoteDraw(VideoState &s, u32 device_guest, u32 count, u32 start, i32 b
           st.offsets[st.elements++] = el.alignedByteOffset;
       }
     if (st.elements)
-      st.prev = it->second.streams[n];
+      st.prev = old_draw.streams[n];
   }
 }
 
@@ -1215,9 +1474,8 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
   ++st.frames;
   st.streams += cur.streams.size();
   u32 between = g_between;
-  const float *view_a = prev.valid ? prev.MainView() : nullptr;
-  const float *view_b = cur.MainView();
-  if (!prev.valid || !view_a || !view_b) {
+  const i32 main = cur.MainView();
+  if (!prev.valid || main < 0 || prev.MainView() < 0) {
     ++st.first;
     between = 0;
   } else if (g_list.readback || g_split) {
@@ -1229,11 +1487,17 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
   } else if (cur.accumulates) {
     ++st.accumulates;
     between = 0;
-  } else if (const float change = ViewChange(view_a, view_b); change > 1.0f) {
+  } else if (const View &view = cur.views[u32(main)];
+             view.partner < 0 || view.change > kCut || ViewChange(prev.views[u32(view.partner)].m, view.m) > 1.0f) {
     ++st.cuts;
     between = 0;
   } else {
-    st.max_cut = std::max<double>(st.max_cut, change);
+    st.max_cut = std::max<double>(st.max_cut, view.change);
+    SettleStreams();
+    if (NothingMoved()) {
+      ++st.still;
+      between = 0;
+    }
   }
 
   std::vector<Picture *> pictures = TakePictures(between + 1);
@@ -1255,7 +1519,7 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
   static Blended blended;
   for (u32 k = 0; k < between; ++k) {
     const auto start = Clock::now();
-    BlendFrame(float(k + 1) / float(between + 1), view_a, view_b, blended);
+    BlendFrame(float(k + 1) / float(between + 1), blended);
     const auto mid = Clock::now();
     Swap swap;
     swap.block_address = &blended.block_address;
@@ -1302,7 +1566,7 @@ void InterpFrameEnd(VideoState &s, bool shown_by_interp) {
   g_split = false;
   if (was) {
     Report();
-    Cur().valid = shown_by_interp && Cur().MainView() != nullptr;
+    Cur().valid = shown_by_interp && Cur().MainView() >= 0;
     g_cur ^= 1;
     Cur().Reset();
   }
