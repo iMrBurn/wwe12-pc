@@ -160,6 +160,7 @@ struct Node {
 struct StripVertex {
   uint32_t v = 0;
   float s = 0, t = 0;
+  uint32_t color = 0xFFFFFFFF;  // (ARGB: an arena's baked light, ps2_arena.h)
 };
 struct Sub {
   uint32_t tex = 0;
@@ -309,7 +310,12 @@ inline bool ReadYobj(const Bytes &d, Yobj &y, std::string *why = nullptr) {
           float q = F32(d, pd + 32 * j + 8);
           if (q == 0)
             q = 1;
-          strip.push_back({U32(d, pd + 32 * j + 12), F32(d, pd + 32 * j) / q, F32(d, pd + 32 * j + 4) / q});
+          auto c8 = [&](size_t k) {
+            const float f = F32(d, pd + 32 * j + 16 + 4 * k) * 255.f + 0.5f;
+            return uint32_t(f > 255 ? 255 : f > 0 ? int(f) : 0);
+          };
+          strip.push_back({U32(d, pd + 32 * j + 12), F32(d, pd + 32 * j) / q, F32(d, pd + 32 * j + 4) / q,
+                           c8(3) << 24 | c8(0) << 16 | c8(1) << 8 | c8(2)});
         }
         sub.strips.push_back(std::move(strip));
       }

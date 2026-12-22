@@ -40,6 +40,7 @@
 #include "file_drop.h"
 #include "port13.h"
 #include "port_svr_arena.h"
+#include "ps2_arena.h"
 #include "strings2k.h"
 #include "game_disc.h"
 #include "game_discs.h"
@@ -1802,6 +1803,44 @@ class Page {
         wiz_apron_ = {};
       }
     }
+    // The PS2 games (ps2_arena.h): made the old SvR kind, then as those. One card, the discs added in its list.
+    {
+      std::vector<const game_discs::Known *> ps2;
+      for (const auto &k : game_discs::kKnown)
+        if (k.ps2 && k.arenas == game_discs::Can::kYes && discs_ && !discs_->PathOf(k.title).empty())
+          ps2.push_back(&k);
+      const bool on = wiz_src_ == 0 && svr_ps2_ != 0;
+      const auto open = [&](uint32_t title) {
+        wiz_src_ = 0;
+        svr_path_.clear();
+        if (svr_ps2_ != title || svr_game_ != discs_->PathOf(title) || svr_list_.empty()) {
+          svr_year_ = kPs2Year;
+          svr_lowm_ = false;
+          OpenSvr(fr, discs_->PathOf(title), title);
+        }
+        svr_file_.clear();
+        svr_pick_ = -1;
+        port_ok_ = false;
+        wiz_apron_ = {};
+      };
+      if (ChoiceCard(12, on, !ps2.empty(), fr ? "Jeux PS2" : "PS2 games",
+                     ps2.empty() ? not_added : fr ? "pour vous seul" : "for your own use only") &&
+          !on)
+        open(ps2.front()->title);
+      if (on && ps2.size() > 1) {
+        ImGui::SetNextItemWidth(360);
+        const char *now = "";
+        for (const auto *k : ps2)
+          if (k->title == svr_ps2_)
+            now = k->name;
+        if (ImGui::BeginCombo("##ps2_game", now)) {
+          for (const auto *k : ps2)
+            if (ImGui::Selectable(k->name, k->title == svr_ps2_) && k->title != svr_ps2_)
+              open(k->title);
+          ImGui::EndCombo();
+        }
+      }
+    }
     // The games that can't bring arenas yet.
     if (discs_) {
       std::string soon;
@@ -1822,7 +1861,7 @@ class Page {
         std::string label;
         if (wiz_src_ == 0) {
           char b[96];
-          snprintf(b, sizeof(b), "%s  (bg%02d)", SvrName(n).c_str(), n);
+          snprintf(b, sizeof(b), svr_ps2_ ? "%s##%d" : "%s  (bg%02d)", SvrName(n).c_str(), n);
           label = b;
         } else {
           label = Label13(n);
@@ -2061,6 +2100,18 @@ class Page {
   }
   // A SvR arena's file (SvR 2007: its arena out of bg<k>.pac, as SvR 2008's bgNN.pac).
   bool ReadSvrArena(int n, Bytes &out) {
+    if (svr_ps2_) {
+      // (WWE '12's own picture names, the ring's, the crowd's: the PS2 ones named the same are renamed)
+      Bytes bg01;
+      if (disc_)
+        disc_->Read("pac/bg/bg01.pac", bg01);
+      std::string why;
+      ps2_arena::Info info;
+      const bool ok = ps2_arena::Build(ps2_disc_.Stage(svr_disc_, n), svr_ps2_, ps2_arena::PictureNames(bg01), out, &why, &info);
+      if (!ok)
+        port_note_ = why;
+      return ok;
+    }
     if (svr_year_ != 2007)
       return svr_disc_.Read(RelSvr(n), out);
     Bytes bgk;
@@ -2068,8 +2119,15 @@ class Page {
     snprintf(b, sizeof(b), "pac/bg/bg%d.pac", n / 10);
     return svr_disc_.Read(b, bgk) && port_svr_arena::Svr07Stage(bgk, n, out);
   }
+  bool Ps2Port() const { return mode_ == 4 && svr_ps2_ && svr_pick_ >= 0; }
   // A SvR arena's name: its table's, else its DLC's.
   std::string SvrName(int n) const {
+    if (svr_ps2_) {
+      for (const auto &a : ps2_arena::Names(svr_ps2_))
+        if (a.stage == n)
+          return a.name;
+      return "PS2 arena";
+    }
     if (const auto *a = port_svr_arena::FindSvr(n, svr_year_))
       return a->name;
     const auto it = svr_dlc_names_.find(n);
@@ -2082,13 +2140,19 @@ class Page {
     return b;
   }
 
-  // SvR 2011's ISO (or folder): its arenas listed by name.
-  void OpenSvr(bool fr, const fs::path &p) {
+  // SvR 2011's ISO (or folder): its arenas listed by name. `ps2`: a PS2 game's (its title of ours).
+  void OpenSvr(bool fr, const fs::path &p, uint32_t ps2 = 0) {
+    svr_ps2_ = ps2;
     svr_list_.clear();
     svr_files_.clear();
     svr_dlc_names_.clear();
     svr_pick_ = -1;
-    if (svr_disc_.OpenPath(p)) {
+    if (ps2) {
+      if (svr_disc_.OpenPath(p) && ps2_disc_.Open(svr_disc_, ps2)) {
+        svr_game_ = p;
+        svr_list_ = ps2_disc_.Arenas();
+      }
+    } else if (svr_disc_.OpenPath(p)) {
       svr_game_ = p;
       // (SvR 2011's DLC arenas, bg50 on: named from its string table, the arena names' run, below)
       const auto dlc_names = svr_year_ == 2011 ? port_svr_arena::DlcArenaNames(svr_disc_) : std::map<int, std::string>();
@@ -2368,7 +2432,9 @@ class Page {
         port13::TransitionVideo(evtmov, kSlots[slot_].number, movie_))
       port_note_ += fr ? " Avec la transition de son arène de base." : " With its base arena's transition.";
     const std::string stem = svr_pick_ >= 0 ? SvrName(svr_pick_) : media::Utf8(svr_path_.stem().wstring());
-    if (svr_pick_ >= 0 && svr_lowm_)
+    if (svr_pick_ >= 0 && svr_ps2_)
+      snprintf(name_, sizeof(name_), "%s (%s)", stem.c_str(), ps2_arena::ShortName(svr_ps2_));
+    else if (svr_pick_ >= 0 && svr_lowm_)
       snprintf(name_, sizeof(name_), "%s (Legends)", stem.c_str());
     else
       snprintf(name_, sizeof(name_), "%s (SvR %d)", stem.c_str(), svr_pick_ >= 0 ? svr_year_ : 2011);
@@ -3044,10 +3110,13 @@ class Page {
     std::string manifest = "game=wwe12\ntype=arena\nid=" + id + "\nname=" + std::string(name_) + "\nversion=" + mod_version::Of(version_) + "\n";
     if (author_[0])
       manifest += std::string("author=") + author_ + "\n";
+    if (Ps2Port())  // (from a PS2 disc: for the player's own use, share_mod.h refuses it)
+      manifest += "private=1\n";
     if (as_new_)
       manifest += "slot=new\nbase=" + std::to_string(kSlots[slot_].number) + "\ndescription=" +
                   (mode_ == 3   ? std::string(name_) + ", ported from " + std::string(YukesGame()) + " (the player's own copy), playing as "
-                   : mode_ == 4 ? std::string(name_) + ", ported from SvR 2011 (the player's own file), playing as "
+                   : mode_ == 4 ? std::string(name_) + ", ported from " + (Ps2Port() ? "a PS2 game" : "SvR 2011") +
+                                      " (the player's own file), playing as "
                                 : std::string("A new arena playing as ")) +
                   kSlots[slot_].name + ", made with the WWE '12 Mod Maker.\n";
     else
@@ -3149,6 +3218,9 @@ class Page {
   disc::GameDisc svr_disc_;   // ... or the game's ISO / folder, and its arena chosen
   fs::path svr_game_;
   int svr_year_ = 2011;  // (SvR 2011, 2010, 2009, 2008 or 2007: its arena list)
+  static constexpr int kPs2Year = 2000;  // (svr_year_ of a PS2 game: none of the SvR years, their files not looked for)
+  uint32_t svr_ps2_ = 0;                 // (the PS2 game's title, game_discs.h: ps2_disc_ its stages)
+  ps2_arena::Disc ps2_disc_;
   bool svr_lowm_ = false;  // (Legends of WrestleMania: svr_year_ 2009, its own arena list)
   std::vector<int> svr_list_;
   std::map<int, std::string> svr_files_, svr_dlc_names_;  // its arena files by number; its DLC arenas' names

@@ -604,3 +604,19 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   dans le projet (mêmes clés), rechargés.
 - Le Mod Doctor ne signale pas de clé inconnue : rien à changer.
 - Pas dans ce lot : les tenues d'un catcheur du jeu (mods « attire »).
+
+## Arènes PS2 (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- `ps2_arena.h` : une arène d'un disque PS2 (Just Bring It à SvR 2011) devient un fichier d'arène « genre SvR 2008 »,
+  puis `port_svr_arena::Port` fait le reste. Aucun SvR 2011 nécessaire (l'outil de Kaiko en demande un).
+- Dans le Mod Maker : ARÈNES, Nouvelle arène, carte « Jeux PS2 » (liste des jeux PS2 ajoutés dans MES DISQUES).
+  Le mod est `private=1` : jamais partagé.
+- L'arène de base donne le ring et son tablier, les barrières, la foule 3D, les lumières et les mouvements.
+- Laissé de côté : les pièces qu'un mouvement du jeu PS2 déplace (projecteurs mobiles, sinon empilés au centre du
+  ring), la table des commentateurs, les armes, la cage.
+- Dans les groupes numérotés de `BG.PAC` (JBI, SYM, HCTP, SvR 2004), le numéro s'écrit en hexadécimal : 0x10 = stage 10.
+- Testé hors jeu : les 172 arènes des 10 disques converties sur la base RAW, sans erreur, sans image manquante, sans
+  numéro en double ; environ 25 vues en 3D dans un petit outil de contrôle.
+- Non vu : la carte dans la fenêtre du Mod Maker ; aucune arène PS2 en jeu. Rampe : beaucoup font 1,2 m contre 1,8 m
+  pour la base, à surveiller aux entrées. Note de Kaiko : une arène PS2 à la place de SmackDown (numéro 0) figeait son
+  jeu avant le menu ; commencer par une arène ajoutée, pas un remplacement.

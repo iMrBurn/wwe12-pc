@@ -4040,6 +4040,52 @@ inline bool OldScreenLogo(const Bytes &svr_arena, svrfmt::Image &out) {
   return best > 0;
 }
 
+// A PS2 stage (ps2_arena.h, made an old SvR arena file: models, pictures, flags) has no lights, reflections, camera or
+// motion files WWE '12 can read: the base's, as they are (after the rest is scaled). Its models' light sets are other
+// numbers than WWE '12's: the ones the base lights most of its solid and of its glowing objects with (121 and 101).
+// True: such an arena (no light bank of its own).
+inline bool Ps2Lights(svrfmt::ArcNode &ga, const svrfmt::ArcNode &gb) {
+  using namespace detail;
+  if (std::any_of(ga.kids.begin(), ga.kids.end(), [](const svrfmt::ArcNode &k) { return k.id == 30000; }))
+    return false;
+  std::string solid = "l(121)", glow = "l(101)";
+  const auto light = [](const std::string &w) { return w.rfind("l(", 0) == 0; };
+  for (const auto &k : gb.kids)
+    if (k.id == 50001) {
+      std::map<std::string, int> n[2];
+      for (const auto &l : Lines(svrfmt::ArchiveData(k))) {
+        const auto w = Words(l);
+        if (w.empty() || !std::all_of(w[0].begin(), w[0].end(), ::isdigit))
+          continue;
+        const int add = std::find(w.begin(), w.end(), "a") != w.end();
+        for (const auto &x : w)
+          if (light(x))
+            ++n[add][x];
+      }
+      for (int i = 0; i < 2; ++i) {
+        int best = 0;
+        for (const auto &[x, c] : n[i])
+          if (c > best)
+            best = c, (i ? glow : solid) = x;
+      }
+    }
+  for (auto &k : ga.kids)
+    if (k.id == 50001) {
+      auto lines = Lines(svrfmt::ArchiveData(k));
+      for (auto &l : lines) {
+        const auto w = Words(l);
+        if (w.empty() || !std::all_of(w[0].begin(), w[0].end(), ::isdigit))
+          continue;
+        const bool add = std::find(w.begin(), w.end(), "a") != w.end();
+        l.clear();
+        for (const auto &x : w)
+          l += (l.empty() ? "" : " ") + (light(x) ? (add ? glow : solid) : x);
+      }
+      ReplaceLike(k, Join(lines));
+    }
+  return true;
+}
+
 struct PortInfo {
   int models = 0, models_left = 0;  // models converted, models not (unknown layout)
   int pictures_added = 0;           // ring and crowd pictures copied from the base
@@ -4074,6 +4120,7 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
   PortInfo pi;
   if (OldSvrArena(ga, gb, &pi.notes))
     pi.notes.insert(pi.notes.begin(), "SvR 2007 / 2008 / 2009 arena made as SvR 2011's");
+  const bool ps2 = Ps2Lights(ga, gb);
   // The reflections (401): WWE '12's items look theirs up by name, "cube_00" / "cube_01" (the ring steps: drawn white
   // in a SvR 2007 arena, 2026-11-01); SvR's arenas name theirs "cube00", "ar_ref": the base's added.
   {
@@ -4502,6 +4549,15 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
     }
     if (pi.pictures_added)
       ReplaceLike(*ta, pkg);
+  }
+  if (ps2) {
+    std::set<uint32_t> own;
+    for (const auto &k : ga.kids)
+      own.insert(k.id);
+    for (const auto &k : gb.kids)
+      if ((k.id == 401 || k.id == 402 || k.id >= 20000) && !own.count(k.id))
+        ga.kids.push_back(k);
+    pi.notes.push_back("lights, reflections and motions from the base (PS2 arena)");
   }
   pi.ramp_svr = port13::RampHeight(ga);
   pi.ramp12 = port13::RampHeight(gb);
