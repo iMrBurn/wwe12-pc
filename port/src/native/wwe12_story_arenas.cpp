@@ -15,7 +15,7 @@
 // mode and the story's cursor - to find where a played story match takes its stage.
 
 //
-// Stage 3b (wwe12_story_added_arenas, off): each story match keeps its own added arena.
+// Stage 3b (wwe12_story_added_arenas, on since the user's test of 2026-12-22; false = the original game): each story match keeps its own added arena.
 //  - The tag: the last 8 bytes of the match's moment (moment + 4048): 'SA', the mod's tag, the base stage, a check
 //    (u16s). Read before using them: a match's part is written up to +836 only (sub_8275CC00), its sum takes 768 bytes
 //    (sub_8275BE10), the bytes up to 4048 belong to the scenes' part (their choice texts, sub_8275D018); a copy, a
@@ -52,7 +52,7 @@
 REXCVAR_DEFINE_BOOL(wwe12_story_arenas_probe, false, "WWE12",
                     "Test: log Create a Story's match moments (arena row, played matches) for the added arenas.");
 
-REXCVAR_DEFINE_BOOL(wwe12_story_added_arenas, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_story_added_arenas, true, "WWE12",
                     "Create a Story: each match keeps the added arena picked for it (Mod Maker).");
 
 REX_EXTERN(__imp__sub_8275D280);  // story: makes a moment anew (moment, 0 match / 1 scene, index)

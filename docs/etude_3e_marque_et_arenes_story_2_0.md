@@ -130,7 +130,7 @@ les scènes (les lieux des scènes sont une autre liste).
   remise à zéro au menu principal existe déjà, à vérifier en sortie d'histoire.
 - Le piège de l'Univers (`g_reload_vs` laissé = scène -1, plantage) peut exister ici aussi.
 
-### 3.6 Lots proposés (option `wwe12_story_added_arenas`, coupée par défaut)
+### 3.6 Lots proposés (option `wwe12_story_added_arenas`)
 
 | Lot | Contenu | Essai de l'utilisateur |
 |---|---|---|
@@ -140,7 +140,7 @@ les scènes (les lieux des scènes sont une autre liste).
 Ce que je teste avant « prêt » : journal du moment lu / écrit, de l'arène servie avant chaque match d'histoire et de
 la remise à zéro ; un match d'exhibition après l'histoire dans la bonne arène.
 
-### Lot 3b codé (2026-12-22, option `wwe12_story_added_arenas`, coupée, essai en attente)
+### Lot 3b VALIDÉ (2026-12-22, option `wwe12_story_added_arenas`, active par défaut ; `false` = jeu d'origine)
 
 - Étiquette : 8 derniers octets du moment (moment + 4048 : 'SA', numéro, décor de base, contrôle). Lu dans le code :
   un match n'écrit que jusqu'à +836 (sub_8275CC00), sa somme porte sur 768 octets (sub_8275BE10), la suite sert aux
@@ -163,7 +163,10 @@ la remise à zéro ; un match d'exhibition après l'histoire dans la bonne arèn
 Crédits : idées et méthodes de Kaiko (port SvR 2011, MIT) ; l'idée d'ECW en marque vient du mod Univers de
 BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est nécessaire.
 
-## Crash au 2e match (2026-12-22, essai 3b) : cause pas encore trouvée
+## Crash au 2e match (2026-12-22, essai 3b) : vu une fois, cause pas trouvée
+
+- **Essai suivant (10:50, sans les looks)** : même histoire, même rechargement du décor 15, aucun plantage, aucune
+  ligne `[dead texture]`. Le rechargement seul ne suffit donc pas ; un seul essai ne dit rien de plus sur les looks.
 
 - **Prouvé** (dump 15908) : le fil de dessin exécute la commande 36 (attacher une texture, `sub_82826080`, mise en
   file par `sub_828223B8`) sur une texture déjà détruite (table de base 0x82058250) ; le jeu s'arrête lui-même
@@ -173,3 +176,14 @@ BryanCisf, repris par Kaiko (PR #66, MIT). Aucune donnée d'un autre jeu n'est n
   d'origine ne sont mis hors de cause. Le dump ne contient pas la mémoire du jeu.
 - **Sonde** `wwe12_dead_texture_probe` (coupée par défaut, active dans `lancer_test_story_arenes_3b.bat`, looks
   coupés) : ligne `[dead texture]` avec le nom, qui a détruit et qui a mis en file ; le dessin fautif est sauté.
+  Elle reste coupée : elle travaille à chaque texture dessinée et cacherait le problème au lieu de le corriger.
+
+## Plantage au démarrage (2026-12-22 10:48, 0xc0000374, dump 13008) : pas lié au lot 3b
+
+- Pile : `XamInputSetState` (vibration, fil principal du jeu) > `InputSystem::SetState` > `RefreshDevices` >
+  `~DeviceInfo` : le tas est trouvé abîmé en libérant la liste des manettes du SDK, avant toute histoire.
+- `RefreshDevices` (rexglue-sdk, `src/input/input_system.cpp`) vide et refait `devices_` à chaque lecture de manette,
+  sans verrou ; seule la copie `devices_snapshot_` en a un. Deux fils en même temps abîmeraient le tas. Cause
+  probable, pas prouvée : le dump ne montre pas de deuxième fil dedans.
+- Même code d'erreur et même adresse dans ntdll les 7 et 12 décembre, avant le lot 3b et la sonde (piles non gardées).
+- Correction proposée (SDK, à décider par la Main) : un verrou sur les entrées publiques d'`InputSystem`.
