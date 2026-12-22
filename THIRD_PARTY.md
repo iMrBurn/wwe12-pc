@@ -61,6 +61,10 @@ Projets dont ce portage s'inspire :
   prises, finishers, tombés, armes, poursuite hors du ring, IA MALIGNE et ses valeurs par difficulté) reprennent sa
   méthode et ses formules (`cpu_smart.cpp`) et sa liste de machines (`cpu_smart_machines.inc`), retrouvées par leur
   nom dans le com.pac de WWE '12 (`port/src/native/wwe12_cpu_ai_machines.inc`).
+  **Univers : show d'une autre marque (2.0, 2026-12-22, licence MIT du dépôt)** : `RecastBrandNight` et CREATE A SHOW
+  (`port/src/native/wwe12_universe.cpp`) d'après son `ThirdBrandNight` (`port/src/extra_universe.cpp`,
+  `docs/EXTRA_UNIVERSE.md` § 49), dont l'idée vient du mod Universe de BryanCisf (MIT). Réécrit pour WWE '12, même notice
+  MIT gardée dans le fichier.
   TITLE BELT AT RINGSIDE (2026-12-20, `port/src/native/wwe12_title_belt.cpp`) : son idée et sa méthode (`match_types.cpp` :
   dans un match à titre, la ceinture-arme posée près de la cloche avec le mouvement 15010, au sol), refaites avec les
   fonctions et l'objet ceinture de WWE '12 (type 14, modèle 1140_belt).

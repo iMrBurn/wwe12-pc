@@ -56,6 +56,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <bit>
 #include <windows.h>
 
 #include <algorithm>
@@ -1864,6 +1865,70 @@ u32 CreatedBase(u32 u, u32 k) {
   const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
   return raw && sd ? 2 : sd ? 1 : 0;
 }
+
+// ---- a created show of a brand of its own (2.0, lot 2b: "the third brand") -----------------------------------------
+//
+// The method is Kaiko's (SvR 2011 PC port, extra_universe.cpp, ThirdBrandNight; the idea of its ECW brand comes from
+// BryanCisf's Universe mod), rewritten for WWE '12, MIT licence: "Copyright (c) 2026 KaikoClanworth1 and the SvR 2011
+// PC port contributors". The game books the night as its base's (RAW's booker); once it has, everybody on the card is
+// replaced by a member of the brand (RecastBrandNight, below with the bookers).
+// WWE '12 keeps 13 brands in the save (U + 0xC348, 53 bytes each: the name, +50 bit 0x80 in use): 0 RAW, 1 SmackDown,
+// 2 NXT, 3 Diva, 4 LEGENDS, 5 WCW, 6 FREE AGENT, 7-12 the player's own (EDIT BRAND: ECW is made there). A Superstar's
+// brand is one of them (+27), and EDIT BRAND moves them. The show's own brand b: its record's +929 + b, next to its
+// base's (+929 / +930, still read by CreatedBase).
+REXCVAR_DEFINE_BOOL(wwe12_universe_third_brand, false, "WWE12",
+                    "Universe: CREATE A SHOW also offers the other brands of EDIT BRAND (NXT, WCW, a new ECW...): only "
+                    "the brand's members wrestle on that show (8 needed). false = RAW's and SmackDown's only.");
+constexpr u32 kBrandTable = 0xC348, kBrandSize = 53, kNoBrand = 0xFF;
+constexpr size_t kBrandNightMembers = 8;  // (Kaiko's minimum)
+constexpr u32 kOwnBrands[] = {2, 5, 7, 8, 9, 10, 11, 12};  // (not Diva, LEGENDS, FREE AGENT: EDIT SHOW refuses them)
+REX_EXTERN(__imp__sub_826D3218);  // a Superstar in use in the Universe? (id, 1)
+REX_EXTERN(__imp__sub_826D2B50);  // a Superstar's brand
+REX_EXTERN(__imp__sub_826D3DC0);  // a Superstar's brand: write (id, brand)
+REX_EXTERN(__imp__sub_82A32DB8);  // a Superstar: a woman?
+REX_EXTERN(__imp__sub_826D3320);  // a Superstar's Universe record index, -1 if none
+
+std::string BrandName(u32 u, u32 brand) {
+  const char *n = bd::mem::try_at<const char>(u + kBrandTable + brand * kBrandSize);
+  const std::string name = n ? std::string(n, strnlen(n, 45)) : std::string();
+  return name.empty() ? "BRAND " + std::to_string(brand) : name;
+}
+// a created show's own brand, kNoBrand if none (or the setting is off)
+u32 OwnBrand(u32 u, u32 k) {
+  if (!REXCVAR_GET(wwe12_universe_third_brand) || !CreatedShow(u, k))
+    return kNoBrand;
+  for (const u32 b : kOwnBrands)
+    if (bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 929 + b))
+      return b;
+  return kNoBrand;
+}
+// a brand's Superstars in use in the Universe, men and women; fit = not the injured ones
+void BrandMembers(const PPCContext &in, u8 *base, u32 u, u32 brand, bool fit, std::vector<u32> &men,
+                  std::vector<u32> &women) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  for (u32 id = 0; id < 373; ++id) {
+    if (!Call(x, base, __imp__sub_826D3218, id, 1) || Call(x, base, __imp__sub_826D2B50, id) != brand)
+      continue;
+    if (fit) {
+      const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+      if (index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u))
+        continue;
+    }
+    (Call(x, base, __imp__sub_82A32DB8, id) ? women : men).push_back(id);
+  }
+}
+size_t BrandCount(const PPCContext &in, u8 *base, u32 u, u32 brand) {
+  std::vector<u32> men, women;
+  BrandMembers(in, base, u, brand, false, men, women);
+  return men.size() + women.size();
+}
+// the night being booked: its booker, the show, its own brand; which records were re-cast (bit i)
+struct BrandNight {
+  u32 booker = 0, show = 0, brand = kNoBrand, recast = 0;
+};
+BrandNight g_brand_night;
+
 // the weekly shows offered: RAW, SmackDown, Superstars, NXT (with its setting), then the created ones
 std::vector<u32> WeeklyShowList(u32 u) {
   std::vector<u32> shows;
@@ -2233,13 +2298,47 @@ const CreateWords &CrWords() {
        "%s \xC3\xA8 eliminato (il suo posto \xC3\xA8 di nuovo libero).", "Nessuno show creato da eliminare."}};
   return kWords[CurrentLang()];
 }
+// (2.0, a show of a brand of its own)
+struct BrandWords {
+  const char *row, *row_few, *done, *few, *release, *keep, *to, *released;
+};
+const BrandWords &BrWords() {
+  static const BrandWords kWords[5] = {
+      {"%s ONLY (%u)", "%s ONLY (%u, 8 NEEDED)",
+       "%s is created and airs on %s.\nOnly %s's members wrestle on it, without titles.",
+       "\nThe brand needs 8 members (EDIT BRAND): until then, its cards are RAW's.",
+       "%s is deleted.\n%u Superstars are still in %s: where do they go?", "THEY STAY IN IT", "TO %s",
+       "%u Superstars moved to %s."},
+      {"%s SEULEMENT (%u)", "%s SEULEMENT (%u, IL EN FAUT 8)",
+       "%s est cr\xC3\xA9\xC3\xA9 et passe le %s.\nSeuls les membres de %s y combattent, sans titre en jeu.",
+       "\nLa marque a besoin de 8 membres (MODIFIER MARQUE) : d'ici l\xC3\xA0, ses cartes sont celles de RAW.",
+       "%s est supprim\xC3\xA9.\n%u catcheurs sont encore dans %s : o\xC3\xB9 vont-ils ?", "ILS Y RESTENT",
+       "VERS %s", "%u catcheurs sont pass\xC3\xA9s \xC3\xA0 %s."},
+      {"NUR %s (%u)", "NUR %s (%u, 8 N\xC3\x96TIG)",
+       "%s ist erstellt und l\xC3\xA4uft am %s.\nNur die Mitglieder von %s treten dort an, ohne Titel.",
+       "\nDie Marke braucht 8 Mitglieder: bis dahin sind ihre Matchkarten die von RAW.",
+       "%s ist gel\xC3\xB6scht.\n%u Superstars sind noch bei %s: wohin mit ihnen?", "SIE BLEIBEN DORT", "ZU %s",
+       "%u Superstars sind jetzt bei %s."},
+      {"SOLO %s (%u)", "SOLO %s (%u, HACEN FALTA 8)",
+       "%s est\xC3\xA1 creado y se emite el %s.\nSolo luchan los miembros de %s, sin t\xC3\xADtulos.",
+       "\nLa marca necesita 8 miembros: hasta entonces, sus carteleras son las de RAW.",
+       "%s est\xC3\xA1 borrado.\n%u Superstars siguen en %s: \xC2\xBF" "ad\xC3\xB3nde van?", "SE QUEDAN", "A %s",
+       "%u Superstars han pasado a %s."},
+      {"SOLO %s (%u)", "SOLO %s (%u, NE SERVONO 8)",
+       "%s \xC3\xA8 creato e va in onda il %s.\nVi lottano solo i membri di %s, senza titoli.",
+       "\nIl marchio ha bisogno di 8 membri: fino ad allora le sue card sono quelle di RAW.",
+       "%s \xC3\xA8 eliminato.\n%u Superstar sono ancora in %s: dove vanno?", "RESTANO L\xC3\x8C", "A %s",
+       "%u Superstar sono passate a %s."}};
+  return kWords[CurrentLang()];
+}
 // The names offered for a created show (the game's font: capitals; one of them per show)
 constexpr const char *kCreatedShowNames[] = {"ECW", "WCW NITRO", "MAIN EVENT", "HEAT", "VELOCITY",
                                              "SATURDAY NIGHT'S MAIN EVENT", "THUNDER", "SUPERSTARS EXTRA"};
 
 void PutShow(u32 u, u32 show, u32 weekday);  // (below: a show on a weekday, 6 = off the calendar)
 
-void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day) {
+void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day,
+                  u32 brand = kNoBrand) {
   const u32 u = UniverseBlock(in, base);
   if (!u)
     return;
@@ -2250,15 +2349,31 @@ void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 b
     Inform(in, base, CrWords().full);
     return;
   }
+  // (a show of its own brand: the save copied first, as before RESET UNIVERSE; no copy, no show)
+  if (brand != kNoBrand && !BackupSave("Before a show of its own brand")) {
+    BD_WARN("[univers] third brand: no copy of the save, '{}' not created", name);
+    return;
+  }
   const u32 from = u + kShowRecords + base_show * kShowRecordSize, to = u + kShowRecords + k * kShowRecordSize;
   std::memcpy(bd::mem::at<u8>(to), bd::mem::at<u8>(from), kShowRecordSize);
   bd::mem::store<u8>(to + 927, u8(k));
   std::memset(bd::mem::at<char>(to + 832), 0, 32);
   std::memcpy(bd::mem::at<char>(to + 832), name.data(), std::min<size_t>(name.size(), 31));
+  if (REXCVAR_GET(wwe12_universe_third_brand))
+    for (const u32 b : kOwnBrands)  // (its own brand only, not one its base show was given in EDIT SHOW)
+      bd::mem::store<u8>(to + 929 + b, u8(b == brand));
   PutShow(u, k, day);
   BD_INFO("[univers] calendar: show {} created, '{}' (a copy of show {}), on weekday {}", k, name, base_show, day);
   const CreateWords &c = CrWords();
   char text[512];
+  if (brand != kNoBrand) {
+    const size_t members = BrandCount(in, base, u, brand);
+    BD_INFO("[univers] third brand: show {} '{}' is brand {}'s ({}, {} members)", k, name, brand, BrandName(u, brand),
+            members);
+    std::snprintf(text, sizeof text, BrWords().done, name.c_str(), CWords().days[day], BrandName(u, brand).c_str());
+    Inform(in, base, std::string(text) + (members < kBrandNightMembers ? BrWords().few : ""));
+    return;
+  }
   std::snprintf(text, sizeof text, c.done, name.c_str(), CWords().days[day],
                 base_show == 2 ? c.both : base_show == 1 ? c.smackdown : c.raw);
   Inform(in, base, text);
@@ -2290,16 +2405,31 @@ void CreateShow(const PPCContext &in, u8 *base) {
       return;
     const std::string name = names[n];
     const CreateWords &c = CrWords();
-    Choose(in, base, Format(c.pick_base, name), {c.raw, c.smackdown, c.both},
-           [name](const PPCContext &in, u8 *base, size_t b) {
-             if (b > 2)
+    std::vector<std::string> whose = {c.raw, c.smackdown, c.both};
+    std::vector<u32> brands;  // (the lines after these three: a brand of its own)
+    const u32 u = UniverseBlock(in, base);
+    if (u && REXCVAR_GET(wwe12_universe_third_brand))
+      for (const u32 b : kOwnBrands) {
+        const u32 members = u32(BrandCount(in, base, u, b));
+        if (!members && !(bd::mem::load<u8>(u + kBrandTable + b * kBrandSize + 50) & 0x80))
+          continue;  // (an empty place of EDIT BRAND)
+        char line[96];
+        std::snprintf(line, sizeof line, members < kBrandNightMembers ? BrWords().row_few : BrWords().row,
+                      BrandName(u, b).c_str(), members);
+        whose.push_back(line);
+        brands.push_back(b);
+      }
+    Choose(in, base, Format(c.pick_base, name), whose,
+           [name, brands](const PPCContext &in, u8 *base, size_t b) {
+             if (b >= 3 + brands.size())
                return;
-             const u32 base_show = u32(b);
+             const u32 brand = b < 3 ? kNoBrand : brands[b - 3];
+             const u32 base_show = b < 3 ? u32(b) : 0;  // (a brand's show: booked by RAW's booker, then re-cast)
              std::vector<std::string> days(CWords().days, CWords().days + 6);
              Choose(in, base, Format(CrWords().pick_day, name), days,
-                    [name, base_show](const PPCContext &in, u8 *base, size_t day) {
+                    [name, base_show, brand](const PPCContext &in, u8 *base, size_t day) {
                       if (day < 6)
-                        CreateShowOn(in, base, name, base_show, u32(day));
+                        CreateShowOn(in, base, name, base_show, u32(day), brand);
                     });
            });
   });
@@ -2326,6 +2456,7 @@ void DeleteShow(const PPCContext &in, u8 *base) {
       return;
     const u32 k = created[i];
     const std::string name = ShowName(u, k);
+    const u32 brand = OwnBrand(u, k);
     PutShow(u, k, 6);  // (off the calendar first)
     const u32 r = u + kShowRecords + k * kShowRecordSize;
     // back to an empty slot as the game made it: no name, no show number, no brand, no flags
@@ -2335,6 +2466,38 @@ void DeleteShow(const PPCContext &in, u8 *base) {
     for (u32 b = 0; b < 13; ++b)
       bd::mem::store<u8>(r + 929 + b, 0);
     BD_INFO("[univers] calendar: created show {} '{}' deleted", k, name);
+    // (a brand's last show: its members would wrestle nowhere - Kaiko's "release" to RAW or SmackDown, if asked)
+    bool other_show = false;
+    for (u32 j = kFirstCreatedShow; j <= kLastCreatedShow; ++j)
+      other_show = other_show || (brand != kNoBrand && OwnBrand(u, j) == brand);
+    const u32 members = brand != kNoBrand && !other_show ? u32(BrandCount(in, base, u, brand)) : 0;
+    if (members) {
+      char ask[512];
+      std::snprintf(ask, sizeof ask, BrWords().release, name.c_str(), members, BrandName(u, brand).c_str());
+      Choose(in, base, ask,
+             {BrWords().keep, Format(BrWords().to, BrandName(u, 0)), Format(BrWords().to, BrandName(u, 1))},
+             [brand](const PPCContext &in, u8 *base, size_t where) {
+               const u32 u = UniverseBlock(in, base);
+               if (!u || where < 1 || where > 2)
+                 return;
+               if (!BackupSave("Before a brand's members are released")) {
+                 BD_WARN("[univers] third brand: no copy of the save, members left as they are");
+                 return;
+               }
+               std::vector<u32> all, women;
+               BrandMembers(in, base, u, brand, false, all, women);
+               all.insert(all.end(), women.begin(), women.end());
+               for (const u32 id : all)
+                 Call(in, base, __imp__sub_826D3DC0, id, u32(where - 1));
+               BD_INFO("[univers] third brand: {} members of brand {} released to brand {}", all.size(), brand,
+                       where - 1);
+               char text[256];
+               std::snprintf(text, sizeof text, BrWords().released, u32(all.size()),
+                             BrandName(u, u32(where - 1)).c_str());
+               Inform(in, base, text);
+             });
+      return;
+    }
     Inform(in, base, Format(CrWords().deleted, name));
   });
 }
@@ -9018,6 +9181,8 @@ thread_local bool t_making_nxt = false;  // sub_826EB218 is making NXT's booker
 extern "C" REX_FUNC(sub_826EB218) {
   // (2.0) a created show (4-9): its base's booker - sub_826D0840, read by the factory, answers the base meanwhile
   t_factory_show = -1;
+  g_brand_night = {};
+  BrandNight night;
   if (Enabled()) {
     const u32 uu = Call(ctx, base, __imp__sub_82683A30, 0);
     bool any = false;
@@ -9033,6 +9198,7 @@ extern "C" REX_FUNC(sub_826EB218) {
       if (CreatedShow(uu, show)) {
         t_factory_show = int(CreatedBase(uu, show));
         BD_INFO("[univers] created show {}: booked by show {}'s booker", show, t_factory_show);
+        night.show = show, night.brand = OwnBrand(uu, show);
       }
     }
   }
@@ -9040,6 +9206,10 @@ extern "C" REX_FUNC(sub_826EB218) {
     g_nxt_booker = 0;
     __imp__sub_826EB218(ctx, base);
     t_factory_show = -1;
+    if (night.brand != kNoBrand && ctx.r3.u32) {
+      night.booker = ctx.r3.u32;
+      g_brand_night = night;  // (its job, sub_826EB510, is started after this)
+    }
     return;
   }
   PPCContext x = ctx;
@@ -9054,6 +9224,10 @@ extern "C" REX_FUNC(sub_826EB218) {
   t_making_nxt = false;
   t_factory_show = -1;
   const u32 booker = ctx.r3.u32;
+  if (night.brand != kNoBrand && booker) {
+    night.booker = booker;
+    g_brand_night = night;
+  }
   if (g_nxt_booker == booker)
     g_nxt_booker = 0;  // (the same address is reused by the next show's booker)
   if (!booker || bd::mem::try_load<u32>(booker) != kBookerRaw)
@@ -10580,6 +10754,16 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
 extern "C" REX_FUNC(sub_826EAEB0) {
   const PPCContext in = ctx;
   const u32 booker = ctx.r3.u32, entry = ctx.r4.u32, i = ctx.r5.u32 & 0xFFFF;
+  if (g_brand_night.recast && booker == g_brand_night.booker) {
+    // (2.0, a brand's night: the re-cast card as it is - none of our own bookings, titles or qualifiers on it - and
+    // no scene of the game's templates on the re-cast matches: entry +8 / +12, sub_826D4CC0)
+    __imp__sub_826EAEB0(ctx, base);
+    if (entry && i < 8 && (g_brand_night.recast >> i & 1)) {
+      bd::mem::store<u32>(entry + 8, 0);
+      bd::mem::store<u32>(entry + 12, 0);
+    }
+    return;
+  }
   const bool qualifiers = Enabled() && REXCVAR_GET(wwe12_universe_qualifiers) && entry && i < 8 &&
                           bd::mem::load<u32>(kInUniverseFlag) == 1;
   if (qualifiers && i == 0)
@@ -10880,6 +11064,227 @@ extern "C" REX_FUNC(sub_826F09D0) {
           ok ? "booked" : "still dropped");
 }
 
+// ---- a brand's night (2.0, lot 2b) ----------------------------------------------------------------------------------
+//
+// Kaiko's ThirdBrandNight (SvR 2011 PC port; idea: BryanCisf's Universe mod), rewritten for WWE '12's booker, MIT
+// licence: "Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors".
+// RAW's booker has booked the night (its records booker + 20 + i * 1320, before they are written to the card): every
+// person is replaced by a member of the show's brand - a woman by a woman, a tag team's two by two of one of the
+// brand's teams when one is free -, nobody twice, not a team mate as an opponent when possible; the lists start further
+// on each week. Titles and #1 contender's stakes are taken off (the brand has no titles). Not enough members left for
+// a match: a one on one of two free ones, else the game's match stays (logged). Fewer than 8 members: the whole card
+// stays the game's. A match already played or edited by the player (card entry +3 == 2, copied by the job into its
+// record when the day is booked again) stays, and its people are not taken.
+REX_EXTERN(__imp__sub_82A3CA40);  // team n's record (n < 70), 0 if none
+REX_EXTERN(__imp__sub_82A3CF90);  // a Superstar's team record (id, 512, 512), 0 if none
+REX_EXTERN(__imp__sub_826D0B90);  // the day's card: number of entries (view)
+REX_EXTERN(__imp__sub_826D08A8);  // the day's card: entry i's place (view, i)
+REX_EXTERN(__imp__sub_826D0930);  // the day's card: entry i (view, i)
+void RecastBrandNight(const PPCContext &in, u8 *base, BrandNight &night) {
+  night.recast = 0;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0), booker = night.booker;
+  if (!u)
+    return;
+  const std::string brand = BrandName(u, night.brand);
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), week = day / 7;
+  std::vector<u32> men, women;
+  BrandMembers(x, base, u, night.brand, true, men, women);
+  const size_t members = men.size() + women.size();
+  if (members < kBrandNightMembers) {
+    BD_INFO("[univers] third brand: {}'s night (show {}, day {}): {} members fit, 8 needed: the game's card stays",
+            brand, night.show, day, members);
+    return;
+  }
+  // the matches kept as they are (played, or the player's)
+  std::set<u32> kept, used;
+  if (bd::mem::load<u32>(booker + 11132) == 1) {
+    const u32 view = x.r1.u32 + 0x800;
+    Call(x, base, __imp__sub_826CDC48, view);
+    const u32 n = std::min<u32>(Call(x, base, __imp__sub_826D0B90, view), 8);
+    for (u32 k = 0; k < n; ++k) {
+      const u32 place = Call(x, base, __imp__sub_826D08A8, view, k), e = Call(x, base, __imp__sub_826D0930, view, k);
+      if (e && place < 8 && bd::mem::load<u8>(e + 3) == 2)
+        kept.insert(place);
+    }
+    Call(x, base, __imp__sub_826CE098, view);
+  }
+  const auto record = [&](u32 k) { return booker + 20 + k * 1320; };
+  const auto places_of = [&](u32 r) { return std::min<u32>(bd::mem::load<u32>(r + 16), 40); };
+  for (const u32 k : kept)
+    for (u32 p = 0; p < places_of(record(k)); ++p)
+      used.insert(bd::mem::load<u32>(record(k) + 40 + 32 * p));
+  if (!men.empty())
+    std::rotate(men.begin(), men.begin() + week * 3 % men.size(), men.end());
+  if (!women.empty())
+    std::rotate(women.begin(), women.begin() + week * 2 % women.size(), women.end());
+  const auto is_woman = [&](u32 id) { return id < 373 && Call(x, base, __imp__sub_82A32DB8, id) != 0; };
+  const auto mates = [&](u32 a, u32 b) {
+    const u32 ta = Call(x, base, __imp__sub_82A3CF90, a, 512, 512);
+    return ta && ta == Call(x, base, __imp__sub_82A3CF90, b, 512, 512);
+  };
+  // the next free member, not a team mate of `against` if there is another
+  const auto take = [&](bool woman, u32 against) -> u32 {
+    for (const bool strict : {true, false})
+      for (const u32 id : woman ? women : men)
+        if (!used.count(id) && (!strict || against >= 512 || !mates(against, id))) {
+          used.insert(id);
+          return id;
+        }
+    return 512;
+  };
+  const auto team = [&](bool woman, u32 &a, u32 &b) {
+    const std::vector<u32> &pool = woman ? women : men;
+    for (u32 n = 0; n < 70; ++n) {
+      const u32 t = Call(x, base, __imp__sub_82A3CA40, (n + week) % 70);
+      const u32 count = t ? bd::mem::load<u16>(t) : 0;
+      if (count < 2 || count > 5)
+        continue;
+      std::vector<u32> free;
+      for (u32 m = 0; m < count; ++m) {
+        const u32 id = bd::mem::load<u16>(t + 2 + 2 * m);
+        if (std::find(pool.begin(), pool.end(), id) != pool.end() && !used.count(id))
+          free.push_back(id);
+      }
+      if (free.size() >= 2) {
+        a = free[0], b = free[1];
+        used.insert(a), used.insert(b);
+        return true;
+      }
+    }
+    return false;
+  };
+  // the match taken off its stakes, as the game's own repair leaves a plain one (sub_826F09D0)
+  const auto plain = [&](u32 r, u32 i) {
+    const bool stakes = bd::mem::load<u32>(r + 12) || bd::mem::load<u8>(r + 36) == 10 || bd::mem::load<u32>(r + 28) ||
+                        bd::mem::load<u32>(r + 24);
+    bd::mem::store<u32>(r + 4, 255);
+    bd::mem::store<u32>(r + 12, 0);
+    bd::mem::store<u32>(r + 24, 0);  // (WrestleMania build)
+    bd::mem::store<u32>(r + 28, 0);  // (a rivalry's match)
+    bd::mem::store<u32>(r + 32, 0);
+    if (stakes) {
+      bd::mem::store<u8>(r + 36, u8(i + 1));
+      bd::mem::store<u8>(r + 37, 0);
+    }
+    return stakes;
+  };
+  const auto person = [&](u32 r, u32 p, u32 id) {
+    const u32 at = r + 40 + 32 * p;
+    if (bd::mem::load<u32>(at) != id) {
+      bd::mem::store<u32>(at, id);
+      bd::mem::store<u8>(at + 21, 0);  // (the replaced one's own marks)
+      bd::mem::store<u32>(at + 24, 0);
+      bd::mem::store<u32>(at + 28, 0);
+    }
+  };
+  std::vector<u32> todo;
+  for (u32 i = 0; i < 8; ++i)
+    if (!kept.count(i) && bd::mem::load<u32>(record(i)) < 119 && places_of(record(i)) >= 2 &&
+        Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u32>(record(i))) != 1)
+      todo.push_back(i);
+  for (const u32 i : todo) {
+    const u32 r = record(i), places = places_of(r);
+    std::vector<u32> old(1320 / 4);
+    for (u32 o = 0; o < 1320; o += 4)
+      old[o / 4] = bd::mem::load<u32>(r + o);
+    const auto back = [&] {
+      for (u32 o = 0; o < 1320; o += 4)
+        bd::mem::store<u32>(r + o, old[o / 4]);
+    };
+    const std::set<u32> used_before = used;
+    std::vector<u32> was(places), side(places), now(places, 512);
+    bool managers = false;
+    std::string names_was, names_now;
+    for (u32 p = 0; p < places; ++p) {
+      was[p] = bd::mem::load<u32>(r + 40 + 32 * p), side[p] = bd::mem::load<u32>(r + 44 + 32 * p);
+      managers = managers || int32_t(bd::mem::load<u32>(r + 52 + 32 * p)) > 0;
+      names_was += fmt::format(" {}", was[p]);
+    }
+    bool women_match = false;  // (a place left empty by the game: as the others)
+    for (const u32 id : was)
+      women_match = women_match || is_woman(id);
+    const auto woman_at = [&](u32 p) { return was[p] < 373 ? is_woman(was[p]) : women_match; };
+    // (managers: the match becomes a one on one below, the members are for the ring)
+    bool whole = !managers;
+    if (whole && places == 4 && std::count(side.begin(), side.end(), side[0]) == 2)
+      for (u32 first = 0; first < 4; ++first) {
+        u32 other = first + 1;
+        while (other < 4 && side[other] != side[first])
+          ++other;
+        u32 a = 512, b = 512;
+        if (other < 4 && woman_at(first) == woman_at(other) && team(woman_at(first), a, b))
+          now[first] = a, now[other] = b;
+      }
+    for (u32 p = 0; whole && p < places; ++p)
+      if (now[p] >= 512) {
+        u32 against = 512;
+        for (u32 q = 0; q < p; ++q)
+          if (side[q] != side[p])
+            against = now[q];
+        now[p] = take(woman_at(p), against);
+        whole = now[p] < 512;
+      }
+    if (whole) {
+      const bool stakes = plain(r, i);
+      for (u32 p = 0; p < places; ++p) {
+        person(r, p, now[p]);
+        names_now += fmt::format(" {}", now[p]);
+      }
+      if (Call(x, base, __imp__sub_826EAAF8, r) == 1) {
+        bd::mem::store<u32>(r + 8, 1);
+        night.recast |= 1u << i;
+        BD_INFO("[univers] third brand: {}'s night, match {} (type {}):{} ->{}{}", brand, i, bd::mem::load<u32>(r),
+                names_was, names_now, stakes ? " (its stakes taken off)" : "");
+        continue;
+      }
+      back();
+    }
+    // a one on one of two free members (the game's plain match, as its repair makes one): of the same kind, else of
+    // the other one (WWE '12 only: the brand often has no women)
+    used = used_before;
+    bool made = false;
+    for (const bool woman : {women_match, !women_match}) {
+      const u32 a = take(woman, 512), b = a < 512 ? take(woman, a) : 512;
+      if (b < 512) {
+        plain(r, i);
+        bd::mem::store<u32>(r, 0);
+        bd::mem::store<u32>(r + 16, 2);
+        bd::mem::store<u32>(r + 20, 1);
+        for (u32 p = 0; p < places; ++p) {
+          const u32 at = r + 40 + 32 * p;
+          bd::mem::store<u32>(at, p == 0 ? a : p == 1 ? b : 512);
+          bd::mem::store<u32>(at + 4, p < 2 ? p : ~0u);
+          bd::mem::store<u32>(at + 8, p < 2 ? 0 : ~0u);
+          bd::mem::store<u32>(at + 12, p < 2 ? 0 : 14);
+          bd::mem::store<u32>(at + 16, 0);
+          bd::mem::store<u8>(at + 20, 255);
+          bd::mem::store<u8>(at + 21, 0);
+          bd::mem::store<u16>(at + 22, 0);
+          bd::mem::store<u32>(at + 24, 0);
+          bd::mem::store<u32>(at + 28, 0);
+        }
+        if (Call(x, base, __imp__sub_826EAAF8, r) == 1) {
+          bd::mem::store<u32>(r + 8, 1);
+          night.recast |= 1u << i;
+          made = true;
+          BD_INFO("[univers] third brand: {}'s night, match {}:{} -> {} {} (a one on one of its {})", brand, i,
+                  names_was, a, b, woman ? "women" : "men");
+          break;
+        }
+        back();
+      }
+      used = used_before;
+    }
+    if (!made)
+      BD_INFO("[univers] third brand: {}'s night, match {}: not enough members left, the game's stays ({}): other "
+              "brands' people on it", brand, i, names_was);
+  }
+  BD_INFO("[univers] third brand: {}'s night (show {}, day {}): {} of {} matches re-cast with its {} members ({} kept: "
+          "played or edited)", brand, night.show, day, std::popcount(night.recast), todo.size(), members, kept.size());
+}
+
 // The weekly card made (sub_826EB510(booker), the booker's records at +20 + j * 1320): with our number, how many
 // matches are valid (sub_826EAAF8), logged to check the number of matches per show without opening every card.
 REX_EXTERN(__imp__sub_826EB510);
@@ -10892,6 +11297,8 @@ extern "C" REX_FUNC(sub_826EB510) {
       t_weekly_matches = t_weekly_card = t_weekly_women = 0;
   }
   __imp__sub_826EB510(ctx, base);
+  if (in.r3.u32 && g_brand_night.booker == in.r3.u32)
+    RecastBrandNight(in, base, g_brand_night);
   const u32 booker = in.r3.u32, n = t_weekly_card;
   if (!n || !booker)
     return;
@@ -13988,6 +14395,16 @@ extern "C" REX_FUNC(sub_826E9338) {
       BD_INFO("[univers] rivalries: OFF, no story starts today");
     ctx.r3.u64 = 0;
     return;
+  }
+  // (2.0) a brand's night: no story (its scenes would bring other brands' people), as Kaiko's. r5 = the day's show.
+  if (Enabled() && REXCVAR_GET(wwe12_universe_third_brand) && bd::mem::load<u32>(kInUniverseFlag) == 1) {
+    const u32 u = Call(ctx, base, __imp__sub_82683A30, 0), show = ctx.r5.u32;
+    const u32 brand = u ? OwnBrand(u, show) : kNoBrand;
+    if (brand != kNoBrand && BrandCount(ctx, base, u, brand) >= kBrandNightMembers) {
+      BD_INFO("[univers] third brand: show {} is {}'s night, no story starts today", show, BrandName(u, brand));
+      ctx.r3.u64 = 0;
+      return;
+    }
   }
   __imp__sub_826E9338(ctx, base);
 }

@@ -79,7 +79,7 @@ dira.
 | Lot | Contenu | Essai de l'utilisateur |
 |---|---|---|
 | 2a | Sonde : liste des marques d'EDIT BRAND et de MANAGE SUPERSTARS, valeur +27 de chaque logo, où le résultat de match déplace un catcheur | aucun (journal seul) |
-| 2b | ECW = marque 7 (§ 2.6) : show ECW (un show créé « ECW »), sa marque dans la fiche du show, re-cast de ses soirées, champions, vainqueur du Rumble gardé | 1 |
+| 2b | ECW = marque 7 (§ 2.6) : show ECW (un show créé « ECW »), sa marque dans la fiche du show, re-cast de ses soirées. **Codé le 2026-12-22 (§ 2.7), essai à faire** | 1 |
 | 2c | Shows créés comme marques : fichier des membres, ligne BRAND dans le show, re-cast, « rendre les membres » | 1 |
 | 2d | PPV d'une marque (hôte ECW / show-marque, 14 membres), puis polissage des écrans | 1 |
 
@@ -118,6 +118,29 @@ sauvegarde même option coupée, comme le permet déjà le jeu d'origine.
 **Pour 2b** : une ligne « marque du show » dans CREATE A SHOW (marques actives), la marque écrite dans la fiche du show
 (+929 + marque), le remplacement de la carte, copie de la sauvegarde avant le premier écrit. NXT (2) et WCW (5), déjà
 actives, marcheraient de la même façon, ce qui couvre une bonne part de 2c.
+
+### 2.7 Lot 2b codé (2026-12-22), pas encore essayé en jeu
+
+Option `wwe12_universe_third_brand` (coupée par défaut, aucune clé toml). Méthode de Kaiko (`ThirdBrandNight`, MIT,
+idée de BryanCisf), réécrite dans `wwe12_universe.cpp`.
+
+- **Créer** : la marque et ses membres se font dans EDIT BRAND du jeu ; EDIT CALENDAR → CREATE A SHOW → « à qui ? »
+  propose en plus chaque autre marque (NXT, WCW, 7-12) avec son effectif et « 8 NEEDED ». La marque est l'octet
+  +929 + b de la fiche du show, à côté de celui de RAW (qui donne le booker). Copie de la sauvegarde avant.
+- **La soirée** : le booker de RAW fait sa carte (`sub_826EB510`), puis `RecastBrandNight` remplace chaque personne par
+  un membre non blessé (femme par femme, équipes d'abord, personne deux fois, rotation chaque semaine). Titres,
+  aspirant n° 1, rivalité et WrestleMania retirés ; scènes du modèle retirées ; aucune histoire ne démarre ce jour-là ;
+  nos autres réservations (surprises, qualifications, défenses de titre) ne touchent pas cette carte.
+- **Moins de 8 membres** : la carte du jeu reste. **Plus assez de membres pour un match** : un 1 contre 1, sinon le match
+  du jeu reste, noté au journal. Un match déjà joué ou modifié par le joueur n'est pas touché.
+- **DELETE A SHOW** : si c'était le dernier show de la marque, propose de rendre ses membres à RAW ou SmackDown.
+- Journal : lignes `[univers] third brand:`.
+
+**Écarts avec Kaiko, imposés par WWE '12** : ECW n'est pas la marque 2 (c'est NXT) mais une marque du joueur (7-12) ; les
+membres se gèrent dans l'écran du jeu, qui **ne refuse pas un champion** (à libérer avant : non géré par nous) ; les
+managers sont retirés (le match devient un 1 contre 1) ; un match de femmes sans assez de femmes devient un 1 contre 1
+d'hommes (chez Kaiko, le match du jeu reste) ; le vainqueur du Royal Rumble est toujours envoyé à RAW ou SmackDown par
+le jeu, règle laissée telle quelle (son match de WrestleMania dépend peut-être de sa marque : non vérifié).
 
 ## 3. Point 3 : arènes modées dans les matchs du Story Designer
 
