@@ -451,7 +451,7 @@ std::string AllStamp() {  // what the files were when indexed (sizes and times)
   std::error_code ec;
   auto add = [&](const fs::path &p) {
     const auto t = fs::last_write_time(p, ec);
-    s += ec ? std::string("-;") : std::to_string(fs::file_size(p, ec)) + ":" + std::to_string(t.time_since_epoch().count()) + ";";
+    s += ec ? std::string("-;") : std::to_string(fs::file_size(p, ec)) + ":" + std::to_string((long long)t.time_since_epoch().count()) + ";";
   };
   add(PtFile());
   for (int page = 2; page <= kPages; ++page)
