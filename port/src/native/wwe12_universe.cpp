@@ -11075,6 +11075,46 @@ extern "C" REX_FUNC(sub_826F09D0) {
 // a match: a one on one of two free ones, else the game's match stays (logged). Fewer than 8 members: the whole card
 // stays the game's. A match already played or edited by the player (card entry +3 == 2, copied by the job into its
 // record when the day is booked again) stays, and its people are not taken.
+std::set<u32> Champions() {
+  std::set<u32> champions;
+  for (u32 t = 0; t < kTitleCount; ++t)
+    for (const u32 place : {0u, 2u})  // (a tag title: two)
+      if (const u32 id = bd::mem::load<u16>(kUniverseTitles + t * 4 + place); id < 373)
+        champions.insert(id);
+  return champions;
+}
+
+// EDIT BRAND's ADD (sub_8258B5F0(editor): +292 = 1 the list is up, +300 the brand; the chosen ones' brand is written
+// there without a check): a champion does not join a brand without titles, he keeps his own - Kaiko's rule (SvR 2011
+// PC port: "vacate or move it first", and a champion's brand changed by anything else is put back).
+REX_EXTERN(__imp__sub_8258B5F0);
+extern "C" REX_FUNC(sub_8258B5F0) {
+  const PPCContext in = ctx;
+  const u32 editor = ctx.r3.u32;
+  std::vector<std::pair<u32, u32>> before;  // champion, brand
+  if (Enabled() && REXCVAR_GET(wwe12_universe_third_brand) && bd::mem::load<u32>(kInUniverseFlag) == 1 &&
+      bd::mem::load<u32>(editor + 292) == 1) {
+    const u32 to = bd::mem::load<u32>(editor + 300);
+    if (std::find(std::begin(kOwnBrands), std::end(kOwnBrands), to) != std::end(kOwnBrands)) {
+      PPCContext x = in;
+      x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+      for (const u32 id : Champions())
+        before.push_back({id, Call(x, base, __imp__sub_826D2B50, id)});
+    }
+  }
+  __imp__sub_8258B5F0(ctx, base);
+  if (before.empty())
+    return;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  for (const auto &[id, brand] : before)
+    if (const u32 now = Call(x, base, __imp__sub_826D2B50, id); now != brand) {
+      Call(x, base, __imp__sub_826D3DC0, id, brand);
+      BD_INFO("[univers] third brand: {} holds a title, stays in brand {} (not moved to {}): vacate it first", id,
+              brand, now);
+    }
+}
+
 REX_EXTERN(__imp__sub_82A3CA40);  // team n's record (n < 70), 0 if none
 REX_EXTERN(__imp__sub_82A3CF90);  // a Superstar's team record (id, 512, 512), 0 if none
 REX_EXTERN(__imp__sub_826D0B90);  // the day's card: number of entries (view)
@@ -11091,6 +11131,12 @@ void RecastBrandNight(const PPCContext &in, u8 *base, BrandNight &night) {
   const u32 day = bd::mem::load<u32>(u + kUniverseDay), week = day / 7;
   std::vector<u32> men, women;
   BrandMembers(x, base, u, night.brand, true, men, women);
+  {  // (a champion - of RAW's or SmackDown's title - defends it there: not on this night)
+    const std::set<u32> champions = Champions();
+    const auto holds = [&](u32 id) { return champions.count(id) != 0; };
+    std::erase_if(men, holds);
+    std::erase_if(women, holds);
+  }
   const size_t members = men.size() + women.size();
   if (members < kBrandNightMembers) {
     BD_INFO("[univers] third brand: {}'s night (show {}, day {}): {} members fit, 8 needed: the game's card stays",

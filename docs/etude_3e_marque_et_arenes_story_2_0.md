@@ -137,10 +137,15 @@ idée de BryanCisf), réécrite dans `wwe12_universe.cpp`.
 - Journal : lignes `[univers] third brand:`.
 
 **Écarts avec Kaiko, imposés par WWE '12** : ECW n'est pas la marque 2 (c'est NXT) mais une marque du joueur (7-12) ; les
-membres se gèrent dans l'écran du jeu, qui **ne refuse pas un champion** (à libérer avant : non géré par nous) ; les
+membres se gèrent dans l'écran du jeu, qui ne refuse pas un champion : notre crochet (`sub_8258B5F0`) le remet dans sa
+marque **sans message** (ligne au journal ; libérer le titre avant), et un champion n'est jamais pris sur ces soirées ; les
 managers sont retirés (le match devient un 1 contre 1) ; un match de femmes sans assez de femmes devient un 1 contre 1
 d'hommes (chez Kaiko, le match du jeu reste) ; le vainqueur du Royal Rumble est toujours envoyé à RAW ou SmackDown par
 le jeu, règle laissée telle quelle (son match de WrestleMania dépend peut-être de sa marque : non vérifié).
+
+Comparé le 2026-12-22 à sa source à jour (608bf8c8, 2.2.9) : `ThirdBrandNight` est identique à la version suivie ici. Chez lui
+et pas chez nous : changer la marque d'un show déjà créé (ligne BRAND), PPV d'une marque (lot 2d), effectif et « 8
+NEEDED » dans l'écran des marques (chez nous : dans CREATE A SHOW).
 
 ## 3. Point 3 : arènes modées dans les matchs du Story Designer
 
