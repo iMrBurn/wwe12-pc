@@ -7,6 +7,8 @@
 // Behind the cvar wwe12_superstar_looks (off). The looks are in superstar_looks.txt, in the save's folder:
 //   superstar=139 attire=1 part=31:37 colour=323232,d2c8b4 side=0     (category:record of the CAW lists)
 //   superstar=139 attire=1 caw=00 from=3                              (what CAW 00 wears in his attire 3)
+//   superstar=139 attire=1 entrance_props=keep                        (his entrance's own hat or glasses: keep / remove,
+//                                                                      removed without this line)
 // The CAWs are read from the save (read only).
 //
 //   edit.pac   EPAC, entry MENU -> PACH {0: PACH {category: 12-byte header (u16 total, male, female), 72-byte records:
@@ -427,6 +429,7 @@ struct PartWorn {
 struct Look {
   int superstar = 0, attire = 0;  // attire: 1-4
   std::vector<PartWorn> parts;
+  bool keep_props = false;  // his entrance's own hat / glasses stay (entrance_props=keep)
 };
 
 // The parts that are models of their own (the others are painted on the CAW's skin).
@@ -1558,7 +1561,7 @@ std::vector<Look> ReadLooks(std::istream &in, const std::filesystem::path &saves
     std::istringstream words(line);
     std::string w;
     int superstar = 0, attire = 1, from = 1;
-    std::string caw;
+    std::string caw, props;
     PartWorn part;
     while (words >> w && w[0] != '#') {
       const size_t eq = w.find('=');
@@ -1573,6 +1576,8 @@ std::vector<Look> ReadLooks(std::istream &in, const std::filesystem::path &saves
         const size_t c = v.find(':');
         part.record = c == std::string::npos ? -1 : atoi(v.c_str() + c + 1);
       }
+      else if (k == "entrance_props")
+        props = v;
       else if (k == "side")
         part.side = atoi(v.c_str());
       else if (k == "caw")
@@ -1595,7 +1600,9 @@ std::vector<Look> ReadLooks(std::istream &in, const std::filesystem::path &saves
     } else if (part.category) {
       parts.push_back(part);
     }
-    if (superstar < 50 || superstar >= 373 || attire < 1 || attire > 4 || parts.empty()) {
+    if (!props.empty() && props != "keep" && props != "remove")
+      log += "line " + std::to_string(no) + ": entrance_props is keep or remove; ";
+    if (superstar < 50 || superstar >= 373 || attire < 1 || attire > 4 || (parts.empty() && props.empty())) {
       log += "line " + std::to_string(no) + ": nothing to do; ";
       continue;
     }
@@ -1603,7 +1610,10 @@ std::vector<Look> ReadLooks(std::istream &in, const std::filesystem::path &saves
     if (it == looks.end())
       it = looks.insert(looks.end(), Look{superstar, attire, {}});
     it->parts.insert(it->parts.end(), parts.begin(), parts.end());
+    if (!props.empty())
+      it->keep_props = props == "keep";
   }
+  looks.erase(std::remove_if(looks.begin(), looks.end(), [](const auto &l) { return l.parts.empty(); }), looks.end());
   return looks;
 }
 
@@ -1656,7 +1666,9 @@ void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt
     attires.push_back(std::move(at));
     std::array<int, 4> worn = {l.superstar, l.attire - 1, 0, 0};
     for (const auto &p : l.parts)
-      if (p.category == 18)
+      if (l.keep_props)
+        break;  // (nothing of his entrance hidden)
+      else if (p.category == 18)
         worn[3] = 1;
       else if (p.category != 44 && p.category != 45)
         worn[2] = 1;
