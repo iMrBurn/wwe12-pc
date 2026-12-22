@@ -140,6 +140,21 @@ les scènes (les lieux des scènes sont une autre liste).
 Ce que je teste avant « prêt » : journal du moment lu / écrit, de l'arène servie avant chaque match d'histoire et de
 la remise à zéro ; un match d'exhibition après l'histoire dans la bonne arène.
 
+### Lot 3b codé (2026-12-22, option `wwe12_story_added_arenas`, coupée, essai en attente)
+
+- Étiquette : 8 derniers octets du moment (moment + 4048 : 'SA', numéro, décor de base, contrôle). Lu dans le code :
+  un match n'écrit que jusqu'à +836 (sub_8275CC00), sa somme porte sur 768 octets (sub_8275BE10), la suite sert aux
+  textes des scènes ; copie, collage et fichier prennent les 4056 octets. Un nouveau match n'efface pas cette zone :
+  nous le faisons (sub_8275D280).
+- `story_arenas.txt` à côté de la sauvegarde (numéro, décor, identifiant du mod) ; histoires sans étiquette copiées
+  dans `story_backups` avant la première étiquette ; copie impossible = pas d'étiquette.
+- Service : début d'un groupe de moments (sub_823E42E8, étape 0), puis passage au moment suivant (sub_8275F990) ; une
+  scène remet l'arène du jeu. Pas de lecture d'avance du décor dans une histoire étiquetée (sinon une scène puis un
+  match sur le même décor garderaient le décor de la scène).
+- Limites : la ligne ARENA affiche le nom de l'arène de base ; les scènes ne prennent pas d'arène ajoutée ; une histoire
+  téléchargée au format compacté (sub_8277A518) perd l'étiquette.
+- Essai : `tools/dev/lancer_test_story_arenes_3b.bat`, journal `test_story_arenes_3b.log`.
+
 ## 4. Ordre conseillé
 
 1. **3a puis 3b** (arènes du Story Designer) : 2 essais, code déjà validé réutilisé, pas de sauvegarde d'Univers.
