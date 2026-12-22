@@ -104,7 +104,7 @@ tester sur une COPIE de la sauvegarde, dans le seul dossier de test `Documents\w
 index = u16 [0x8307B5E0 + numéro × 2], soit numéro − 50, sur 323 fiches (`sub_82683878`). Le numéro est écrit dans la
 fiche, en u16 big-endian à +0x28 : ne jamais le lire sur le seul octet +41. +24..+27 = marque, mais l'Univers lit et
 écrit SEULEMENT +27 (`sub_826CEC60`, `sub_826D3DC0`, transferts `sub_8258A830` / `sub_8258B5F0`, et le résultat de
-match `sub_826CEF28`, qui met un catcheur hors RAW / SmackDown dans la plus petite des deux). +24..+26 servent aux
+match `sub_826CEF28`, qui met le vainqueur du Royal Rumble hors RAW / SmackDown dans la plus petite des deux). +24..+26 servent aux
 autres modes. Valeurs : 0 RAW, 1 SmackDown, 2 NXT, 3 Diva, 4 LEGENDS, 5 WCW, 6 FREE AGENT, 7-12 vides
 à créer dans EDIT BRAND (table des marques à U + 0xC348, voir `etude_3e_marque_et_arenes_story_2_0.md` § 2.6). Effectif d'une émission = catcheurs dont la marque +27 est cochée dans la fiche d'émission
 (U + 27360 + k × 984, +929 + marque, `sub_826CC0B8`) : il n'y a pas d'autre copie de la marque.
