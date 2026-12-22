@@ -9,8 +9,11 @@
 // them to served copies of RSC0-3.pac / evtobj.pac / sas.pac; the texts get numbers from kStoryText, which no
 // string.pac table has (the attires' are from 60000), answered by the text lookup hook of wwe12_superstar_mods.cpp.
 //
-// A story keeps its scenes' numbers: with the mod taken out, a story that uses one of them may stop the game
-// (sub_82787468 reads the record without checking it).
+// A story keeps its scenes' numbers. With the mod (or the option) taken out the game would stop: it reads the record
+// (sub_82787468) and loads the script without checking them. At the bottom, always on: a scene that isn't there plays
+// one of the game's own talking scenes, chosen by the moment's people; the story isn't changed, so the scene is back
+// with its mod. The method, the stand-ins and the scene pictures: Kaiko's SvR 2011 PC port (port/src/cutscene_mods.cpp,
+// MIT, KaikoClanworth1 and contributors), written again for WWE '12's code.
 
 #include <algorithm>
 #include <cstdint>
@@ -22,6 +25,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -31,6 +35,8 @@
 
 #include "../modmaker/svrfmt/archive.h"
 #include "core/logging.h"
+#include "core/memory_helpers.h"
+#include "svr_hook.h"
 #include "wwe12_story_scenes.h"
 
 REXCVAR_DEFINE_BOOL(wwe12_story_scenes, false, "WWE12",
@@ -54,6 +60,8 @@ struct Read {
   std::map<int, Added> scenes;
   std::map<uint32_t, std::string> texts;  // the number served -> the text
 };
+
+std::map<int, int> g_pictures;  // an added scene -> the game's scene whose picture it shows (it has none of its own)
 
 uint32_t Le32(const Bytes &b, size_t o) {
   return o + 4 <= b.size() ? uint32_t(b[o]) | uint32_t(b[o + 1]) << 8 | uint32_t(b[o + 2]) << 16 | uint32_t(b[o + 3]) << 24 : 0u;
@@ -222,6 +230,9 @@ std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, bool parts,
   Read r = ReadMods(mods);
   for (const auto &[n, t] : r.texts)
     Wwe12AddText(n, t);
+  g_pictures.clear();
+  for (const auto &[n, s] : r.scenes)
+    g_pictures[n] = s.record[1] ? 4105 : 4032;  // (a fight, two people who talk)
   if (r.scenes.empty() || !parts)
     return out;
   Bytes pac;
@@ -260,4 +271,125 @@ std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, bool parts,
   out.push_back({"pac/menu/sas.pac", "SASE", "DATA", std::move(library), true});
   REXLOG_INFO("[story] {} scene(s) added to the Story Designer", added);
   return out;
+}
+
+int Wwe12StoryPicture(int scene) {
+  const auto it = g_pictures.find(scene);
+  return it == g_pictures.end() ? 0 : it->second;
+}
+
+// ---- a scene that isn't there
+
+namespace {
+
+constexpr uint32_t kEditor = 0x832317D0;  // -> the Story Designer's data; +40 the story being edited
+constexpr uint32_t kPlayer = 0x832317CC;  // -> the story being played; +3056 its moments, +3060 how many (sub_8275FC58)
+constexpr uint32_t kStoryMoments = 21248, kMoment = 4056, kMoments = 500;
+
+// The game's own talking scenes with 8 pages, playable in the ring, by their people (0-3 the cast, 4 an interviewer, 5 a
+// Diva): Kaiko's list, the same scenes in WWE '12.
+struct StandIn {
+  int scene;
+  std::set<int> people;
+};
+const std::vector<StandIn> &StandIns() {
+  static const std::vector<StandIn> k = {{4203, {0}},          {4032, {0, 1}},       {4012, {0, 5}},       {4059, {0, 1, 2}},
+                                         {4019, {0, 1, 4}},    {4013, {0, 1, 5}},    {4044, {0, 1, 2, 3}}, {4061, {0, 1, 2, 4}},
+                                         {4201, {0, 2, 3, 4}}, {4102, {0, 1, 2, 3, 4}}};
+  return k;
+}
+
+// The people of the moments that name this scene. A moment: u8 type (1: a scene), then from +8 u16 scene, +5 how many
+// people, +16 8 bytes each, +4 which of the scene's people they play (sub_82771100).
+std::set<int> People(int scene) {
+  using bd::mem::load;
+  std::set<int> out;
+  const uint32_t editor = load<uint32_t>(kEditor), story = editor ? load<uint32_t>(editor + 40) : 0,
+                 player = load<uint32_t>(kPlayer), played = player ? load<uint32_t>(player + 3056) : 0;
+  const uint32_t first = played ? played : story ? story + kStoryMoments : 0;
+  const uint32_t count = played ? (std::min)(load<uint32_t>(player + 3060), kMoments) : story ? kMoments : 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t m = first + i * kMoment;
+    if (load<uint8_t>(m) != 1 || int(load<uint16_t>(m + 8)) != scene)
+      continue;
+    const int n = (std::min)(int(load<uint8_t>(m + 13)), 6);
+    for (int k = 0; k < n; ++k)
+      if (const int role = load<uint8_t>(m + 24 + 8 * uint32_t(k) + 4); role < 10)
+        out.insert(role);
+  }
+  return out;
+}
+
+int StandInFor(int scene) {
+  std::set<int> people = People(scene);
+  if (people.empty())
+    people = {0, 1};
+  int best = 4032, best_score = -1000;
+  for (const auto &s : StandIns()) {
+    int have = 0;
+    for (int p : s.people)
+      have += int(people.count(p));
+    if (const int score = have * 10 - int(s.people.size()); score > best_score)
+      best = s.scene, best_score = score;
+  }
+  static std::mutex lock;
+  static std::set<int> told;
+  const std::lock_guard hold(lock);
+  if (told.insert(scene).second)
+    REXLOG_WARN("[story] scene {} isn't installed: the game's {} plays in its place ({} people)", scene, best, people.size());
+  return best;
+}
+
+bool IsStoryScene(uint32_t n) { return n >= 4000 && n <= 4999; }
+
+}  // namespace
+
+REX_EXTERN(sub_827D98D8);  // (path, 0) -> the entry of the game's files, 0 none
+
+namespace {
+bool Exists(PPCContext &ctx, uint8_t *base, uint32_t path) {
+  const PPCContext saved = ctx;
+  ctx.r3.u64 = path, ctx.r4.u64 = 0;
+  sub_827D98D8(ctx, base);
+  const bool yes = ctx.r3.u32 != 0;
+  ctx = saved;
+  return yes;
+}
+}  // namespace
+
+// (scene, path, size): the path of a script, "/EVP<letter>/<scene>".
+REX_EXTERN(__imp__sub_828CCC10);
+extern "C" REX_FUNC(sub_828CCC10) {
+  const PPCContext in = ctx;
+  __imp__sub_828CCC10(ctx, base);
+  if (!IsStoryScene(in.r3.u32) || Exists(ctx, base, in.r4.u32))
+    return;
+  ctx = in;
+  ctx.r3.u64 = uint32_t(StandInFor(int(in.r3.u32)));
+  __imp__sub_828CCC10(ctx, base);
+}
+
+// (scene, path, size, &end): the path of its tracks.
+REX_EXTERN(__imp__sub_828E5F08);
+extern "C" REX_FUNC(sub_828E5F08) {
+  const PPCContext in = ctx;
+  __imp__sub_828E5F08(ctx, base);
+  if (!IsStoryScene(in.r3.u32) || Exists(ctx, base, in.r4.u32))
+    return;
+  ctx = in;
+  ctx.r3.u64 = uint32_t(StandInFor(int(in.r3.u32)));
+  __imp__sub_828E5F08(ctx, base);
+}
+
+// (library, scene) -> its record, 0 none. (4055 to 4058, the belts' sizes, have none in the game's: left to it.)
+REX_EXTERN(__imp__sub_8277CA20);
+extern "C" REX_FUNC(sub_8277CA20) {
+  const PPCContext in = ctx;
+  __imp__sub_8277CA20(ctx, base);
+  const uint32_t n = in.r4.u32 & 0xFFFF;
+  if (ctx.r3.u32 || !IsStoryScene(n) || (n >= 4055 && n <= 4058))
+    return;
+  ctx = in;
+  ctx.r4.u64 = uint32_t(StandInFor(int(n)));
+  __imp__sub_8277CA20(ctx, base);
 }

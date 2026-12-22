@@ -35,7 +35,7 @@ namespace scenes12 {
 
 using svrfmt::Bytes;
 
-// The scenes offered, by family (a question comes with its three answers). Left out: the APA's (their office and seven
+// The scenes offered, by family (a question comes with its three answers): the Story Designer's, then the Universe's. Left out: the APA's (their office and seven
 // props aren't in WWE '12) and the shows' openings (their arenas).
 struct Family {
   std::vector<int> scenes;
@@ -66,8 +66,135 @@ inline const std::vector<Family> &Families() {
       {{4380, 4381, 4382, 4383}, "The Belt", "A belt is handed over: the player chooses.", 4380, "What about the belt?",
        {"Take it.", "Take it, then attack.", "Refuse it."}},
       {{4390, 4391, 4392, 4393}, "A Chair in the Ring", "A third superstar throws a chair in: the player chooses.", 4390,
-       "What about the chair?", {"Attack.", "Refuse.", "Throw it back."}}};
+       "What about the chair?", {"Attack.", "Refuse.", "Throw it back."}},
+      // WWE '13's Universe mode scenes, made for any superstars (their use here: Kaiko's cutscene_port.py)
+      {{5000}, "Attack from Behind 1", "One superstar jumps another from behind."},
+      {{5001}, "Attack from Behind 3", "Two superstars jump two others."},
+      {{5002}, "Third Man Attacked 1", "A third superstar is attacked and thrown into the ring."},
+      {{5003}, "Third Man Attacked 3", "Two superstars throw two others into the ring, two more wait."},
+      {{5004}, "First Strike 1", "A superstar starts the fight at once."},
+      {{5005}, "Taking His Place 1", "A superstar pushes another aside and goes to the ring."},
+      {{5006}, "Sent to the Ring", "A superstar is seen off by another one."},
+      {{5007}, "Surprise Before the Match", "The second superstar attacks from behind."},
+      {{5008}, "Unknown Partner", "A superstar calls a tag partner."},
+      {{5009}, "Champion Attacked 1", "The champion is hit from behind."},
+      {{5010}, "Champion Attacked 2", "The champion is beaten down from behind."},
+      {{5011}, "Champion Attacked 3", "The champion is thrown into the ring, a third one waits."},
+      {{5012}, "Champion Attacked 4", "A knee, then the champion is thrown into the ring."},
+      {{5013}, "Taking His Place 2", "Two superstars take the place of two others."},
+      {{5014}, "First Strike 2", "Two superstars start the fight against two others."},
+      {{5015}, "Attack from Behind 2", "A single blow from behind."},
+      {{5016}, "Third Man Attacked 2", "A third superstar meets the steel steps."},
+      {{5017}, "Against the Odds", "A weak superstar walks to a ring where two wait."},
+      {{5019}, "Attack from Behind 4", "A long beating from behind."},
+      {{5020}, "Everybody Fights", "A dive onto two superstars."},
+      {{5022}, "The Bodyguard", "A superstar calls another one to fight for them."},
+      {{5200}, "Watching from Above", "A superstar makes another kneel and watches."},
+      {{5201}, "Best Seat", "One superstar shows a ticket."},
+      {{5202}, "Guest at the Desk", "A superstar joins the commentary."},
+      {{5203}, "Late Manager", "A knee, then into the ring where a third one waits."},
+      {{5204}, "Good Partners", "Two partners high-five."},
+      {{5205}, "New Rules 1", "Two superstars accept a new match rule."},
+      {{5206}, "New Rules 2", "Three superstars accept a new match rule."},
+      {{5207}, "New Rules 3", "Four superstars accept a new match rule."},
+      {{5208}, "Cashing In", "A superstar cashes in a briefcase."},
+      {{5209}, "False Handshake", "A handshake, then a kick."},
+      {{5210}, "Divas Fight", "Five in the ring, two Divas start a fight."},
+      {{5211}, "Wrong Target", "A cheap shot hits the wrong superstar."},
+      {{5212}, "Brass Knuckles", "A blow the referee doesn't see."},
+      {{5213}, "Referee Driven Off", "A superstar chases the referee away."},
+      {{5400}, "Match Abandoned", "A superstar refuses to fight and leaves."},
+      {{5401}, "Words with a Guest", "A superstar challenges a seated one."},
+      {{5402}, "Common Enemy", "Two superstars agree to attack a third."},
+      {{5403}, "Managers Sent Out 2", "The referee sends two brawlers out."},
+      {{5404}, "No Tag", "A partner refuses the tag and leaves."},
+      {{5405}, "Friend Betrayed 1", "A superstar hits a tag partner and leaves."},
+      {{5406}, "Two Driven Off", "A superstar drives two others off."},
+      {{5407}, "Friend Betrayed 2", "A superstar who came to help is attacked."},
+      {{5408}, "Managers Sent Out 1", "The referee sends one superstar out."},
+      {{5409}, "Managers Sent Out 3", "The referee sends two arguing superstars out."},
+      {{5410}, "Counterattack", "A superstar drives two others off."},
+      {{5411}, "Hard Blow", "A challenge is answered by a blow."},
+      {{5412}, "Plan Failed", "A superstar throws the referee."},
+      {{5413}, "Slow Count", "The referee is woken up for a count that is stolen."},
+      {{5414}, "Taken Away", "Two superstars take a third one away."},
+      {{5600}, "Making Sure", "A beating after the match."},
+      {{5601}, "Chair Attack 1", "One superstar hits another with a chair."},
+      {{5602}, "Chair Attack 3", "Two superstars hit two others with chairs."},
+      {{5603}, "Chair Attack 2", "Two superstars hit a third with chairs."},
+      {{5604}, "Anger", "A superstar complains and leaves."},
+      {{5605}, "A Fair Handshake", "Two superstars shake hands."},
+      {{5606}, "Handshake Refused", "A handshake is refused."},
+      {{5608}, "Double Cheap Shot", "Two superstars surprise two others."},
+      {{5609}, "Steel Pipe", "A blow with a steel pipe."},
+      {{5611}, "New Champion 1", "A superstar celebrates the new champion."},
+      {{5612}, "New Champion 2", "A Diva celebrates the new champion."},
+      {{5613}, "New Champion 3", "Two superstars celebrate the new champion."},
+      {{5614}, "Buried", "A superstar is chokeslammed."},
+      {{5615}, "Double Finisher", "Two superstars hit two others with finishers."},
+      {{5616}, "Double Chokeslam", "Two chokeslams, then a taunt."},
+      {{5618}, "Partner Turns", "A partner attacks the other."},
+      {{5619}, "Manager Turns", "A manager attacks a superstar."},
+      {{5620}, "No Mercy", "A superstar on a stretcher is attacked."},
+      {{5621}, "Playing Hurt", "A false injury, then a low blow."},
+      {{5622}, "Diva Turns", "A Diva gives a low blow."},
+      {{5623}, "Arm in Arm", "A superstar leaves with a Diva."},
+      {{5624}, "Saved 1", "A third superstar stops a chair attack."},
+      {{5625}, "Good Loser", "The loser congratulates the winner."},
+      {{5626}, "Proud Manager 1", "A manager congratulates a superstar."},
+      {{5627}, "Proud Manager 2", "A manager congratulates two superstars."},
+      {{5628}, "Low Blow for an Answer", "A handshake is answered by a low blow."},
+      {{5629}, "Saved 2", "Two chair attackers are stopped."},
+      {{5630}, "Three on One", "Three superstars beat a fourth."},
+      {{5631}, "Saved 3", "Three attackers are driven off by two superstars."},
+      {{5632}, "Alone Against Two", "A superstar drives two others off."},
+      {{5633}, "Belt Shot 1", "A blow with a belt."},
+      {{5634}, "Belt Shot 2", "Two superstars hit two others with belts."},
+      {{5635}, "Staredown", "A taunt ends in a staredown."},
+      {{5637}, "New Rivals 3", "Three superstars challenge one."},
+      {{5638}, "New Rivals 2", "Two superstars challenge one."},
+      {{5639}, "New Rival 1", "A superstar challenges another."},
+      {{5640}, "War Declared 3", "Three superstars declare war on one."},
+      {{5641}, "War Declared 2", "Two superstars declare war on one."},
+      {{5642}, "War Declared 1", "A superstar declares war on another."},
+      {{5643}, "Next Opponent", "A superstar calls out the next opponent."},
+      {{5644}, "New Ally", "A superstar joins two others."},
+      {{5645}, "Mine to Beat", "A superstar stops an attack to finish the job."},
+      {{5646}, "Held Back", "Four superstars hold two brawlers back."},
+      {{5647}, "The Return", "A superstar comes back to stop a chair attack."},
+      {{5649}, "Team Again 1", "A superstar throws one out and joins a third."},
+      {{5650}, "Team Again 2", "A handshake, then a taunt in the corner."},
+      {{5651}, "Applause 3", "Three superstars clap for the winner."},
+      {{5652}, "Applause 2", "Two superstars clap for the winner."},
+      {{5653}, "Applause 1", "A superstar claps for the winner."},
+      {{5655}, "Belt Against the Champion", "The champion is attacked with a belt."},
+      {{5656}, "Kick in the Face", "A superstar is kicked in the face."},
+      {{5657}, "Give Me That Chair", "A superstar takes the chair to strike."},
+      {{5658}, "Finisher from Behind", "A finisher on a superstar who looks away."},
+      {{5660}, "Happy to Leave", "A superstar leaves happy, two stay."},
+      {{5661}, "Stomping", "One is driven off, another is stomped."}};
   return kFamilies;
+}
+
+// The number a scene has in WWE '12, whose stories only take 4000 to 4999: the Universe scenes (5000 on) from 4700 on, in
+// the order of their numbers. Never changed: the saved stories keep it.
+inline int Number12(int scene) {
+  if (scene < 5000)
+    return scene;
+  int at = 0;
+  for (const auto &f : Families())
+    if (f.scenes[0] >= 5000 && f.scenes[0] < scene)
+      ++at;
+  return 4700 + at;
+}
+
+// Scenes the source lists before or after the match, where somebody is attacked: in ATTACK, where players look for them
+// (Kaiko's list, cutscene_port.py, MIT).
+inline bool IsAttack(int n) {
+  static const std::set<int> kOnes = {4123, 5007, 5019, 5020, 5608, 4125, 4165, 4166, 4167, 4281, 4284, 5609, 5614, 5616,
+                                      5624, 5645, 5646, 5647, 5655, 5656, 5657, 5658, 5661};
+  return kOnes.count(n) || (n >= 5000 && n <= 5005) || (n >= 5009 && n <= 5016) || (n >= 5209 && n <= 5212) ||
+         (n >= 5600 && n <= 5603) || (n >= 5618 && n <= 5622) || (n >= 5628 && n <= 5634);
 }
 
 namespace detail {
@@ -303,6 +430,8 @@ inline bool ReadLibrary(const disc::GameDisc &g, Library &out) {
     if (s.record[0] > 16)
       continue;
     s.record[8] &= 0x1F;
+    if (IsAttack(n))
+      s.record[0] = 0;
     const auto about = strings.find(Le32(s.record, 20));
     if (about != strings.end() && about->second.rfind("CAST:", 0) == 0) {
       s.name = text(Le32(s.record, 16)), s.about = text(Le32(s.record, 20));
@@ -386,6 +515,7 @@ inline Pack Make(const disc::GameDisc &src, const disc::GameDisc &w12, const Lib
   std::string list;
   std::set<uint32_t> texts, props;
   for (int n : chosen) {
+    const int to = Number12(n);
     const auto s = lib.scenes.find(n);
     auto &p = parts[n];
     bool ok = s != lib.scenes.end() && p.size() == 2;
@@ -393,6 +523,8 @@ inline Pack Make(const disc::GameDisc &src, const disc::GameDisc &w12, const Lib
       for (auto &x : p)
         if (x.kind == "EVP") {
           detail::Script12(x.data, n);
+          if (x.data.size() > 0x22)  // (the script's own number)
+            yanm::ik::detail::Put16(x.data, 0x20, uint16_t(to));
         } else {
           entrance13::Tracks12(x.data);
           entrance13::NameTracks12(x.data);
@@ -411,8 +543,10 @@ inline Pack Make(const disc::GameDisc &src, const disc::GameDisc &w12, const Lib
       if (props.insert(uint32_t(o.number)).second)
         out.files.push_back({"scenes/SOBJ_" + std::to_string(o.number) + ".bin", std::move(o.data)});
     for (auto &x : p)
-      out.files.push_back({"scenes/" + x.kind + "_" + std::to_string(n) + ".bin", std::move(x.data)});
-    list += "scene " + std::to_string(n) + " " + detail::Hex(s->second.record) + " " + detail::Hex(s->second.place) + "\n";
+      out.files.push_back({"scenes/" + x.kind + "_" + std::to_string(to) + ".bin", std::move(x.data)});
+    Bytes record = s->second.record, place = s->second.place;
+    record[12] = place[0] = uint8_t(to), record[13] = place[1] = uint8_t(to >> 8);
+    list += "scene " + std::to_string(to) + " " + detail::Hex(record) + " " + detail::Hex(place) + "\n";
     texts.insert(detail::Le32(s->second.record, 16)), texts.insert(detail::Le32(s->second.record, 20));
     if (const auto q = lib.questions.find(n); q != lib.questions.end()) {
       list += "question " + std::to_string(n) + " " + detail::Hex(q->second) + "\n";

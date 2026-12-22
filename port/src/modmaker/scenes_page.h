@@ -3,6 +3,7 @@
 // shared. One mod at a time: the three games have the same scenes, a new one takes the last one's place.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -38,10 +39,10 @@ class Page {
     const ImVec4 red(1.0f, 0.45f, 0.35f, 1.0f), green(0.55f, 0.85f, 0.45f, 1.0f);
     ImGui::TextWrapped("%s", fr ? "Des scènes de WWE '13, 2K14 ou 2K15 en plus dans Créer une histoire, prises sur votre "
                                   "propre disque. Vous écrivez les dialogues, comme pour les scènes du jeu : il n'y a pas "
-                                  "de voix. Les trois jeux ont les mêmes 30 scènes : un seul disque suffit."
+                                  "de voix. Les trois jeux ont les mêmes 135 scènes : un seul disque suffit."
                                 : "More scenes for Create a Story, from WWE '13, 2K14 or 2K15, taken from your own disc. "
                                   "You write the lines, as for the game's own scenes: there are no voices. The three games "
-                                  "have the same 30 scenes: one disc is enough.");
+                                  "have the same 135 scenes: one disc is enough.");
     ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne les montre qu'avec l'option wwe12_story_scenes = true. Gardez le mod "
                                    "tant qu'une histoire se sert d'une de ces scènes."
                                  : "Being tested: the game shows them only with the option wwe12_story_scenes = true. Keep "
@@ -71,7 +72,13 @@ class Page {
       if (ImGui::SmallButton(fr ? "Aucune" : "None"))
         for (const auto &f : scenes12::Families())
           off_.insert(f.scenes[0]);
+      ImGui::BeginChild("scene_list", ImVec2(0, (std::max)(200.0f, ImGui::GetContentRegionAvail().y - 110)), true);
+      bool universe = false;
       for (const auto &f : scenes12::Families()) {
+        if (!universe && f.scenes[0] >= 5000) {
+          universe = true;
+          ImGui::SeparatorText(fr ? "Scènes du mode Univers" : "Universe mode scenes");
+        }
         const auto s = library_.scenes.find(f.scenes[0]);
         if (s == library_.scenes.end())
           continue;
@@ -92,6 +99,7 @@ class Page {
         count += on ? int(f.scenes.size()) : 0;
         ImGui::PopID();
       }
+      ImGui::EndChild();
       ImGui::EndDisabled();
       ImGui::Text(fr ? "%d scène(s)" : "%d scene(s)", count);
       ImGui::BeginDisabled(!count || busy || game::IsRunning());

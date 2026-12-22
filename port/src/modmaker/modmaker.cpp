@@ -598,12 +598,12 @@ const Guide kGuides[] = {
       "On ne peut pas encore en ajouter (les listes du jeu sont pleines) : remplacez ceux dont vous ne vous servez pas."}},
     {"More scenes for Create a Story",
      "Plus de scènes pour Créer une histoire",
-     {"STORY SCENES: 30 scenes WWE '13, 2K14 and 2K15 have and WWE '12 hasn't (attacks, betrayals, a handshake, a belt "
+     {"STORY SCENES: 135 scenes WWE '13, 2K14 and 2K15 have and WWE '12 hasn't (attacks, betrayals, a handshake, a belt "
       "handed over...).",
       "Pick one of these games from your discs, untick what you don't want, then make the mod. It is for you alone: it "
       "can't be shared.",
       "You write the lines, there are no voices. Being tested: the game needs the option wwe12_story_scenes = true."},
-     {"SCÈNES : 30 scènes que WWE '13, 2K14 et 2K15 ont et que WWE '12 n'a pas (attaques, trahisons, une poignée de main, "
+     {"SCÈNES : 135 scènes que WWE '13, 2K14 et 2K15 ont et que WWE '12 n'a pas (attaques, trahisons, une poignée de main, "
       "une ceinture tendue...).",
       "Choisissez un de ces jeux parmi vos disques, décochez ce que vous ne voulez pas, puis créez le mod. Il est pour vous "
       "seul : il ne se partage pas.",

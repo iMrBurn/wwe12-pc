@@ -3083,6 +3083,13 @@ class Page {
   void Make(bool fr, mods::Manager &mods, const fs::path &to = {}) {
     message_ok_ = false;
     reduced_note_.clear();
+    if (Ps2Port() && !as_new_ && kSlots[slot_].number == 0) {  // (Kaiko's game hung before its menu, 2 of 2 runs)
+      message_ = fr ? "Une arène PS2 ne peut pas remplacer SmackDown (le jeu pourrait se bloquer avant le menu). "
+                      "Ajoutez-la comme nouvelle arène, ou remplacez-en une autre."
+                    : "A PS2 arena can't replace SmackDown (the game could hang before its menu). Add it as a new arena, or "
+                      "replace another one.";
+      return;
+    }
     arena_edit::Arena &a = mode_ == 1 || (mode_ >= 3 && mode_ != 5) ? other_ : arena_;
     a.SetStage(kSlots[slot_].number);
     Bytes out;

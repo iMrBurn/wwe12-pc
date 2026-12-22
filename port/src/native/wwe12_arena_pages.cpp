@@ -2510,6 +2510,22 @@ extern "C" REX_FUNC(sub_827F29F0) {
       ctx.r3.u32 = found;
     }
   }
+  // An added Story Designer scene has no picture ("/RSCP/<scene>"): one of the game's, instead of a black box.
+  if (name && !ctx.r3.u32 && Wwe12StoryScenesOn() && (name < 0x82000000 || name >= 0x84000000)) {
+    const std::string asked = bd::mem::str(name);
+    const int like = asked.size() == 10 && asked.rfind("/RSCP/", 0) == 0 ? Wwe12StoryPicture(atoi(asked.c_str() + 6)) : 0;
+    if (like) {
+      const std::string other = std::to_string(like);
+      for (u32 i = 0; i < 4; ++i)
+        bd::mem::store<u8>(name + 6 + i, u8(other[i]));
+      ctx.r3.u32 = directory, ctx.r4.u32 = name, ctx.r5.u32 = out;
+      __imp__sub_827F29F0(ctx, base);
+      const u32 found = ctx.r3.u32;
+      for (u32 i = 0; i < 4; ++i)
+        bd::mem::store<u8>(name + 6 + i, u8(asked[6 + i]));
+      ctx.r3.u32 = found;
+    }
+  }
   if (REXCVAR_GET(wwe12_dir_log) && name)
     REXLOG_INFO("[dir] {} {} out {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}", bd::mem::str(name), ctx.r3.u32 ? "found" : "MISSING",
                 out ? bd::mem::load<u32>(out) : 0, out ? bd::mem::load<u32>(out + 4) : 0, out ? bd::mem::load<u32>(out + 8) : 0,

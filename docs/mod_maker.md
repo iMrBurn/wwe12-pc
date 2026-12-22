@@ -625,21 +625,30 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 
 - Page STORY SCENES / SCÈNES (`scenes_page.h`, convertisseur `scenes12.h`) : le joueur choisit un de ces trois jeux dans
   ses disques, coche les scènes, le mod (`type=scenes`, `private=1`, dossier `.svrmods\Scenes`) est créé et installé.
-  Les trois jeux ont les mêmes 30 scènes (18 lignes : 14 seules et 4 questions à 3 suites) : un disque suffit.
+  Les trois jeux ont les mêmes 135 scènes : 30 de leur Créer une histoire (14 seules et 4 questions à 3 suites) et 105
+  de leur mode Univers (5000 à 5661, vues chez Kaiko, ajoutées le soir du 22/12). Un disque suffit.
+- WWE '12 n'accepte que les numéros 4000 à 4999 : les scènes Univers prennent 4700 à 4804 (`Number12`). **Ne jamais
+  changer cet ordre** : une histoire sauvegardée garde le numéro.
+- Celles où quelqu'un est attaqué avant ou après le match vont dans ATTACK (liste de Kaiko) : 71 scènes dans cette
+  catégorie. La liste prend sa mémoire selon le nombre réel (`sub_8278C2C8`).
 - Côté jeu : `wwe12_story_scenes.cpp`, option **`wwe12_story_scenes`, éteinte par défaut** (pas encore vue en jeu, pas
   dans le toml). Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
   questions à une copie servie de `sas.pac` (`/SASE/DATA`) ; textes numérotés à partir de 61000.
 - Format : les scripts de « 13 » et 2K14 sont ceux de « 12 » à quelques octets près (201 scènes comparées). 2K15 :
   emplacements plus longs, ramenés à ceux de « 12 », question réécrite ; ses textes ont disparu du jeu, remplacés par
   les nôtres. Catégories de 2K14 décalées d'un cran après 6.
-- Retiré : 61 commandes que « 12 » ne connaît pas (0, 53, 54, 55 : liens de la ceinture ; 186 : effet d'écran de la
-  caméra) et un numéro de son impossible (4373).
+- Retiré : les commandes que « 12 » ne connaît pas (0, 53, 54, 55 : liens de la ceinture ; 186 : effet d'écran de la
+  caméra) et un numéro de son impossible (4373). Environ 2 500 en tout, dont 2 115 de numéro 0.
 - Laissé de côté : les scènes de l'APA (bureau et accessoires absents) et les ouvertures de shows (leurs arènes).
-- Testé hors jeu : 30 scènes sur 30 depuis les trois disques ; la bibliothèque passe de 197 à 227 scènes, les 197 du jeu
-  inchangées.
+- Testé hors jeu : 135 scènes sur 135 depuis les trois disques (1 min 40) ; la bibliothèque passe de 197 à 332 scènes,
+  les 197 du jeu inchangées.
+- **Scène absente** (mod retiré, option éteinte) : le jeu plantait sûrement (fiche lue sans vérifier, `sub_82787468`).
+  Toujours actif maintenant : une scène parlée du jeu, choisie selon les personnes du moment, joue à sa place ;
+  l'histoire garde son numéro. Crochets `sub_828CCC10` (script), `sub_828E5F08` (pistes), `sub_8277CA20` (fiche), méthode
+  de Kaiko (`cutscene_mods.cpp`). Journal `[story]`.
+- Vignette : une scène ajoutée montre celle d'une scène du jeu (4105 si on s'y bat, 4032 sinon).
 - Non vu : la page dans la fenêtre, et toute scène en jeu. À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
-  les visages (figés ?), pas de vignette dans la liste. Une histoire qui utilise une de ces scènes, ouverte sans le
-  mod ou l'option éteinte, peut planter (`sub_82787468`).
+  les visages (figés ?).
 
 ## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
 
@@ -671,3 +680,12 @@ préférence après l'essai du lot 2b (show ECW) :
   0x82022CB8), bannière 512x128 (`PPVbg_origin01..10`, numéros 21-30, table 0x82022DF8).
 - Calendrier et image de chargement : pas trouvés dans WWE '12, à laisser de côté.
 - Partage proposé : Mods fait la page et les images ; Univers lit le manifest, choisit les cases et crée le show.
+
+## Comparaison avec la source de Kaiko (608bf8c8, 2026-12-22)
+
+- Arènes PS2 : ses outils n'ont pas changé depuis notre version. Repris : une arène PS2 ne peut pas **remplacer**
+  SmackDown (chez lui le jeu se bloquait avant le menu, 2 fois sur 2) ; la page le refuse et propose de l'ajouter.
+- Scènes : voir plus haut (105 de plus, scène absente, vignettes). Il n'a pas les questions à trois réponses ; nous oui.
+  Pas repris : son aperçu des scènes dans le Mod Maker, et le refus de partager une histoire qui utilise ces scènes.
+- Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
+  est refusé ; chez nous le mod nomme l'arène et le modèle est réduit. Rien à corriger.

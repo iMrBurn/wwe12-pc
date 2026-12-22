@@ -43,6 +43,8 @@ Projets dont ce portage s'inspire :
   **Arènes PS2, scènes et arbitres du Mod Maker (2.0, même accord, licence MIT du dépôt)** : `ps2_arena.h` réécrit en C++
   d'après ses outils PS2 ; `scenes12.h` / `scenes_page.h` (scènes de WWE '13, 2K14, 2K15 pour Créer une histoire) et
   `staff12.h` / `staff_page.h` (arbitre et annonceur d'une arène, d'après `STAFF_MODS.md`) : ses idées, notre code.
+  La liste des scènes d'attaque (`cutscene_port.py`) et la scène de remplacement quand un mod manque
+  (`cutscene_mods.cpp` : méthode et liste des scènes) viennent de lui : `port/src/native/wwe12_story_scenes.cpp`.
   **SUPERSTAR LOOKS (2.0, accord général de Kaiko du 2026-12-07, licence MIT du dépôt)** : `port/src/native/wwe12_superstar_looks.cpp` d'après ses « stock looks » (`stock_looks.cpp`) : des pièces de Create a Superstar (accessoires, vêtements, couleurs) mises aux catcheurs du jeu, ajustées à leur visage et à leur corps, et ajoutées au modèle de leur tenue au démarrage. Réécrit pour les fichiers de WWE '12, notice MIT gardée dans le fichier : « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».
   **Même catcheur deux fois, mods mis à jour (2.0, même accord, licence MIT)** : `port/src/native/wwe12_same_superstar.cpp`
   (d'après `roster.cpp` et `title_new.cpp` : places des managers, titre par équipe gagné par un catcheur et lui-même) et
