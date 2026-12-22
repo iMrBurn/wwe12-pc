@@ -450,11 +450,57 @@ class Builder {
       log += "superstar file not read " + err;
       return false;
     }
-    svrfmt::ArcNode *at = Kid(ch.root, entry);
-    if (!at || !svrfmt::ArchiveExpand(*at)) {
+    if (!Kid(ch.root, entry)) {
       log += "no " + entry;
       return false;
     }
+    // His entrance outfit ("000NNNA4", some attires have one: Cena's shirt and cap): the game wears it for the
+    // entrance. Clothes or a hat: the look takes its place (as the Mod Maker's ported attires do); glasses and
+    // jewels only: put on that outfit too.
+    std::string outfit = entry;
+    outfit[7] = '4';
+    const bool has_outfit = Kid(ch.root, outfit) != nullptr;
+    const bool small = std::all_of(look.parts.begin(), look.parts.end(),
+                                   [](const PartWorn &p) { return p.category == 18 || p.category == 44 || p.category == 45; });
+    if (!Dress(look, ch, entry, has_outfit, log))
+      return false;
+    bool own_outfit = false;
+    if (has_outfit && small) {
+      log += " | entrance outfit " + outfit + ": ";
+      own_outfit = Dress(look, ch, outfit, true, log);
+    }
+    for (size_t i = ch.root.kids.size(); i-- > 0;)
+      if (ch.root.kids[i].name != entry && !(own_outfit && ch.root.kids[i].name == outfit))
+        svrfmt::ArchiveRemove(ch.root, i);
+    svrfmt::ArchiveTouch(ch.root);
+    out = svrfmt::ArchiveSave(ch);
+    if (has_outfit && !small) {
+      svrfmt::Archive two;
+      if (!svrfmt::ArchiveOpen(out, two, &err) || two.root.kids.empty() ||
+          !svrfmt::ArchiveAdd(two.root, "EMD ", outfit, 0, svrfmt::ArchiveData(two.root.kids[0]), &err)) {
+        log += " | entrance outfit " + outfit + " not made: " + err;
+      } else {
+        svrfmt::ArchiveTouch(two.root);
+        out = svrfmt::ArchiveSave(two);
+        log += " | entrance outfit " + outfit + ": the look";
+      }
+    }
+    log += ", file " + std::to_string(out.size()) + " bytes";
+    return true;
+  }
+
+private:
+  // Puts the look on one of the file's attires. entrance: it is (or goes in place of) an entrance outfit, whose
+  // biggest shipped one (101's) is smaller.
+  bool Dress(const Look &look, svrfmt::Archive &ch, const std::string &entry, bool entrance, std::string &log) {
+    char buf[200];
+    std::string err;
+    svrfmt::ArcNode *at = Kid(ch.root, entry);
+    if (!at || !svrfmt::ArchiveExpand(*at)) {
+      log += entry + " not read";
+      return false;
+    }
+    const size_t most_drawn = entrance ? kMostOutfit : kMostDrawn;
     svrfmt::ArcNode *bodyn = KidId(*at, 0), *bundlen = KidId(*at, 10);
     svrfmt::Model body;
     std::vector<svrfmt::BundleTexture> bundle;
@@ -518,7 +564,7 @@ class Builder {
     for (const auto &t : bundle)
       textures += t.data.size();
     auto fits = [&] {
-      return textures <= kMostTextures && model.size() + textures <= kMostDrawn && model.size() + textures + rest <= kMostWhole;
+      return textures <= kMostTextures && model.size() + textures <= most_drawn && model.size() + textures + rest <= kMostWhole;
     };
     int halved = 0;
     while (!fits()) {
@@ -554,13 +600,8 @@ class Builder {
     svrfmt::ArchiveTouch(*bodyn);
     svrfmt::ArchiveTouch(*bundlen);
     svrfmt::ArchiveTouch(*at);
-    for (size_t i = ch.root.kids.size(); i-- > 0;)
-      if (ch.root.kids[i].name != entry)
-        svrfmt::ArchiveRemove(ch.root, i);
-    svrfmt::ArchiveTouch(ch.root);
-    out = svrfmt::ArchiveSave(ch);
-    snprintf(buf, sizeof(buf), "%zu of %zu part(s), %zu meshes, %zu textures, file %zu bytes", worn, look.parts.size(),
-             body.meshes.size(), body.textures.size(), out.size());
+    snprintf(buf, sizeof(buf), "%zu of %zu part(s), %zu meshes, %zu textures", worn, look.parts.size(),
+             body.meshes.size(), body.textures.size());
     log += buf;
     return true;
   }
@@ -689,7 +730,7 @@ class Builder {
     auto it = t.find(model);
     return it == t.end() ? 0 : it->second;
   }
-  static constexpr size_t kMostTextures = 2531 * 1024, kMostDrawn = 3206 * 1024, kMostWhole = 17697266;
+  static constexpr size_t kMostTextures = 2531 * 1024, kMostDrawn = 3206 * 1024, kMostOutfit = 3067 * 1024, kMostWhole = 17697266;
   // The CAW body's sheet: where each texture is.
   struct Area {
     uint32_t id;
