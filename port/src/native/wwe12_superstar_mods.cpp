@@ -59,6 +59,7 @@
 #include "svr_hook.h"
 
 #include "../modmaker/menu_pictures.h"
+#include "wwe12_mod_merge.h"
 #include "../modmaker/superstar_pack.h"
 #include "../modmaker/svrfmt/jboy.h"
 
@@ -72,6 +73,9 @@ REXCVAR_DEFINE_BOOL(wwe12_superstar_mods, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_added_moves, false, "WWE12",
                     "Superstar and moves mods: their moves WWE '12 hasn't (from other games) added to the game. Off: "
                     "their slots keep the base superstar's moves (the added ones changed shared move data, 2026-11-10).");
+REXCVAR_DEFINE_BOOL(wwe12_mods_keep_edits, false, "WWE12",
+                    "Test: a mod updated keeps the moves and entrance of its superstar edited in the game (only what "
+                    "the player changed; the rest is the mod's new one).");
 REXCVAR_DEFINE_BOOL(wwe12_belt_donor, true, "WWE12",
                     "Added superstars with their own model: the waist belt's fit of the game's superstar nearest in build.");
 
@@ -148,6 +152,14 @@ std::map<uint32_t, Bytes> g_originals;  // a moves mod's superstar -> the game's
 // Added superstars whose roster copy wasn't theirs (another name at +42) when RemakeAddedRecords made it again: their
 // moves copy, in the same place, is another's too (made again at the select screen, then forgotten).
 std::set<uint32_t> g_slot_was_another;
+
+// A mod updated after the player edited his moves or entrance in the game: the edits stay (wwe12_mods_keep_edits, off).
+// The mod's record as it was put in the save is kept in Documents\wwe12\mod_moves (NNN.bin, checked by its hash in
+// moves_applied.txt); NNN_before.bin, the one before, only until the game has saved after an update: closed unsaved,
+// the save still holds the copy from before the update, merged again from that one.
+fs::path MovesBase(uint32_t id, bool before) {
+  return g_applied_file.parent_path() / "mod_moves" / (std::to_string(id) + (before ? "_before.bin" : ".bin"));
+}
 
 void WriteAppliedFile() {
   std::string text;
@@ -1054,6 +1066,8 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       const fs::path save = user_root / "B13EBABEBABEBABE" / "54510890" / "00000001" / "SaveData.dat" / "SaveData.Dat";
       if (!g_applied_before.empty() && fs::exists(save, e2) && fs::exists(g_applied_file, e2) &&
           fs::last_write_time(save, e2) > fs::last_write_time(g_applied_file, e2)) {
+        for (const auto &[id, h] : g_applied_before)  // (MovesBase: an update the game has saved)
+          fs::remove(MovesBase(id, true), e2);
         g_applied_before.clear();
         WriteAppliedFile();
         REXLOG_INFO("[superstar mods] the save was written after the moves copies were made: they are the save's now");
@@ -2729,6 +2743,8 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       now[k] = bd::mem::load<uint8_t>(at + k);
     const uint64_t now_h = Fnv(now, 0xCBF29CE484222325ull);
     std::string why_made;
+    Bytes put = mv;      // what the save's copy gets
+    Bytes merged_from;   // (MovesBase: the mod's record the player's edits were told from)
     if (!g_moves_restore.count(id)) {
       const auto applied = g_applied.find(id);
       // (past both entrance blocks, +0x1D4 and +0x1E0, 12 bytes each: from 0x1EC. It started at 486, inside the second
@@ -2758,7 +2774,14 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       }
       const auto before = g_applied_before.find(id);
       const bool unsaved = before != g_applied_before.end() && before->second == now_h;
+      const bool keep_edits = REXCVAR_GET(wwe12_mods_keep_edits);
       if (applied != g_applied.end() && applied->second == h && !foreign && !original && !unsaved) {
+        if (keep_edits) {
+          static std::set<uint32_t> noted;  // (the mod's record as it is in the save, for its next update)
+          Bytes b;
+          if (noted.insert(id).second && (!ReadHost(MovesBase(id, false), b) || b != mv))
+            WriteHost(MovesBase(id, false), mv);
+        }
         // (the mod's, edited in the game since: kept. Its first byte off the mod's past the moves, if any, said once)
         static std::set<std::pair<uint32_t, uint64_t>> told;
         if (foreign_at && told.insert({id, now_h}).second)
@@ -2802,9 +2825,38 @@ extern "C" REX_FUNC(sub_828ADFB8) {
         why_made += why_made.empty() ? "the game's own record" : "; the game's own record";
       if (unsaved)
         why_made += why_made.empty() ? "as before it was last made (not saved since)" : "; as before it was last made";
+      // The mod's own updated, on a copy that is his: the player's edits stay.
+      if (keep_edits && applied != g_applied.end() && !foreign && !original) {
+        Bytes old;
+        const bool known = ReadHost(MovesBase(id, unsaved), old) && old.size() == 1068 &&
+                           (unsaved || Fnv(old, 0xCBF29CE484222325ull) == applied->second);
+        if (known) {
+          auto m = Wwe12MergeMoves(old, now, mv);
+          put = std::move(m.record);
+          merged_from = std::move(old);
+          why_made += fmt::format("; the player's edits kept: {} number(s), {} from the mod", m.kept, m.updated);
+        }
+      }
+    }
+    if (REXCVAR_GET(wwe12_mods_keep_edits)) {
+      std::error_code ec;
+      if (g_moves_restore.count(id))
+        fs::remove(MovesBase(id, false), ec);
+      else
+        WriteHost(MovesBase(id, false), mv);
+      if (merged_from.empty() || put == now)
+        fs::remove(MovesBase(id, true), ec);
+      else
+        WriteHost(MovesBase(id, true), merged_from);
+    }
+    if (!merged_from.empty() && put == now) {  // (nothing of the update to write: the copy is the player's as it is)
+      g_applied[id] = h;
+      g_applied_before.erase(id);
+      WriteAppliedFile();
+      continue;
     }
     for (uint32_t k = 0; k < 1068; ++k)
-      bd::mem::store<uint8_t>(at + k, mv[k]);
+      bd::mem::store<uint8_t>(at + k, put[k]);
     REXLOG_INFO("[superstar mods] superstar {}: the save's copy of its moves and entrance made again ({})", id,
                 why_made.empty() ? "a mod gone: put back" : why_made);
     g_slot_was_another.erase(id);
