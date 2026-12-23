@@ -1580,10 +1580,15 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     de SHOW EDIT ; les grilles de choix gardent les images du jeu ;
   - vérifié dans le code : `sub_82550B68` prend toujours l'image dans la mise en page de la case 22 (+220 du gestionnaire
     0x8324DEF4), chargée à l'entrée de l'Univers par `sub_82891C98` : c'est USEI, la seule où Mods ajoute les images ;
-  - `universe_shows.txt` à côté de la sauvegarde (« show n id logo bannière ») : si la fiche change de numéro (SHOW EDIT),
+  - `universe_show_mods.txt` à côté de la sauvegarde (« show n id logo bannière » ; `universe_shows.txt` est déjà pris par
+    le nombre de matchs et les thèmes des PPV) : si la fiche change de numéro (SHOW EDIT),
     le choix du joueur gagne ; mod retiré : images du show de base ;
   - écran VS : hors de tout cela (MatchHD.pac, choisi par +897 ; 21-30 donne un numéro à part, `sub_828C2950`) ;
   - corrigé au passage : DELETE A SHOW laissait l'arène ajoutée du show à celui créé ensuite à sa place.
+- **Plantage : jour en cours sans show** (2026-12-23, ECW supprimé le jour de sa soirée, essai de la correction à faire) :
+  le jeu ne se trouve jamais sur un jour vide ; `sub_82558EA0` lit alors 8 matchs dont `sub_826D0930` rend l'adresse 0.
+  Valait aussi pour déplacer ou retirer le show du jour (EDIT CALENDAR, SCHEDULE > Y, PPV compris). Désormais refusé,
+  avec un message : jouer ou passer la journée d'abord (`TodayEmptied`).
 - **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
   sauvegarde / rechargement pas encore confirmés) :
   - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;

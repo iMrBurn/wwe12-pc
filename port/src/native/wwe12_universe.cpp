@@ -2054,6 +2054,52 @@ std::string ShowDay(u32 u, u32 show) {
   return CWords().no_show;
 }
 
+// Today must keep a show: the game never stands on a day without one (it goes from one to the next), and its MATCH
+// CARDS then read the matches of no show (sub_82558EA0: 8 of them, each at address 0; crash of 2026-12-23, ECW deleted
+// on its own day). So a change of the calendar that would leave today empty is undone, and said.
+struct CalendarCopy {
+  u8 week[7], ppvs[48];
+};
+CalendarCopy CopyCalendar(u32 u) {
+  CalendarCopy c;
+  std::memcpy(c.week, bd::mem::at<u8>(u + kWeekTable), sizeof c.week);
+  std::memcpy(c.ppvs, bd::mem::at<u8>(u + kPpvTable), sizeof c.ppvs);
+  return c;
+}
+u32 TodayShow(u32 u) {  // as sub_826D0840: kNoShow if none
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), weekday = day % 7;
+  const u32 k = weekday < 6 ? bd::mem::load<u8>(u + kWeekTable + weekday)
+                            : bd::mem::load<u8>(u + kPpvTable + (day / 28) % 12 * 4 + (day / 7) % 4);
+  const u32 r = u + kShowRecords + k * kShowRecordSize;
+  return k < 23 && (bd::mem::load<u8>(r + 928) & 0x40) && bd::mem::load<u8>(r + 927) != kNoShow ? k : u32(kNoShow);
+}
+void SayTodayKept(const PPCContext &in, u8 *base, const std::string &name) {
+  static const char *const kText[5] = {
+      "%s is today's show.\nPlay or skip this day first, then change it.",
+      "%s est le show d'aujourd'hui.\nJoue ou passe d'abord cette journ\xC3\xA9" "e, puis modifie-le.",
+      "%s ist die heutige Show.\nSpiele oder \xC3\xBC" "berspringe zuerst diesen Tag, dann \xC3\xA4ndere sie.",
+      "%s es el show de hoy.\nJuega o salta primero este d\xC3\xAD" "a y luego c\xC3\xA1mbialo.",
+      "%s \xC3\xA8 lo show di oggi.\nGioca o salta prima questo giorno, poi modificalo."};
+  BD_INFO("[univers] calendar: '{}' is today's show, left where it is", name);
+  Inform(in, base, Format(kText[CurrentLang()], name));
+}
+// after a change: true if it emptied today (the calendar is put back, the player told)
+bool TodayEmptied(const PPCContext &in, u8 *base, u32 u, const CalendarCopy &before) {
+  if (TodayShow(u) != kNoShow)
+    return false;
+  const CalendarCopy now = CopyCalendar(u);
+  std::memcpy(bd::mem::at<u8>(u + kWeekTable), before.week, sizeof before.week);
+  std::memcpy(bd::mem::at<u8>(u + kPpvTable), before.ppvs, sizeof before.ppvs);
+  const u32 today = TodayShow(u);
+  if (today == kNoShow) {  // (empty before too: the change stands)
+    std::memcpy(bd::mem::at<u8>(u + kWeekTable), now.week, sizeof now.week);
+    std::memcpy(bd::mem::at<u8>(u + kPpvTable), now.ppvs, sizeof now.ppvs);
+    return false;
+  }
+  SayTodayKept(in, base, ShowName(u, today));
+  return true;
+}
+
 void PickWeeklyShow(const PPCContext &in, u8 *base) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
@@ -2078,6 +2124,7 @@ void PickWeeklyShow(const PPCContext &in, u8 *base) {
              if (!u)
                return;
              std::string bumped;
+             const CalendarCopy before = CopyCalendar(u);
              for (u32 d = 0; d < 7; ++d)
                if (bd::mem::load<u8>(u + kWeekTable + d) == show)
                  bd::mem::store<u8>(u + kWeekTable + d, kNoShow);
@@ -2087,6 +2134,8 @@ void PickWeeklyShow(const PPCContext &in, u8 *base) {
                  bumped = Format(w.bumped, ShowName(u, there));
                bd::mem::store<u8>(u + kWeekTable + u32(day), u8(show));
              }
+             if (TodayEmptied(in, base, u, before))
+               return;
              BD_INFO("[univers] calendar: show {} on day {} (week table {:02X} {:02X} {:02X} {:02X} "
                      "{:02X} {:02X} {:02X})", show, day, bd::mem::load<u8>(u + kWeekTable),
                      bd::mem::load<u8>(u + kWeekTable + 1), bd::mem::load<u8>(u + kWeekTable + 2),
@@ -2133,12 +2182,15 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
       return;
     const u32 slot = month * 4 + u32(week), old = PpvSlot(u, ppv);
     const u8 there = bd::mem::load<u8>(u + kPpvTable + slot);
+    const CalendarCopy before = CopyCalendar(u);
     for (u32 i = 0; i < 48; ++i)  // the PPV leaves its date(s)
       if (bd::mem::load<u8>(u + kPpvTable + i) == ppv)
         bd::mem::store<u8>(u + kPpvTable + i, kNoShow);
     if (there != kNoShow && there != ppv && old < 48)
       bd::mem::store<u8>(u + kPpvTable + old, there);  // the one there takes its old date
     bd::mem::store<u8>(u + kPpvTable + slot, u8(ppv));
+    if (TodayEmptied(in, base, u, before))
+      return;
     BD_INFO("[univers] calendar: PPV {} in month {} week {} (was slot {}, {} moved)", ppv, month,
             week + 1, old, there);
     char text[256];
@@ -2257,9 +2309,12 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
                                     host == 0 ? w.raw : host == 1 ? w.smackdown : w.both));
                     });
            } else {
+             const CalendarCopy before = CopyCalendar(u);
              for (u32 i = 0; i < 48; ++i)
                if (bd::mem::load<u8>(u + kPpvTable + i) == ppv)
                  bd::mem::store<u8>(u + kPpvTable + i, kNoShow);
+             if (TodayEmptied(in, base, u, before))
+               return;
              BD_INFO("[univers] calendar: PPV {} removed", ppv);
              Inform(in, base, Format(w.done_ppv_none, ShowName(u, ppv)));
            }
@@ -2502,6 +2557,10 @@ void DeleteShow(const PPCContext &in, u8 *base) {
       return;
     const u32 k = created[i];
     const std::string name = ShowName(u, k);
+    if (TodayShow(u) == k) {
+      SayTodayKept(in, base, name);
+      return;
+    }
     const u32 brand = OwnBrand(u, k);
     PutShow(u, k, 6);  // (off the calendar first)
     const u32 r = u + kShowRecords + k * kShowRecordSize;
@@ -2721,7 +2780,10 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
                if (pick >= list.size())
                  return;
                const u32 k = list[pick];
+               const CalendarCopy before = CopyCalendar(u);
                PutShow(u, u32(k), weekday);
+               if (TodayEmptied(in, base, u, before))
+                 return;
                BD_INFO("[univers] schedule: show {} put on weekday {}", k, weekday);
                RedrawSchedule(in, base, screen);
                Inform(in, base, Format(CWords().done_day, ShowName(u, u32(k)), CWords().days[weekday]));
@@ -2742,7 +2804,10 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
                         std::string bumped;
                         if (there != kNoShow && there != show)
                           bumped = Format(CWords().bumped, ShowName(u, there));
+                        const CalendarCopy before = CopyCalendar(u);
                         PutShow(u, show, u32(to));
+                        if (TodayEmptied(in, base, u, before))
+                          return;
                         RedrawSchedule(in, base, screen);
                         Inform(in, base, Format(CWords().done_day, name, CWords().days[to]) + bumped);
                       });
@@ -2750,7 +2815,10 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
                // (a created show: its base's number of matches - its base's booker books it)
                ChooseMatchCount(in, base, MatchSlot(CreatedShow(u, show) ? CreatedBase(u, show) : show), name);
              } else {
+               const CalendarCopy before = CopyCalendar(u);
                PutShow(u, show, 6);
+               if (TodayEmptied(in, base, u, before))
+                 return;
                RedrawSchedule(in, base, screen);
                Inform(in, base, Format(w.done_none, name));
              }
@@ -2770,10 +2838,13 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
            ppvs, [screen, slot, month, week](const PPCContext &in, u8 *base, size_t k) {
              const u32 u = UniverseBlock(in, base);
              const u32 ppv = 10 + u32(k);
+             const CalendarCopy before = CopyCalendar(u);
              for (u32 i = 0; i < 48; ++i)
                if (bd::mem::load<u8>(u + kPpvTable + i) == ppv)
                  bd::mem::store<u8>(u + kPpvTable + i, kNoShow);
              bd::mem::store<u8>(u + kPpvTable + slot, u8(ppv));
+             if (TodayEmptied(in, base, u, before))
+               return;
              BD_INFO("[univers] schedule: PPV {} put in slot {}", ppv, slot);
              RedrawSchedule(in, base, screen);
              char text[256];
@@ -10626,7 +10697,7 @@ extern "C" REX_FUNC(sub_82586428) {
 // mods\.svrmods\Shows\<id>\manifest.txt: type=show, name= (31 letters at most, no accent), base=raw|smackdown|
 // superstars, arena=<a stage of the game's list of places> or arena_mod=<an added arena's id>, day=monday..saturday;
 // show\logo.dds and show\banner.dds. CREATE A SHOW lists them first; the show made is then an ordinary created show, in
-// the save, with its base's logo and match-up numbers. Its mod is kept in universe_shows.txt, next to the save ("show
+// the save, with its base's logo and match-up numbers. Its mod is kept in universe_show_mods.txt, next to the save ("show
 // <the record's +927> <mod id> <+896> <+897>"): as long as the record keeps those two numbers, the menus draw the mod's
 // own pictures instead; another logo or match-up screen chosen in SHOW EDIT wins, a removed mod gives its base's back.
 // The pictures are added to the menus' layouts under names of their own at each start (Wwe12ShowPictureName), like the
@@ -10662,7 +10733,7 @@ bool g_show_mods_loaded = false;
 
 std::filesystem::path ShowModsFile() {
   const std::filesystem::path arenas = ArenasFile();
-  return arenas.empty() ? arenas : arenas.parent_path() / "universe_shows.txt";
+  return arenas.empty() ? arenas : arenas.parent_path() / "universe_show_mods.txt";
 }
 
 void LoadShowMods() {  // (g_show_mods_lock held)
