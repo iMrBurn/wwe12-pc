@@ -42,8 +42,6 @@ class Page {
                                 : "A show of your own for WWE Universe: it borrows the matches, roster and titles of a show "
                                   "of the game, with its own name, arena and pictures. In the game, CREATE A SHOW (the "
                                   "Universe's calendar) offers it.");
-    ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne propose ces shows qu'avec l'option wwe12_universe_show_mods = true."
-                                 : "Being tested: the game offers these shows only with the option wwe12_universe_show_mods = true.");
     ImGui::Dummy(ImVec2(0, 6));
     Test(device);
     const auto hint = [](const char *s) {

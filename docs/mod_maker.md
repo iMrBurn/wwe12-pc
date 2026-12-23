@@ -692,7 +692,8 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 ## Page Show pour les shows de l'Univers (2026-12-23)
 
 Go de l'utilisateur, relayé par Main. Partage : la session Mods fait la page et les images ; la session Univers lit le
-manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), derrière une option coupée jusqu'à l'essai.
+manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_universe_show_mods`, allumée par défaut.
+**Validé en jeu par l'utilisateur le 2026-12-23** : logo, bannière, calendrier et arène en match.
 
 - Page UNIVERSE SHOWS / SHOWS (`show_page.h`), disposition de Kaiko (`show_page.cpp`) sans le calendrier ni l'image de
   chargement, pas trouvés dans WWE '12.
@@ -705,7 +706,7 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), derrière une o
   demande leur nom par `Wwe12ShowPictureName(id, 0 logo / 1 petit logo / 2 bannière)`. Six mods avec images au plus.
 - Mesuré hors jeu : ces modèles ne sont que dans la mise en page `MLYE/USEI` (HD et SD) ; six shows l'agrandissent
   d'environ 450 Ko dans le fichier et 790 Ko une fois ouverte.
-- Vu : la page en anglais, le mod écrit. Non vu : le français à l'écran, et tout en jeu.
+- L'écran VS reste celui du show de base (la bannière ne sert que dans les menus). Non vu : la page en français.
 
 ## Comparaison avec la source de Kaiko (608bf8c8, 2026-12-22)
 

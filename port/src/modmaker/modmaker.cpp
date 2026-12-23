@@ -501,7 +501,7 @@ const Guide kGuides[] = {
      {"CREATE. Someone new: NEW SUPERSTAR. A game superstar's moves or entrance: MOVES & ENTRANCES. His attires: "
       "SUPERSTARS. His portrait and song: MEDIA. His titantron: VIDEOS.",
       "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, "
-      "STORY SCENES (Create a Story), ARENA STAFF (referees and ring announcers), and UNIVERSE SHOWS (being tested).",
+      "STORY SCENES (Create a Story), ARENA STAFF (referees and ring announcers), and UNIVERSE SHOWS (a show of your own).",
       "PORTING. MY GAME DISCS: your other WWE games, added once for every page.",
       "SAVES. CAW: your created superstars. LOGOS: the Paint Tool's logos.",
       "LOOK. LOOK: the game's pictures, your mods in 3D and the animations. GAME FILES and TEXTURES: for those who "
@@ -511,7 +511,7 @@ const Guide kGuides[] = {
      {"CRÉER. Quelqu'un de nouveau : NOUVEAU. Les prises ou l'entrée d'un catcheur du jeu : PRISES & ENTRÉES. Ses "
       "tenues : CATCHEURS. Son portrait et sa musique : MÉDIA. Son titantron : VIDÉOS.",
       "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, "
-      "SCÈNES (Créer une histoire), ARBITRES (et annonceurs de ring), et SHOWS (à l'essai).",
+      "SCÈNES (Créer une histoire), ARBITRES (et annonceurs de ring), et SHOWS (un show à vous).",
       "PORTAGE. MES DISQUES : vos autres jeux WWE, ajoutés une fois pour toutes les pages.",
       "SAUVEGARDES. CAW : vos catcheurs créés. LOGOS : les logos du Paint Tool.",
       "REGARDER. REGARDER : les images du jeu, vos mods en 3D et les animations. FICHIERS et TEXTURES : pour aller "
@@ -845,18 +845,14 @@ const Guide kGuides[] = {
       "dialogues, il n'y a pas de voix.",
       "Gardez le mod tant qu'une de vos histoires s'en sert. Sans lui, une scène du jeu joue à la place.",
       "Ce mod est pour vous seul : il ne se partage pas."}},
-    {"Being tested: a show of your own in Universe",
-     "À l'essai : un show à vous dans l'Univers",
-     {"This page is still being tested: the game offers these shows only with the option wwe12_universe_show_mods = true, "
-      "a line to add to wwe12.toml, beside the game.",
-      "UNIVERSE SHOWS: give the show a name and choose the game's show it borrows (its matches, roster and titles).",
+    {"Make a show of your own in Universe",
+     "Faire un show à vous dans l'Univers",
+     {"UNIVERSE SHOWS: give the show a name and choose the game's show it borrows (its matches, roster and titles).",
       "Choose its arena if you like: one of the game's, or one you added.",
       "Pick a logo and a banner, any PNG or JPG. Without them, the base show's are shown.",
       "\"Make the mod and install it...\", then start the game: in the Universe's calendar, CREATE A SHOW offers it.",
       "If you remove the mod later, the show stays in your Universe with the base show's pictures."},
-     {"Cette page est encore à l'essai : le jeu ne propose ces shows qu'avec l'option wwe12_universe_show_mods = true, "
-      "une ligne à ajouter dans wwe12.toml, à côté du jeu.",
-      "SHOWS : donnez un nom au show et choisissez le show du jeu qu'il emprunte (ses matchs, ses catcheurs, ses titres).",
+     {"SHOWS : donnez un nom au show et choisissez le show du jeu qu'il emprunte (ses matchs, ses catcheurs, ses titres).",
       "Choisissez son arène si vous voulez : une du jeu, ou une que vous avez ajoutée.",
       "Choisissez un logo et une bannière, n'importe quel PNG ou JPG. Sans eux, ceux du show de base sont montrés.",
       "« Créer le mod et l'installer... », puis lancez le jeu : dans le calendrier de l'Univers, CREATE A SHOW le propose.",
