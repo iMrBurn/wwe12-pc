@@ -43,10 +43,10 @@ class Page {
                                 : "More scenes for Create a Story, from WWE '13, 2K14 or 2K15, taken from your own disc. "
                                   "You write the lines, as for the game's own scenes: there are no voices. The three games "
                                   "have the same 135 scenes: one disc is enough.");
-    ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne les montre qu'avec l'option wwe12_story_scenes = true. Gardez le mod "
-                                   "tant qu'une histoire se sert d'une de ces scènes."
-                                 : "Being tested: the game shows them only with the option wwe12_story_scenes = true. Keep "
-                                   "the mod as long as a story uses one of these scenes.");
+    ImGui::TextDisabled("%s", fr ? "Gardez le mod tant qu'une histoire se sert d'une de ces scènes : sans lui, une scène du jeu "
+                                   "joue à sa place."
+                                 : "Keep the mod as long as a story uses one of these scenes: without it, one of the game's "
+                                   "scenes plays instead.");
     if (!w12.Found()) {
       ImGui::TextColored(red, "%s", fr ? "Fichiers du jeu introuvables." : "Game files not found.");
       return;

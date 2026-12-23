@@ -646,8 +646,8 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   changer cet ordre** : une histoire sauvegardée garde le numéro.
 - Celles où quelqu'un est attaqué avant ou après le match vont dans ATTACK (liste de Kaiko) : 71 scènes dans cette
   catégorie. La liste prend sa mémoire selon le nombre réel (`sub_8278C2C8`).
-- Côté jeu : `wwe12_story_scenes.cpp`, option **`wwe12_story_scenes`, éteinte par défaut** (pas encore vue en jeu, pas
-  dans le toml). Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
+- Côté jeu : `wwe12_story_scenes.cpp`, option `wwe12_story_scenes`, **allumée par défaut** depuis le 2026-12-23
+  (décision de l'utilisateur ; une histoire avec ces scènes a joué en jeu), pas dans le toml. Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
   questions à une copie servie de `sas.pac` (`/SASE/DATA`) ; textes numérotés à partir de 61000.
   Avec le DLC 3 ou 4, le jeu prend `/SASE/DATA` dans le fichier du DLC (`sas_dlc03/04.pac`, 60 Ko : les mêmes 197 scènes,
   ses arènes et tenues en plus dans les morceaux 1 et 2). Notre place y tombait après la fin : CREATE A STORY chargeait
@@ -666,7 +666,7 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   l'histoire garde son numéro. Crochets `sub_828CCC10` (script), `sub_828E5F08` (pistes), `sub_8277CA20` (fiche), méthode
   de Kaiko (`cutscene_mods.cpp`). Journal `[story]`.
 - Vignette : une scène ajoutée montre celle d'une scène du jeu (4105 si on s'y bat, 4032 sinon).
-- Non vu : la page dans la fenêtre, et toute scène en jeu. À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
+- Pas toutes vues en jeu (quelques-unes sur 135). À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
   les visages (figés ?).
 
 ## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)

@@ -499,7 +499,7 @@ const Guide kGuides[] = {
      {"CREATE. Someone new: NEW SUPERSTAR. A game superstar's moves or entrance: MOVES & ENTRANCES. His attires: "
       "SUPERSTARS. His portrait and song: MEDIA. His titantron: VIDEOS.",
       "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, "
-      "ARENA STAFF (referees and ring announcers), and a page being tested: STORY SCENES.",
+      "STORY SCENES (Create a Story), and ARENA STAFF (referees and ring announcers).",
       "PORTING. MY GAME DISCS: your other WWE games, added once for every page.",
       "SAVES. CAW: your created superstars. LOGOS: the Paint Tool's logos.",
       "LOOK. LOOK: the game's pictures, your mods in 3D and the animations. GAME FILES and TEXTURES: for those who "
@@ -509,7 +509,7 @@ const Guide kGuides[] = {
      {"CRÉER. Quelqu'un de nouveau : NOUVEAU. Les prises ou l'entrée d'un catcheur du jeu : PRISES & ENTRÉES. Ses "
       "tenues : CATCHEURS. Son portrait et sa musique : MÉDIA. Son titantron : VIDÉOS.",
       "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, "
-      "ARBITRES (et annonceurs de ring), et une page à l'essai : SCÈNES.",
+      "SCÈNES (Créer une histoire), et ARBITRES (et annonceurs de ring).",
       "PORTAGE. MES DISQUES : vos autres jeux WWE, ajoutés une fois pour toutes les pages.",
       "SAUVEGARDES. CAW : vos catcheurs créés. LOGOS : les logos du Paint Tool.",
       "REGARDER. REGARDER : les images du jeu, vos mods en 3D et les animations. FICHIERS et TEXTURES : pour aller "
@@ -828,22 +828,21 @@ const Guide kGuides[] = {
       "cours de création a les deux mêmes listes.",
       "Les arènes du jeu gardent les leurs, et les commentateurs ne peuvent pas être changés.",
       "Ces mods sont pour vous seul : ils ne se partagent pas."}},
-    {"Being tested: story scenes",
-     "À l'essai : scènes d'histoire",
-     {"This page is still being tested. The game leaves its mods out unless you turn an option on. Expect surprises, "
-      "and copy your save first.",
-      "STORY SCENES: 135 more scenes for Create a Story, from your WWE '13, 2K14 or 2K15 disc. You write the lines, "
-      "there are no voices. Option: wwe12_story_scenes = true.",
-      "Keep the scenes' mod as long as one of your stories uses them.",
-      "The option is a line to add to wwe12.toml, beside the game. Remove the line to turn it off.",
-      "These mods are for you alone: they can't be shared."},
-     {"Cette page est encore à l'essai. Le jeu laisse ses mods de côté tant qu'une option n'est pas activée. "
-      "Attendez-vous à des surprises, et copiez d'abord votre sauvegarde.",
-      "SCÈNES : 135 scènes de plus pour Créer une histoire, depuis votre disque de WWE '13, 2K14 ou 2K15. Vous écrivez "
-      "les dialogues, il n'y a pas de voix. Option : wwe12_story_scenes = true.",
-      "Gardez le mod des scènes tant qu'une de vos histoires s'en sert.",
-      "L'option est une ligne à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour la couper.",
-      "Ces mods sont pour vous seul : ils ne se partagent pas."}},
+    {"Add scenes to Create a Story",
+     "Ajouter des scènes à Créer une histoire",
+     {"135 more scenes, from your WWE '13, 2K14 or 2K15 disc. The three games have the same ones: one disc is enough.",
+      "STORY SCENES: choose the game, tick the scenes you want, then make the mod.",
+      "In the game, Create a Story: they are in the list of scenes, with the game's own. You write the lines, there are "
+      "no voices.",
+      "Keep the mod as long as one of your stories uses its scenes. Without it, one of the game's scenes plays instead.",
+      "This mod is for you alone: it can't be shared."},
+     {"135 scènes de plus, depuis votre disque de WWE '13, 2K14 ou 2K15. Les trois jeux ont les mêmes : un seul disque "
+      "suffit.",
+      "SCÈNES : choisissez le jeu, cochez les scènes voulues, puis créez le mod.",
+      "Dans le jeu, Créer une histoire : elles sont dans la liste des scènes, avec celles du jeu. Vous écrivez les "
+      "dialogues, il n'y a pas de voix.",
+      "Gardez le mod tant qu'une de vos histoires s'en sert. Sans lui, une scène du jeu joue à la place.",
+      "Ce mod est pour vous seul : il ne se partage pas."}},
     {"Your mods: turn on, off, share",
      "Vos mods : activer, désactiver, partager",
      {"A mod is a .svrmod file. The launcher (MODS page) installs the ones you receive, and turns each mod on or off "

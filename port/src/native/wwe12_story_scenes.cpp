@@ -1,7 +1,7 @@
 // Added scenes for the Story Designer (Create a Story), 2.0: the ones of WWE '13, 2K14 and 2K15 WWE '12 hasn't, made by
 // the player from their own disc in the Mod Maker (type=scenes, port/src/modmaker/scenes12.h; the idea: Kaiko's SvR
-// 2011 PC port; docs/etude_story_designer_univers.md section 3). wwe12_story_scenes = false (the default until it has
-// been tried in the game): nothing is read, the game's own library.
+// 2011 PC port; docs/etude_story_designer_univers.md section 3). On by default since 2026-12-23;
+// wwe12_story_scenes = false, or no such mod: nothing is read, the game's own library.
 //
 // A scene needs its script and tracks (/EVPx/N, /EVZx/N: the game tries every letter, sub_828CCC10), a record in the
 // library (pac\menu\sas.pac SASE/DATA, piece 0, in one of the 17 categories the game knows), its place (piece 6), its
@@ -40,7 +40,7 @@
 #include "svr_hook.h"
 #include "wwe12_story_scenes.h"
 
-REXCVAR_DEFINE_BOOL(wwe12_story_scenes, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_story_scenes, true, "WWE12",
                     "Story Designer: the scenes of the installed scenes mods (WWE '13, 2K14, 2K15, made in the Mod Maker) "
                     "added to the library.");
 

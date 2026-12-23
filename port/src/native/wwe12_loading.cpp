@@ -57,7 +57,7 @@ extern "C" REX_FUNC(sub_82819258) {
 // whoever waits for the object waits forever, nothing read any more. The Xbox 360 game has it too. Suspected in the
 // endless loading of a Create a Story story (its library, kept from the editor, 2026-12-23; the same story started the
 // next time). Here an answer that came during its own request is written again once the request is done.
-REXCVAR_DEFINE_BOOL(wwe12_load_answer_fix, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_load_answer_fix, true, "WWE12",
                     "A file answered while its request is still being written is not lost (a rare endless loading).");
 
 REX_EXTERN(__imp__sub_827DB078);
