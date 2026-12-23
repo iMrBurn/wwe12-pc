@@ -28,6 +28,10 @@
 // I QUIT gauge (native/wwe12_iquit.cpp): the drawer and a way to the UI thread
 void Wwe12IQuitOverlayInit(rex::ui::ImGuiDrawer* drawer, std::function<void(std::function<void()>)> post);
 void Wwe12DisplaySetPoster(std::function<void(std::function<void()>)> post);  // wwe12_display.cpp: notices
+namespace rex::ui {
+class ImmediateDrawer;
+}
+void Wwe12OverlayPictures(rex::ui::ImmediateDrawer* drawer);  // to put pictures in the overlay (wwe12_looks_page.cpp)
 void Wwe12IQuitFonts(ImFontAtlas* atlas);  // WWE '13's own I Quit images in the overlay's atlas (wwe12_iquit.cpp)
 #include "native/wwe12_graphics_menu.h"
 #include "native/wwe12_jukebox.h"
@@ -313,7 +317,9 @@ class Wwe12App : public rex::ReXApp {
 #if defined(SVR_NATIVE_RENDERER)
   // Le device plume dessine les overlays ImGui au moment du Present.
   std::unique_ptr<rex::ui::ImmediateDrawer> OnCreateImmediateDrawer() override {
-    return std::make_unique<bd::gpu::ImGuiOverlayDrawer>();
+    auto drawer = std::make_unique<bd::gpu::ImGuiOverlayDrawer>();
+    Wwe12OverlayPictures(drawer.get());
+    return drawer;
   }
 
   void OnPreLaunchModule() override {

@@ -395,7 +395,13 @@ local function Cross()
   end
 """, """  local changed = yFrame.Get32BitArray(N * 3 + 1) ~= 0
   Send(PAGE + 2)
-""")):
+"""),
+            # the frame's own subtitle ("HUD") replaced, and a word to the exe each frame (the part's picture)
+            ('  yFrame.SetLayoutStr(WIN, FONT0, TITLE)\n',
+             '  yFrame.SetLayoutStr(WIN, FONT0, TITLE)\n  yFrame.SetLayoutStr(NAME, FONT0, 43520)\n'),
+            ('  yFrame.SetBlinkAlpha(0, NAME, CUR[c])\n',
+             '  yFrame.SetBlinkAlpha(0, NAME, CUR[c])\n'
+             '  if state == ST_RUN then yOption.UpdateInGameOptions(PAGE + 3) end\n')):
         assert src.count(old) == 1, old
         src = src.replace(old, new)
     assert 'TEXTS' not in src

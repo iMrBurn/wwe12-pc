@@ -8,19 +8,26 @@
 // The page (tools/graphics_pages.py looks_source, on the 6-row frame of the game's HUD page): SUPERSTAR, ATTIRE, PART,
 // MODEL, COLOR, ENTRANCE HAT / GLASSES. A row changed: the script calls UpdateInGameOptions(100 + kWwe12LooksPage + 1)
 // and reads every row again. Page array: value i, enabled 6 + i, maximum 12 + i, 18 the row changed (1-6), 19 not
-// saved yet.
+// saved yet. The part worn is shown at the right of the rows, the picture of the game's own CREATE A SUPERSTAR menus
+// (its original color), in our overlay: the game's page has no place for one. The script says each frame that the page
+// is used (+ 3); no word for 250 ms (fading out, a warning, the help): no picture.
 //
 // The file: lines the page doesn't manage (comments, caw=) stay as they are; the ones of an attire changed here are
 // written again. The file it had before is kept as superstar_looks.bak.txt. The game's save is never touched.
 #include "wwe12_superstar_looks.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -29,6 +36,11 @@
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/runtime.h>
+
+#include <imgui.h>
+#include <rex/ui/imgui_dialog.h>
+#include <rex/ui/imgui_drawer.h>
+#include <rex/ui/immediate_drawer.h>
 
 #include "core/logging.h"
 #include "core/memory_helpers.h"
@@ -149,6 +161,8 @@ REXCVAR_DECLARE(uint32_t, user_language);
 REX_EXTERN(__imp__sub_82A32DB8);  // a superstar: a woman?
 REX_EXTERN(__imp__sub_82A339B0);  // a superstar's record: his overall (0: a referee, an announcer...)
 
+rex::ui::ImGuiDrawer *Wwe12OverlayDrawer();      // wwe12_iquit.cpp
+void Wwe12OverlayPost(std::function<void()> f);  // wwe12_iquit.cpp: runs f on the UI thread
 void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
 
 namespace {
@@ -162,11 +176,12 @@ using looks_file::Part;
 constexpr int kRows = 6;
 enum Row { kStar, kAttire, kPart, kModel, kColour, kProps };
 constexpr u32 kLabelText = kWwe12LooksText + 1, kValueText = kWwe12LooksText + 10;
+constexpr u32 kHintText = kWwe12LooksText + 20;
 constexpr u32 kRoster = 0x8317FA08u, kRosterIndex = 0x8307B5E0u;  // the save's records, number -> index
 
 // ---- texts (EN, FR, DE, ES, IT) ----
 struct Texts {
-  const char *title, *label[kRows], *none, *original, *custom, *remove, *keep, *saved, *failed, *part[17];
+  const char *title, *label[kRows], *none, *original, *custom, *remove, *keep, *saved, *failed, *part[17], *hint;
 };
 constexpr Texts kTexts[] = {
     {"SUPERSTAR LOOKS",
@@ -174,33 +189,38 @@ constexpr Texts kTexts[] = {
      "NONE", "ORIGINAL", "CUSTOM", "REMOVE", "KEEP",
      "Superstar looks saved. Restart the game to see them.", "Superstar looks: the file could not be saved.",
      {"HATS", "GLASSES", "HORNS", "OTHER HEADWEAR", "PIERCINGS", "BEARDS", "SHIRTS", "JACKETS", "OUTFITS",
-      "BODY ACCESSORIES", "ELBOW PADS", "ARMS & WRISTS", "HANDS", "PANTS", "BELTS", "KNEE PADS", "BOOTS & SHOES"}},
+      "BODY ACCESSORIES", "ELBOW PADS", "ARMS & WRISTS", "HANDS", "PANTS", "BELTS", "KNEE PADS", "BOOTS & SHOES"},
+     "SAVE, THEN RESTART THE GAME TO SEE IT"},
     {"LOOKS DES SUPERSTARS",
      {"SUPERSTAR", "TENUE", "PI\xC3\x88" "CE", "MOD\xC3\x88LE", "COULEUR", "CHAPEAU / LUNETTES D'ENTR\xC3\x89" "E"},
      "AUCUN", "D'ORIGINE", "PERSONNALIS\xC3\x89" "E", "RETIRER", "GARDER",
      "Looks enregistr\xC3\xA9s. Relancez le jeu pour les voir.", "Looks : le fichier n'a pas pu \xC3\xAAtre enregistr\xC3\xA9.",
      {"CHAPEAUX", "LUNETTES", "CORNES", "AUTRES COIFFES", "PIERCINGS", "BARBES", "HAUTS", "VESTES", "ENSEMBLES",
       "ACCESSOIRES DE CORPS", "COUDI\xC3\x88RES", "BRAS & POIGNETS", "MAINS", "PANTALONS", "CEINTURES",
-      "GENOUILL\xC3\x88RES", "BOTTES & CHAUSSURES"}},
+      "GENOUILL\xC3\x88RES", "BOTTES & CHAUSSURES"},
+     "ENREGISTREZ, PUIS RELANCEZ LE JEU"},
     {"SUPERSTAR-LOOKS",
      {"SUPERSTAR", "OUTFIT", "TEIL", "MODELL", "FARBE", "HUT / BRILLE BEIM EINZUG"},
      "KEINE", "ORIGINAL", "EIGENE", "ENTFERNEN", "BEHALTEN",
      "Looks gespeichert. Starte das Spiel neu, um sie zu sehen.", "Looks: Die Datei konnte nicht gespeichert werden.",
      {"H\xC3\x9CTE", "BRILLEN", "H\xC3\x96RNER", "ANDERE KOPFTEILE", "PIERCINGS", "B\xC3\x84RTE", "OBERTEILE", "JACKEN",
       "GANZE OUTFITS", "K\xC3\x96RPER-ACCESSOIRES", "ELLBOGENSCHONER", "ARME & HANDGELENKE", "H\xC3\x84NDE", "HOSEN",
-      "G\xC3\x9CRTEL", "KNIESCHONER", "STIEFEL & SCHUHE"}},
+      "G\xC3\x9CRTEL", "KNIESCHONER", "STIEFEL & SCHUHE"},
+     "SPEICHERN, DANN DAS SPIEL NEU STARTEN"},
     {"LOOKS DE SUPERSTARS",
      {"SUPERSTAR", "TRAJE", "PIEZA", "MODELO", "COLOR", "SOMBRERO / GAFAS DE ENTRADA"},
      "NINGUNO", "ORIGINAL", "PERSONALIZADO", "QUITAR", "CONSERVAR",
      "Looks guardados. Reinicia el juego para verlos.", "Looks: no se pudo guardar el archivo.",
      {"SOMBREROS", "GAFAS", "CUERNOS", "OTROS (CABEZA)", "PIERCINGS", "BARBAS", "CAMISAS", "CHAQUETAS", "TRAJES",
-      "ACCESORIOS", "CODERAS", "BRAZOS Y MU\xC3\x91" "ECAS", "MANOS", "PANTALONES", "CINTURONES", "RODILLERAS", "CALZADO"}},
+      "ACCESORIOS", "CODERAS", "BRAZOS Y MU\xC3\x91" "ECAS", "MANOS", "PANTALONES", "CINTURONES", "RODILLERAS", "CALZADO"},
+     "GUARDA Y REINICIA EL JUEGO PARA VERLO"},
     {"LOOK DELLE SUPERSTAR",
      {"SUPERSTAR", "TENUTA", "PEZZO", "MODELLO", "COLORE", "CAPPELLO / OCCHIALI D'ENTRATA"},
      "NESSUNO", "ORIGINALE", "PERSONALIZZATO", "TOGLI", "TIENI",
      "Look salvati. Riavvia il gioco per vederli.", "Look: impossibile salvare il file.",
      {"CAPPELLI", "OCCHIALI", "CORNA", "ALTRO (TESTA)", "PIERCING", "BARBE", "MAGLIE", "GIACCHE", "COMPLETI", "ACCESSORI",
-      "GOMITIERE", "BRACCIA E POLSI", "MANI", "PANTALONI", "CINTURE", "GINOCCHIERE", "SCARPE"}},
+      "GOMITIERE", "BRACCIA E POLSI", "MANI", "PANTALONI", "CINTURE", "GINOCCHIERE", "SCARPE"},
+     "SALVA E RIAVVIA IL GIOCO PER VEDERLO"},
 };
 constexpr int kParts = 17;
 constexpr int kCategory[2][kParts] = {  // men, women (the shirts' and the pants' lists differ)
@@ -253,6 +273,79 @@ std::vector<int> g_attires;  // of that superstar, 0-3
 looks_file::File g_file;
 std::set<Key> g_changed;
 std::string g_value[kRows];
+
+// ---- the picture of the part worn ----
+struct Picture {
+  int w = 0, h = 0;  // 0: none
+  std::vector<uint8_t> rgba;
+};
+std::mutex g_picture_mutex;
+Picture g_picture;                     // (g_picture_mutex)
+std::atomic<int> g_picture_no{0};      // a new one: + 1
+std::atomic<int64_t> g_frame_ms{0};    // the page's last frame
+std::atomic<bool> g_picture_up{false};
+std::atomic<rex::ui::ImmediateDrawer *> g_pictures{nullptr};
+
+int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+class PictureOverlay final : public rex::ui::ImGuiDialog {
+ public:
+  explicit PictureOverlay(rex::ui::ImGuiDrawer *drawer) : ImGuiDialog(drawer) {}
+
+ protected:
+  void OnClose() override { g_picture_up = false; }
+  void OnDraw(ImGuiIO &io) override {
+    const int64_t idle = NowMs() - g_frame_ms.load();
+    if (idle > 5000) {
+      Close();
+      return;
+    }
+    if (idle > 250)
+      return;
+    // (made here, while the frame is drawn, as the drawer asks. The one before was last drawn a frame ago: its memory
+    // waits for the GPU, PlumeImmediateTexture)
+    if (const int no = g_picture_no.load(); no != no_) {
+      std::lock_guard<std::mutex> lock(g_picture_mutex);
+      rex::ui::ImmediateDrawer *d = g_pictures.load();
+      picture_.reset();
+      if (d && g_picture.w)
+        picture_ = d->CreateTexture(uint32_t(g_picture.w), uint32_t(g_picture.h), rex::ui::ImmediateTextureFilter::kLinear,
+                                    false, g_picture.rgba.data());
+      no_ = no;
+    }
+    if (!picture_)
+      return;
+    // The game's picture on screen (16:9, centered); there, the free place at the right of the rows (user's shot of
+    // 2026-12-23: the rows end at 1385 of 1920, their lines from 640 to 930 of 1080, the frame at 1728).
+    const float k = std::min(io.DisplaySize.x / 1920.f, io.DisplaySize.y / 1080.f);
+    const float x0 = io.DisplaySize.x * 0.5f - 960.f * k, y0 = io.DisplaySize.y * 0.5f - 540.f * k;
+    const ImVec2 a(x0 + 1425 * k, y0 + 645 * k), b(x0 + 1705 * k, y0 + 925 * k);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    dl->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(picture_.get())), a, b);
+    dl->AddRect(a, b, IM_COL32(255, 255, 255, 200), 0.f, 0, std::max(1.f, 2.f * k));
+  }
+
+ private:
+  std::unique_ptr<rex::ui::ImmediateTexture> picture_;
+  int no_ = -1;
+};
+
+void ShowPicture(int category, int record) {  // record -1: none
+  static std::pair<int, int> s_shown{-1, -1};
+  if (s_shown == std::pair{category, record})
+    return;
+  s_shown = {category, record};
+  Picture p;
+  if (record >= 0 && !Wwe12LooksPicture(category, record, p.w, p.h, p.rgba)) {
+    BD_WARN("[looks page] no picture of part {} {}", category, record);
+    p = {};
+  }
+  std::lock_guard<std::mutex> lock(g_picture_mutex);
+  g_picture = std::move(p);
+  ++g_picture_no;
+}
 
 u32 OwnedState(u32 number) {  // (as the select screen reads it: wwe12_roster_probe.cpp)
   const u32 obj = bd::mem::try_load<u32>(0x8322E238u);
@@ -373,6 +466,8 @@ void Fill(u32 array) {
     on[kProps] = any, most[kProps] = 1, v[kProps] = any && it->second.keep_props;
     g_value[kProps] = !any ? "-" : it->second.keep_props ? t.keep : t.remove;
   }
+  const Part *worn = g_stars.empty() ? nullptr : Worn();
+  ShowPicture(worn ? worn->category : 0, worn ? worn->record : -1);
   for (u32 r = 0; r < kRows; ++r) {
     bd::mem::store<u32>(array + r * 4, u32(v[r]));
     bd::mem::store<u32>(array + (kRows + r) * 4, u32(on[r]));
@@ -466,6 +561,8 @@ void Change(int row, int v, const PPCContext &ctx, u8 *base) {
 
 }  // namespace
 
+void Wwe12OverlayPictures(rex::ui::ImmediateDrawer *drawer) { g_pictures = drawer; }
+
 bool Wwe12LooksMenuEnabled() { return REXCVAR_GET(wwe12_superstar_looks) && !Wwe12LooksFolder().empty(); }
 
 const uint8_t *Wwe12LooksPageScript(size_t *size) {
@@ -489,6 +586,11 @@ void Wwe12LooksPageInit(uint32_t array, const PPCContext &ctx, uint8_t *base) {
       g_attire = std::clamp(attire, 0, std::max(0, int(g_attires.size()) - 1));
   }
   Fill(array);
+  if (!g_stars.empty()) {  // (the pictures' file read now, not at the first part shown)
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    Wwe12LooksPicture(kCategory[g_woman][0], 0, w, h, rgba);
+  }
   BD_INFO("[looks page] open: {} superstars, {} attire(s) in superstar_looks.txt, {} shown", g_stars.size(),
           g_file.attires.size(), g_stars.empty() ? "nobody" : g_stars[g_star].name);
 }
@@ -506,6 +608,17 @@ void Wwe12LooksPageUpdate(int what, uint32_t array, const PPCContext &ctx, uint8
     Fill(array);
     return;
   }
+  if (what == 3) {
+    g_frame_ms = NowMs();
+    if (!g_picture_up.load() && Wwe12OverlayDrawer() && !g_picture_up.exchange(true))
+      Wwe12OverlayPost([] {
+        if (rex::ui::ImGuiDrawer *d = Wwe12OverlayDrawer())
+          new PictureOverlay(d);  // deletes itself 5 s after the page's last frame
+        else
+          g_picture_up = false;
+      });
+    return;
+  }
   if (g_changed.empty())
     return;
   const bool ok = SaveFile();
@@ -518,6 +631,8 @@ void Wwe12LooksPageUpdate(int what, uint32_t array, const PPCContext &ctx, uint8
 std::string Wwe12LooksText(uint32_t id) {
   if (id == kWwe12LooksText)
     return T().title;
+  if (id == kHintText)
+    return T().hint;
   if (id >= kLabelText && id < kLabelText + kRows)
     return T().label[id - kLabelText];
   if (id >= kValueText && id < kValueText + kRows)

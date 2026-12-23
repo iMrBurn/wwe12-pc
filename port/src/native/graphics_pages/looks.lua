@@ -95,6 +95,7 @@ local function Setup()
   end
   Cursor()
   yFrame.SetLayoutStr(WIN, FONT0, TITLE)
+  yFrame.SetLayoutStr(NAME, FONT0, 43520)
   for i = 1, N do
     yFrame.SetLayoutStr(NAME, LBL[i], LABELS[i])
     yFrame.SetLayoutStr(NAME, VAL[i], VTEXT[i])
@@ -151,6 +152,7 @@ function Action()
     end
   end
   yFrame.SetBlinkAlpha(0, NAME, CUR[c])
+  if state == ST_RUN then yOption.UpdateInGameOptions(PAGE + 3) end
   return 0
 end
 

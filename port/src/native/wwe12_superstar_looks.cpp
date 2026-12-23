@@ -1652,6 +1652,38 @@ std::vector<Look> ReadLooks(std::istream &in, const std::filesystem::path &saves
   return looks;
 }
 
+// The Create a Superstar menus' own pictures, for the native page: casThumb.pac, entry %04X (the category) -> PACH
+// {record: BPE DDS, 256 x 128 DXT1, shown square}, one for each record. The parts' categories are kept once read (12 MB, packed).
+class Pictures {
+ public:
+  explicit Pictures(std::function<bool(const std::string &, Bytes &)> read) : read_(std::move(read)) {}
+  bool Get(int category, int record, svrfmt::Image &img) {
+    if (!tried_) {  // (the whole file at once: 0.3 s, better when the page opens than at each PART)
+      tried_ = true;
+      Bytes b;
+      svrfmt::Archive a;
+      if (read_("pac/edit/casThumb.pac", b) && svrfmt::ArchiveOpen(b, a, nullptr))
+        for (int c = 0; c < 100; ++c) {
+          char name[8];
+          snprintf(name, sizeof(name), "%04X", unsigned(c));
+          if (svrfmt::ArcNode *n = PartSupported(c) ? Kid(a.root, name) : nullptr)
+            known_[c] = std::move(*n);
+        }
+    }
+    const auto it = known_.find(category);
+    if (it == known_.end() || !svrfmt::ArchiveExpand(it->second))
+      return false;
+    const svrfmt::ArcNode *n = KidId(it->second, uint32_t(record));
+    return n && svrfmt::DdsDecode(svrfmt::ArchiveData(*n), img) && img.w > 0 && img.h > 0 &&
+           img.rgba.size() == size_t(img.w) * img.h * 4;
+  }
+
+ private:
+  std::function<bool(const std::string &, Bytes &)> read_;
+  std::map<int, svrfmt::ArcNode> known_;
+  bool tried_ = false;
+};
+
 }  // namespace looks
 
 #ifndef WWE12_LOOKS_OFFLINE
@@ -1674,6 +1706,15 @@ const std::filesystem::path &Wwe12LooksFolder() { return g_user_root; }
 std::vector<int> Wwe12LooksRecords(int category, bool woman) {
   static looks::Builder builder([](const std::string &rel, svrfmt::Bytes &out) { return Wwe12LooksReadGame(rel, out); });
   return builder.List(category, woman);
+}
+bool Wwe12LooksPicture(int category, int record, int &w, int &h, std::vector<uint8_t> &rgba) {
+  static looks::Pictures pictures([](const std::string &rel, svrfmt::Bytes &out) { return Wwe12LooksReadGame(rel, out); });
+  svrfmt::Image img;
+  if (!pictures.Get(category, record, img))
+    return false;
+  w = img.w, h = img.h;
+  rgba = std::move(img.rgba);
+  return true;
 }
 std::vector<int> Wwe12LooksAttires(int superstar) {
   std::vector<int> out;
