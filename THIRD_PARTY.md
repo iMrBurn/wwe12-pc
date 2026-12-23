@@ -114,6 +114,7 @@ Projets dont ce portage s'inspire :
 - **BryanCisf** (mod Universe pour SvR 2011) : l'idée des titres de l'Univers (2.0, 2026-12-23,
   `port/src/native/wwe12_universe.cpp`) : premier champion d'une ceinture, titres vacants, titres par équipes séparés,
   choix des titres par marque, titres partagés. L'idée seulement : code écrit pour WWE '12, rien repris de ses fichiers.
+  Accord écrit de BryanCisf (Discord, 2026-12-19) pour reprendre du code et des idées de son travail, avec crédit.
 - [wwe2k14-recomp](https://github.com/Jarrodfeng/wwe2k14-recomp) (recomp de WWE 2K14, Jarrodfeng) :
   licence BSD 3 clauses (vérifiée sur le dépôt le 2026-10-31) ; accord oral de l'auteur (Discord, 2026-10-31) pour s'inspirer de ses mises à
   jour. Idées Android étudiées dans `docs/android_optimisation_jarrod.md` (cadence 90/120 Hz, résolution
