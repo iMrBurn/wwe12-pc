@@ -1583,8 +1583,14 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     leur base) ; les champions Unified gardent le titre de leur marque, l'autre est demandé ;
   - le classement par équipes (`sub_826D18E8`) ne regarde jamais la marque : filtré quand le titre est à une seule marque ;
   - PPV : le booker prend les 4 titres de RAW ou de SmackDown un mois sur deux (`sub_826F1DC0`), genre 15 = titre par équipes
-    (+12) ; un PPV des deux marques reçoit aussi l'autre titre par équipes à la place d'un match sans titre
-    (`sub_826EA960` + `sub_826EA830`), un PPV d'une marque a le sien ;
+    (+12) ; presque toutes les cartes de PPV ne sont que des matchs de titre : un PPV des deux marques dont la carte a un
+    genre 15 reçoit donc un match de plus (7, avant le main event), celui de l'autre titre par équipes (`sub_826F1EF8`,
+    `sub_826EA960`, `sub_826EA830`) ; un PPV d'une marque a le sien ;
+  - cartes des PPV (MTDT, 1re carte, la seule prise d'office) sans titre par équipes : Royal Rumble, Elimination Chamber,
+    Capitol Punishment ; les autres en ont un ;
+  - 1er essai (2026-12-23) : la séparation et la question marchent ; la sauvegarde n'avait qu'une équipe par marque, donc pas
+    de prétendants. Ajoutés : GARDER LE CHAMPION, CRÉER UNE ÉQUIPE (`sub_826E7AD0`, relations à +3), avertissement sous
+    2 équipes par marque ;
   - reste : B) titre vacant regagné en 2 PPV au plus ; C) page par marque et titres partagés.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :

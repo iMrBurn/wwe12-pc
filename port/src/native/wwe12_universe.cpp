@@ -9453,7 +9453,7 @@ u32 SurvivorGroup(const PPCContext &in, u8 *base, u32 table, u32 group, bool log
   return g;
 }
 
-extern "C" REX_FUNC(sub_826F1EF8) {  // PPVs: 6
+static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
   const PPCContext in = ctx;
   __imp__sub_826F1EF8(ctx, base);
   if (Enabled())
@@ -9622,53 +9622,77 @@ static void PpvTemplate(PPCContext &ctx, u8 *base) {
 }
 
 // One tag title per brand (wwe12_universe_title_setup): a PPV's layout has one tag title match at most (kind 15, the
-// booker's +12: its titles are RAW's or SmackDown's, month after month). A PPV of both brands gets the other brand's as
-// well, in place of its first match without a title (not the main event, nor a story's or a special match); a PPV
-// of one brand has that brand's.
+// booker's +12: its titles are RAW's or SmackDown's, month after month), and most layouts are title matches only. So a
+// PPV of both brands whose layout has one gets one more match (7; a card holds 8), before the main event: the other
+// brand's. A PPV of one brand has that brand's (sub_826EA830 below).
 struct PpvTags {
-  u32 booker = 0, place = ~0u;
-  bool now = false;  // (the template just given is the second one: its title is asked next, sub_826EA830)
+  u32 raw = 23, sd = 23;  // the two tag titles, one per brand
+  u32 matches = 0;        // the card's matches without ours (0: no match of ours)
+  u32 tag = 0;            // the layout's own tag title template
+  bool now = false;       // the template just given is ours: its title is asked next (sub_826EA830)
 };
 thread_local PpvTags t_ppv_tags;
-extern "C" REX_FUNC(sub_826EA960) {
+static bool TwoTagTitles(const PPCContext &x, u8 *base, u32 &raw, u32 &sd) {
+  raw = Call(x, base, __imp__sub_826D26D8, 0, 2), sd = Call(x, base, __imp__sub_826D26D8, 1, 2);
+  return raw < 23 && sd < 23 && raw != sd;
+}
+extern "C" REX_FUNC(sub_826F1EF8) {
   const PPCContext in = ctx;
-  PpvTemplate(ctx, base);
-  t_ppv_tags.now = false;
-  const u32 booker = in.r3.u32, i = in.r6.u32 & 0xFFFF, given = ctx.r3.u32;
-  if (!Enabled() || !REXCVAR_GET(wwe12_universe_title_setup) || !given ||
-      bd::mem::try_load<u32>(booker) != 0x8203EB44u)
+  PpvCount(ctx, base);
+  t_ppv_tags = {};
+  const u32 n = ctx.r3.u32;
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_title_setup) || n < 2 || n > 7 ||
+      bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u || bd::mem::load<u32>(kInUniverseFlag) != 1)
     return;
-  if (i == 0 || t_ppv_tags.booker != booker)
-    t_ppv_tags = {booker, ~0u, false};
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
-  const u32 raw = Call(x, base, __imp__sub_826D26D8, 0, 2), sd = Call(x, base, __imp__sub_826D26D8, 1, 2);
-  const u32 u = UniverseBlock(x, base), ppv = bd::mem::load<u32>(booker + 11136);
-  if (raw >= 23 || sd >= 23 || raw == sd || !u || ppv < 10 || ppv > 22)
+  const u32 u = UniverseBlock(x, base);
+  if (!u || !TwoTagTitles(x, base, t_ppv_tags.raw, t_ppv_tags.sd))
     return;
-  const u32 r = u + kShowRecords + ppv * kShowRecordSize;
-  if ((bd::mem::load<u8>(r + 929) != 0) != (bd::mem::load<u8>(r + 930) != 0))
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), now = (day / 28) % 12 * 4 + (day / 7) % 4;
+  u32 ppv = bd::mem::load<u8>(u + kPpvTable + now);  // (as PpvCount: this week's, else next week's)
+  if (ppv < 10 || ppv > 22)
+    ppv = bd::mem::load<u8>(u + kPpvTable + (now + 1) % 48);
+  if (ppv < 10 || ppv > 22)
+    return;
+  const u32 r = u + kShowRecords + ppv * kShowRecordSize, table = bd::mem::load<u16>(r + 900);
+  if ((bd::mem::load<u8>(r + 929) != 0) != (bd::mem::load<u8>(r + 930) != 0) || table >= 13)
     return;  // (one brand's)
-  const u32 table = Call(x, base, __imp__sub_826D6800, in.r4.u32 & 0xFFFF);
-  const u32 group = SurvivorGroup(x, base, in.r4.u32 & 0xFFFF, in.r5.u32 & 0xFFFF, false);
-  if (!table || group >= bd::mem::load<u32>(table + 4))
+  const u32 tb = Call(x, base, __imp__sub_826D6800, table);
+  const u32 group = SurvivorGroup(x, base, table, bd::mem::load<u16>(r + 902) & 0xFF, false);
+  if (!tb || group >= bd::mem::load<u32>(tb + 4))
     return;
-  const u32 g = table + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
-  const u32 total = std::min<u32>(t_ppv_total ? t_ppv_total : count, count);
-  u32 tag = 0;  // the layout's own tag title match
-  for (u32 j = 0; j < total; ++j)
+  const u32 g = tb + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
+  for (u32 j = 0; j < std::min(n, count); ++j)
     if (bd::mem::load<u32>(g + 4 + j * 84 + 4) == 15)
-      tag = g + 4 + j * 84;
-  const u32 kind = bd::mem::load<u32>(given + 4);
-  if (!tag || i + 1 >= total || i >= 8 || (t_ppv_tags.place != ~0u && t_ppv_tags.place != i) ||
-      (kind >= 9 && kind <= 15) || kind == 30 || kind == 31 || kind == 5 ||
-      bd::mem::try_load<u32>(booker + 11100 + 4 * i) != 0xFFFFFFFFu)
+      t_ppv_tags.tag = g + 4 + j * 84;
+  if (!t_ppv_tags.tag)
     return;
-  t_ppv_tags.place = i;
-  t_ppv_tags.now = true;
-  BD_INFO("[univers] titles: PPV {} match {} of {} (kind {}) becomes the other brand's tag title match", ppv, i, total,
-          kind);
-  ctx.r3.u64 = tag;
+  t_ppv_tags.matches = n;
+  ctx.r3.u64 = n + 1;
+}
+extern "C" REX_FUNC(sub_826EA960) {
+  const u32 booker = ctx.r3.u32, i = ctx.r6.u32 & 0xFFFF, n = t_ppv_tags.matches;
+  t_ppv_tags.now = false;
+  if (!Enabled() || !n || bd::mem::try_load<u32>(booker) != 0x8203EB44u) {
+    PpvTemplate(ctx, base);
+    return;
+  }
+  u32 place = n - 1;  // (before the main event, else the last place no story has)
+  for (u32 j = n - 1; j > 0; --j)
+    if (bd::mem::try_load<u32>(booker + 11100 + 4 * j) == 0xFFFFFFFFu) {
+      place = j;
+      break;
+    }
+  if (i == place) {
+    t_ppv_tags.now = true;
+    ctx.r3.u64 = t_ppv_tags.tag;
+    BD_INFO("[univers] titles: PPV card: match {} of {} is the other brand's tag title match", i, n + 1);
+    return;
+  }
+  if (i > place)
+    ctx.r6.u64 = i - 1;
+  PpvTemplate(ctx, base);
 }
 REX_EXTERN(__imp__sub_826EA830);  // a card template's title (booker, kind)
 extern "C" REX_FUNC(sub_826EA830) {
@@ -9681,9 +9705,9 @@ extern "C" REX_FUNC(sub_826EA830) {
     return;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
-  const u32 raw = Call(x, base, __imp__sub_826D26D8, 0, 2), sd = Call(x, base, __imp__sub_826D26D8, 1, 2);
+  u32 raw = 23, sd = 23;
   const u32 u = UniverseBlock(x, base), ppv = bd::mem::load<u32>(booker + 11136);
-  if (raw >= 23 || sd >= 23 || raw == sd || !u || ppv < 10 || ppv > 22)
+  if (!TwoTagTitles(x, base, raw, sd) || !u || ppv < 10 || ppv > 22)
     return;
   const u32 r = u + kShowRecords + ppv * kShowRecordSize, was = ctx.r3.u32;
   const bool of_raw = bd::mem::load<u8>(r + 929) != 0, of_sd = bd::mem::load<u8>(r + 930) != 0;
@@ -15170,42 +15194,54 @@ std::vector<Holders> ChampionChoices(const PPCContext &in, u8 *base, u32 u, u32 
 
 struct TitleSetupWords {
   const char *none, *other, *pick, *tourney, *leave, *who, *done, *left, *nobody, *tags, *tags_ask, *one, *two, *tags_one,
-      *tags_two;
+      *tags_two, *keep, *team, *first, *second, *few;
 };
 const TitleSetupWords &TsWords() {
   static const TitleSetupWords kWords[5] = {
-      {"%s has no champion.\nWho is the first one?", "%s is held by %s, not on this show.\nB keeps them. Who is the champion?",
+      {"%s has no champion.\nWho is the first one?", "%s is held by %s, not on this show.\nWho is the champion?",
        "CHOOSE THE CHAMPION", "TOURNAMENT", "LEAVE IT VACANT", "%s\nWho is the champion?", "New champion: %s\n%s",
        "%s is vacant.\nIts title matches will be between its best contenders.",
        "Nobody on its shows can hold the %s.", "TAG TEAM TITLES", "Tag team titles of RAW and SmackDown\nNow: %s",
        "ONE TITLE FOR BOTH", "ONE TITLE PER BRAND", "RAW and SmackDown share one title:\n%s",
-       "RAW: %s\nSmackDown: %s"},
+       "RAW: %s\nSmackDown: %s",
+       "KEEP THE CHAMPION", "MAKE A NEW TEAM", "%s\nNew team: who is the first?", "%s\nWho is the partner?",
+       "\nTeams: RAW %u, SmackDown %u. 2 each are needed\nfor title matches: see %s."},
       {"%s : pas de champion.\nQui est le premier ?",
-       "%s : le champion est %s, hors de ce show.\nB le garde. Qui est le champion ?", "CHOISIR LE CHAMPION", "TOURNOI",
+       "%s : le champion est %s, hors de ce show.\nQui est le champion ?", "CHOISIR LE CHAMPION", "TOURNOI",
        "LAISSER VACANT", "%s\nQui est le champion ?", "Nouveau champion : %s\n%s",
        "%s : titre vacant.\nSes matchs de titre opposeront ses meilleurs pr\xC3\xA9tendants.",
        "Personne dans ses shows ne peut d\xC3\xA9tenir le titre %s.", "TITRES PAR \xC3\x89QUIPES",
        "Titres par \xC3\xA9quipes de RAW et SmackDown\nActuellement : %s", "UN SEUL TITRE POUR LES DEUX",
-       "UN TITRE PAR MARQUE", "RAW et SmackDown partagent un seul titre :\n%s", "RAW : %s\nSmackDown : %s"},
-      {"%s: kein Champion.\nWer ist der erste?", "%s: Champion ist %s, nicht in dieser Show.\nB beh\xC3\xA4lt ihn. Wer ist Champion?",
+       "UN TITRE PAR MARQUE", "RAW et SmackDown partagent un seul titre :\n%s", "RAW : %s\nSmackDown : %s",
+       "GARDER LE CHAMPION", "CR\xC3\x89" "ER UNE \xC3\x89QUIPE", "%s\nNouvelle \xC3\xA9quipe : qui est le premier ?",
+       "%s\nQui est son partenaire ?",
+       "\n\xC3\x89quipes : RAW %u, SmackDown %u. Il en faut 2\npar marque pour les matchs de titre : voir %s."},
+      {"%s: kein Champion.\nWer ist der erste?", "%s: Champion ist %s, nicht in dieser Show.\nWer ist Champion?",
        "CHAMPION W\xC3\x84HLEN", "TURNIER", "VAKANT LASSEN", "%s\nWer ist Champion?", "Neuer Champion: %s\n%s",
        "%s ist vakant.\nSeine Titelmatches bestreiten die besten Herausforderer.",
        "Niemand in seinen Shows kann %s halten.", "TAG-TEAM-TITEL", "Tag-Team-Titel von RAW und SmackDown\nJetzt: %s",
        "EIN TITEL F\xC3\x9CR BEIDE", "EIN TITEL PRO MARKE", "RAW und SmackDown teilen sich einen Titel:\n%s",
-       "RAW: %s\nSmackDown: %s"},
+       "RAW: %s\nSmackDown: %s",
+       "CHAMPION BEHALTEN", "NEUES TEAM BILDEN", "%s\nNeues Team: wer ist der erste?", "%s\nWer ist der Partner?",
+       "\nTeams: RAW %u, SmackDown %u. Je 2 sind n\xC3\xB6tig\nf\xC3\xBCr Titelmatches: siehe %s."},
       {"%s: sin campe\xC3\xB3n.\n\xC2\xBFQui\xC3\xA9n es el primero?",
-       "%s: el campe\xC3\xB3n es %s, fuera de este show.\nB lo mantiene. \xC2\xBFQui\xC3\xA9n es el campe\xC3\xB3n?",
+       "%s: el campe\xC3\xB3n es %s, fuera de este show.\n\xC2\xBFQui\xC3\xA9n es el campe\xC3\xB3n?",
        "ELEGIR AL CAMPE\xC3\x93N", "TORNEO", "DEJARLO VACANTE", "%s\n\xC2\xBFQui\xC3\xA9n es el campe\xC3\xB3n?",
        "Nuevo campe\xC3\xB3n: %s\n%s", "%s: vacante.\nSus combates por el t\xC3\xADtulo ser\xC3\xA1n entre sus mejores aspirantes.",
        "Nadie de sus shows puede tener el t\xC3\xADtulo %s.", "T\xC3\x8DTULOS POR PAREJAS",
        "T\xC3\xADtulos por parejas de RAW y SmackDown\nAhora: %s", "UN SOLO T\xC3\x8DTULO PARA AMBAS",
-       "UN T\xC3\x8DTULO POR MARCA", "RAW y SmackDown comparten un t\xC3\xADtulo:\n%s", "RAW: %s\nSmackDown: %s"},
-      {"%s: nessun campione.\nChi \xC3\xA8 il primo?", "%s: il campione \xC3\xA8 %s, fuori da questo show.\nB lo mantiene. Chi \xC3\xA8 il campione?",
+       "UN T\xC3\x8DTULO POR MARCA", "RAW y SmackDown comparten un t\xC3\xADtulo:\n%s", "RAW: %s\nSmackDown: %s",
+       "MANTENER AL CAMPE\xC3\x93N", "CREAR UNA PAREJA", "%s\nNueva pareja: \xC2\xBFqui\xC3\xA9n es el primero?",
+       "%s\n\xC2\xBFQui\xC3\xA9n es su compa\xC3\xB1" "ero?",
+       "\nParejas: RAW %u, SmackDown %u. Hacen falta 2\npor marca para los combates: ver %s."},
+      {"%s: nessun campione.\nChi \xC3\xA8 il primo?", "%s: il campione \xC3\xA8 %s, fuori da questo show.\nChi \xC3\xA8 il campione?",
        "SCEGLI IL CAMPIONE", "TORNEO", "LASCIA VACANTE", "%s\nChi \xC3\xA8 il campione?", "Nuovo campione: %s\n%s",
        "%s: vacante.\nI suoi incontri titolati saranno tra i migliori sfidanti.",
        "Nessuno nei suoi show pu\xC3\xB2 detenere il titolo %s.", "TITOLI DI COPPIA",
        "Titoli di coppia di RAW e SmackDown\nOra: %s", "UN SOLO TITOLO PER ENTRAMBI", "UN TITOLO PER BRAND",
-       "RAW e SmackDown condividono un titolo:\n%s", "RAW: %s\nSmackDown: %s"}};
+       "RAW e SmackDown condividono un titolo:\n%s", "RAW: %s\nSmackDown: %s",
+       "TIENI IL CAMPIONE", "CREA UN TEAM", "%s\nNuovo team: chi \xC3\xA8 il primo?", "%s\nChi \xC3\xA8 il partner?",
+       "\nTeam: RAW %u, SmackDown %u. Ne servono 2\nper brand per gli incontri titolati: vedi %s."}};
   return kWords[CurrentLang()];
 }
 std::string Say(const char *format, const std::string &a, const std::string &b = {}) {
@@ -15231,7 +15267,94 @@ void EmptyTitle(u32 title) {
   bd::mem::store<u16>(kUniverseTitles + title * 4 + 2, u16(kNobody));
 }
 
+// the Superstars without a team who may hold a tag title, not injured, of a gender (2: any)
+std::vector<u32> Teamless(const PPCContext &in, u8 *base, u32 u, u32 title, u32 gender) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 brands = TitleBrands(u, title);
+  std::vector<u32> out;
+  for (u32 id = 0; id < 373; ++id) {
+    if (!Call(x, base, __imp__sub_826D3218, id, 1) || !Call(x, base, __imp__sub_82A39EF8, id, title, 1) ||
+        Call(x, base, __imp__sub_82A3CF90, id, 512, 512))
+      continue;
+    const u32 b = Call(x, base, __imp__sub_826D2B50, id);
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    if (b >= 32 || !(brands >> b & 1) || index < 0 ||
+        (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u) ||
+        (gender < 2 && u32(Call(x, base, __imp__sub_82A32DB8, id) != 0) != gender))
+      continue;
+    out.push_back(id);
+  }
+  std::vector<std::pair<std::string, u32>> named;
+  for (const u32 id : out)
+    named.push_back({NameOf(in, base, id), id});
+  std::sort(named.begin(), named.end());
+  for (size_t k = 0; k < named.size(); ++k)
+    out[k] = named[k].second;
+  return out;
+}
+
+// A real team of the game's (as TeamsWeekly's: friends enough not to be dissolved after a match), then the champions.
+bool MakeChampionTeam(const PPCContext &in, u8 *base, u32 u, u32 title, u32 a, u32 b) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x400;
+  Call(x, base, __imp__sub_826CDC48, view);
+  Call(x, base, __imp__sub_826E7AD0, view, a, b);
+  for (int k = 0; k < 2; ++k) {
+    const u32 p = k ? b : a, q = k ? a : b;
+    if (int32_t(Call(x, base, __imp__sub_826CBCE8, view + 8, p, q)) < 3)
+      Call(x, base, __imp__sub_826CD7F0, view + 8, p, q, 3u);
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  const u32 team = Call(x, base, __imp__sub_82A3CF90, a, 512, 512);
+  const bool made = team && team == Call(x, base, __imp__sub_82A3CF90, b, 512, 512);
+  BD_INFO("[univers] titles: new team {} & {} for title {}{}", a, b, title, made ? "" : " - NOT made");
+  if (!made)
+    return false;
+  AppendStats({fmt::format("team {} {} {}", a, b, bd::mem::load<u32>(u + kUniverseDay))});
+  GiveTitle(in, base, title, {a, b});
+  return true;
+}
+
+void AskNewTeam(const PPCContext &in, u8 *base, u32 title) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  const std::vector<u32> who = Teamless(in, base, u, title, 2);
+  std::vector<std::string> names;
+  for (const u32 id : who)
+    names.push_back(NameOf(in, base, id));
+  Choose(in, base, Say(TsWords().first, TitleName(in, base, title)), names,
+         [title, who](const PPCContext &in, u8 *base, size_t k) {
+           const u32 u = UniverseBlock(in, base);
+           if (!u || k >= who.size())
+             return;
+           const u32 a = who[k];
+           std::vector<u32> mates = Teamless(in, base, u, title, Call(in, base, __imp__sub_82A32DB8, a) ? 1 : 0);
+           mates.erase(std::remove(mates.begin(), mates.end(), a), mates.end());
+           if (mates.empty()) {
+             Inform(in, base, Say(TsWords().nobody, TitleName(in, base, title)));
+             return;
+           }
+           std::vector<std::string> names;
+           for (const u32 id : mates)
+             names.push_back(NameOf(in, base, id));
+           Choose(in, base, Say(TsWords().second, NameOf(in, base, a)), names,
+                  [title, a, mates](const PPCContext &in, u8 *base, size_t k) {
+                    const u32 u = UniverseBlock(in, base);
+                    if (!u || k >= mates.size())
+                      return;
+                    const std::string name = TitleName(in, base, title);
+                    Inform(in, base, MakeChampionTeam(in, base, u, title, a, mates[k])
+                                         ? Say(TsWords().done, HoldersName(in, base, {a, mates[k]}), name)
+                                         : Say(TsWords().nobody, name));
+                  });
+         });
+}
+
 void AskChampion(const PPCContext &in, u8 *base, u32 u, u32 title, bool held) {
+  enum What { kPick, kTeam, kKeep, kTourney, kLeave };
   const TitleSetupWords &w = TsWords();
   const std::string name = TitleName(in, base, title);
   if (!held && TitleHolder(title, 0) != kNobody) {
@@ -15239,8 +15362,10 @@ void AskChampion(const PPCContext &in, u8 *base, u32 u, u32 title, bool held) {
             TitleHolder(title, 1));
     EmptyTitle(title);  // (its ranking is made then)
   }
+  const bool tag = Call(in, base, __imp__sub_82A39CE8, title) != 0;
   const std::vector<Holders> who = ChampionChoices(in, base, u, title);
-  if (who.empty()) {
+  const size_t teamless = tag ? Teamless(in, base, u, title, 2).size() : 0;
+  if (who.empty() && teamless < 2) {
     BD_INFO("[univers] titles: title {} without a champion, nobody can hold it", title);
     if (!held)
       Inform(in, base, Say(w.nobody, name));
@@ -15253,29 +15378,48 @@ void AskChampion(const PPCContext &in, u8 *base, u32 u, u32 title, bool held) {
     if (ShowTitle(x, base, u, title))
       seeds = TourneySeeds(x, base, u, title);
   }
-  std::vector<std::string> lines = {w.pick, w.leave};
+  std::vector<std::string> lines;
+  std::vector<What> does;
+  const auto line = [&](What k, const char *text) { lines.push_back(text), does.push_back(k); };
+  if (held)
+    line(kKeep, w.keep);
+  if (!who.empty())
+    line(kPick, w.pick);
+  if (teamless >= 2)
+    line(kTeam, w.team);
   if (seeds.size() >= 4)
-    lines.push_back(w.tourney);
-  BD_INFO("[univers] titles: title {} ({}): champion asked, {} choices", title, held ? "another brand's" : "vacant",
-          who.size());
-  Choose(in, base, held ? Say(w.other, name, NameOf(in, base, TitleHolder(title, 0))) : Say(w.none, name), lines,
-         [title, name, who, seeds](const PPCContext &in, u8 *base, size_t what) {
+    line(kTourney, w.tourney);
+  line(kLeave, w.leave);
+  BD_INFO("[univers] titles: title {} ({}): champion asked, {} {}, {} without a team", title,
+          held ? "another brand's" : "vacant", who.size(), tag ? "team(s)" : "Superstar(s)", teamless);
+  Choose(in, base,
+         held ? Say(w.other, name, HoldersName(in, base, {TitleHolder(title, 0), tag ? TitleHolder(title, 1) : 512u}))
+              : Say(w.none, name),
+         lines, [title, name, who, seeds, does](const PPCContext &in, u8 *base, size_t k) {
            const TitleSetupWords &w = TsWords();
            const u32 u = UniverseBlock(in, base);
-           if (!u)
+           if (!u || k >= does.size())
              return;
            const u32 day = bd::mem::load<u32>(u + kUniverseDay);
-           if (what == 1) {
+           switch (does[k]) {
+           case kKeep:
+             BD_INFO("[univers] titles: title {} keeps its champion", title);
+             return;
+           case kTeam:
+             AskNewTeam(in, base, title);
+             return;
+           case kLeave:
              EmptyTitle(title);
              AppendStats({fmt::format("titlevacant {} {}", title, day)});
              BD_INFO("[univers] titles: title {} left vacant (day {})", title, day);
              Inform(in, base, Say(w.left, name));
              return;
-           }
-           if (what == 2) {
+           case kTourney:
              StartTourney(title, day, seeds);
              Inform(in, base, name + "\n" + w.tourney);
              return;
+           case kPick:
+             break;
            }
            std::vector<std::string> names;
            for (const Holders &h : who)
@@ -15305,7 +15449,18 @@ std::set<u32> LeftVacant() {
   return left;
 }
 
-bool TagTitlesApart(u32 u) { return ShowHas(u, 0, kWweTag) && ShowHas(u, 1, kWorldTag); }
+// a show's tag title, 23 if none
+u32 TagTitleOf(u32 u, u32 k) {
+  for (u32 t = 0; t < 23; ++t)
+    if (ShowHas(u, k, t) && bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + t) == 3)
+      return t;
+  return 23;
+}
+// one per brand (WWE to RAW and World to SmackDown, or changed in SHOW EDIT)
+bool TagTitlesApart(u32 u) {
+  const u32 raw = TagTitleOf(u, 0), sd = TagTitleOf(u, 1);
+  return raw < 23 && sd < 23 && raw != sd;
+}
 
 void SetTagTitles(const PPCContext &in, u8 *base, u32 u, bool apart) {
   PPCContext x = in;
@@ -15363,8 +15518,21 @@ void TagTitlesMenu(const PPCContext &in, u8 *base) {
              return;
            if ((k == 1) != apart)
              SetTagTitles(in, base, u, k == 1);
-           Inform(in, base, k == 1 ? Say(w.tags_two, TitleName(in, base, kWweTag), TitleName(in, base, kWorldTag))
-                                   : Say(w.tags_one, TitleName(in, base, kUnifiedTag)));
+           if (k != 1) {
+             Inform(in, base, Say(w.tags_one, TitleName(in, base, kUnifiedTag)));
+             return;
+           }
+           const u32 raw = TagTitleOf(u, 0), sd = TagTitleOf(u, 1);
+           g_title_quiet.erase(raw), g_title_quiet.erase(sd);  // (a vacant one is asked again)
+           std::string text = Say(w.tags_two, TitleName(in, base, raw), TitleName(in, base, sd));
+           const u32 of_raw = u32(ChampionChoices(in, base, u, raw).size()), of_sd = u32(ChampionChoices(in, base, u, sd).size());
+           BD_INFO("[univers] titles: tag titles {} / {}, teams: RAW {}, SmackDown {}", raw, sd, of_raw, of_sd);
+           if (of_raw < 2 || of_sd < 2) {  // (no contenders)
+             char few[256];
+             std::snprintf(few, sizeof few, w.few, of_raw, of_sd, TeamsWords().label);
+             text += few;
+           }
+           Inform(in, base, text);
          });
 }
 
