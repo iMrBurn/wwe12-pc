@@ -671,9 +671,15 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 
 ## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
 
-- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`) : une arène ajoutée, un rôle, un catcheur (du jeu,
-  ajouté, ou d'un fichier .pac / .svrmod au format de WWE '12, vérifié par `staff12::Check` : modèle au format de WWE '12 et ses os principaux) dont l'arbitre ou l'annonceur prend l'apparence. Mod `type=staff`, `private=1`, `role=referee` ou
-  `ring_announcer`, `arena=<dossier de l'arène>`, modèle `staff/body.bin`, dossier `.svrmods\Staff`.
+- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`), refaite le 2026-12-23 comme celle de Kaiko (choix
+  de l'utilisateur) : nom, rôle, auteur, version, modèle pris dans un fichier (.pac de personnage ou mod de catcheur
+  .svrmod, au format de WWE '12, vérifié par `staff12::Check` ; tenue 1), ce qui manque est affiché. Mod `type=staff`,
+  `private=1`, `role=referee` ou `ring_announcer`, modèle `staff/body.bin`, dossier `.svrmods\Staff`.
+- Le choix se fait dans la page ARÈNES (`staff_pick.h`) : onglet Départ pour une arène ajoutée installée (écrit tout de
+  suite dans son manifest), Détails et étape 4 pour une nouvelle. Manifest de l'arène : `referee=` / `ring_announcer=` =
+  dossier du mod, `-` = celui du jeu. Sans ligne : un ancien mod fait pour cette arène (`arena=`) sert encore.
+  Vérifié hors jeu (2026-12-23) : les deux pages en anglais, le choix écrit dans le manifest, .pac et .svrmod lus. Non
+  vérifié : « Créer le mod et l'installer » en entier (fenêtres de Windows), le français à l'écran, le jeu avec ces clés.
 - Mêmes numéros que SvR 2011 : arbitre 255, annonceurs 187 et 188. Leur place est petite (un modèle de catcheur entier
   plantait chez Kaiko) : on ne garde que les parties qu'ils ont dans le jeu et on réduit les images. Limites : 1 901 568
   octets pour l'arbitre, 1 087 232 pour l'annonceur (la plus petite des deux), aussi une fois décompressé.

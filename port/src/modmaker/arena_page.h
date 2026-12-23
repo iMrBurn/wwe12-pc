@@ -38,6 +38,7 @@
 #include "mesh_import.h"
 #include "arena_view.h"
 #include "file_drop.h"
+#include "staff_pick.h"
 #include "port13.h"
 #include "port_svr_arena.h"
 #include "ps2_arena.h"
@@ -187,6 +188,7 @@ class Page {
  public:
   void Draw(bool fr, ID3D11Device *device, const disc::GameDisc &disc, mods::Manager &mods) {
     device_ = device;
+    mods_ = &mods;
     disc_ = &disc;  // (the ports read the game's menus as soon as an arena is chosen)
     ImGui::TextWrapped("%s", fr ? "Choisissez une arène du jeu pour la retoucher ou l'éditer en 3D, ou faites-en une "
                                   "nouvelle à partir d'un autre jeu. Une arène ne doit jamais dépasser la taille de celle "
@@ -431,6 +433,8 @@ class Page {
   void DrawStart(bool fr, const disc::GameDisc &disc, const mods::Manager &mods) {
     ReadSlotBanners();
     ReadAdded(mods);
+    if (const char *pick = start_pick_ < 0 ? getenv("WWE12_MM_ARENA") : nullptr)  // (test aid: a tile picked, 1000 + n: an added one)
+      start_pick_ = atoi(pick);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.36f, 280.0f, 400.0f);
     const float h = std::max(220.0f, avail.y - 4);
@@ -530,6 +534,13 @@ class Page {
         ShellExecuteW(nullptr, L"explore", a.dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       if (base >= 0 && ImGui::Button(fr ? "Voir son arène de base" : "Show its base arena", button))
         start_pick_ = base;
+      ImGui::SeparatorText(fr ? "Son arbitre et son annonceur" : "Its referee and ring announcer");
+      if (!staff_pick::ForInstalled(fr, a.dir, mods, game::IsRunning()))
+        ImGui::TextColored(kRed, "%s", fr ? "Impossible d'écrire dans le mod de l'arène." : "Could not write into the arena's mod.");
+      if (game::IsRunning())
+        ImGui::TextColored(kRed, "%s", fr ? "Le jeu est lancé : fermez-le pour les changer."
+                                          : "The game is running: close it to change them.");
+      ImGui::Dummy(ImVec2(0, 4));
       ImGui::PushTextWrapPos(0);
       ImGui::TextDisabled("%s", fr ? "Pour la changer : refaites-la étape par étape, ou gérez-la dans VÉRIFIER / REGARDER."
                                    : "To change it: make it again step by step, or manage it in CHECK MODS / LOOK.");
@@ -540,6 +551,16 @@ class Page {
       ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
+  }
+
+  // The new arena's referee and ring announcer (staff_pick.h), written in its manifest.
+  void DrawStaff(bool fr) {
+    if (!mods_)
+      return;
+    ImGui::SeparatorText(fr ? "Son arbitre et son annonceur" : "Its referee and ring announcer");
+    for (int r = 0; r < 2; ++r)
+      staff_pick::Combo(fr, r, "", staff_[r], *mods_);
+    staff_pick::Hint(fr);
   }
 
   // ---- Details: the mod's name, author, version; added or replacing; its banner; what comes with a port.
@@ -599,6 +620,8 @@ class Page {
         ImGui::TextDisabled("%s", fr ? "(Ce qui vient avec l'arène, écran VS, plaques..., ne va qu'avec une nouvelle arène.)"
                                      : "(What comes with the arena, VS screen, plates..., goes with a new arena only.)");
     }
+    if (as_new_)
+      DrawStaff(fr);
   }
 
   // ---- VS screen: the pictures of the mod's VS screen (its own: card_mb_ for a port, my_mb_ else; none: the base
@@ -1623,7 +1646,10 @@ class Page {
     case 0: WizardStart(fr); break;
     case 1: WizardBase(fr, disc, mods); break;
     case 2: WizardName(fr); break;
-    case 3: WizardWith(fr); break;
+    case 3:
+      WizardWith(fr);
+      DrawStaff(fr);
+      break;
     case 4: WizardLook(fr); break;
     default: WizardFinish(fr, mods); break;
     }
@@ -3150,6 +3176,9 @@ class Page {
     if (Ps2Port())  // (from a PS2 disc: for the player's own use, share_mod.h refuses it)
       manifest += "private=1\n";
     if (as_new_)
+      for (int r = 0; r < 2; ++r)
+        manifest += std::string(staff_pick::kRoles[r]) + "=" + (staff_[r].empty() ? "-" : staff_[r]) + "\n";
+    if (as_new_)
       manifest += "slot=new\nbase=" + std::to_string(kSlots[slot_].number) + "\ndescription=" +
                   (mode_ == 3   ? std::string(name_) + ", ported from " + std::string(YukesGame()) + " (the player's own copy), playing as "
                    : mode_ == 4 ? std::string(name_) + ", ported from " + (Ps2Port() ? "a PS2 game" : "SvR 2011") +
@@ -3289,6 +3318,8 @@ class Page {
   std::vector<Added> added_;
   size_t added_count_ = size_t(-1);
   bool added_dirty_ = true;
+  const mods::Manager *mods_ = nullptr;
+  std::string staff_[2];  // the new arena's referee and ring announcer (staff_pick.h; empty: the game's)
   // VS screen: the one chosen for a mod that isn't a port (a port's is card_mb_ / card_mf_), WWE '12's MatchHD.pac,
   // the pictures shown (and what they were read from).
   Bytes my_mb_, my_mf_, matchhd12_, vs_key_;

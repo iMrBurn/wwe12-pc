@@ -1033,7 +1033,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::vector<uint8_t> data;
     bool replace = false;  // (the game's own entry of that name, if it has one, replaced)
     std::string look;      // (a script without its hat, for these attires of its superstar: LookScripts)
-    std::string staff;     // (a staff mod's model, for this added arena)
+    std::vector<std::string> staff;  // (a staff mod's model, for these added arenas)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
   };
   std::map<std::string, std::vector<Part>> parts;
@@ -1520,18 +1520,56 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
         staff.push_back(it->path());
     ec.clear();
     std::sort(staff.begin(), staff.end());
+    // Who each added arena takes (its manifest: referee= / ring_announcer=, a staff mod's folder, as Kaiko's; "-" the
+    // game's own; no line: the last staff mod made for it, arena=, the Mod Maker before 2026-12-23).
+    std::map<std::pair<std::string, std::string>, std::vector<std::string>> arenas_of;  // role, staff mod -> the arenas
+    for (fs::directory_iterator it(mods / ".svrmods" / "Arenas", ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code e2;
+      std::vector<uint8_t> am, sm;
+      if (!it->is_directory(e2) || fs::exists(it->path() / "disabled", e2) || !ReadHost(it->path() / "manifest.txt", am))
+        continue;
+      const std::string arena = rex::path_to_utf8(it->path().filename()), at(am.begin(), am.end());
+      if (Value(at, "slot") != "new")
+        continue;
+      for (const char *role : {"referee", "ring_announcer"}) {
+        std::string who = Value(at, role);
+        bool have = false;
+        for (const auto &d : staff) {
+          const std::string folder = rex::path_to_utf8(d.filename());
+          if (!ReadHost(d / "manifest.txt", sm))
+            continue;
+          const std::string st(sm.begin(), sm.end());
+          if (Value(st, "role") != role)
+            continue;
+          if (Value(at, role).empty() && Value(st, "arena") == arena)
+            who = folder;
+          have = have || who == folder;
+        }
+        if (who.empty() || who == "-")
+          continue;
+        if (!have) {
+          REXLOG_WARN("[staff] {}: its {} \"{}\" isn't installed or is turned off, the game's own stays", arena, role, who);
+          continue;
+        }
+        arenas_of[{role, who}].push_back(arena);
+      }
+    }
+    ec.clear();
     for (const auto &d : staff) {
       std::vector<uint8_t> m;
       if (!ReadHost(d / "manifest.txt", m))
         continue;
-      const std::string text(m.begin(), m.end()), role = Value(text, "role"), arena = Value(text, "arena");
-      if (arena.empty() || (role != "referee" && role != "ring_announcer"))
+      const std::string text(m.begin(), m.end()), role = Value(text, "role");
+      if (role != "referee" && role != "ring_announcer")
+        continue;
+      const auto taken = arenas_of.find({role, rex::path_to_utf8(d.filename())});
+      if (taken == arenas_of.end())
         continue;
       for (int n : role == "referee" ? std::vector<int>{255} : std::vector<int>{187, 188}) {
         Part part;
         part.group = "EMD";
         part.name = "000" + std::to_string(n) + "00";
-        part.staff = arena;
+        part.staff = taken->second;
         if (ReadHost(d / "staff" / "body.bin", part.data) && !part.data.empty())
           parts["pac/ch/ch" + std::to_string(n) + ".pac"].push_back(std::move(part));
       }
@@ -1586,14 +1624,15 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
         }
         if (!part.staff.empty()) {  // (beside the game's own; never bigger: these people have a small fixed room, Kaiko)
           if (part.data.size() > sizes[lead + group + "/" + name]) {
-            REXLOG_WARN("[staff] {}: the model for {} is too big ({} bytes, {} at most): left out", name, part.staff,
+            REXLOG_WARN("[staff] {}: the model for {} is too big ({} bytes, {} at most): left out", name, part.staff.front(),
                         part.data.size(), sizes[lead + group + "/" + name]);
             continue;
           }
           AddedEntrance e;
           Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
           part.data = {};
-          g_staff[lead + group + "/" + name + "|" + part.staff] = e;
+          for (const auto &arena : part.staff)
+            g_staff[lead + group + "/" + name + "|" + arena] = e;
           continue;
         }
         if (part.blue) {  // (beside the game's own: the directory's answer gets its place when the scene is the blue one)

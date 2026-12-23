@@ -442,6 +442,18 @@ class Page {
       add(2, fr ? "Sa base n'est pas une arène du jeu (0 à 22) : elle ne sera pas ajoutée."
                 : "Its base isn't one of the game's arenas (0 to 22): it won't be added.",
           off, disable);
+    for (const char *role : {"referee", "ring_announcer"}) {  // (its staff mods: staff_pick.h)
+      const std::string who = Value(text, role);
+      std::error_code e2;
+      if (who.empty() || who == "-")
+        continue;
+      const fs::path staff = dir.parent_path().parent_path() / "Staff" / fs::path(std::u8string(who.begin(), who.end()));
+      if (!fs::exists(staff / "manifest.txt", e2) || fs::exists(staff / "disabled", e2))
+        add(1, (role[1] == 'e' ? (fr ? "Son arbitre (" : "Its referee (") : (fr ? "Son annonceur (" : "Its ring announcer (")) + who +
+                   (fr ? ") n'est pas installé ou est désactivé : le jeu garde le sien (page ARÈNES pour en choisir un autre)."
+                       : ") isn't installed or is turned off: the game keeps its own (ARENAS page to pick another)."),
+            off, disable);
+    }
     const fs::path a = dir / "arena";
     std::error_code ec;
     const Bytes pac = ReadBytes(a / "arena.pac");
