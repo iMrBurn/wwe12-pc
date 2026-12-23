@@ -214,3 +214,4 @@ Univers court et écran UNIVERSE OPTIONS ».
 - Universe: a shorter main menu, as in WWE '13: MATCH CARDS, SCHEDULE, RANKINGS, NEWS, EDIT SUPERSTARS (straight to the editor) and EDIT UNIVERSE (EDIT TEAM, EDIT BRAND, titles, calendar, matches, UNIVERSE OPTIONS, tournaments, reset). Thanks to Kaiko (SvR 2011 PC port) for the way to add menu lines.
 - Universe: UNIVERSE OPTIONS is now a real options screen: one category a page (LB / RB), change a value in place with left / right, saved at once.
 - Universe: new RIVALRIES option (ON by default): OFF stops the game from starting new stories between superstars.
+- Pick the same superstar more than once in exhibition matches: John Cena vs John Cena, or one superstar in two of his attires. Not in Universe mode or the Royal Rumble. If two copies win a tag team title, the old champions keep it. Thanks to Kaiko for the idea (SvR 2011 PC port).

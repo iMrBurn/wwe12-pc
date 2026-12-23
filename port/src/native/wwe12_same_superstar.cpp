@@ -16,15 +16,15 @@
 // (sub_828D1010); none of those loops needs the number to be alone.
 //
 // Not in the Universe ([0x8324E51C] == 1), nor when the select works from a list (setup +16160: the Royal Rumble's
-// participants...), where a number is the entry itself. Off by default.
+// participants...), where a number is the entry itself. On by default since the user's test of 2026-12-23 ("tout est parfait").
 #include <rex/cvar.h>
 
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 
-REXCVAR_DEFINE_BOOL(wwe12_same_superstar, false, "WWE12",
-                    "Test: the same superstar can be picked by several places of an exhibition match.");
+REXCVAR_DEFINE_BOOL(wwe12_same_superstar, true, "WWE12",
+                    "The same superstar can be picked by several places of an exhibition match.");
 
 REX_EXTERN(__imp__sub_828AC228);  // character select: can this place take its superstar (setup, place)
 REX_EXTERN(__imp__sub_82A33218);  // two superstars: the same person (id, id)
