@@ -1570,7 +1570,8 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
   Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
   2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
-- **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, coupée par défaut, codée le 2026-12-23, essai à faire) :
+- **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
+  2026-12-23) :
   - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
     jeu) ou arena_mod=, day= ; `show\logo.dds`, `show\banner.dds`. CREATE A SHOW les liste en premier (« (MOD) ») ; base et
     day ne sont que la première ligne des deux questions suivantes ;
@@ -1585,7 +1586,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     le choix du joueur gagne ; mod retiré : images du show de base ;
   - écran VS : hors de tout cela (MatchHD.pac, choisi par +897 ; 21-30 donne un numéro à part, `sub_828C2950`) ;
   - corrigé au passage : DELETE A SHOW laissait l'arène ajoutée du show à celui créé ensuite à sa place.
-- **Plantage : jour en cours sans show** (2026-12-23, ECW supprimé le jour de sa soirée, essai de la correction à faire) :
+- **Plantage : jour en cours sans show** (2026-12-23, ECW supprimé le jour de sa soirée ; correction validée en jeu) :
   le jeu ne se trouve jamais sur un jour vide ; `sub_82558EA0` lit alors 8 matchs dont `sub_826D0930` rend l'adresse 0.
   Valait aussi pour déplacer ou retirer le show du jour (EDIT CALENDAR, SCHEDULE > Y, PPV compris). Désormais refusé,
   avec un message : jouer ou passer la journée d'abord (`TodayEmptied`).

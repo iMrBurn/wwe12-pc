@@ -219,3 +219,5 @@ Univers court et écran UNIVERSE OPTIONS ».
 - Updating a superstar or moves mod keeps the moves and entrance you changed in the game: only what you didn't touch comes from the new version. Attributes are not covered. Thanks to Kaiko for the idea (SvR 2011 PC port).
 - Fixed: CUSTOM MOVE-SET showed the old moves of a modded superstar until you had been to a match's select screen.
 - Universe: shows for a third brand. Make your brand and its roster in EDIT BRAND (ECW, NXT, WCW... 8 members or more), then CREATE A SHOW for it: only its members wrestle there. In SHOW EDIT > CHAMPIONSHIPS, X leaves a title empty. Thanks to Kaiko (SvR 2011 PC port) and BryanCisf for the idea.
+- Universe: make your own shows in the Mod Maker (UNIVERSE SHOWS page): name, logo, match-up picture and arena, added arenas included. In the game, CREATE A SHOW lists them first, then you choose the brand and the day. The VS screen before a match stays the base show's. Thanks to Kaiko for the idea (SvR 2011 PC port).
+- Fixed: the game crashed when today's show was deleted, moved or taken off the Universe calendar. It now says to play or skip the day first.

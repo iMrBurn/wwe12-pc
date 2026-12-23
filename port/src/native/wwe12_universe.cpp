@@ -10707,7 +10707,7 @@ extern "C" REX_FUNC(sub_82586428) {
 // before (sub_826CBF18 the logo, sub_826CBF88 the match-up), or SHOW EDIT's; only for the calls listed here: the
 // choice grids of SHOW EDIT ask by number too and keep the game's pictures. The VS screen isn't one of them (MatchHD.pac).
 
-REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, true, "WWE12",
                     "Universe: CREATE A SHOW offers the Mod Maker's shows (name, logo, match-up picture, arena). false = "
                     "only the names built in.");
 
