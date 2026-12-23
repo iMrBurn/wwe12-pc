@@ -79,7 +79,7 @@ dira.
 | Lot | Contenu | Essai de l'utilisateur |
 |---|---|---|
 | 2a | Sonde : liste des marques d'EDIT BRAND et de MANAGE SUPERSTARS, valeur +27 de chaque logo, où le résultat de match déplace un catcheur | aucun (journal seul) |
-| 2b | ECW = marque 7 (§ 2.6) : show ECW (un show créé « ECW »), sa marque dans la fiche du show, re-cast de ses soirées. **Codé le 2026-12-22 (§ 2.7), essai à faire** | 1 |
+| 2b | ECW = marque 7 (§ 2.6) : show ECW (un show créé « ECW »), sa marque dans la fiche du show, re-cast de ses soirées. **Codé le 2026-12-22 (§ 2.7), validé en jeu le 2026-12-23 (4 matchs sur 4)** | 1 |
 | 2c | Shows créés comme marques : fichier des membres, ligne BRAND dans le show, re-cast, « rendre les membres » | 1 |
 | 2d | PPV d'une marque (hôte ECW / show-marque, 14 membres), puis polissage des écrans | 1 |
 
@@ -146,6 +146,31 @@ le jeu, règle laissée telle quelle (son match de WrestleMania dépend peut-êt
 Comparé le 2026-12-22 à sa source à jour (608bf8c8, 2.2.9) : `ThirdBrandNight` est identique à la version suivie ici. Chez lui
 et pas chez nous : changer la marque d'un show déjà créé (ligne BRAND), PPV d'une marque (lot 2d), effectif et « 8
 NEEDED » dans l'écran des marques (chez nous : dans CREATE A SHOW).
+
+### 2.8 SHOW EDIT d'un show-marque : titres vides, RAW retiré, images ECW (2026-12-23)
+
+Demandes de l'utilisateur après l'essai du lot 2b. Les deux premiers points sont codés, essai à faire.
+
+- **Titres vides.** Sur CHAMPIONSHIPS, **X = NO TITLE** vide la case pointée (MAJOR, MINOR, TAG ou DIVA) ; ACCEPT puis
+  SAVE l'enregistrent, A remet un titre. 23 = « aucun » est une valeur du jeu : `sub_826CC180` la rend déjà et
+  `sub_825883E0` (ACCEPT) n'écrit alors aucun octet. Seulement pour un show-marque : les bookers de RAW et SmackDown
+  comptent sur leurs 4 titres. Pour la même raison, le booker de base reçoit, pour une case vide, le titre de son propre
+  show (`sub_826F15E8`, retour 0x826F163C) ; il booke donc comme avant. Kaiko n'a pas d'équivalent (case vide = titre du
+  show de base).
+- **RAW dans ROSTERS.** L'octet +929 (RAW) de la fiche reste, il donne le booker ; il est seulement caché pendant le
+  dessin (`sub_82588EA0`). Seuls les membres de la marque combattent, sauf sous 8 membres valides (carte de RAW).
+- **Limite inchangée** : les titres du show-marque s'affichent mais ne sont pas mis en jeu lors de ses soirées.
+
+**Images et arène ECW, lues sur les disques de l'utilisateur (étude, rien de codé, rien du jeu dans git)** :
+
+- Écran d'affiche : **SvR 2010 a `003_ECW`** (menuHD.pac, MENU/RSCI/7001), 512 x 128, la taille exacte des `PPVbg_*` de
+  WWE '12. SvR 2011 a les siens (`PPV_BG_*`, MENU/WSDI/7001, même taille : raw, SD, super et ses PPV), **aucun ECW**.
+- Où le mettre : une des 10 cases `PPVbg_origin01..10` (page UNIVERSE LOGOS du Mod Maker, qui prend une image), puis
+  SHOW EDIT > MATCH-UP SCREEN. L'image d'origine de cette case est remplacée. À faire par Mods si l'utilisateur le veut :
+  un choix « depuis mon disque » dans cette page, sans passer par un fichier image.
+- Arène : le Mod Maker liste ECW (n° 2) dans SvR 2008, 2009, 2010 et 2011. Une fois ajoutée, elle se choisit dans
+  SHOW EDIT > ARENA (déjà en place depuis la 1.1). Portage d'ECW lui-même pas essayé.
+- Logo : le jeu a déjà `PPV_ECW` (SHOW EDIT > LOGO).
 
 ## 3. Point 3 : arènes modées dans les matchs du Story Designer
 

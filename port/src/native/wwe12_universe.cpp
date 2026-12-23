@@ -1279,6 +1279,8 @@ void DraftCheck(const PPCContext &in, u8 *base);
 constexpr u32 kEditPlusDayText = 27053, kBackPlusDayText = 27054;
 constexpr u32 kGameEditText = 45409, kGameBackText = 45040;
 u32 g_universe_menu_for_bar = 0;  // the Universe menu (its +288 the panel shown, +276 SCHEDULE)
+// CHAMPIONSHIPS of a show of its own brand (SHOW EDIT): the bar's X.
+constexpr u32 kNoTitleText = 27059;
 // SHOW EDIT's bar (set 4: A SELECT, B CANCEL, shared): its CANCEL becomes 27055 = the game's CANCEL
 // plus "   Y MATCHES" while SHOW EDIT is open.
 constexpr u32 kCancelPlusMatchesText = 27055, kGameCancelText = 45041;
@@ -1366,6 +1368,17 @@ extern "C" REX_FUNC(sub_821A4400) {
         ctx.r3.u64 = at;
       }
     }
+    return;
+  }
+  if (asked == kNoTitleText) {
+    static const char *const kNoTitle[5] = {"NO TITLE", "AUCUN TITRE", "KEIN TITEL", "SIN T\xC3\x8DTULO",
+                                            "NESSUN TITOLO"};
+    static u32 s_at = 0;
+    if (!s_at)
+      s_at = REX_KERNEL_MEMORY()->SystemHeapAlloc(32, 0x10);
+    if (s_at)
+      std::snprintf(bd::mem::at<char>(s_at), 32, "%s", kNoTitle[CurrentLang()]);
+    ctx.r3.u64 = s_at;
     return;
   }
   if (asked == kCancelPlusMatchesText) {
@@ -1894,14 +1907,16 @@ std::string BrandName(u32 u, u32 brand) {
   return name.empty() ? "BRAND " + std::to_string(brand) : name;
 }
 // a created show's own brand, kNoBrand if none (or the setting is off)
-u32 OwnBrand(u32 u, u32 k) {
-  if (!REXCVAR_GET(wwe12_universe_third_brand) || !CreatedShow(u, k))
+u32 OwnBrandOf(u32 record) {  // (a show's record, or SHOW EDIT's copy of it)
+  const u32 k = record ? bd::mem::load<u8>(record + 927) : 0xFF;
+  if (!REXCVAR_GET(wwe12_universe_third_brand) || k < kFirstCreatedShow || k > kLastCreatedShow)
     return kNoBrand;
   for (const u32 b : kOwnBrands)
-    if (bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 929 + b))
+    if (bd::mem::load<u8>(record + 929 + b))
       return b;
   return kNoBrand;
 }
+u32 OwnBrand(u32 u, u32 k) { return CreatedShow(u, k) ? OwnBrandOf(u + kShowRecords + k * kShowRecordSize) : kNoBrand; }
 // a brand's Superstars in use in the Universe, men and women; fit = not the injured ones
 void BrandMembers(const PPCContext &in, u8 *base, u32 u, u32 brand, bool fit, std::vector<u32> &men,
                   std::vector<u32> &women) {
@@ -10244,9 +10259,143 @@ extern "C" REX_FUNC(sub_82589958) {
     SetPromptLabel(4, 1, kGameCancelText, kCancelPlusMatchesText);  // before its bar is made
   __imp__sub_82589958(ctx, base);
 }
+
+// ---- a show of its own brand in SHOW EDIT: titles left empty, its base not shown (2026-12-23) ------------------------
+//
+// CHAMPIONSHIPS (owner P of 372 bytes made by sub_82588270, its screen P+28, vtable 0x82027088): +308 0 the four kinds,
+// 1 the grid of belts; +28 0 the list, 1 ACCEPT; +44 the line; +264 its view, +268 the show's record holder, +276 + 4k
+// the four titles. 23 = none is the game's own value (sub_82587B30 starts with it, sub_826CC180 answers it for a kind
+// without a title) and ACCEPT (sub_825883E0) writes no byte for it; the screen only had no way to choose it: X does.
+// Only for these shows: the bookers of RAW and SmackDown count on their four titles.
+constexpr u32 kTitlesPageVtbl = 0x82027088;
+constexpr u32 kNoTitle = 23, kDefaultBarSet = 505;  // (505: A SELECT, B BACK, X DEFAULT: its third label lent)
+extern "C" REX_FUNC(sub_82586AA0);
+REX_EXTERN(__imp__sub_82586AA0);  // CHAMPIONSHIPS' view: the title pointed at (view, title)
+namespace {
+int g_no_title_label = -1;  // set 505's own third label while the page's bar shows (-1: not lent)
+ULONGLONG g_titles_page_tick = 0;
+
+u32 HelpSetRecord(u32 set) {
+  const u32 help = bd::mem::load<u32>(kHelpData);
+  const u32 records = help ? bd::mem::load<u32>(help + 48) : 0;
+  const u32 count = help ? bd::mem::load<u32>(help + 52) : 0;
+  for (u32 i = 0; records && i < count && i < 4096; ++i)
+    if (bd::mem::load<u16>(records + i * 20 + 12) == set)
+      return records + i * 20;
+  return 0;
+}
+
+void NoTitleBar(const PPCContext &in, u8 *base, bool on) {
+  if (on == (g_no_title_label >= 0))
+    return;
+  const u32 at = HelpSetRecord(kDefaultBarSet);
+  if (!at || (on && bd::mem::load<u16>(at + 8) != kButtonX))
+    return;
+  if (on) {
+    g_no_title_label = bd::mem::load<u16>(at + 10);
+    bd::mem::store<u16>(at + 10, u16(kNoTitleText));
+  } else {
+    bd::mem::store<u16>(at + 10, u16(g_no_title_label));
+    g_no_title_label = -1;
+  }
+  Call(in, base, __imp__sub_828942C0, on ? kDefaultBarSet : 4);
+}
+
+// The page's X (true: taken).
+bool TitlesPageButtons(const PPCContext &in, u8 *base, u32 screen) {
+  const u32 vtbl = bd::mem::try_load<u32>(screen);
+  if (vtbl != kTitlesPageVtbl) {
+    if (vtbl == kShowEditVtbl && GetTickCount64() - g_titles_page_tick > 200)  // (the page is closed)
+      NoTitleBar(in, base, false);
+    return false;
+  }
+  g_titles_page_tick = GetTickCount64();
+  const u32 holder = bd::mem::load<u32>(screen + 268), record = holder ? bd::mem::load<u32>(holder) : 0;
+  const bool kinds = bd::mem::load<u32>(screen + 308) == 0 && OwnBrandOf(record) != kNoBrand;
+  NoTitleBar(in, base, kinds);
+  const u32 k = bd::mem::load<u32>(screen + 44);
+  if (!kinds || g_step != Step::kIdle || !(bd::mem::load<u32>(screen + 64) & kX) ||
+      bd::mem::load<u32>(screen + 28) != 0 || k >= 4)
+    return false;
+  bd::mem::store<u32>(screen + 64, 0);
+  const u32 view = bd::mem::load<u32>(screen + 264), title = bd::mem::load<u32>(screen + 276 + k * 4);
+  if (!view || title == kNoTitle)
+    return true;
+  bd::mem::store<u32>(screen + 276 + k * 4, kNoTitle);
+  bd::mem::store<u32>(view + 9472 + k * 4, kNoTitle);
+  bd::mem::store<u32>(view + 9508, 1);  // (the four pictures drawn again)
+  Call(in, base, sub_82586AA0, view, kNoTitle);
+  BD_INFO("[univers] third brand: show {}, title kind {}: {} -> none (written by ACCEPT, kept by SAVE)",
+          bd::mem::load<u8>(record + 927), k + 1, title);
+  return true;
+}
+}  // namespace
+
+// The view leaves the last title's name (element 528) when there is no title: emptied, as it empties the holder's.
+extern "C" REX_FUNC(sub_82586AA0) {
+  const u32 view = ctx.r3.u32, title = ctx.r4.u32;
+  __imp__sub_82586AA0(ctx, base);
+  if (!Enabled() || title != kNoTitle)
+    return;
+  const u32 layout = bd::mem::load<u32>(view + 9464);
+  if (const u32 name = layout ? Call(ctx, base, __imp__sub_824C5458, layout, 528) : 0) {
+    bd::mem::store<u32>(name + 200, 0x82001AF0);  // the game's empty text
+    bd::mem::store<u32>(name + 228, bd::mem::load<u32>(name + 228) & ~0x10u);
+  }
+}
+
+// ROSTERS showed RAW too: the created show's record keeps its base's flag (+929 RAW, +930 SmackDown) for its booker
+// (CreatedBase), though only its brand's members wrestle there. SHOW EDIT's view (sub_82588EA0: view, record, which
+// it only reads) is drawn without it; the record is as before right after.
+REX_EXTERN(__imp__sub_82588EA0);
+extern "C" REX_FUNC(sub_82588EA0) {
+  const u32 record = ctx.r4.u32;
+  if (!Enabled() || !record || OwnBrandOf(record) == kNoBrand) {
+    __imp__sub_82588EA0(ctx, base);
+    return;
+  }
+  const u8 raw = bd::mem::load<u8>(record + 929), smackdown = bd::mem::load<u8>(record + 930);
+  bd::mem::store<u8>(record + 929, 0);
+  bd::mem::store<u8>(record + 930, 0);
+  __imp__sub_82588EA0(ctx, base);
+  bd::mem::store<u8>(record + 929, raw);
+  bd::mem::store<u8>(record + 930, smackdown);
+}
+
+// The booker of such a show (its base's) reads the show's four titles once (sub_826F15E8, 0x826F163C): the kinds left
+// empty answer its base's title there, so it books as it did; RecastBrandNight then takes the titles off the card.
+extern "C" REX_FUNC(sub_826CC180) {
+  const u32 lr = u32(ctx.lr), holder = ctx.r3.u32, out = ctx.r4.u32;
+  __imp__sub_826CC180(ctx, base);
+  if (lr != 0x826F163C || !Enabled() || !holder || !out)
+    return;
+  const u32 record = bd::mem::load<u32>(holder);
+  if (!record || OwnBrandOf(record) == kNoBrand)
+    return;
+  const u32 k = bd::mem::load<u8>(record + 927);
+  const u32 u = Call(ctx, base, __imp__sub_82683A30, 0);
+  if (!CreatedShow(u, k))
+    return;
+  const u32 titles = u + kShowRecords + CreatedBase(u, k) * kShowRecordSize + 904;
+  for (u32 kind = 0; kind < 4; ++kind) {
+    if (bd::mem::load<u32>(out + kind * 4) != kNoTitle)
+      continue;
+    for (u32 t = 0; t < kNoTitle; ++t)
+      if (bd::mem::load<u8>(titles + t) == kind + 1) {
+        bd::mem::store<u32>(out + kind * 4, t);
+        break;
+      }
+  }
+}
+
 REX_EXTERN(__imp__sub_82584E98);  // SHOW EDIT's screen: destroyed
 extern "C" REX_FUNC(sub_82584E98) {
   g_show_edit_open = false;
+  if (g_no_title_label >= 0) {  // (closed with the page's bar still lent)
+    if (const u32 at = HelpSetRecord(kDefaultBarSet))
+      bd::mem::store<u16>(at + 10, u16(g_no_title_label));
+    g_no_title_label = -1;
+  }
   __imp__sub_82584E98(ctx, base);
 }
 
@@ -10442,6 +10591,8 @@ extern "C" REX_FUNC(sub_82586428) {
 
 namespace {
 bool ShowEditButtons(const PPCContext &in, u8 *base, u32 screen) {
+  if (Enabled() && TitlesPageButtons(in, base, screen))
+    return true;
   if (!Enabled() || bd::mem::try_load<u32>(screen) != kShowEditVtbl)
     return false;
   SetPromptLabel(4, 1, kGameCancelText, kCancelPlusMatchesText);
