@@ -42,8 +42,8 @@ class Page {
                                 : "A show of your own for WWE Universe: it borrows the matches, roster and titles of a show "
                                   "of the game, with its own name, arena and pictures. In the game, CREATE A SHOW (the "
                                   "Universe's calendar) offers it.");
-    ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne propose pas encore ces shows sans une option."
-                                 : "Being tested: the game doesn't offer these shows yet without an option.");
+    ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne propose ces shows qu'avec l'option wwe12_universe_show_mods = true."
+                                 : "Being tested: the game offers these shows only with the option wwe12_universe_show_mods = true.");
     ImGui::Dummy(ImVec2(0, 6));
     Test(device);
     const auto hint = [](const char *s) {
@@ -109,8 +109,10 @@ class Page {
                                                "PNG à fond transparent."
                                              : "On the Universe's screens (256 x 128). Your picture is put whole, centred; best: a PNG with a "
                                                "clear background.")
-                                       : (fr ? "L'image du show dans les menus (512 x 128). Votre image est recadrée, le milieu est gardé."
-                                             : "The show's picture in the menus (512 x 128). Your picture is cut to fit, its middle kept."));
+                                       : (fr ? "L'image du show dans les menus (512 x 128). Votre image est recadrée, le milieu est gardé. L'écran VS "
+                                               "reste celui du show de base."
+                                             : "The show's picture in the menus (512 x 128). Your picture is cut to fit, its middle kept. The VS screen "
+                                               "stays the base show's."));
       const ImVec2 at = ImGui::GetCursorScreenPos(), size(k == 0 ? 256.0f : 512.0f, 128);
       ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), IM_COL32(40, 40, 44, 255));
       if (picture_[k].thumb.srv)
