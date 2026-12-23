@@ -1566,10 +1566,10 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
 - **UNIVERSE OPTIONS en 3 groupes** (MATCHS ET TITRES / SUPERSTARS ET ROYAL RUMBLE / HISTOIRES) : une boîte de 7 lignes
   se chevauchait.
 - **Mois de départ** au RESET UNIVERSE : validé (« marche nickel »).
-- **Show d'une autre marque** (`wwe12_universe_third_brand`, coupée par défaut, validée en jeu le 2026-12-23) :
+- **Show d'une autre marque** (`wwe12_universe_third_brand`, active par défaut, validée en jeu le 2026-12-23) :
   CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
-  Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (codé le 2026-12-23, essai
-  à faire). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
+  Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
+  2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
 - **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
   sauvegarde / rechargement pas encore confirmés) :
   - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;

@@ -74,7 +74,7 @@ dira.
   du jeu ; notre réglage de minimum existe déjà.
 - Les champions, les équipes partagées entre deux marques, les rivalités : à vérifier sur plusieurs semaines simulées.
 
-### 2.5 Lots proposés (option `wwe12_universe_third_brand`, coupée par défaut ; aucune clé toml)
+### 2.5 Lots proposés (option `wwe12_universe_third_brand`, active par défaut depuis le 2026-12-23 ; aucune clé toml)
 
 | Lot | Contenu | Essai de l'utilisateur |
 |---|---|---|
@@ -119,9 +119,9 @@ sauvegarde même option coupée, comme le permet déjà le jeu d'origine.
 (+929 + marque), le remplacement de la carte, copie de la sauvegarde avant le premier écrit. NXT (2) et WCW (5), déjà
 actives, marcheraient de la même façon, ce qui couvre une bonne part de 2c.
 
-### 2.7 Lot 2b codé (2026-12-22), pas encore essayé en jeu
+### 2.7 Lot 2b codé (2026-12-22), validé en jeu le 2026-12-23
 
-Option `wwe12_universe_third_brand` (coupée par défaut, aucune clé toml). Méthode de Kaiko (`ThirdBrandNight`, MIT,
+Option `wwe12_universe_third_brand` (active par défaut depuis le 2026-12-23, aucune clé toml). Méthode de Kaiko (`ThirdBrandNight`, MIT,
 idée de BryanCisf), réécrite dans `wwe12_universe.cpp`.
 
 - **Créer** : la marque et ses membres se font dans EDIT BRAND du jeu ; EDIT CALENDAR → CREATE A SHOW → « à qui ? »
@@ -149,7 +149,7 @@ NEEDED » dans l'écran des marques (chez nous : dans CREATE A SHOW).
 
 ### 2.8 SHOW EDIT d'un show-marque : titres vides, RAW retiré, images ECW (2026-12-23)
 
-Demandes de l'utilisateur après l'essai du lot 2b. Les deux premiers points sont codés, essai à faire.
+Demandes de l'utilisateur après l'essai du lot 2b. Les deux premiers points sont validés en jeu le 2026-12-23.
 
 - **Titres vides.** Sur CHAMPIONSHIPS, **X = NO TITLE** vide la case pointée (MAJOR, MINOR, TAG ou DIVA) ; ACCEPT puis
   SAVE l'enregistrent, A remet un titre. 23 = « aucun » est une valeur du jeu : `sub_826CC180` la rend déjà et

@@ -1889,7 +1889,7 @@ u32 CreatedBase(u32 u, u32 k) {
 // 2 NXT, 3 Diva, 4 LEGENDS, 5 WCW, 6 FREE AGENT, 7-12 the player's own (EDIT BRAND: ECW is made there). A Superstar's
 // brand is one of them (+27), and EDIT BRAND moves them. The show's own brand b: its record's +929 + b, next to its
 // base's (+929 / +930, still read by CreatedBase).
-REXCVAR_DEFINE_BOOL(wwe12_universe_third_brand, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_third_brand, true, "WWE12",
                     "Universe: CREATE A SHOW also offers the other brands of EDIT BRAND (NXT, WCW, a new ECW...): only "
                     "the brand's members wrestle on that show (8 needed). false = RAW's and SmackDown's only.");
 constexpr u32 kBrandTable = 0xC348, kBrandSize = 53, kNoBrand = 0xFF;
