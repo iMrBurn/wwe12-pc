@@ -2590,8 +2590,10 @@ void Wwe12ForgetAddedRelations(const PPCContext &ctx, uint8_t *base) {
   }
 }
 
-REX_EXTERN(__imp__sub_828ADFB8);
-extern "C" REX_FUNC(sub_828ADFB8) {
+// The save's copies put right: called by the select screen (below) and, since 2026-12-23, at each row chosen in the menus
+// (wwe12_quit.cpp, sub_8253C3F0; the save is loaded by then): CREATE MODES > CUSTOM MOVE-SET opened before any match
+// showed the moves without the mod's (Randy Orton's RKO and Punt Kick, the user's test), and a mod's update wasn't there.
+void Wwe12SuperstarSaveCopies(const PPCContext &ctx, uint8_t *base) {
   {  // (once: the video numbers without a minitron, sub_82A31538's table, for the log)
     static bool told = false;
     const uint32_t table = bd::mem::load<uint32_t>(0x8324E254), count = bd::mem::load<uint32_t>(0x8324E264);
@@ -2888,6 +2890,11 @@ extern "C" REX_FUNC(sub_828ADFB8) {
   }
   if (!restored.empty())
     WriteMovesFile();
+}
+
+REX_EXTERN(__imp__sub_828ADFB8);
+extern "C" REX_FUNC(sub_828ADFB8) {
+  Wwe12SuperstarSaveCopies(ctx, base);
   __imp__sub_828ADFB8(ctx, base);
 }
 
