@@ -818,8 +818,7 @@ const Guide kGuides[] = {
       "STORY SCENES: 135 more scenes for Create a Story, from your WWE '13, 2K14 or 2K15 disc. You write the lines, "
       "there are no voices. Option: wwe12_story_scenes = true.",
       "Keep the scenes' mod as long as one of your stories uses them.",
-      "ARENA STAFF: a superstar's look for the referee or the ring announcer of an arena you added. Not seen working "
-      "in the game yet. Option: wwe12_arena_staff = true.",
+      "ARENA STAFF: a superstar's look for the referee or the ring announcer of an arena you added. The referee works in the game; the ring announcer hasn't been tried yet. Option: wwe12_arena_staff = true.",
       "The options are lines to add to wwe12.toml, beside the game. Remove the line to turn one off.",
       "These mods are for you alone: they can't be shared."},
      {"Ces deux pages sont encore à l'essai. Le jeu laisse leurs mods de côté tant qu'une option n'est pas activée. "
@@ -827,8 +826,7 @@ const Guide kGuides[] = {
       "SCÈNES : 135 scènes de plus pour Créer une histoire, depuis votre disque de WWE '13, 2K14 ou 2K15. Vous écrivez "
       "les dialogues, il n'y a pas de voix. Option : wwe12_story_scenes = true.",
       "Gardez le mod des scènes tant qu'une de vos histoires s'en sert.",
-      "ARBITRES : l'apparence d'un catcheur pour l'arbitre ou l'annonceur d'une arène que vous avez ajoutée. Pas "
-      "encore vu marcher en jeu. Option : wwe12_arena_staff = true.",
+      "ARBITRES : l'apparence d'un catcheur pour l'arbitre ou l'annonceur d'une arène que vous avez ajoutée. L'arbitre marche en jeu ; l'annonceur n'a pas encore été essayé. Option : wwe12_arena_staff = true.",
       "Les options sont des lignes à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour en couper une.",
       "Ces mods sont pour vous seul : ils ne se partagent pas."}},
     {"Your mods: turn on, off, share",
