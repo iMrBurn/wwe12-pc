@@ -1,6 +1,6 @@
 # Images intermédiaires : 120 / 180 / 240 images par seconde (2.0, Rendu, 2026-12-22)
 
-État : **codé et compilé, jamais lancé**. Coupé par défaut (`wwe12_frame_interp`, pas de clé toml).
+État : essayé en match le 2026-12-23 (aucun défaut vu, mais ~83 affichées au lieu de 120 ; cause corrigée, à revoir). Coupé par défaut (`wwe12_frame_interp`, pas de clé toml).
 
 ## Ce que c'est
 Le jeu reste à 60 (vitesse, animations, commandes, 3 modes de cadence inchangés). Entre deux images du jeu, le rendu
@@ -33,8 +33,11 @@ Encore ouvert chez lui : un flash de la foule parfois visible seulement dans l'i
    qui changent sont donc mélangés aussi (positions et normales).
 5. Un fil à part possède l'écran pendant ce temps et montre les images à intervalles réguliers.
 
-Une image du jeu passe sans intermédiaire : coupe de caméra, relecture vers la mémoire du jeu, texture nouvelle, dessin
-par-dessus une texture gardée (le sang serait peint deux fois). Sous 55 images du jeu par seconde : coupé 10 s, puis
+Une image du jeu passe sans intermédiaire : coupe de caméra, relecture vers la mémoire du jeu, texture nouvelle.
+Textures gardées d'une image à l'autre (peau 1024×512, peinte à partir de son état précédent, `g_mSampPrevMap`) : peintes
+une seule fois, par la vraie image ; les intermédiaires n'y touchent pas. Le premier essai refusait toute l'image, et
+prenait aussi pour « gardées » les cibles que le jeu efface **après** usage (relevés F9 : dessin, resolve, clear) et la
+scène elle-même (1280×736, pas tout à fait 16:9). Sous 55 images du jeu par seconde : coupé 10 s, puis
 deux fois plus longtemps à chaque fois.
 
 ## Limites connues

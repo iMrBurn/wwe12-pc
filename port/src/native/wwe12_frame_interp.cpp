@@ -18,8 +18,8 @@
 // 4. The pictures go to a thread that owns the swap chain meanwhile and shows them evenly spaced.
 //
 // A frame goes without in-between frames when the camera cuts, when it reads a target back into the game's memory,
-// when a texture is new, or when it adds to a texture kept from frame to frame (the blood painted into the skin
-// would be painted twice). A "[interp]" line every 10 s counts all that.
+// or when a texture is new. What a frame adds to a texture kept from frame to frame (the skin, painted from its own
+// previous state) is left out of the in-between ones and done once, by the frame itself. A "[interp]" line every 10 s counts all that.
 
 #include "wwe12_frame_interp.h"
 
@@ -45,7 +45,6 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include <xxhash.h>
@@ -198,7 +197,6 @@ struct Frame {
   std::vector<View> views;
   float main_change = -1.0f;  // (the main camera's move, once met)
   bool valid = false;
-  bool accumulates = false;  // draws over a texture kept from the previous frame
 
   const float *BlockAt(u32 i) const { return reinterpret_cast<const float *>(block_bytes.data.get() + size_t(i) * kBlockBytes); }
   void Reset() {
@@ -211,7 +209,7 @@ struct Frame {
     groups.clear();
     views.clear();
     main_change = -1.0f;
-    valid = accumulates = false;
+    valid = false;
   }
   // The match camera: the one of the most scene draws.
   i32 MainView() const {
@@ -244,6 +242,7 @@ struct Swap {
   const std::vector<plume::RenderBufferReference> *block_ref = nullptr;  // D3D12
   const std::vector<plume::RenderBufferReference> *stream_ref = nullptr;
   Picture *picture = nullptr;
+  bool between = false;
 };
 
 plume::RenderTextureLayout TrackedLayout(const plume::RenderTexture *t) {
@@ -267,14 +266,69 @@ public:
   Picture *placeholder = nullptr;  // the picture RecordPresentPass was given
   i32 cur_block = -1;
   bool new_texture = false, readback = false;
-  std::unordered_set<const plume::RenderTexture *> settled;  // targets cleared or drawn opaque in this frame
+
+  // What a frame does to a colour target, in order: is a second replay the same as the first?
+  struct Use {
+    bool written = false;     // cleared or drawn
+    bool read_first = false;  // sampled into a target of its size before it was written
+    bool kept = false;        // the frame adds to what the previous one left: written once, by the frame itself
+    bool from_clean = false;  // drawn over the clear that ended the previous frame
+    bool ends_clean = false;  // a clear came last
+    plume::RenderColor color{};
+  };
+  // How the last recorded frame that wrote to a target left it: the game clears many after their use, for the next time.
+  struct Left {
+    bool clean = false;
+    plume::RenderColor color{};
+  };
+  std::unordered_map<const plume::RenderTexture *, Left> left;
+
+  // A draw of the game is about to go to `rt`. `scene`: the picture itself, never held back.
+  void NoteTarget(const plume::RenderTexture *rt, bool blended, bool scene) {
+    Use &u = uses_[rt];
+    if (u.written || !blended || scene)
+      return;
+    const auto it = left.find(rt);
+    if (it == left.end())
+      unknown_ = true;  // (not seen yet: no in-between frame this time)
+    else if (it->second.clean)
+      u.from_clean = true;
+    else
+      Keep(u);
+  }
+  // It samples `t`, of the size of its target.
+  void NoteFeedback(const plume::RenderTexture *t) {
+    Use &u = uses_[t];
+    if (!u.written)
+      u.read_first = true;
+  }
+  // A target drawn over last frame's clear must be left as it was found.
+  bool Repeatable() const {
+    if (unknown_)
+      return false;
+    for (const auto &[texture, u] : uses_) {
+      if (!u.from_clean || u.kept)
+        continue;
+      const auto it = left.find(texture);
+      if (!u.ends_clean || it == left.end() || !SameColor(it->second.color, u.color))
+        return false;
+    }
+    return true;
+  }
+  void SaveLeft() {
+    for (const auto &[texture, u] : uses_)
+      if (u.written)
+        left[texture] = {u.ends_clean, u.color};
+  }
+  u32 KeptCount() const { return kept_; }
 
   void Reset() {
     code_.size = 0;
     touched_.clear();
-    settled.clear();
-    cleared_.clear();
-    fb_ = nullptr;
+    uses_.clear();
+    target_ = nullptr;
+    kept_ = 0;
+    unknown_ = false;
     placeholder = nullptr;
     cur_block = -1;
     new_texture = readback = false;
@@ -302,8 +356,12 @@ public:
     BarrierCmd c{stages, bn, tn};
     Put(Op::kBarriers, c, bb, bn * sizeof(*bb), tb, tn * sizeof(*tb));
   }
-  void drawInstanced(uint32_t a, uint32_t b, uint32_t c, uint32_t d) override { Put(Op::kDraw, DrawCmd{a, b, c, 0, d}); }
+  void drawInstanced(uint32_t a, uint32_t b, uint32_t c, uint32_t d) override {
+    Drawn();
+    Put(Op::kDraw, DrawCmd{a, b, c, 0, d});
+  }
   void drawIndexedInstanced(uint32_t a, uint32_t b, uint32_t c, int32_t d, uint32_t e) override {
+    Drawn();
     Put(Op::kDrawIndexed, DrawCmd{a, b, c, d, e});
   }
   void setPipeline(const plume::RenderPipeline *p) override { Put(Op::kPipeline, p); }
@@ -349,14 +407,19 @@ public:
   void setViewports(const plume::RenderViewport *v, uint32_t n) override { Put(Op::kViewports, n, v, n * sizeof(*v)); }
   void setScissors(const plume::RenderRect *r, uint32_t n) override { Put(Op::kScissors, n, r, n * sizeof(*r)); }
   void setFramebuffer(const plume::RenderFramebuffer *fb) override {
-    fb_ = fb;
+    const plume::RenderTexture *color = ColorOf(fb);
+    target_ = color ? &uses_[color] : nullptr;
     Put(Op::kFramebuffer, fb);
   }
-  bool TargetCleared() const { return fb_ && cleared_.count(fb_); }
   void setDepthBias(float a, float b, float c) override { Put(Op::kDepthBias, DepthBiasCmd{a, b, c}); }
   void clearColor(uint32_t index, plume::RenderColor color, const plume::RenderRect *r, uint32_t n) override {
-    if (!n)
-      cleared_.insert(fb_);
+    if (target_) {
+      Written(*target_);
+      if (!n && index == 0) {
+        target_->ends_clean = true;
+        target_->color = color;
+      }
+    }
     Put(Op::kClearColor, ClearColorCmd{color, index, n}, r, n * sizeof(*r));
   }
   void clearDepthStencil(bool d, bool s, float depth, uint32_t stencil, const plume::RenderRect *r,
@@ -370,19 +433,23 @@ public:
                          uint32_t x, uint32_t y, uint32_t z, const plume::RenderBox *box) override {
     if (dst.type == plume::RenderTextureCopyType::PLACED_FOOTPRINT)
       readback = true;
+    else if (dst.texture)
+      Written(uses_[dst.texture]);
     CopyRegionCmd c{dst, src, x, y, z, box != nullptr, {}};
     if (box)
       c.box = *box;
     Put(Op::kCopyRegion, c);
   }
   void copyTexture(const plume::RenderTexture *dst, const plume::RenderTexture *src) override {
+    Written(uses_[dst]);
     Put(Op::kCopyTexture, TwoTextures{dst, src});
   }
   void resolveTexture(const plume::RenderTexture *dst, const plume::RenderTexture *src) override {
+    Written(uses_[dst]);
     Put(Op::kResolve, TwoTextures{dst, src});
   }
   void discardTexture(const plume::RenderTexture *t) override {
-    settled.insert(t);
+    Written(uses_[t]);
     Put(Op::kDiscard, t);
   }
 
@@ -417,6 +484,13 @@ public:
   void Replay(plume::RenderCommandList *out, const Swap &swap) const {
     const u8 *p = code_.data.get();
     const u8 *const stop = p + code_.size;
+    // An in-between frame leaves the kept textures alone.
+    const bool hold = swap.between && kept_ != 0;
+    bool held = false;
+    const auto is_kept = [&](const plume::RenderTexture *t) {
+      const auto it = uses_.find(t);
+      return it != uses_.end() && it->second.kept;
+    };
     while (p < stop) {
       Header h;
       std::memcpy(&h, p, sizeof(h));
@@ -440,11 +514,15 @@ public:
         break;
       }
       case Op::kDraw: {
+        if (held)
+          break;
         const auto &c = As<DrawCmd>(body);
         out->drawInstanced(c.count, c.instances, c.start, c.start_instance);
         break;
       }
       case Op::kDrawIndexed: {
+        if (held)
+          break;
         const auto &c = As<DrawCmd>(body);
         out->drawIndexedInstanced(c.count, c.instances, c.start, c.base, c.start_instance);
         break;
@@ -500,6 +578,7 @@ public:
       }
       case Op::kFramebuffer: {
         const auto *fb = As<const plume::RenderFramebuffer *>(body);
+        held = hold && is_kept(ColorOf(fb));
         out->setFramebuffer(placeholder && fb == placeholder->framebuffer.get() ? swap.picture->framebuffer.get() : fb);
         break;
       }
@@ -509,6 +588,8 @@ public:
         break;
       }
       case Op::kClearColor: {
+        if (held)
+          break;
         const auto &c = As<ClearColorCmd>(body);
         out->clearColor(c.index, c.color,
                         c.rects ? reinterpret_cast<const plume::RenderRect *>(body + Pad(sizeof(c))) : nullptr, c.rects);
@@ -528,20 +609,31 @@ public:
       }
       case Op::kCopyRegion: {
         const auto &c = As<CopyRegionCmd>(body);
+        if (hold && is_kept(c.dst.texture))
+          break;
         out->copyTextureRegion(c.dst, c.src, c.x, c.y, c.z, c.has_box ? &c.box : nullptr);
         break;
       }
       case Op::kCopyTexture: {
         const auto &c = As<TwoTextures>(body);
+        if (hold && is_kept(c.dst))
+          break;
         out->copyTexture(c.dst, c.src);
         break;
       }
       case Op::kResolve: {
         const auto &c = As<TwoTextures>(body);
+        if (hold && is_kept(c.dst))
+          break;
         out->resolveTexture(c.dst, c.src);
         break;
       }
-      case Op::kDiscard: out->discardTexture(As<const plume::RenderTexture *>(body)); break;
+      case Op::kDiscard: {
+        const auto *t = As<const plume::RenderTexture *>(body);
+        if (!hold || !is_kept(t))
+          out->discardTexture(t);
+        break;
+      }
       }
     }
   }
@@ -666,9 +758,39 @@ private:
       BD_ERROR("[interp] {} is not recorded: this command is lost", what);
   }
 
+  static const plume::RenderTexture *ColorOf(const plume::RenderFramebuffer *fb) {
+    if (!fb)
+      return nullptr;
+#if defined(REBLUE_D3D12)
+    const auto &colors = static_cast<const plume::D3D12Framebuffer *>(fb)->colorTargets;
+#else
+    const auto &colors = static_cast<const plume::VulkanFramebuffer *>(fb)->colorAttachments;
+#endif
+    return colors.empty() ? nullptr : colors[0];
+  }
+  static bool SameColor(const plume::RenderColor &a, const plume::RenderColor &b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+  }
+  void Keep(Use &u) {
+    kept_ += !u.kept;
+    u.kept = true;
+  }
+  void Written(Use &u) {
+    if (!u.written && u.read_first)
+      Keep(u);
+    u.written = true;
+    u.ends_clean = false;
+  }
+  void Drawn() {
+    if (target_)
+      Written(*target_);
+  }
+
   Bytes code_;
-  const plume::RenderFramebuffer *fb_ = nullptr;
-  std::unordered_set<const plume::RenderFramebuffer *> cleared_;
+  std::unordered_map<const plume::RenderTexture *, Use> uses_;
+  Use *target_ = nullptr;  // the bound framebuffer's (map nodes don't move)
+  u32 kept_ = 0;
+  bool unknown_ = false;
   std::unordered_map<plume::RenderTexture *, plume::RenderTextureLayout> touched_;
 };
 List g_list;
@@ -678,6 +800,7 @@ struct Stats {
   Clock::time_point start{};
   u32 frames = 0, with = 0, drawn = 0, first = 0, readback = 0, new_texture = 0, accumulates = 0, cuts = 0, busy = 0, still = 0;
   u64 draws = 0, matched = 0, effects = 0, other_camera = 0, jumped = 0, stepped = 0, streams = 0, blended_streams = 0;
+  u64 held = 0;  // textures left alone by the in-between frames
   double blend_ms = 0, replay_ms = 0, max_cut = 0;
 };
 Stats g_stats;
@@ -1202,14 +1325,14 @@ void Report() {
     return;
   const double n = st.frames;
   BD_INFO("[interp] {:.1f} game frames/s, {:.1f} shown/s ({} dropped) | {} of {} frames with in-between ones ({} drawn) "
-          "| without: {} first, {} read-back, {} new texture, {} painting over a kept texture, {} cuts, {} nothing "
+          "| without: {} first, {} read-back, {} new texture, {} a target not left as found, {} cuts, {} nothing "
           "moved, {} no picture free | draws paired {:.1f} % of {:.0f} (effects {:.0f}, another camera {:.0f} a frame), "
           "jumps {}, matrices switched {}, moving vertex buffers {:.0f} ({:.0f} blended) a frame | blend {:.2f} "
-          "ms, replay {:.2f} ms a frame | largest camera move kept {:.1f} % (cut: 15)",
+          "ms, replay {:.2f} ms a frame | textures painted once {:.1f} a frame | largest camera move kept {:.1f} % (cut: 15)",
           n / s, g_shown.exchange(0) / s, g_dropped.exchange(0), st.with, st.frames, st.drawn, st.first, st.readback,
           st.new_texture, st.accumulates, st.cuts, st.still, st.busy, st.draws ? 100.0 * st.matched / st.draws : 0.0, st.draws / n,
           st.effects / n, st.other_camera / n, st.jumped, st.stepped,
-          st.streams / n, st.blended_streams / n, st.blend_ms / n, st.replay_ms / n, st.max_cut * 100.0);
+          st.streams / n, st.blended_streams / n, st.blend_ms / n, st.replay_ms / n, st.held / n, st.max_cut * 100.0);
   st = Stats{};
   st.start = now;
 }
@@ -1299,12 +1422,17 @@ void InterpNoteDraw(VideoState &s, u32 device_guest, u32 count, u32 start, i32 b
   Frame &cur = Cur();
   Frame &prev = Prev();
   const GuestTexture *rt = s.render_target;
-  // Blending over what a target kept from the previous frame (the skin textures): not to be done twice.
+  // The skin textures are painted from their own previous state: not to be done twice.
   if (rt && rt->texture && s.pipelineState.colorWriteEnable) {
-    if (!s.pipelineState.alphaBlendEnable)
-      g_list.settled.insert(rt->texture);
-    else if (u64(rt->width) * 9 != u64(rt->height) * 16 && !g_list.settled.count(rt->texture) && !g_list.TargetCleared())
-      cur.accumulates = true;
+    // (the picture and its copies; the 3D scene is 1280x736, times the render scale)
+    const auto screen = [](const GuestTexture *t) {
+      return t->height >= 600 && u64(t->width) * 10 >= u64(t->height) * 15 && u64(t->width) * 10 <= u64(t->height) * 19;
+    };
+    g_list.NoteTarget(rt->texture, s.pipelineState.alphaBlendEnable, screen(rt));
+    const GuestTexture *source = s.textures[0];
+    if (source && source->texture && source->texture != rt->texture && source->width == rt->width &&
+        source->height == rt->height && !screen(rt))
+      g_list.NoteFeedback(source->texture);
   }
   const auto *dev = bd::mem::at<const D3DDevice>(device_guest);
   if (!dev || g_list.cur_block < 0)
@@ -1484,7 +1612,7 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
   } else if (g_list.new_texture) {
     ++st.new_texture;
     between = 0;
-  } else if (cur.accumulates) {
+  } else if (!g_list.Repeatable()) {
     ++st.accumulates;
     between = 0;
   } else if (const View &view = cur.views[u32(main)];
@@ -1528,12 +1656,15 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
 #endif
     swap.stream_ref = &blended.stream_ref;
     swap.picture = pictures[k];
+    swap.between = true;
     g_list.Replay(real, swap);
     g_list.RestoreLayouts(real);
     st.blend_ms += MsBetween(start, mid);
     st.replay_ms += MsBetween(mid, Clock::now());
   }
   st.with += between != 0;
+  st.held += g_list.KeptCount();
+  g_list.SaveLeft();
   st.drawn += between;
   Swap last;
   last.picture = pictures[between];
@@ -1564,6 +1695,8 @@ bool InterpPresent(VideoState &s, GuestTexture *rt, InterpPresentPass pass) {
 void InterpFrameEnd(VideoState &s, bool shown_by_interp) {
   const bool was = InterpActive();
   g_split = false;
+  if (!shown_by_interp)
+    g_list.left.clear();
   if (was) {
     Report();
     Cur().valid = shown_by_interp && Cur().MainView() >= 0;
