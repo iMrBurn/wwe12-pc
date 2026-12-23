@@ -41,6 +41,7 @@
 #include "port13.h"
 #include "port_svr_arena.h"
 #include "ps2_arena.h"
+#include "ps2_banner.h"
 #include "strings2k.h"
 #include "game_disc.h"
 #include "game_discs.h"
@@ -2235,7 +2236,14 @@ class Page {
     Bytes select_pics;
     if (svr_pick_ >= 0)
       svr_disc_.Read("pac/menu/MatchHD.pac", matchhd);
-    if (svr_pick_ >= 0 &&
+    if (Ps2Port()) {
+      // (a PS2 game: its show's logo, poster or arena photo from its own disc, ps2_banner.h)
+      banner_custom_ = ps2_banner::Make(svr_disc_, svr_ps2_, svr_pick_, SvrName(svr_pick_), img);
+      if (banner_custom_)
+        SetBanner(img);
+      else
+        LoadBaseBanner();
+    } else if (svr_pick_ >= 0 &&
         ((svr_year_ == 2008 && svr_disc_.Read("pac/menu/menuHD.pac", select_pics) &&
           port_svr_arena::Svr07Banner(select_pics, svr_pick_, img)) ||
          (svr_year_ == 2009 && svr_disc_.Read("pac/menu/ScrLayHD.pac", select_pics) &&

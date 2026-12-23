@@ -612,6 +612,13 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Dans le Mod Maker : ARÈNES, Nouvelle arène, carte « Jeux PS2 » (liste des jeux PS2 ajoutés dans MES DISQUES).
   Le mod est `private=1` : jamais partagé.
 - L'arène de base donne le ring et son tablier, les barrières, la foule 3D, les lumières et les mouvements.
+- **Bannière** (2026-12-23, demande de l'utilisateur : une arène PS2 montrait celle de son arène de base, Fatal 4 Way) :
+  `ps2_banner.h` la prend sur le même disque PS2. Affiches toutes faites : 2007 / 2008 (`GM_MODE.PAC` GMMD/Hnnn, 256 x 128),
+  2011 (`MATCH.PAC` MENU/MASI), 2010 (fonds d'écran VS). Photo de l'arène assombrie et logo du show : HCTP (`ENTR2D.PAC`
+  CS2D), 2004 (`SEASON.PAC` PPVL), 2006 (`MENU.PAC` STTX et SEAM/LGnn), 2009 (`SCRLAY.PAC` et CRMI). Logo sur fond de sa
+  couleur : JBI (`EDIT.PAC` STME/PPV), SYM (`EVT.PAC` EVTD/CPPV). Pas de logo sur le disque : le nom écrit. Testé hors
+  jeu : 172 arènes sur 172 ont une bannière ; nom écrit pour HCTP SmackDown! (2) et Rebellion, et 2006 « Stage 19 » et
+  « Stage 21 ».
 - Laissé de côté : les pièces qu'un mouvement du jeu PS2 déplace (projecteurs mobiles, sinon empilés au centre du
   ring), la table des commentateurs, les armes, la cage.
 - Dans les groupes numérotés de `BG.PAC` (JBI, SYM, HCTP, SvR 2004), le numéro s'écrit en hexadécimal : 0x10 = stage 10.
