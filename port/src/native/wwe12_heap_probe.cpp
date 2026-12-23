@@ -147,7 +147,7 @@ REXCVAR_DEFINE_INT32(wwe12_heap_grow_from, 25, "WWE12",
                      "wwe12_heap_grow applies from this many added superstars on (fewer: the game's sizes).");
 REXCVAR_DEFINE_INT32(wwe12_heap_added_test, -1, "WWE12",
                      "Test: count this many added superstars for wwe12_heap_grow (-1: the real count).");
-REXCVAR_DECLARE(bool, wwe12_arena_staff);  // (wwe12_arena_pages.cpp)
+bool Wwe12ArenaStaffServed();  // (wwe12_arena_pages.cpp)
 size_t Wwe12AddedSuperstarCount();
 REX_EXTERN(__imp__sub_8269F680);
 
@@ -211,7 +211,7 @@ void BeforeHeaps(const char *who) {
   // superstar's room (heaps 30-35, 1152 KB). Test of 2026-12-23: 84 bytes refused in heap 36 as the match was made, then
   // a write at 0. (wwe12_mem_unbound.cpp sizes the block on this table: nothing is taken from the other heaps.)
   static bool staff_done = false;
-  if (REXCVAR_GET(wwe12_arena_staff) && !staff_done) {
+  if (Wwe12ArenaStaffServed() && !staff_done) {  // (no such mod: the heap stays the game's)
     staff_done = true;
     DWORD old = 0;
     VirtualProtect(bd::mem::at<uint8_t>(kSizeTable & ~0xFFFu), 0x2000, PAGE_READWRITE, &old);

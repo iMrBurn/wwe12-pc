@@ -678,15 +678,14 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Le choix se fait dans la page ARÈNES (`staff_pick.h`) : onglet Départ pour une arène ajoutée installée (écrit tout de
   suite dans son manifest), Détails et étape 4 pour une nouvelle. Manifest de l'arène : `referee=` / `ring_announcer=` =
   dossier du mod, `-` = celui du jeu. Sans ligne : un ancien mod fait pour cette arène (`arena=`) sert encore.
-  Vérifié hors jeu (2026-12-23) : les deux pages en anglais, le choix écrit dans le manifest, .pac et .svrmod lus. Non
-  vérifié : « Créer le mod et l'installer » en entier (fenêtres de Windows), le français à l'écran, le jeu avec ces clés.
+  Vérifié hors jeu (2026-12-23) : les deux pages en anglais, le choix écrit dans le manifest, .pac et .svrmod lus. **Validé en jeu
+  par l'utilisateur le 2026-12-23** : WrestleMania 25, avec entrées, Stone Cold annonceur et John Cena arbitre.
 - Mêmes numéros que SvR 2011 : arbitre 255, annonceurs 187 et 188. Leur place est petite (un modèle de catcheur entier
   plantait chez Kaiko) : on ne garde que les parties qu'ils ont dans le jeu et on réduit les images. Limites : 1 901 568
   octets pour l'arbitre, 1 087 232 pour l'annonceur (la plus petite des deux), aussi une fois décompressé.
-- Côté jeu (`wwe12_arena_pages.cpp`) : option **`wwe12_arena_staff`, éteinte par défaut**, pas dans le toml. Le modèle est
+- Côté jeu (`wwe12_arena_pages.cpp`) : option `wwe12_arena_staff`, **allumée par défaut** depuis le 2026-12-23, pas dans le toml. Le modèle est
   ajouté à la copie servie de `chNNN.pac` et donné seulement quand l'arène ajoutée est celle du match (journal `[staff]`).
-- Testé hors jeu : 72 modèles du jeu sur 72 tiennent dans la place, pour les deux rôles. Non vu : la page et le résultat
-  en jeu (la qualité des images réduites aussi).
+- Testé hors jeu : 72 modèles du jeu sur 72 tiennent dans la place, pour les deux rôles.
 - Limites connues : arènes ajoutées seulement, pas celles du jeu ; pas les commentateurs (150, 153 : refusés aussi par
   Kaiko).
 
@@ -713,4 +712,4 @@ préférence après l'essai du lot 2b (show ECW) :
 - Scènes : voir plus haut (105 de plus, scène absente, vignettes). Il n'a pas les questions à trois réponses ; nous oui.
   Pas repris : son aperçu des scènes dans le Mod Maker, et le refus de partager une histoire qui utilise ces scènes.
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
-  est refusé ; chez nous le mod nomme l'arène et le modèle est réduit. Rien à corriger.
+  est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.

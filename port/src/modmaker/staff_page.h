@@ -42,8 +42,6 @@ class Page {
                                 : "A referee or a ring announcer for your added arenas: make them here, then pick them for "
                                   "an arena on the ARENAS page. Only the look changes: their moves and voice stay the "
                                   "game's. Commentators can't be changed.");
-    ImGui::TextDisabled("%s", fr ? "À l'essai : le jeu ne les montre qu'avec l'option wwe12_arena_staff = true."
-                                 : "Being tested: the game shows them only with the option wwe12_arena_staff = true.");
     if (!w12.Found()) {
       ImGui::TextColored(red, "%s", fr ? "Fichiers du jeu introuvables." : "Game files not found.");
       return;

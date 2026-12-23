@@ -498,8 +498,8 @@ const Guide kGuides[] = {
      "Quelle page pour quoi faire ?",
      {"CREATE. Someone new: NEW SUPERSTAR. A game superstar's moves or entrance: MOVES & ENTRANCES. His attires: "
       "SUPERSTARS. His portrait and song: MEDIA. His titantron: VIDEOS.",
-      "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, and "
-      "two pages being tested: STORY SCENES and ARENA STAFF.",
+      "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, "
+      "ARENA STAFF (referees and ring announcers), and a page being tested: STORY SCENES.",
       "PORTING. MY GAME DISCS: your other WWE games, added once for every page.",
       "SAVES. CAW: your created superstars. LOGOS: the Paint Tool's logos.",
       "LOOK. LOOK: the game's pictures, your mods in 3D and the animations. GAME FILES and TEXTURES: for those who "
@@ -508,8 +508,8 @@ const Guide kGuides[] = {
       "On any button that takes a picture, you can also drop the picture's file from Windows."},
      {"CRÉER. Quelqu'un de nouveau : NOUVEAU. Les prises ou l'entrée d'un catcheur du jeu : PRISES & ENTRÉES. Ses "
       "tenues : CATCHEURS. Son portrait et sa musique : MÉDIA. Son titantron : VIDÉOS.",
-      "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, et "
-      "deux pages à l'essai : SCÈNES et ARBITRES.",
+      "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, "
+      "ARBITRES (et annonceurs de ring), et une page à l'essai : SCÈNES.",
       "PORTAGE. MES DISQUES : vos autres jeux WWE, ajoutés une fois pour toutes les pages.",
       "SAUVEGARDES. CAW : vos catcheurs créés. LOGOS : les logos du Paint Tool.",
       "REGARDER. REGARDER : les images du jeu, vos mods en 3D et les animations. FICHIERS et TEXTURES : pour aller "
@@ -811,32 +811,38 @@ const Guide kGuides[] = {
       "REGARDER, onglet « Animations » : joue les mouvements du jeu sur le catcheur choisi, avec un adversaire pour "
       "les prises à deux.",
       "Dans toutes les vues 3D : clic gauche pour tourner, clic droit pour déplacer, molette pour zoomer."}},
-    {"Being tested: story scenes, arena staff",
-     "À l'essai : scènes d'histoire, arbitres d'arène",
-     {"These two pages are still being tested. The game leaves their mods out unless you turn an option on. Expect "
-      "surprises, and copy your save first.",
+    {"Give an arena its own referee and announcer",
+     "Donner à une arène son arbitre et son annonceur",
+     {"ARENA STAFF: the look of a referee or of a ring announcer, for the arenas you added. Give a name, a role, then "
+      "\"Pick a model...\": a WWE '12 character's file (.pac) or a superstar mod (.svrmod). His attire 1 is taken.",
+      "\"Make the mod and install it...\" puts it in the game.",
+      "Then ARENAS, tab \"Start\": pick your added arena, and choose its referee and its ring announcer. An arena you are "
+      "making has the same two lists.",
+      "The game's own arenas keep theirs, and the commentators can't be changed.",
+      "These mods are for you alone: they can't be shared."},
+     {"ARBITRES : l'apparence d'un arbitre ou d'un annonceur de ring, pour les arènes que vous avez ajoutées. Donnez un "
+      "nom, un rôle, puis « Choisir un modèle... » : le fichier d'un personnage de WWE '12 (.pac) ou un mod de catcheur "
+      "(.svrmod). Sa tenue 1 est prise.",
+      "« Créer le mod et l'installer... » le met dans le jeu.",
+      "Ensuite ARÈNES, onglet « Départ » : choisissez votre arène ajoutée, puis son arbitre et son annonceur. Une arène en "
+      "cours de création a les deux mêmes listes.",
+      "Les arènes du jeu gardent les leurs, et les commentateurs ne peuvent pas être changés.",
+      "Ces mods sont pour vous seul : ils ne se partagent pas."}},
+    {"Being tested: story scenes",
+     "À l'essai : scènes d'histoire",
+     {"This page is still being tested. The game leaves its mods out unless you turn an option on. Expect surprises, "
+      "and copy your save first.",
       "STORY SCENES: 135 more scenes for Create a Story, from your WWE '13, 2K14 or 2K15 disc. You write the lines, "
       "there are no voices. Option: wwe12_story_scenes = true.",
       "Keep the scenes' mod as long as one of your stories uses them.",
-      "ARENA STAFF: the look of a referee or of a ring announcer, for the arenas you added. Give a name, a role, then "
-      "\"Pick a model...\": a WWE '12 character's file (.pac) or a superstar mod (.svrmod). His attire 1 is taken.",
-      "Then ARENAS, tab \"Start\": pick your added arena, and choose its referee and its ring announcer. An arena you are "
-      "making has the same two lists.",
-      "The referee works in the game; the ring announcer hasn't been tried yet. Option: wwe12_arena_staff = true.",
-      "The options are lines to add to wwe12.toml, beside the game. Remove the line to turn one off.",
+      "The option is a line to add to wwe12.toml, beside the game. Remove the line to turn it off.",
       "These mods are for you alone: they can't be shared."},
-     {"Ces deux pages sont encore à l'essai. Le jeu laisse leurs mods de côté tant qu'une option n'est pas activée. "
+     {"Cette page est encore à l'essai. Le jeu laisse ses mods de côté tant qu'une option n'est pas activée. "
       "Attendez-vous à des surprises, et copiez d'abord votre sauvegarde.",
       "SCÈNES : 135 scènes de plus pour Créer une histoire, depuis votre disque de WWE '13, 2K14 ou 2K15. Vous écrivez "
       "les dialogues, il n'y a pas de voix. Option : wwe12_story_scenes = true.",
       "Gardez le mod des scènes tant qu'une de vos histoires s'en sert.",
-      "ARBITRES : l'apparence d'un arbitre ou d'un annonceur de ring, pour les arènes que vous avez ajoutées. Donnez un "
-      "nom, un rôle, puis « Choisir un modèle... » : le fichier d'un personnage de WWE '12 (.pac) ou un mod de catcheur "
-      "(.svrmod). Sa tenue 1 est prise.",
-      "Ensuite ARÈNES, onglet « Départ » : choisissez votre arène ajoutée, puis son arbitre et son annonceur. Une arène en "
-      "cours de création a les deux mêmes listes.",
-      "L'arbitre marche en jeu ; l'annonceur n'a pas encore été essayé. Option : wwe12_arena_staff = true.",
-      "Les options sont des lignes à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour en couper une.",
+      "L'option est une ligne à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour la couper.",
       "Ces mods sont pour vous seul : ils ne se partagent pas."}},
     {"Your mods: turn on, off, share",
      "Vos mods : activer, désactiver, partager",

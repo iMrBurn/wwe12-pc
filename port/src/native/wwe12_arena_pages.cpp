@@ -114,7 +114,7 @@ REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
                     "Added arenas (arena mods with slot=new) on more pages of the arena select screen (LB / RB).");
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
-REXCVAR_DEFINE_BOOL(wwe12_arena_staff, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
                     "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
 REXCVAR_DEFINE_DOUBLE(wwe12_belt_scale_test, 0.0, "WWE12",
                       "Test: an added superstar's waist belt object's three floats at wwe12_belt_scale_at set to this (0: off).");
@@ -3069,6 +3069,9 @@ void OpenPageLabel() {
   g_label_post([] { new ArenaPageLabel(g_label_drawer); });
 }
 }  // namespace
+
+// Whether an added arena brings its own referee or ring announcer (known before the game makes its heaps).
+bool Wwe12ArenaStaffServed() { return !g_staff.empty(); }
 
 void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer *drawer, std::function<void(std::function<void()>)> post) {
   g_label_drawer = drawer;

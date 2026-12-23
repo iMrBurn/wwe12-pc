@@ -107,10 +107,8 @@ inline bool Combo(bool fr, int role, const std::string &arena, std::string &valu
 
 inline void Hint(bool fr) {
   ImGui::PushTextWrapPos(0);
-  ImGui::TextDisabled("%s", fr ? "Celui du jeu, ou un que vous avez fait dans ARBITRES. À l'essai : le jeu ne les montre "
-                                 "qu'avec l'option wwe12_arena_staff = true."
-                               : "The game's own, or one you made in ARENA STAFF. Being tested: the game shows them only "
-                                 "with the option wwe12_arena_staff = true.");
+  ImGui::TextDisabled("%s", fr ? "Celui du jeu, ou un que vous avez fait dans la page ARBITRES."
+                               : "The game's own, or one you made on the ARENA STAFF page.");
   ImGui::PopTextWrapPos();
 }
 
