@@ -1688,8 +1688,8 @@ class Pictures {
 
 #ifndef WWE12_LOOKS_OFFLINE
 
-REXCVAR_DEFINE_BOOL(wwe12_superstar_looks, false, "WWE12",
-                    "SUPERSTAR LOOKS (test): Create a Superstar parts worn by the game's superstars, made at startup from "
+REXCVAR_DEFINE_BOOL(wwe12_superstar_looks, true, "WWE12",
+                    "SUPERSTAR LOOKS: Create a Superstar parts worn by the game's superstars, made at startup from "
                     "superstar_looks.txt (the save is only read)");
 
 // The looks served: {superstar, attire 0-3, clothes or a hat, glasses}, for his entrance's own hat or glasses, props of

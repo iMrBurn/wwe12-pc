@@ -215,5 +215,6 @@ Univers court et écran UNIVERSE OPTIONS ».
 - Universe: UNIVERSE OPTIONS is now a real options screen: one category a page (LB / RB), change a value in place with left / right, saved at once.
 - Universe: new RIVALRIES option (ON by default): OFF stops the game from starting new stories between superstars.
 - Pick the same superstar more than once in exhibition matches: John Cena vs John Cena, or one superstar in two of his attires. Not in Universe mode or the Royal Rumble. If two copies win a tag team title, the old champions keep it. Thanks to Kaiko for the idea (SvR 2011 PC port).
+- SUPERSTAR LOOKS (WWE CREATIONS > SUPERSTAR): dress the game's superstars with Create a Superstar clothes, attire by attire: 17 kinds of parts, each model shown in a picture, a color, and the superstar's own entrance hat and glasses kept or removed. Save, then restart the game to see it. The superstars' files and the game save are not changed.
 - Updating a superstar or moves mod keeps the moves and entrance you changed in the game: only what you didn't touch comes from the new version. Attributes are not covered. Thanks to Kaiko for the idea (SvR 2011 PC port).
 - Fixed: CUSTOM MOVE-SET showed the old moves of a modded superstar until you had been to a match's select screen.
