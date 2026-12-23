@@ -281,6 +281,10 @@ struct Picture {
 };
 std::mutex g_picture_mutex;
 Picture g_picture;                     // (g_picture_mutex)
+// The textures no more shown, freed by the game thread at the page's next frame, never here in the overlay: freeing one
+// takes the renderer's lock, which the frame being presented holds while it waits for the overlay (the game froze at
+// the first MODEL changed, the user's test of 2026-12-23). Making one takes no lock. (g_picture_mutex; not destroyed)
+std::vector<std::unique_ptr<rex::ui::ImmediateTexture>> &g_picture_old = *new std::vector<std::unique_ptr<rex::ui::ImmediateTexture>>;
 std::atomic<int> g_picture_no{0};      // a new one: + 1
 std::atomic<int64_t> g_frame_ms{0};    // the page's last frame
 std::atomic<bool> g_picture_up{false};
@@ -293,6 +297,11 @@ int64_t NowMs() {
 class PictureOverlay final : public rex::ui::ImGuiDialog {
  public:
   explicit PictureOverlay(rex::ui::ImGuiDrawer *drawer) : ImGuiDialog(drawer) {}
+  ~PictureOverlay() override {
+    std::lock_guard<std::mutex> lock(g_picture_mutex);
+    if (picture_)
+      g_picture_old.push_back(std::move(picture_));
+  }
 
  protected:
   void OnClose() override { g_picture_up = false; }
@@ -304,12 +313,13 @@ class PictureOverlay final : public rex::ui::ImGuiDialog {
     }
     if (idle > 250)
       return;
-    // (made here, while the frame is drawn, as the drawer asks. The one before was last drawn a frame ago: its memory
-    // waits for the GPU, PlumeImmediateTexture)
+    // (made here, while the frame is drawn, as the drawer asks)
     if (const int no = g_picture_no.load(); no != no_) {
       std::lock_guard<std::mutex> lock(g_picture_mutex);
       rex::ui::ImmediateDrawer *d = g_pictures.load();
-      picture_.reset();
+      if (picture_)
+        g_picture_old.push_back(std::move(picture_));
+      picture_ = nullptr;
       if (d && g_picture.w)
         picture_ = d->CreateTexture(uint32_t(g_picture.w), uint32_t(g_picture.h), rex::ui::ImmediateTextureFilter::kLinear,
                                     false, g_picture.rgba.data());
@@ -610,6 +620,12 @@ void Wwe12LooksPageUpdate(int what, uint32_t array, const PPCContext &ctx, uint8
   }
   if (what == 3) {
     g_frame_ms = NowMs();
+    std::vector<std::unique_ptr<rex::ui::ImmediateTexture>> old;
+    {
+      std::lock_guard<std::mutex> lock(g_picture_mutex);
+      old.swap(g_picture_old);
+    }
+    old.clear();  // (their memory waits for the GPU, PlumeImmediateTexture)
     if (!g_picture_up.load() && Wwe12OverlayDrawer() && !g_picture_up.exchange(true))
       Wwe12OverlayPost([] {
         if (rex::ui::ImGuiDrawer *d = Wwe12OverlayDrawer())

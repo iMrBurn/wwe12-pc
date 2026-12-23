@@ -349,3 +349,4 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
   `Wwe12MitbBlue()` (Univers) le dit ; vu bon en jeu (RAW rouge puis SmackDown bleue dans la même partie).
 
 - **Pages d'options (LOPN de `ScrLayHD.pac`)** : un nom absent du cadre (ligne en trop) plante à l'ouverture (écriture à 0x28). Lignes par cadre : DrawIngameOptions 4, DrawRTWMOptions 5, DrawHUDXbox 4, DrawHUDPS3 6 (`FRAME_ROWS` dans `tools/graphics_pages.py`).
+- **Image dans notre affichage par-dessus (ImGui)** : créer la texture dans `OnDraw`, mais ne jamais l'y détruire ni sur le fil de l'interface : `Present` garde le verrou du rendu en attendant l'interface (jeu figé). La libérer sur le fil du jeu (`wwe12_looks_page.cpp`, `g_picture_old`).
