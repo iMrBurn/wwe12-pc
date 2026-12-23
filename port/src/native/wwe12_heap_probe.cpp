@@ -147,6 +147,7 @@ REXCVAR_DEFINE_INT32(wwe12_heap_grow_from, 25, "WWE12",
                      "wwe12_heap_grow applies from this many added superstars on (fewer: the game's sizes).");
 REXCVAR_DEFINE_INT32(wwe12_heap_added_test, -1, "WWE12",
                      "Test: count this many added superstars for wwe12_heap_grow (-1: the real count).");
+REXCVAR_DECLARE(bool, wwe12_arena_staff);  // (wwe12_arena_pages.cpp)
 size_t Wwe12AddedSuperstarCount();
 REX_EXTERN(__imp__sub_8269F680);
 
@@ -205,6 +206,22 @@ void BeforeHeaps(const char *who) {
         }
     }
     at = comma + 1;
+  }
+  // An arena's own referee has a superstar's body: his character (heap 36, 544 KB for the game's small one) gets a
+  // superstar's room (heaps 30-35, 1152 KB). Test of 2026-12-23: 84 bytes refused in heap 36 as the match was made, then
+  // a write at 0. (wwe12_mem_unbound.cpp sizes the block on this table: nothing is taken from the other heaps.)
+  static bool staff_done = false;
+  if (REXCVAR_GET(wwe12_arena_staff) && !staff_done) {
+    staff_done = true;
+    DWORD old = 0;
+    VirtualProtect(bd::mem::at<uint8_t>(kSizeTable & ~0xFFFu), 0x2000, PAGE_READWRITE, &old);
+    for (uint32_t i = 0; i < 45; ++i) {
+      const uint32_t kb = bd::mem::load<uint32_t>(kSizeTable + i * 8 + 4);
+      if (bd::mem::load<uint32_t>(kSizeTable + i * 8) == 36 && kb < 1152) {
+        bd::mem::store<uint32_t>(kSizeTable + i * 8 + 4, 1152);
+        REXLOG_INFO("[heaps] heap 36 (the referee): {} KB -> 1152 KB (wwe12_arena_staff)", kb);
+      }
+    }
   }
   LogPhysical("before the heaps");
 }
