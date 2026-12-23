@@ -627,6 +627,11 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
   }
+  if (Wwe12StoryScenesOn())  // (the library is made from the DLC's own)
+    for (const auto &p : Wwe12StoryDlcLibraries(user_root / "0000000000000000" / "54510890" / "00000002")) {
+      std::error_code ec;
+      extra.push_back("sas " + rex::path_to_utf8(p) + " " + std::to_string(fs::file_size(p, ec)));
+    }
   for (const auto &w : Wwe12SuperstarLooksWorn())
     extra.push_back("look " + std::to_string(w[0]) + " " + std::to_string(w[1]) + " " + std::to_string(w[2]) + std::to_string(w[3]));
   return InputsKey(extra, mods);
@@ -1008,7 +1013,8 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     return;
   }
   const auto read_game = [&](const std::string &rel, std::vector<uint8_t> &file) { return ReadForGame(vfs, mods, rel, file); };
-  Wwe12StoryScenes(mods, false, read_game);  // (the added scenes' texts: also when the kept copies serve)
+  const fs::path content = user_root / "0000000000000000" / "54510890" / "00000002";  // (the installed DLC)
+  Wwe12StoryScenes(mods, content, false, read_game);  // (the added scenes' texts: also when the kept copies serve)
   // (the cache: see EntrancesKey)
   const bool cacheable = !g_arena_movies_served && !fs::exists(user_root / "arena_movies" / "pac" / "evt" / "evtmov.pac", ec);
   const std::string key = cacheable ? EntrancesKey(user_root, mods) : std::string();
@@ -1499,7 +1505,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     part.look = l.attires;
     parts[l.rel].push_back(std::move(part));
   }
-  for (auto &s : Wwe12StoryScenes(mods, true, read_game)) {
+  for (auto &s : Wwe12StoryScenes(mods, content, true, read_game)) {
     Part part;
     part.group = s.group;
     part.name = s.name;
@@ -2552,9 +2558,32 @@ extern "C" REX_FUNC(sub_827F29F0) {
   // ("/SASE/DATA", 0x820429D0), which the lookup above leaves out.
   if (name && out && ctx.r3.u32 && Wwe12StoryScenesOn() && strcmp(bd::mem::str(name), "/SASE/DATA") == 0)
     if (const auto r = g_replaced.find("/SASE/DATA"); r != g_replaced.end()) {
-      bd::mem::store<u32>(out, r->second.sector);
-      bd::mem::store<u32>(out + 8, r->second.units);
-      REXLOG_INFO("[story] the library with the added scenes");
+      // (with DLC 3 or 4 the answer is in the DLC's own file, sas_dlc03 / 04.pac, 60 KB: our place there was past its end
+      // and CREATE A STORY loaded forever, 2026-12-23. So the answer is sas.pac's: another entry of it asked, its name
+      // on the stack, then ours put in)
+      const u32 r1 = ctx.r1.u32, like = r1 - 0x100;
+      const char *const kLike = "/SAS0/0000", *const kAsked = "/SASE/DATA";
+      const u16 file = bd::mem::load<u16>(out + 12);
+      const auto ask = [&](u32 what) {
+        ctx.r1.u64 = r1 - 0x200;
+        ctx.r3.u64 = directory, ctx.r4.u64 = what, ctx.r5.u64 = out;
+        __imp__sub_827F29F0(ctx, base);
+        ctx.r1.u64 = r1;
+      };
+      for (u32 i = 0; i <= 10; ++i)
+        bd::mem::store<u8>(like + i, u8(kLike[i]));
+      ask(like);
+      if (ctx.r3.u32) {
+        for (u32 i = 0; i <= 10; ++i)
+          bd::mem::store<u8>(out + 14 + i, u8(kAsked[i]));
+        bd::mem::store<u32>(out, r->second.sector);
+        bd::mem::store<u32>(out + 8, r->second.units);
+        REXLOG_INFO("[story] the library with the added scenes (file {}, the game's answer was in {})",
+                    bd::mem::load<u16>(out + 12), file);
+      } else {
+        ask(name);
+        REXLOG_WARN("[story] sas.pac isn't in the game's directory: the library without the added scenes");
+      }
     }
   // A Money in the Bank scene with the blue briefcase (SmackDown's, 1.4): the answer gets its copy's place and size
   // (g_mitb_blue) when the Universe says the briefcase of this scene is SmackDown's.

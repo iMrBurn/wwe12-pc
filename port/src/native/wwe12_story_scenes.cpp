@@ -222,7 +222,21 @@ Bytes Library(const Bytes &b, std::map<int, Added> &scenes) {
 
 bool Wwe12StoryScenesOn() { return REXCVAR_GET(wwe12_story_scenes); }
 
-std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, bool parts,
+std::vector<fs::path> Wwe12StoryDlcLibraries(const fs::path &content) {
+  std::vector<fs::path> out;
+  std::error_code ec, e2;
+  for (fs::directory_iterator it(content, ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator f(it->path() / "pac" / "menu", e2), stop; !e2 && f != stop; f.increment(e2)) {
+      std::string n = f->path().filename().string();
+      std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(tolower(c)); });
+      if (n.rfind("sas_", 0) == 0 && f->path().extension() == ".pac")
+        out.push_back(f->path());
+    }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, const fs::path &content, bool parts,
                                         const std::function<bool(const std::string &, Bytes &)> &read_game) {
   std::vector<StoryPart> out;
   if (!REXCVAR_GET(wwe12_story_scenes))
@@ -235,13 +249,26 @@ std::vector<StoryPart> Wwe12StoryScenes(const fs::path &mods, bool parts,
     g_pictures[n] = s.record[1] ? 4105 : 4032;  // (a fight, two people who talk)
   if (r.scenes.empty() || !parts)
     return out;
-  Bytes pac;
-  svrfmt::Archive a;
-  Bytes library;
-  if (read_game("pac/menu/sas.pac", pac) && svrfmt::ArchiveOpen(pac, a, nullptr))
+  // The library the game would read: a DLC's own when one is installed (DLC 3 and 4: the same scenes, their arenas and
+  // attires added to pieces 1 and 2, each DLC with the earlier ones' rows), the one with the most rows.
+  Bytes library, best;
+  const auto take = [&](const Bytes &pac) {
+    svrfmt::Archive a;
+    if (!svrfmt::ArchiveOpen(pac, a, nullptr))
+      return;
     for (auto &k : a.root.kids)
       if (k.group.rfind("SASE", 0) == 0)
-        library = Library(svrfmt::Unpack(svrfmt::ArchiveData(k)), r.scenes);
+        if (Bytes b = svrfmt::Unpack(svrfmt::ArchiveData(k)); Le32(b, 4) == 7 && (best.empty() || Le32(b, 28) > Le32(best, 28)))
+          best = std::move(b);
+  };
+  Bytes pac;
+  if (read_game("pac/menu/sas.pac", pac))
+    take(pac);
+  for (const auto &p : Wwe12StoryDlcLibraries(content))
+    if (ReadFile(p, pac))
+      take(pac);
+  if (!best.empty())
+    library = Library(best, r.scenes);
   if (library.empty() || r.scenes.empty()) {
     REXLOG_WARN("[story] the Story Designer's library isn't as expected: no scene added");
     return out;

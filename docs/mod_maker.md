@@ -649,6 +649,10 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Côté jeu : `wwe12_story_scenes.cpp`, option **`wwe12_story_scenes`, éteinte par défaut** (pas encore vue en jeu, pas
   dans le toml). Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
   questions à une copie servie de `sas.pac` (`/SASE/DATA`) ; textes numérotés à partir de 61000.
+  Avec le DLC 3 ou 4, le jeu prend `/SASE/DATA` dans le fichier du DLC (`sas_dlc03/04.pac`, 60 Ko : les mêmes 197 scènes,
+  ses arènes et tenues en plus dans les morceaux 1 et 2). Notre place y tombait après la fin : CREATE A STORY chargeait
+  sans fin (essai du 2026-12-23). La copie part maintenant de la bibliothèque du DLC installé, et la réponse vient de
+  `sas.pac` (une autre entrée du fichier est demandée : numéro de fichier et adresse du paquet, +12 et +36).
 - Format : les scripts de « 13 » et 2K14 sont ceux de « 12 » à quelques octets près (201 scènes comparées). 2K15 :
   emplacements plus longs, ramenés à ceux de « 12 », question réécrite ; ses textes ont disparu du jeu, remplacés par
   les nôtres. Catégories de 2K14 décalées d'un cran après 6.
