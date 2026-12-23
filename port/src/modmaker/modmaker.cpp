@@ -469,330 +469,453 @@ void PageFiles() {
 // The help: first what can't go wrong (for players new to modding), then short step-by-step guides (like the manual in
 // Kaiko's Mod Maker), the words of modding, what to do when something goes wrong, then the credits. A search box shows
 // the guides that have the words typed.
+constexpr int kGuideSteps = 12;  // (at most)
 struct Guide {
   const char *title_en, *title_fr;
-  const char *steps_en[9], *steps_fr[9];
+  const char *steps_en[kGuideSteps], *steps_fr[kGuideSteps];
 };
 const Guide kGuides[] = {
     {"Your first mod in 5 minutes",
      "Votre premier mod en 5 minutes",
      {"Close the game first (the Mod Maker writes files it uses).",
-      "If you own another WWE game (SvR 2007 to 2011, WWE '13, 2K14 to 2K17), add it in MY GAME DISCS. No other "
-      "game? Every page still works with WWE '12's own content.",
-      "Go to NEW SUPERSTAR and pick a superstar of that game. Keep the proposed choices: click Next until Finish.",
-      "Finish makes the mod and installs it: nothing else to do.",
-      "Start the game: your superstar is on the superstar select screen, in the DLC tile, with his look, entrance, "
-      "music and victory scene when his game has them.",
+      "Do you own another WWE game? Add it in MY GAME DISCS. No other game? You can still change pictures, videos, "
+      "attires, moves and arenas with WWE '12's own content.",
+      "Go to NEW SUPERSTAR and pick a superstar of that game. Keep the proposed choices and click \"Next\" until the "
+      "last step.",
+      "Click \"Make the mod and install it...\": the mod is saved where you want, then installed. Nothing else to do.",
+      "Start the game: your superstar is on the superstar select screen, in the extra superstars' tile.",
       "Not happy with it? In the launcher, MODS page, untick it: the game is as before."},
      {"Fermez d'abord le jeu (le Mod Maker écrit des fichiers qu'il utilise).",
-      "Si vous avez un autre jeu WWE (SvR 2007 à 2011, WWE '13, 2K14 à 2K17), ajoutez-le dans MES DISQUES. Pas d'autre "
-      "jeu ? Toutes les pages marchent aussi avec ce qu'il y a dans WWE '12.",
-      "Allez dans NOUVEAU et choisissez un catcheur de ce jeu. Gardez les choix proposés : Suivant jusqu'à Terminer.",
-      "Terminer crée le mod et l'installe : rien d'autre à faire.",
-      "Lancez le jeu : votre catcheur est sur l'écran de choix, dans la case DLC, avec son apparence, son entrée, sa "
-      "musique et sa scène de victoire quand son jeu en a.",
+      "Vous avez un autre jeu WWE ? Ajoutez-le dans MES DISQUES. Pas d'autre jeu ? Vous pouvez quand même changer "
+      "images, vidéos, tenues, prises et arènes avec ce qu'il y a dans WWE '12.",
+      "Allez dans NOUVEAU et choisissez un catcheur de ce jeu. Gardez les choix proposés et cliquez sur « Suivant » "
+      "jusqu'à la dernière étape.",
+      "Cliquez sur « Créer le mod et l'installer... » : le mod est enregistré où vous voulez, puis installé. Rien "
+      "d'autre à faire.",
+      "Lancez le jeu : votre catcheur est sur l'écran de choix, dans la case des catcheurs en plus.",
       "Pas content ? Dans le launcher, page MODS, décochez-le : le jeu redevient comme avant."}},
+    {"Which page for what?",
+     "Quelle page pour quoi faire ?",
+     {"CREATE. Someone new: NEW SUPERSTAR. A game superstar's moves or entrance: MOVES & ENTRANCES. His attires: "
+      "SUPERSTARS. His portrait and song: MEDIA. His titantron: VIDEOS.",
+      "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, and "
+      "two pages being tested: STORY SCENES and ARENA STAFF.",
+      "PORTING. MY GAME DISCS: your other WWE games, added once for every page.",
+      "SAVES. CAW: your created superstars. LOGOS: the Paint Tool's logos.",
+      "LOOK. LOOK: the game's pictures, your mods in 3D and the animations. GAME FILES and TEXTURES: for those who "
+      "want to go further.",
+      "MODS. CHECK MODS: finds what's wrong with your mods, and gets one ready to share.",
+      "On any button that takes a picture, you can also drop the picture's file from Windows."},
+     {"CRÉER. Quelqu'un de nouveau : NOUVEAU. Les prises ou l'entrée d'un catcheur du jeu : PRISES & ENTRÉES. Ses "
+      "tenues : CATCHEURS. Son portrait et sa musique : MÉDIA. Son titantron : VIDÉOS.",
+      "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, et "
+      "deux pages à l'essai : SCÈNES et ARBITRES.",
+      "PORTAGE. MES DISQUES : vos autres jeux WWE, ajoutés une fois pour toutes les pages.",
+      "SAUVEGARDES. CAW : vos catcheurs créés. LOGOS : les logos du Paint Tool.",
+      "REGARDER. REGARDER : les images du jeu, vos mods en 3D et les animations. FICHIERS et TEXTURES : pour aller "
+      "plus loin.",
+      "MODS. VÉRIFIER : trouve ce qui ne va pas dans vos mods, et en prépare un pour le partager.",
+      "Sur tout bouton qui prend une image, vous pouvez aussi déposer le fichier de l'image depuis Windows."}},
     {"Add your other games",
      "Ajouter vos autres jeux",
-     {"Go to MY GAME DISCS.",
-      "Add each WWE game you own (SvR 2007 to 2011, WWE '13, 2K14 to 2K17): its disc image (.iso) or its folder; "
-      "their DLC with \"DLC folder...\".",
-      "The Mod Maker reads them where they are: nothing is copied, nothing is sent anywhere.",
-      "Added once, they are offered in every assistant."},
-     {"Allez dans MES DISQUES.",
-      "Ajoutez chaque jeu WWE que vous possédez (SvR 2007 à 2011, WWE '13, 2K14 à 2K17) : son image disque (.iso) ou "
-      "son dossier ; leurs DLC avec « Dossier des DLC... ».",
-      "Le Mod Maker les lit là où ils sont : rien n'est copié, rien n'est envoyé nulle part.",
-      "Ajoutés une fois, ils sont proposés dans tous les assistants."}},
+     {"MY GAME DISCS: \"Add an ISO...\" for a disc image, \"Add a game folder...\" for an extracted game, or \"Find my "
+      "discs in a folder...\" to find them all at once.",
+      "Xbox 360: SmackDown vs. Raw 2007 to 2011, Legends of WrestleMania, WWE '13, WWE 2K14 to 2K17. WWE All Stars "
+      "gives its entrance videos only (\"Jumbotrons...\").",
+      "PlayStation 2: Just Bring It, Shut Your Mouth, Here Comes the Pain, and SmackDown vs. Raw (the first one) to "
+      "SmackDown vs. Raw 2011.",
+      "The table says what each game can give: arenas, superstars, entrances.",
+      "The Mod Maker reads your files where they are: nothing is copied, nothing is sent anywhere. If you move a file, "
+      "click \"Change...\" on its line.",
+      "Use only discs you own. What is made from a PS2 disc is for you alone: the Mod Maker won't share it.",
+      "The entrance videos of WWE 2K15 to 2K17 need RAD Video Tools, a free program: MY GAME DISCS says whether it is "
+      "found."},
+     {"MES DISQUES : « Ajouter un ISO... » pour une image disque, « Ajouter un dossier de jeu... » pour un jeu "
+      "extrait, ou « Chercher mes disques dans un dossier... » pour les trouver tous d'un coup.",
+      "Xbox 360 : SmackDown vs. Raw 2007 à 2011, Legends of WrestleMania, WWE '13, WWE 2K14 à 2K17. WWE All Stars ne "
+      "donne que ses vidéos d'entrée (« Jumbotrons... »).",
+      "PlayStation 2 : Just Bring It, Shut Your Mouth, Here Comes the Pain, et de SmackDown vs. Raw (le premier) à "
+      "SmackDown vs. Raw 2011.",
+      "Le tableau dit ce que chaque jeu peut donner : arènes, catcheurs, entrées.",
+      "Le Mod Maker lit vos fichiers là où ils sont : rien n'est copié, rien n'est envoyé nulle part. Si vous déplacez "
+      "un fichier, cliquez sur « Changer... » sur sa ligne.",
+      "Servez-vous seulement de disques que vous possédez. Ce qui est fait depuis un disque PS2 est pour vous seul : "
+      "le Mod Maker ne le partage pas.",
+      "Les vidéos d'entrée de WWE 2K15 à 2K17 demandent RAD Video Tools, un programme gratuit : MES DISQUES dit s'il "
+      "est trouvé."}},
     {"A new superstar",
      "Un nouveau catcheur",
-     {"NEW SUPERSTAR.",
-      "1. Look: a superstar of your other games (with his portraits when the game has them), a file, a 3D model "
-      "(.fbx: Mixamo, VRChat, Blender...), or the base. His portrait: his game's, a picture of yours, or the base's.",
-      "2. Base: a WWE '12 superstar who lends what the new one lacks. A superstar WWE '12 also has is his own base.",
-      "What comes from his own game, when it has it: his entrance (SvR 2007 to 2011, WWE '13, 2K14 to 2K17), his "
-      "victory scene, his music, his ratings and height, his moves (all those games). Step 2 says what he brings.",
-      "3. Name, 4. Entrance video: the base's, his own (SvR 2008 to 2011, WWE 2K15 to 2K17 with RAD Video Tools, see "
-      "MY GAME DISCS), or one of yours (any video or picture).",
-      "5. Look at him in 3D, then 6. Finish: a new superstar, or An attire of <base> (in place of one of his attires); "
-      "the mod is made and installed.",
-      "In the game: superstar select screen, DLC tile. Added superstars are everywhere (Universe, Create a Story).",
-      "How many: up to 190 added superstars, all on the select screen (before this update: 64 shown)."},
-     {"NOUVEAU.",
-      "1. Apparence : un catcheur de vos autres jeux (avec ses portraits quand le jeu en a), un fichier, un modèle 3D "
-      "(.fbx : Mixamo, VRChat, Blender...), ou la base. Son portrait : celui de son jeu, une image à vous, ou celui de la "
-      "base.",
-      "2. Base : un catcheur de WWE '12 qui prête ce qui manque au nouveau. Un catcheur qui existe aussi dans WWE '12 "
-      "est sa propre base.",
-      "Ce qui vient de son jeu, quand il l'a : son entrée (SvR 2007 à 2011, WWE '13, 2K14 à 2K17), sa scène de "
-      "victoire, sa musique, ses notes et sa taille, ses prises (tous ces jeux). L'étape 2 dit ce qu'il apporte.",
-      "3. Nom, 4. Vidéo d'entrée : celle de la base, la sienne (SvR 2008 à 2011, WWE 2K15 à 2K17 avec RAD Video Tools, "
-      "voir MES DISQUES), ou une à vous (vidéo ou image).",
-      "5. Regardez-le en 3D, puis 6. Terminer : un nouveau catcheur, ou Une tenue de <base> (à la place d'une de ses "
-      "tenues) ; le mod est créé et installé.",
-      "Dans le jeu : écran de choix des catcheurs, case DLC. Les catcheurs ajoutés sont partout (Univers, Créer un "
-      "scénario).",
-      "Combien : jusqu'à 190 catcheurs ajoutés, tous sur l'écran de choix (avant cette mise à jour : 64 visibles)."}},
-    {"Moves & entrances for a superstar of the game",
-     "Prises et entrées pour un catcheur du jeu",
-     {"MOVES & ENTRANCES: a WWE '12 superstar gets what a superstar of your other games has: his moves, entrance, victory "
-      "scene and theme.",
-      "1. Game: the big tiles are your games; one without its disc sends you to MY GAME DISCS to add it.",
-      "2. Superstar: search him in that game's list.",
-      "3. What to take: each thing says whether his game has it. Untick what you don't want; the moves table shows "
-      "each slot (a move WWE '12 hasn't keeps the superstar's own).",
-      "4. For whom: the WWE '12 superstar who gets them (the one of the same name is proposed).",
-      "5. Finish: the mod is made and installed. In the game, from the next start; turn it off in the launcher (MODS "
-      "page) and he has his own back.",
-      "While the mod is on, his moveset changed in the game goes back to the mod's at each start. Two mods for the same "
-      "superstar: the last one in the list is used.",
-      "His theme alone: under His entrance theme, Put his theme alone in the music folder. It is saved as a song (.wav) "
-      "beside the game: pick it in CREATIONS > Create an Entrance (USER PLAYLIST), for anyone."},
-     {"PRISES & ENTRÉES : un catcheur de WWE '12 reçoit ce qu'a un catcheur de vos autres jeux : ses prises, son entrée, "
-      "sa scène de victoire et sa musique.",
-      "1. Jeu : les grandes cases sont vos jeux ; un jeu sans son disque vous envoie dans MES DISQUES pour l'ajouter.",
-      "2. Catcheur : cherchez-le dans la liste de ce jeu.",
-      "3. Ce qu'on prend : chaque chose dit si son jeu l'a. Décochez ce que vous ne voulez pas ; le tableau des prises "
-      "montre chaque case (une prise que WWE '12 n'a pas garde celle du catcheur).",
-      "4. Pour qui : le catcheur de WWE '12 qui les reçoit (celui du même nom est proposé).",
-      "5. Terminer : le mod est créé et installé. Dans le jeu, au lancement suivant ; coupez-le dans le launcher (page "
-      "MODS) et il retrouve les siennes.",
-      "Tant que le mod est actif, ses prises changées dans le jeu reviennent à celles du mod à chaque lancement. Deux mods "
-      "pour le même catcheur : le dernier de la liste est utilisé.",
-      "Sa musique seule : sous Sa musique d'entrée, Mettre sa musique seule dans le dossier music. Elle est enregistrée "
-      "comme une chanson (.wav) à côté du jeu : choisissez-la dans CRÉATIONS > Créer une entrée (PLAYLIST UTILISATEUR), "
-      "pour n'importe qui."}},
-    {"An entrance alone (Create an Entrance)",
-     "Une entrée seule (Créer une entrée)",
-     {"MOVES & ENTRANCES, tab Add an entrance: an entrance of your other games, without porting a superstar.",
-      "1. The game (SvR 2007 to 2011, WWE '13, 2K14 to 2K17), 2. the entrance in its full list (search a name; the "
-      "entrances with a belt: search \"champ\"), 3. its name, then Finish.",
-      "In the game: CREATIONS > Create an Entrance, under the name you gave it, for any superstar, as his entrance or "
-      "his champion's. No superstar of the game is changed.",
-      "A champion's entrance shows one belt for each title the superstar holds (not two of the same).",
-      "A tag team's entrance (WWE '13, 2K: numbers 700 to 769, \"Enzo_and_Cassidy\") goes in the tag team list, for a "
-      "team (up to 43 of them). One made before this update: make it again.",
-      "An entrance brings no song: it isn't in the MUSIC list. For a song, see MOVES & ENTRANCES (His theme alone) or "
-      "MEDIA: the music folder, USER PLAYLIST.",
-      "Its props from SvR (MVP's tunnel, Kennedy's microphone) come with it; some still look off (see Not yet)."},
-     {"PRISES & ENTRÉES, onglet Ajouter une entrée : une entrée de vos autres jeux, sans porter de catcheur.",
-      "1. Le jeu (SvR 2007 à 2011, WWE '13, 2K14 à 2K17), 2. l'entrée dans sa liste complète (cherchez un nom ; les "
-      "entrées avec ceinture : cherchez « champ »), 3. son nom, puis Terminer.",
-      "Dans le jeu : CRÉATIONS > Créer une entrée, sous le nom donné, pour n'importe quel catcheur, comme son entrée ou "
-      "son entrée de champion. Aucun catcheur du jeu n'est modifié.",
-      "Une entrée de champion montre une ceinture par titre que le catcheur détient (pas deux fois la même).",
-      "Une entrée d'équipe (WWE '13, 2K : numéros 700 à 769, « Enzo_and_Cassidy ») va dans la liste des équipes, pour "
-      "une équipe (jusqu'à 43). Faite avant cette mise à jour : refaites-la.",
-      "Une entrée n'apporte pas de chanson : elle n'est pas dans la liste MUSIC. Pour une chanson, voir PRISES & ENTRÉES "
-      "(Sa musique seule) ou MÉDIA : le dossier music, PLAYLIST UTILISATEUR.",
-      "Ses accessoires de SvR (le tunnel de MVP, le micro de Kennedy) viennent avec ; certains ne sont pas encore parfaits "
-      "(voir Pas encore)."}},
-    {"Universe logos and pictures",
-     "Logos et images de l'Univers",
-     {"UNIVERSE LOGOS: the Universe's show and brand logos, match-up pictures and arena photos (SHOW EDIT).",
-      "Pick one, give your picture (PNG, JPG...), then make the pack: the game puts it everywhere it shows it.",
-      "They can't be added yet (the game's lists are full): replace the ones you don't use."},
-     {"LOGOS UNIVERS : les logos des shows et des marques, les images des affiches de match et les photos d'arène de "
-      "l'Univers (SHOW EDIT).",
-      "Choisissez-en un, donnez votre image (PNG, JPG...), puis créez le pack : le jeu la met partout où il la montre.",
-      "On ne peut pas encore en ajouter (les listes du jeu sont pleines) : remplacez ceux dont vous ne vous servez pas."}},
-    {"More scenes for Create a Story",
-     "Plus de scènes pour Créer une histoire",
-     {"STORY SCENES: 135 scenes WWE '13, 2K14 and 2K15 have and WWE '12 hasn't (attacks, betrayals, a handshake, a belt "
-      "handed over...).",
-      "Pick one of these games from your discs, untick what you don't want, then make the mod. It is for you alone: it "
-      "can't be shared.",
-      "You write the lines, there are no voices. Being tested: the game needs the option wwe12_story_scenes = true."},
-     {"SCÈNES : 135 scènes que WWE '13, 2K14 et 2K15 ont et que WWE '12 n'a pas (attaques, trahisons, une poignée de main, "
-      "une ceinture tendue...).",
-      "Choisissez un de ces jeux parmi vos disques, décochez ce que vous ne voulez pas, puis créez le mod. Il est pour vous "
-      "seul : il ne se partage pas.",
-      "Vous écrivez les dialogues, il n'y a pas de voix. À l'essai : le jeu a besoin de l'option wwe12_story_scenes = "
-      "true."}},
-    {"An arena's own referee or ring announcer",
-     "L'arbitre ou l'annonceur d'une arène",
-     {"ARENA STAFF: pick one of your added arenas, the role, then the superstar whose look it gets.",
-      "Only the look changes, in that arena only. The mod is for you alone: it can't be shared.",
-      "Being tested: the game needs the option wwe12_arena_staff = true."},
-     {"ARBITRES : choisissez une de vos arènes ajoutées, le rôle, puis le catcheur dont il prend l'apparence.",
-      "Seule l'apparence change, dans cette arène seulement. Le mod est pour vous seul : il ne se partage pas.",
-      "À l'essai : le jeu a besoin de l'option wwe12_arena_staff = true."}},
-    {"A new arena (from another game)",
-     "Une nouvelle arène (d'un autre jeu)",
-     {"ARENAS, tab New arena.",
-      "1. Start from: the game, then the arena (its apron is shown).",
-      "2. Base arena: one of WWE '12's, used for what the other game lacks. One proposed; one base per arena is best.",
-      "3. Name and banner: the name and the picture on the arena select screen.",
-      "4. What comes with it: VS screen, plates, crowd, transition video (untick one if the game has trouble with it).",
-      "5. Look at it in 3D, then 6. Finish: the mod is made and installed.",
-      "In the game: arena select, then LB / RB for the next pages (also in Universe)."},
-     {"ARÈNES, onglet Nouvelle arène.",
-      "1. Départ : le jeu, puis l'arène (son tablier est montré).",
-      "2. Arène de base : une arène de WWE '12, qui donne ce qui manque à l'autre jeu. Une est proposée ; mieux vaut "
-      "une base par arène.",
-      "3. Nom et bannière : le nom et l'image sur l'écran de choix des arènes.",
-      "4. Ce qui vient avec : écran VS, plaques, public, vidéo de transition (décochez-en un si le jeu a du mal).",
-      "5. Regardez-la en 3D, puis 6. Terminer : le mod est créé et installé.",
-      "Dans le jeu : choix de l'arène, puis LB / RB pour les pages suivantes (aussi dans l'Univers)."}},
-    {"An entrance video, pictures, textures",
-     "Une vidéo d'entrée, des images, des textures",
-     {"VIDEOS: a superstar's titantron (big screen) and minitron (stage screen) from any video or picture, or from "
-      "his own in your other games (Look for his movie in my other games).",
-      "Its ribbon around the arena and its stage wall: a picture of yours, his own in your other games, or a game "
-      "superstar's (Natalya's wall for a Hart Dynasty video). A new video (Create an Entrance) can have them too.",
-      "TEXTURES: change any picture of the game (menus, renders, logos) from the texture dumps.",
-      "SUPERSTARS / ARENAS (Retexture): change an attire's or an arena's pictures and see them in 3D."},
-     {"VIDÉOS : le titantron (grand écran) et le minitron (écran de la scène) d'un catcheur, depuis n'importe quelle "
-      "vidéo ou image, ou depuis les siens dans vos autres jeux (Chercher sa vidéo dans mes autres jeux).",
-      "Son ruban autour de l'arène et son mur de scène : une image à vous, les siens dans vos autres jeux, ou ceux d'un "
-      "catcheur du jeu (le mur de Natalya pour une vidéo Hart Dynasty). Une nouvelle vidéo (Créer une entrée) peut en "
-      "avoir aussi.",
-      "TEXTURES : changer n'importe quelle image du jeu (menus, renders, logos) depuis les dumps de textures.",
-      "CATCHEURS / ARÈNES (Retoucher) : changer les images d'une tenue ou d'une arène et les voir en 3D."}},
+     {"NEW SUPERSTAR adds someone to the game, next to the others. Six steps; \"Save the project...\" keeps your work "
+      "to finish it later.",
+      "1. The look: a superstar of your other games, PS2 included, a file, a 3D model (.fbx: Mixamo, VRChat, "
+      "Blender...), or the base's. The portrait too: his game's, a picture of yours, or the base's.",
+      "2. The base: a WWE '12 superstar who lends what the new one lacks. This step also shows what comes from his own "
+      "game: entrance, victory scene, music, moves. Untick what you don't want.",
+      "3. The name, and if you like his attributes, size, abilities, gender and brand.",
+      "4. The entrance video: the base's, his own when his game has it, or one of yours. Also the ribbon around the "
+      "arena and the stage wall.",
+      "5. Look at him in 3D. 6. Choose \"A new superstar\" or an attire of his base, then \"Make the mod and install "
+      "it...\".",
+      "With several attires (4 at most), each one can have its own entrance, music and video: they are chosen at steps "
+      "2 and 4.",
+      "In the game: superstar select screen, the extra superstars' tile. They can be used in Universe mode and in "
+      "Create a Story too.",
+      "You can add up to 190 superstars. Before you remove one's mod, stop using him in Universe mode and in your "
+      "stories."},
+     {"NOUVEAU ajoute quelqu'un au jeu, à côté des autres. Six étapes ; « Enregistrer le projet... » garde votre "
+      "travail pour le finir plus tard.",
+      "1. L'apparence : un catcheur de vos autres jeux, PS2 compris, un fichier, un modèle 3D (.fbx : Mixamo, VRChat, "
+      "Blender...), ou celle de la base. Le portrait aussi : celui de son jeu, une image à vous, ou celui de la base.",
+      "2. La base : un catcheur de WWE '12 qui prête ce qui manque au nouveau. Cette étape montre aussi ce qui vient "
+      "de son jeu : entrée, scène de victoire, musique, prises. Décochez ce que vous ne voulez pas.",
+      "3. Le nom, et si vous voulez ses attributs, sa taille, ses capacités, son genre et sa marque.",
+      "4. La vidéo d'entrée : celle de la base, la sienne quand son jeu l'a, ou une à vous. Aussi le ruban autour de "
+      "l'arène et le mur de la scène.",
+      "5. Regardez-le en 3D. 6. Choisissez « Un nouveau catcheur » ou une tenue de sa base, puis « Créer le mod et "
+      "l'installer... ».",
+      "Avec plusieurs tenues (4 au plus), chacune peut avoir son entrée, sa musique et sa vidéo : elles se choisissent "
+      "aux étapes 2 et 4.",
+      "Dans le jeu : écran de choix des catcheurs, la case des catcheurs en plus. Ils servent aussi dans le mode "
+      "Univers et dans Créer une histoire.",
+      "Vous pouvez ajouter jusqu'à 190 catcheurs. Avant de retirer le mod de l'un d'eux, ne l'utilisez plus dans "
+      "l'Univers ni dans vos histoires."}},
+    {"Moves and entrance of a game superstar",
+     "Prises et entrée d'un catcheur du jeu",
+     {"MOVES & ENTRANCES changes a superstar who is already in the game. Pick him, then use the tabs.",
+      "\"Moves\" and \"Taunts\": slot by slot. \"Change...\" shows the game's moves that fit that slot; \"Play\" shows "
+      "one on him in 3D.",
+      "\"Entrance\": another game superstar's entrance, with its music and its video.",
+      "\"From another game\": the moves, entrance, victory scene and theme of a superstar of your other games, in 5 "
+      "steps. What his game hasn't is greyed out, with why.",
+      "A move WWE '12 hasn't isn't brought: his own stays in that slot. Legends of WrestleMania and the PS2 discs give "
+      "no moves.",
+      "\"Watch the entrance\" shows the whole entrance in 3D before you add it.",
+      "Turn the mod off in the launcher and he gets his own back. While it is on, his moves changed in the game go "
+      "back to the mod's at each start.",
+      "Two mods for the same superstar: only the last one counts. CHECK MODS tells you."},
+     {"PRISES & ENTRÉES change un catcheur déjà dans le jeu. Choisissez-le, puis servez-vous des onglets.",
+      "« Prises » et « Provocations » : case par case. « Changer... » montre les prises du jeu qui vont dans cette "
+      "case ; « Jouer » en montre une sur lui en 3D.",
+      "« Entrée » : l'entrée d'un autre catcheur du jeu, avec sa musique et sa vidéo.",
+      "« Depuis un autre jeu » : les prises, l'entrée, la scène de victoire et la musique d'un catcheur de vos autres "
+      "jeux, en 5 étapes. Ce que son jeu n'a pas est grisé, avec pourquoi.",
+      "Une prise que WWE '12 n'a pas n'est pas reprise : la sienne reste dans cette case. Legends of WrestleMania et "
+      "les disques PS2 ne donnent pas de prises.",
+      "« Regarder l'entrée » montre toute l'entrée en 3D avant de l'ajouter.",
+      "Coupez le mod dans le launcher et il retrouve les siennes. Tant qu'il est actif, ses prises changées dans le "
+      "jeu reviennent à celles du mod à chaque lancement.",
+      "Deux mods pour le même catcheur : seul le dernier compte. VÉRIFIER vous le dit."}},
+    {"Add an entrance to Create an Entrance",
+     "Ajouter une entrée à Créer une entrée",
+     {"MOVES & ENTRANCES, tab \"Add an entrance\": an entrance of your other games, for any superstar, without "
+      "changing anyone.",
+      "Pick the game, then the entrance (search a name; \"champ\" finds those with a belt), look at it with \"Watch "
+      "the entrance\", name it, then \"Make the mod\".",
+      "PS2 discs give entrances too, except SmackDown vs. Raw 2011's PS2 disc.",
+      "In the game: CREATIONS, Create an Entrance, under the name you gave it. It can be a superstar's entrance or his "
+      "champion's.",
+      "Those marked [TAG TEAM] or [TRIO] in the list are for teams of two or three, and go in the game's team "
+      "entrances.",
+      "An entrance brings neither song nor video: choose them in Create an Entrance."},
+     {"PRISES & ENTRÉES, onglet « Ajouter une entrée » : une entrée de vos autres jeux, pour n'importe quel catcheur, "
+      "sans changer personne.",
+      "Choisissez le jeu, puis l'entrée (cherchez un nom ; « champ » trouve celles avec une ceinture), regardez-la "
+      "avec « Regarder l'entrée », donnez-lui un nom, puis « Créer le mod ».",
+      "Les disques PS2 donnent aussi des entrées, sauf celui de SmackDown vs. Raw 2011.",
+      "Dans le jeu : CREATIONS, Create an Entrance, sous le nom donné. Elle peut être l'entrée d'un catcheur ou son "
+      "entrée de champion.",
+      "Celles marquées [TAG TEAM] ou [TRIO] dans la liste sont pour des équipes de deux ou trois, et vont dans les "
+      "entrées d'équipe du jeu.",
+      "Une entrée n'apporte ni musique ni vidéo : choisissez-les dans Create an Entrance."}},
+    {"Attires of a game superstar",
+     "Les tenues d'un catcheur du jeu",
+     {"SUPERSTARS: pick a superstar and one of his attires, then change its pictures (skin, clothes, tattoos...) and "
+      "see him in 3D.",
+      "To edit a picture: \"Export as PNG...\", change it in your drawing program, then \"Replace...\".",
+      "\"Materials (shine, tint)\": the shine and colour of the skin and of each part. Tick several to change them "
+      "together.",
+      "\"Port an attire from another game (SvR, WWE '13, 2K)\": puts an attire of your other games on him.",
+      "The mod replaces the attire, or adds one if he has fewer than 4. An added attire can have its name and its "
+      "picture for the select screen.",
+      "A mod holds only its attire: several mods for the same superstar go together, one per attire.",
+      "Putting a 3D model (.fbx) on an attire is experimental: look at it in 3D, then in the game, and remove the mod "
+      "if it looks wrong."},
+     {"CATCHEURS : choisissez un catcheur et une de ses tenues, puis changez ses images (peau, vêtements, "
+      "tatouages...) et regardez-le en 3D.",
+      "Pour retoucher une image : « Exporter en PNG... », modifiez-la dans votre logiciel de dessin, puis « "
+      "Remplacer... ».",
+      "« Matières (brillance, teinte) » : la brillance et la couleur de la peau et de chaque partie. Cochez-en "
+      "plusieurs pour les changer ensemble.",
+      "« Porter une tenue d'un autre jeu (SvR, WWE '13, 2K) » : lui met une tenue de vos autres jeux.",
+      "Le mod remplace la tenue, ou en ajoute une s'il en a moins de 4. Une tenue ajoutée peut avoir son nom et son "
+      "image pour l'écran de choix.",
+      "Un mod ne contient que sa tenue : plusieurs mods pour le même catcheur vont ensemble, un par tenue.",
+      "Mettre un modèle 3D (.fbx) sur une tenue est expérimental : regardez-le en 3D, puis en jeu, et retirez le mod "
+      "s'il s'affiche mal."}},
+    {"Entrance outfits (jacket, hat, robe...)",
+     "Tenues d'entrée (veste, chapeau, peignoir...)",
+     {"An entrance outfit is worn during the entrance only; then the superstar wrestles in his attire.",
+      "NEW SUPERSTAR, from WWE '13 or 2K14: tick \"With its entrance outfit (jacket, hat...), if it has one\" at step "
+      "1.",
+      "NEW SUPERSTAR, from 2K16 or 2K17: these games don't tell which attire is for the entrance. Look at them in 3D, "
+      "then pick it in \"Its entrance outfit (from its file)\".",
+      "A game superstar: SUPERSTARS, open an attire, then \"Entrance outfit of this attire (jacket, robe...)\": "
+      "another of his attires, one of another game, or a file."},
+     {"Une tenue d'entrée n'est portée que pendant l'entrée ; ensuite le catcheur combat dans sa tenue.",
+      "NOUVEAU, depuis WWE '13 ou 2K14 : cochez « Avec sa tenue d'entrée (veste, chapeau...), s'il en a une » à "
+      "l'étape 1.",
+      "NOUVEAU, depuis 2K16 ou 2K17 : ces jeux ne disent pas quelle tenue sert à l'entrée. Regardez-les en 3D, puis "
+      "choisissez-la dans « Sa tenue d'entrée (de son fichier) ».",
+      "Un catcheur du jeu : CATCHEURS, ouvrez une tenue, puis « Tenue d'entrée de cette tenue (veste, peignoir...) » : "
+      "une autre de ses tenues, celle d'un autre jeu, ou un fichier."}},
+    {"Arenas from your other games",
+     "Les arènes de vos autres jeux",
+     {"ARENAS, button \"Make an arena step by step (Simple)\". Its six steps bring an arena of your other games, PS2 "
+      "included.",
+      "Pick the game and the arena, then the base arena: your arena plays in its place in memory. Take one whose ramp "
+      "is like yours; one is proposed.",
+      "Then its name, its banner for the select screen, and what comes with it: VS screen, entrance plates, transition "
+      "video, crowd. Untick to keep the base's.",
+      "Look at it in 3D, then \"Make the mod and install it...\".",
+      "In the game: arena select screen, then LB / RB for the next pages.",
+      "A PS2 arena made with an older Mod Maker: make it again, it now has its own banner, ring apron, VS screen and "
+      "plates.",
+      "An arena can also replace one of the game's. A PS2 arena can't replace SmackDown: add it as a new one."},
+     {"ARÈNES, bouton « Faire une arène étape par étape (simple) ». Ses six étapes apportent une arène de vos autres "
+      "jeux, PS2 compris.",
+      "Choisissez le jeu et l'arène, puis l'arène de base : la vôtre prend sa place en mémoire. Prenez-en une dont la "
+      "rampe ressemble à la vôtre ; une est proposée.",
+      "Ensuite son nom, sa bannière pour l'écran de choix, et ce qui vient avec : écran VS, plaques d'entrée, vidéo de "
+      "transition, public. Décochez pour garder ceux de la base.",
+      "Regardez-la en 3D, puis « Créer le mod et l'installer... ».",
+      "Dans le jeu : écran de choix de l'arène, puis LB / RB pour les pages suivantes.",
+      "Une arène PS2 faite avec un ancien Mod Maker : refaites-la, elle a maintenant sa bannière, son tablier de ring, "
+      "son écran VS et ses plaques.",
+      "Une arène peut aussi en remplacer une du jeu. Une arène PS2 ne peut pas remplacer SmackDown : ajoutez-la comme "
+      "nouvelle arène."}},
+    {"Change an arena: pictures, objects, VS screen",
+     "Changer une arène : images, objets, écran VS",
+     {"ARENAS, tab \"Start\": pick one of the game's arenas, then what you want to do with it.",
+      "\"Retexture\": its pictures (ring apron, mat, posters...). \"Ring colours\" tints the ropes, the turnbuckle "
+      "pads or the posts.",
+      "\"3D editor\": move, turn, hide or duplicate an object; add one of yours (OBJ in metres, or FBX); export one as "
+      "OBJ.",
+      "\"Layers\": group objects, and say when the game shows them: \"Always\", \"Entrance only\" or \"Match only\".",
+      "\"VS screen\": the screen before the match, with your pictures. For an arena added as a new one only.",
+      "\"Details\": its name, then a new arena or in place of the game's. The Mod Maker watches the size: too big an "
+      "arena would crash the game."},
+     {"ARÈNES, onglet « Départ » : choisissez une arène du jeu, puis ce que vous voulez en faire.",
+      "« Retoucher » : ses images (tablier du ring, tapis, affiches...). « Couleurs du ring » teinte les cordes, les "
+      "coins ou les poteaux.",
+      "« Éditeur 3D » : déplacer, tourner, cacher ou dupliquer un objet ; ajouter le vôtre (OBJ en mètres, ou FBX) ; "
+      "en exporter un en OBJ.",
+      "« Calques » : regroupez des objets, et dites quand le jeu les montre : « Toujours », « Entrée seulement » ou « "
+      "Match seulement ».",
+      "« Écran VS » : l'écran d'avant-match, avec vos images. Seulement pour une arène ajoutée comme nouvelle.",
+      "« Détails » : son nom, puis nouvelle arène ou à la place de celle du jeu. Le Mod Maker surveille la taille : "
+      "une arène trop grande ferait planter le jeu."}},
+    {"Entrance videos (titantron, minitron)",
+     "Vidéos d'entrée (titantron, minitron)",
+     {"VIDEOS: any video or picture of yours becomes a superstar's titantron (the big screen) and minitron (the stage "
+      "screen).",
+      "\"Look for its movie in my other games\" finds the superstar's video on your discs.",
+      "The ribbon around the arena and the stage wall can change with it: your picture, his own in your other games, "
+      "or another game superstar's.",
+      "\"Add a new video (Create an Entrance)\" adds yours to the game's MOVIE list, without replacing any.",
+      "WWE All Stars' videos: MY GAME DISCS, \"Jumbotrons...\", then use the saved videos here."},
+     {"VIDÉOS : n'importe quelle vidéo ou image à vous devient le titantron (le grand écran) et le minitron (l'écran "
+      "de la scène) d'un catcheur.",
+      "« Chercher sa vidéo dans mes autres jeux » trouve la vidéo du catcheur sur vos disques.",
+      "Le ruban autour de l'arène et le mur de la scène peuvent changer avec : une image à vous, les siens dans vos "
+      "autres jeux, ou ceux d'un autre catcheur du jeu.",
+      "« Ajouter une nouvelle vidéo (Créer une entrée) » ajoute la vôtre à la liste MOVIE du jeu, sans en remplacer.",
+      "Les vidéos de WWE All Stars : MES DISQUES, « Jumbotrons... », puis prenez ici les vidéos enregistrées."}},
     {"Portraits, songs, crowd signs, menu backgrounds",
      "Portraits, musiques, pancartes, fonds du menu",
-     {"MEDIA: the game's superstars' portraits (a picture each) and entrance songs, in one pack. The songs go to your "
-      "music: pick them in CREATIONS > Create an Entrance (USER PLAYLIST).",
-      "SIGNS: four signs a superstar, held up by the crowd during his match. Added superstars have their base's.",
-      "BACKGROUNDS: the superstar on the main menu and title screen; the game draws one at each start (yours or its own).",
-      "SUPERSTARS (Retexture) and NEW SUPERSTAR (An attire of...): an attire mod holds only its attire; several go "
-      "together."},
-     {"MÉDIA : les portraits des catcheurs du jeu (une image chacun) et leurs musiques d'entrée, en un pack. Les musiques "
-      "vont dans vos musiques : choisissez-les dans CRÉATIONS > Créer une entrée (PLAYLIST UTILISATEUR).",
-      "PANCARTES : quatre par catcheur, brandies par la foule pendant son match. Les catcheurs ajoutés ont celles de leur "
-      "base.",
-      "FONDS : le catcheur du menu principal et de l'écran-titre ; le jeu en tire un à chaque lancement (les vôtres ou le "
-      "sien).",
-      "CATCHEURS (Retoucher) et NOUVEAU (Une tenue de...) : un mod de tenue ne contient que sa tenue ; plusieurs vont "
-      "ensemble."}},
-    {"CAWs, belts, weapons, 3D objects, materials",
-     "CAW, ceintures, armes, objets 3D, matières",
-     {"CAW: your created superstars. Change the picture the game shows in its lists, export one to a .wwe12caw file to "
-      "share it, import someone else's. Your save is copied first (SaveBackups); close the game before.",
-      "BELTS & WEAPONS: the pictures of the title belts (stretched, folded and rolled: three objects), weapons and "
-      "other objects. Replace some: a texture pack is made and installed (launcher's TEXTURES page). First of the belts: "
-      "the belts' pictures in the menus (one per title, the champions' screens and mark, HD and SD).",
-      "BELTS & WEAPONS, Port a belt from another game: a belt of another WWE game (2K14's 2013 WWE title...) in "
-      "place of one of the game's, in the hands, on the shoulder and at the waist. Pick its game, its belt, then the "
-      "game's belt it replaces. The game has 23 fixed titles: to add one, put it in place of a title you don't use "
-      "(Hardcore, European...) and give that title to whoever you like.",
-      "ARENAS, 3D editor: Add a 3D object (OBJ in metres, or FBX) put where the picked object is, then move it; Export "
-      "as OBJ writes an object out (OBJ, MTL, PNG).",
-      "SUPERSTARS, Materials: the shine and tint of the skin and of each attire part. Tick several parts to change "
-      "them together."},
-     {"CAW : vos catcheurs créés. Changer l'image que le jeu montre dans ses listes, en exporter un dans un fichier "
-      ".wwe12caw pour le partager, importer celui d'un autre. Votre sauvegarde est copiée avant (SaveBackups) ; fermez "
-      "le jeu avant.",
-      "CEINTURES : les images des ceintures (dépliée, pliée et roulée : trois objets), des armes et des autres objets. "
-      "Remplacez-en : un pack de textures est créé et installé (page TEXTURES du launcher). En tête des ceintures : les "
-      "images des ceintures dans les menus (une par titre, écrans et marque des champions, HD et SD).",
-      "CEINTURES, Porter une ceinture d'un autre jeu : une ceinture d'un autre jeu WWE (le titre WWE de 2013 de 2K14...) "
-      "à la place d'une du jeu, dans les mains, sur l'épaule et à la taille. Choisissez son jeu, sa ceinture, puis la "
-      "ceinture du jeu qu'elle remplace. Le jeu a 23 titres fixes : pour en ajouter un, mettez-la à la place d'un titre "
-      "que vous n'utilisez pas (Hardcore, European...) et donnez ce titre à qui vous voulez.",
-      "ARÈNES, éditeur 3D : Ajouter un objet 3D (OBJ en mètres, ou FBX), posé à la place de l'objet choisi, puis "
-      "déplacez-le ; Exporter en OBJ écrit un objet (OBJ, MTL, PNG).",
-      "CATCHEURS, Matières : la brillance et la teinte de la peau et de chaque partie de la tenue. Cochez plusieurs "
-      "parties pour les changer ensemble."}},
-    {"Entrance outfits (jacket, hat, armour...)",
-     "Tenues d'entrée (veste, chapeau, armure...)",
-     {"An entrance outfit is worn only during the entrance; then the superstar wrestles in his attire (as Animal's "
-      "armour in WWE '12).",
-      "NEW SUPERSTAR from WWE '13 or 2K14: tick With its entrance outfit (step 1): it is found by itself.",
-      "NEW SUPERSTAR from 2K16 or 2K17: those games don't tell which attire is for the entrance. Look at each in 3D "
-      "(Attire to port), put the wrestling one in Attire to port and the other in Its entrance outfit (from its "
-      "file). Seth Rollins: attire 1, entrance outfit attire 2.",
-      "NEW SUPERSTAR from SvR: no entrance outfit yet; the base's is taken out (no one else's jacket).",
-      "A game superstar: in NEW SUPERSTAR, with him as the base, make An attire of <him> (Finish), then pick His "
-      "entrance outfit (attire N) or An entrance outfit (attire N): the look you made is worn for his entrances in "
-      "attire N (a vest for CM Punk).",
-      "SUPERSTARS, an attire open, His entrance outfit: another attire of his, one of another game, a file, or a 3D "
-      "model (.fbx). EXPERIMENTAL for a 3D model (on an attire or as an entrance outfit): not tried in the game yet; "
-      "look at it in 3D, then in the game, and remove the mod if it looks wrong."},
-     {"Une tenue d'entrée n'est portée que pendant l'entrée ; ensuite le catcheur combat dans sa tenue (comme l'armure "
-      "d'Animal dans WWE '12).",
-      "NOUVEAU depuis WWE '13 ou 2K14 : cochez Avec sa tenue d'entrée (étape 1) : elle est trouvée toute seule.",
-      "NOUVEAU depuis 2K16 ou 2K17 : ces jeux ne disent pas quelle tenue sert à l'entrée. Regardez chacune en 3D "
-      "(Tenue à porter), mettez celle de combat dans Tenue à porter et l'autre dans Sa tenue d'entrée (de son "
-      "fichier). Seth Rollins : tenue 1, tenue d'entrée tenue 2.",
-      "NOUVEAU depuis SvR : pas encore de tenue d'entrée ; celle de la base est retirée (pas la veste d'un autre).",
-      "Un catcheur du jeu : dans NOUVEAU, avec lui comme base, faites Une tenue de <lui> (Terminer), puis choisissez "
-      "Sa tenue d'entrée (tenue N) ou Une tenue d'entrée (tenue N) : l'apparence faite lui sert pour ses entrées en "
-      "tenue N (une veste pour CM Punk).",
-      "CATCHEURS, une tenue ouverte, Sa tenue d'entrée : une autre de ses tenues, celle d'un autre jeu, un fichier, ou "
-      "un modèle 3D (.fbx). EXPÉRIMENTAL pour un modèle 3D (sur une tenue ou comme tenue d'entrée) : pas encore essayé "
-      "en jeu ; regardez-le en 3D, puis en jeu, et retirez le mod s'il s'affiche mal."}},
+     {"MEDIA: portraits and entrance songs for the game's superstars, as many as you like in one pack.",
+      "A song (mp3, m4a, wav, wma, flac) is added to your music. In the game: CREATIONS, Create an Entrance, pick the "
+      "superstar, then the music in USER PLAYLIST.",
+      "To take only the theme of another game's superstar: MOVES & ENTRANCES, \"From another game\", then \"Put his "
+      "theme alone in the music folder (Create an Entrance, USER PLAYLIST)\".",
+      "SIGNS: the signs the crowd holds up during a superstar's match, four each. Added superstars have their base's.",
+      "BACKGROUNDS: the superstar on the main menu and the title screen. At each start, the game draws one of yours or "
+      "its own."},
+     {"MÉDIA : des portraits et des musiques d'entrée pour les catcheurs du jeu, autant que vous voulez dans un pack.",
+      "Une musique (mp3, m4a, wav, wma, flac) est ajoutée aux vôtres. Dans le jeu : CREATIONS, Create an Entrance, "
+      "choisissez le catcheur, puis la musique dans USER PLAYLIST.",
+      "Pour prendre seulement la musique d'un catcheur d'un autre jeu : PRISES & ENTRÉES, « Depuis un autre jeu », "
+      "puis « Mettre sa musique seule dans le dossier music (Créer une entrée, USER PLAYLIST) ».",
+      "PANCARTES : celles que le public brandit pendant le match d'un catcheur, quatre chacun. Les catcheurs ajoutés "
+      "ont celles de leur base.",
+      "FONDS : le catcheur du menu principal et de l'écran-titre. À chaque lancement, le jeu en tire un des vôtres ou "
+      "le sien."}},
+    {"Belts, weapons, Universe logos",
+     "Ceintures, armes, logos de l'Univers",
+     {"BELTS & WEAPONS, \"Change the pictures\": the pictures of the belts (also in the menus), weapons, other objects "
+      "and loading screens.",
+      "BELTS & WEAPONS, \"Port a belt from another game\": a belt of your other games in place of one of the game's, "
+      "in the hands, on the shoulder and at the waist.",
+      "The game has 23 titles and can't have more. To have one more belt, put it in place of a title you don't use, "
+      "then give that title to whoever you like.",
+      "UNIVERSE LOGOS: the show and brand logos, the match-up pictures and the arena photos. The page gives each one's "
+      "best size.",
+      "Universe logos can't be added, only replaced: use those you don't need."},
+     {"CEINTURES, « Changer les images » : les images des ceintures (dans les menus aussi), des armes, des autres "
+      "objets et des écrans de chargement.",
+      "CEINTURES, « Porter une ceinture d'un autre jeu » : une ceinture de vos autres jeux à la place d'une du jeu, "
+      "dans les mains, sur l'épaule et à la taille.",
+      "Le jeu a 23 titres et ne peut pas en avoir plus. Pour une ceinture de plus, mettez-la à la place d'un titre que "
+      "vous n'utilisez pas, puis donnez ce titre à qui vous voulez.",
+      "LOGOS UNIVERS : les logos des shows et des marques, les images des affiches de match et les photos d'arènes. La "
+      "page donne la meilleure taille pour chacun.",
+      "On ne peut pas ajouter de logo d'Univers, seulement en remplacer : prenez ceux qui ne vous servent pas."}},
+    {"CAWs and Paint Tool logos (your save)",
+     "CAW et logos du Paint Tool (votre sauvegarde)",
+     {"Close the game before using these two pages.",
+      "CAW: change the picture the game shows for a created superstar, \"Export...\" one to a file to share it, or "
+      "\"Import a CAW...\" from another player.",
+      "LOGOS: 10 pages of 20 logos for the Paint Tool. \"Import\" any picture into a place, save one as a PNG, or "
+      "empty a place.",
+      "In the game, LB / RB changes the logo page, in the Paint Tool and when you put a logo on a CAW.",
+      "Your save is copied before each change to a CAW or to the first logo page (SaveBackups folder)."},
+     {"Fermez le jeu avant de vous servir de ces deux pages.",
+      "CAW : changez l'image que le jeu montre pour un catcheur créé, « Exporter... » en met un dans un fichier à "
+      "partager, et « Importer un CAW... » prend celui d'un autre joueur.",
+      "LOGOS : 10 pages de 20 logos pour le Paint Tool. « Importer » met une image dans une place ; vous pouvez aussi "
+      "enregistrer un logo en PNG ou vider une place.",
+      "Dans le jeu, LB / RB change de page de logos, dans le Paint Tool et quand vous posez un logo sur un CAW.",
+      "Votre sauvegarde est copiée avant chaque changement d'un CAW ou de la première page de logos (dossier "
+      "SaveBackups)."}},
+    {"Any other picture of the game",
+     "Toute autre image du jeu",
+     {"LOOK, tab \"Game pictures\": find the picture (menus, select screen icons, logos...), then \"Replace with my "
+      "picture...\", or drop yours on it.",
+      "\"Make the pack and install it...\" makes a texture pack. The launcher's Textures tab (MODS page) turns it off.",
+      "TEXTURES: the same from a folder of pictures dumped by the game, for those who already work that way.",
+      "GAME FILES: opens the game's archives (.pac) to look, export or replace a part. For the curious: nothing guides "
+      "you there."},
+     {"REGARDER, onglet « Images du jeu » : trouvez l'image (menus, icônes de l'écran de choix, logos...), puis « "
+      "Remplacer par mon image... », ou déposez la vôtre dessus.",
+      "« Créer le pack et l'installer... » fait un pack de textures. L'onglet Textures du launcher (page MODS) "
+      "l'éteint.",
+      "TEXTURES : la même chose depuis un dossier d'images sorties par le jeu, pour ceux qui travaillent déjà ainsi.",
+      "FICHIERS : ouvre les archives du jeu (.pac) pour regarder, exporter ou remplacer un morceau. Pour les curieux : "
+      "rien ne vous guide là."}},
+    {"See your mods and the animations in 3D",
+     "Voir vos mods et les animations en 3D",
+     {"LOOK, tab \"Installed mods in 3D\": your superstars, attires and arenas, without starting the game.",
+      "LOOK, tab \"Animations\": plays the game's motions on the superstar you choose, with an opponent for the "
+      "two-person moves.",
+      "In every 3D view: left drag turns, right drag moves, the wheel zooms."},
+     {"REGARDER, onglet « Mods installés en 3D » : vos catcheurs, tenues et arènes, sans lancer le jeu.",
+      "REGARDER, onglet « Animations » : joue les mouvements du jeu sur le catcheur choisi, avec un adversaire pour "
+      "les prises à deux.",
+      "Dans toutes les vues 3D : clic gauche pour tourner, clic droit pour déplacer, molette pour zoomer."}},
+    {"Being tested: story scenes, arena staff",
+     "À l'essai : scènes d'histoire, arbitres d'arène",
+     {"These two pages are still being tested. The game leaves their mods out unless you turn an option on. Expect "
+      "surprises, and copy your save first.",
+      "STORY SCENES: 135 more scenes for Create a Story, from your WWE '13, 2K14 or 2K15 disc. You write the lines, "
+      "there are no voices. Option: wwe12_story_scenes = true.",
+      "Keep the scenes' mod as long as one of your stories uses them.",
+      "ARENA STAFF: a superstar's look for the referee or the ring announcer of an arena you added. Not seen working "
+      "in the game yet. Option: wwe12_arena_staff = true.",
+      "The options are lines to add to wwe12.toml, beside the game. Remove the line to turn one off.",
+      "These mods are for you alone: they can't be shared."},
+     {"Ces deux pages sont encore à l'essai. Le jeu laisse leurs mods de côté tant qu'une option n'est pas activée. "
+      "Attendez-vous à des surprises, et copiez d'abord votre sauvegarde.",
+      "SCÈNES : 135 scènes de plus pour Créer une histoire, depuis votre disque de WWE '13, 2K14 ou 2K15. Vous écrivez "
+      "les dialogues, il n'y a pas de voix. Option : wwe12_story_scenes = true.",
+      "Gardez le mod des scènes tant qu'une de vos histoires s'en sert.",
+      "ARBITRES : l'apparence d'un catcheur pour l'arbitre ou l'annonceur d'une arène que vous avez ajoutée. Pas "
+      "encore vu marcher en jeu. Option : wwe12_arena_staff = true.",
+      "Les options sont des lignes à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour en couper une.",
+      "Ces mods sont pour vous seul : ils ne se partagent pas."}},
     {"Your mods: turn on, off, share",
      "Vos mods : activer, désactiver, partager",
-     {"Every mod is a .svrmod file, saved where you chose: share that file.",
-      "The launcher (MODS page) turns mods on and off and removes them; a .svrmod received is installed there.",
-      "A mod someone sends you holds what they made from their own games: install only mods you trust.",
-      "Close the game before making or installing a mod (its files are in use)."},
-     {"Chaque mod est un fichier .svrmod, enregistré où vous l'avez choisi : c'est ce fichier qu'on partage.",
-      "Le launcher (page MODS) active, désactive et supprime les mods ; un .svrmod reçu s'y installe.",
-      "Un mod reçu contient ce que son auteur a fait depuis ses jeux : n'installez que des mods de confiance.",
-      "Fermez le jeu avant de créer ou d'installer un mod (ses fichiers sont utilisés)."}},
+     {"A mod is a .svrmod file. The launcher (MODS page) installs the ones you receive, and turns each mod on or off "
+      "or removes it.",
+      "A mod counts from the game's next start. Close the game before making or installing one.",
+      "To share one: CHECK MODS, \"Share a mod (.svrmod)...\". The Mod Maker checks it, makes its thumbnail and gets "
+      "the folder ready, with a note that says how to send it.",
+      "It refuses mods made from a PS2 disc, files copied from the game as they are, and mods over 50 MB.",
+      "Share only your own creations, not what you took from another game. The shared mods are in the launcher: MODS "
+      "page, Discovery tab.",
+      "Install only mods from people you trust."},
+     {"Un mod est un fichier .svrmod. Le launcher (page MODS) installe ceux que vous recevez, et active, coupe ou "
+      "supprime chaque mod.",
+      "Un mod compte au prochain lancement du jeu. Fermez le jeu avant d'en créer ou d'en installer un.",
+      "Pour en partager un : VÉRIFIER, « Partager un mod (.svrmod)... ». Le Mod Maker le vérifie, fait sa vignette et "
+      "prépare le dossier, avec une note qui dit comment l'envoyer.",
+      "Il refuse les mods faits depuis un disque PS2, les fichiers copiés du jeu tels quels, et les mods de plus de 50 "
+      "Mo.",
+      "Partagez seulement vos propres créations, pas ce que vous avez pris dans un autre jeu. Les mods partagés sont "
+      "dans le launcher : page MODS, onglet Découvrir.",
+      "N'installez que des mods de personnes de confiance."}},
     {"When something goes wrong",
      "Quand quelque chose ne va pas",
-     {"Don't worry: your game files are never changed, so everything can be undone.",
-      "First: CHECK MODS. It reads your installed mods and says what will go wrong in the game, with a button when it "
-      "can fix it.",
-      "The game crashes or shows a black screen with a mod: in the launcher (MODS page), untick the last mod you "
-      "added and start again. Then make that mod again, or with other choices (step 4 of NEW SUPERSTAR has boxes to "
-      "untick).",
-      "A black screen at a match with an added superstar: check his mod in CHECK MODS; an old number kept for a mod "
-      "you removed can be forgotten (Forget them).",
-      "Your save: a copy is made before every change the mods make (Documents\\wwe12\\SaveBackups); the launcher's "
-      "SAVES page keeps its own copies and puts one back.",
-      "To ask for help (Discord or GitHub): say what you did, and join the game's log (logs folder beside the game, "
-      "the newest wwe12_NNN.log). A screenshot helps a lot."},
-     {"Pas d'inquiétude : les fichiers de votre jeu ne sont jamais modifiés, tout peut donc être défait.",
-      "D'abord : VÉRIFIER. Il lit vos mods installés et dit ce qui ira mal dans le jeu, avec un bouton quand il peut le "
-      "réparer.",
-      "Le jeu plante ou reste sur un écran noir avec un mod : dans le launcher (page MODS), décochez le dernier mod "
-      "ajouté et relancez. Puis refaites ce mod, ou avec d'autres choix (l'étape 4 de NOUVEAU a des cases à décocher).",
-      "Un écran noir au match avec un catcheur ajouté : vérifiez son mod dans VÉRIFIER ; un ancien numéro gardé pour un "
-      "mod retiré peut être oublié (Les oublier).",
-      "Votre sauvegarde : une copie est faite avant chaque changement des mods (Documents\\wwe12\\SaveBackups) ; la "
-      "page SAUVEGARDES du launcher garde ses propres copies et en remet une.",
-      "Pour demander de l'aide (Discord ou GitHub) : dites ce que vous avez fait, et joignez le journal du jeu (dossier "
-      "logs à côté du jeu, le wwe12_NNN.log le plus récent). Une capture d'écran aide beaucoup."}},
+     {"Don't worry: your game's files are never changed, so a mod can always be removed.",
+      "First: CHECK MODS, \"Check the mods\". It says in plain words what will go wrong in the game, with a button "
+      "when it can fix it.",
+      "A crash or a black screen: in the launcher (MODS page), untick the last mod you added and start again. Then "
+      "make that mod again with other choices.",
+      "The mod isn't in the game: was the game closed when you made it? Is it ticked in the launcher? Start the game "
+      "again.",
+      "A page is empty or says the game files aren't found: the Mod Maker must be beside the game, with your WWE '12 "
+      "in the game folder.",
+      "Your save: it is copied to Documents\\wwe12\\SaveBackups, and the launcher's SAVES page can put a copy back.",
+      "To ask for help (Discord or GitHub): say what you did, and join the newest log (logs folder, wwe12_NNN.log). A "
+      "screenshot helps a lot."},
+     {"Pas d'inquiétude : les fichiers de votre jeu ne sont jamais modifiés, un mod peut donc toujours être retiré.",
+      "D'abord : VÉRIFIER, « Vérifier les mods ». Il dit en mots simples ce qui ira mal dans le jeu, avec un bouton "
+      "quand il peut le réparer.",
+      "Un plantage ou un écran noir : dans le launcher (page MODS), décochez le dernier mod ajouté et relancez. Puis "
+      "refaites ce mod avec d'autres choix.",
+      "Le mod n'est pas dans le jeu : le jeu était-il fermé quand vous l'avez créé ? Est-il coché dans le launcher ? "
+      "Relancez le jeu.",
+      "Une page est vide ou dit que les fichiers du jeu sont introuvables : le Mod Maker doit être à côté du jeu, avec "
+      "votre WWE '12 dans le dossier game.",
+      "Votre sauvegarde : elle est copiée dans Documents\\wwe12\\SaveBackups, et la page SAUVEGARDES du launcher peut "
+      "en remettre une copie.",
+      "Pour demander de l'aide (Discord ou GitHub) : dites ce que vous avez fait, et joignez le journal le plus récent "
+      "(dossier logs, wwe12_NNN.log). Une capture d'écran aide beaucoup."}},
     {"The words of modding",
      "Les mots du modding",
-     {"Mod: what you add to the game (a superstar, an arena, pictures...), kept apart from its files, on or off at will.",
-      "Base: a WWE '12 superstar or arena that lends what the added one lacks (moves, sounds, places).",
-      "Port: taking a superstar or an arena from another WWE game and making it WWE '12's.",
+     {"Mod: what you add to the game (a superstar, an arena, pictures...), kept apart from its files, on or off at "
+      "will.",
+      "Base: a WWE '12 superstar or arena that lends what the added one lacks.",
+      "Port: taking a superstar, an arena or an entrance from another WWE game and making it work in WWE '12.",
       "Disc image (.iso): a copy of a game's disc in one file, made from your own disc.",
-      "Launcher: WWE12 Launcher.exe, the window that starts the game, with its MODS, TEXTURES and SAVES pages.",
-      "Titantron / minitron: the big screen and the stage screen during an entrance.",
-      "Texture: a picture the game puts on a 3D model (a face, an attire, a ring apron)."},
+      "Texture: a picture the game puts on a 3D model (a face, an attire, a ring apron). A texture pack replaces some.",
+      "Titantron, minitron: the big screen and the stage screen during an entrance.",
+      "VS screen, plates: the picture of the two opponents before the match, and the name shown during an entrance.",
+      "Launcher: WWE12 Launcher.exe, the window that starts the game, with its MODS and SAVES pages."},
      {"Mod : ce que vous ajoutez au jeu (un catcheur, une arène, des images...), rangé à part de ses fichiers, activé "
       "ou non à volonté.",
-      "Base : un catcheur ou une arène de WWE '12 qui prête ce qui manque à celui qu'on ajoute (prises, sons, places).",
-      "Portage : prendre un catcheur ou une arène d'un autre jeu WWE et en faire celui de WWE '12.",
+      "Base : un catcheur ou une arène de WWE '12 qui prête ce qui manque à celui qu'on ajoute.",
+      "Portage : prendre un catcheur, une arène ou une entrée d'un autre jeu WWE et les faire marcher dans WWE '12.",
       "Image disque (.iso) : la copie du disque d'un jeu en un seul fichier, faite depuis votre propre disque.",
-      "Launcher : WWE12 Launcher.exe, la fenêtre qui lance le jeu, avec ses pages MODS, TEXTURES et SAUVEGARDES.",
-      "Titantron / minitron : le grand écran et l'écran de la scène pendant une entrée.",
-      "Texture : une image que le jeu pose sur un modèle 3D (un visage, une tenue, un tablier de ring)."}},
-    {"Not yet",
-     "Pas encore",
-     {"The moves WWE '12 hasn't (a ported superstar's own finishers): those slots keep their base's move. Adding them "
-      "changed other moves for everyone, so it is off (wwe12_added_moves = true in wwe12.toml to try, at your own risk).",
-      "New match types (I Quit, Special Referee...): they are made in the game itself, not by mods.",
-      "Some props of SvR entrances: they come now (MVP's tunnel, Kennedy's microphone), but MVP's crates are black, his "
-      "curtain doesn't move, SvR 2008's fireworks and flames don't come, and Kennedy's face doesn't move as he speaks.",
-      "Adding a fifth attire to a superstar of the game: replacing one works (a WWE '13 port brings up to 4 of its own).",
-      "Moving hair and cloth on imported models (they follow the head and body)."},
-     {"Les prises que WWE '12 n'a pas (les finishers propres d'un catcheur porté) : ces cases gardent celle de la base. "
-      "Les ajouter changeait d'autres prises pour tout le monde, c'est donc coupé (wwe12_added_moves = true dans "
-      "wwe12.toml pour essayer, à vos risques).",
-      "Les nouveaux types de match (I Quit, Special Referee...) : ils se font dans le jeu lui-même, pas par des mods.",
-      "Certains accessoires des entrées SvR : ils viennent maintenant (le tunnel de MVP, le micro de Kennedy), mais les "
-      "caisses de MVP sont noires, son rideau ne bouge pas, les feux d'artifice et flammes de SvR 2008 ne viennent pas, et "
-      "le visage de Kennedy ne bouge pas quand il parle.",
-      "Ajouter une 5e tenue à un catcheur du jeu : en remplacer une marche (un catcheur porté de WWE '13 garde jusqu'à 4 "
-      "tenues à lui).",
-      "Les cheveux et vêtements qui bougent sur les modèles importés (ils suivent la tête et le corps)."}},
+      "Texture : une image que le jeu pose sur un modèle 3D (un visage, une tenue, un tablier de ring). Un pack de "
+      "textures en remplace.",
+      "Titantron, minitron : le grand écran et l'écran de la scène pendant une entrée.",
+      "Écran VS, plaques : l'image des deux adversaires avant le match, et le nom affiché pendant une entrée.",
+      "Launcher : WWE12 Launcher.exe, la fenêtre qui lance le jeu, avec ses pages MODS et SAUVEGARDES."}},
+    {"What mods can't do yet",
+     "Ce que les mods ne font pas encore",
+     {"The moves WWE '12 hasn't, such as a ported superstar's own finisher: that slot keeps his base's move. Adding "
+      "them (wwe12_added_moves = true) is experimental and can change other moves.",
+      "New match types: they are made in the game itself, not by mods.",
+      "A fifth attire for a superstar, a 24th title, more Universe logos: the game has no room for them.",
+      "Some props and effects of the SmackDown vs. Raw entrances: a few look wrong, and fireworks and flames may be "
+      "missing.",
+      "Moving hair and cloth on 3D models of yours (.fbx): they follow the head and the body."},
+     {"Les prises que WWE '12 n'a pas, comme le finisher propre à un catcheur porté : cette case garde la prise de sa "
+      "base. Les ajouter (wwe12_added_moves = true) est expérimental et peut changer d'autres prises.",
+      "Les nouveaux types de match : ils se font dans le jeu lui-même, pas par des mods.",
+      "Une cinquième tenue pour un catcheur, un 24e titre, plus de logos d'Univers : le jeu n'a pas la place.",
+      "Certains accessoires et effets des entrées de SmackDown vs. Raw : quelques-uns s'affichent mal, et des feux "
+      "d'artifice ou des flammes peuvent manquer.",
+      "Les cheveux et vêtements qui bougent sur vos modèles 3D (.fbx) : ils suivent la tête et le corps."}},
 };
 
 // Letters compared without case or accents (é = e), for the search box.
@@ -820,12 +943,12 @@ void PageAbout() {
   const char *calm_fr[] = {
       "Le Mod Maker ne modifie jamais les fichiers de votre jeu : chaque mod est rangé à part.",
       "Un mod s'éteint d'un clic dans le launcher (page MODS) : le jeu redevient comme avant.",
-      "Votre sauvegarde est copiée avant chaque changement des mods.",
+      "Votre sauvegarde est copiée avant que le Mod Maker ou un mod la change.",
       "Chaque assistant vous guide étape par étape et propose des choix qui marchent : en cas de doute, gardez-les."};
   const char *calm_en[] = {
       "The Mod Maker never changes your game's files: every mod is kept apart.",
       "One click in the launcher (MODS page) turns a mod off: the game is as before.",
-      "Your save is copied before every change the mods make.",
+      "Your save is copied before the Mod Maker or a mod changes it.",
       "Each assistant guides you step by step and proposes choices that work: when in doubt, keep them."};
   for (const char *t : g_fr ? calm_fr : calm_en) {
     ImGui::Bullet();
@@ -846,7 +969,7 @@ void PageAbout() {
     const char *const *steps = g_fr ? g.steps_fr : g.steps_en;
     if (!want.empty()) {  // (only the guides with the words: opened)
       bool has = HelpKey(g_fr ? g.title_fr : g.title_en).find(want) != std::string::npos;
-      for (int i = 0; i < 9 && !has; ++i)
+      for (int i = 0; i < kGuideSteps && !has; ++i)
         has = steps[i] && HelpKey(steps[i]).find(want) != std::string::npos;
       if (!has)
         continue;
@@ -856,7 +979,7 @@ void PageAbout() {
     if (!ImGui::CollapsingHeader(g_fr ? g.title_fr : g.title_en, &g == kGuides ? ImGuiTreeNodeFlags_DefaultOpen : 0))
       continue;
     ImGui::Indent(12);
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < kGuideSteps; ++i)
       if (const char *t = steps[i]) {
         ImGui::Bullet();
         ImGui::TextWrapped("%s", t);
