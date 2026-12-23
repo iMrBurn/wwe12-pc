@@ -135,7 +135,7 @@ inline std::vector<Row> Rows(uint32_t title) {
             {11, PHO9 "WM24", LOG9 "WM24"},
             {12, PHO9 "backlash", LOG9 "backlash"},
             {13, PHO9 "judge", LOG9 "judgmentday"},
-            {14, VS "14I/7001:mh_ven_bg", ""},
+            {14, PHO9 "ven", "="},
             {15, PHO9 "GAB", LOG9 "GAB"},
             {16, PHO9 "SNME", ""},
             {17, PHO9 "ONS", LOG9 "ONS"},
@@ -273,14 +273,14 @@ inline Image Crop(const Image &m, int x, int y, int w, int h) {
   return o;
 }
 
-// The picture as the whole banner: a square one's 2:1 band a little above its middle (its show's sign; a VS screen's
-// background: its middle), inside its frame.
+// The picture as the whole banner: a square one's 2:1 band a little above its middle (its show's sign),
+// inside its frame.
 inline Image Cover(const Image &m, bool framed) {
   const int in = framed ? std::max(1, m.w * 6 / 128) : 0, w = m.w - 2 * in, h = m.h - 2 * in;
   int cw = w, ch = w / 2;
   if (ch > h)
     ch = h, cw = h * 2;
-  return svrfmt::Resize(Crop(m, in + (w - cw) / 2, in + (h - ch) / (m.h >= 512 ? 2 : 3), cw, ch), 256, 128);
+  return svrfmt::Resize(Crop(m, in + (w - cw) / 2, in + (h - ch) / 3, cw, ch), 256, 128);
 }
 
 // The show's name, white on see-through (GDI's text on black, its light the alpha).

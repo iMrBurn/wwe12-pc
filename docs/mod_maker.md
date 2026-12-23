@@ -617,7 +617,7 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   2011 (`MATCH.PAC` MENU/MASI), 2010 (fonds d'écran VS). Photo de l'arène assombrie et logo du show : HCTP (`ENTR2D.PAC`
   CS2D), 2004 (`SEASON.PAC` PPVL), 2006 (`MENU.PAC` STTX et SEAM/LGnn), 2009 (`SCRLAY.PAC` et CRMI). Logo sur fond de sa
   couleur : JBI (`EDIT.PAC` STME/PPV), SYM (`EVT.PAC` EVTD/CPPV). Pas de logo sur le disque : le nom écrit. Testé hors
-  jeu : 172 arènes sur 172 ont une bannière ; nom écrit pour HCTP SmackDown! (2) et Rebellion, et 2006 « Stage 19 » et
+  jeu : 172 arènes sur 172 ont une bannière ; nom écrit pour HCTP SmackDown! (2) et Rebellion, 2009 Night of Champions, et 2006 « Stage 19 » et
   « Stage 21 ».
 - Laissé de côté : les pièces qu'un mouvement du jeu PS2 déplace (projecteurs mobiles, sinon empilés au centre du
   ring), la table des commentateurs, les armes, la cage.
