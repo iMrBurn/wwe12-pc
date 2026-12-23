@@ -1,6 +1,7 @@
 // Mod Maker, ARENA STAFF page: the referee or the ring announcer of an added arena (type=staff, staff12.h; the idea:
-// Kaiko's SvR 2011 PC port). The model comes from a superstar of the game or an added one (his first attire); the mod is
-// private=1: it holds a model of the player's own copy.
+// Kaiko's SvR 2011 PC port). The model comes from a superstar of the game, an added one, or a file the player picks (a
+// character's .pac or a superstar mod, .svrmod: Kaiko's staff page has it too; WWE '12's format only): the first attire.
+// The mod is private=1: it holds a model of the player's own copy.
 #pragma once
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +21,7 @@
 #include "media.h"
 #include "mod_version.h"
 #include "mods.h"
+#include "share_mod.h"
 #include "staff12.h"
 
 namespace staff_page {
@@ -40,6 +43,7 @@ class Page {
       ImGui::TextColored(red, "%s", fr ? "Fichiers du jeu introuvables." : "Game files not found.");
       return;
     }
+    Test(w12);
     if (!listed_ || ImGui::Button(fr ? "Relire les listes" : "Read the lists again"))
       List(w12, mods);
     Poll(fr, mods);
@@ -57,6 +61,12 @@ class Page {
     ImGui::RadioButton(fr ? "Annonceur de ring" : "Ring announcer", &role, 1);
     referee_ = role == 0;
     Combo(fr ? "Apparence" : "Look", people_, person_);
+    if (ImGui::Button(fr ? "Un fichier de modèle (.pac, .svrmod)..." : "A model file (.pac, .svrmod)..."))
+      if (const fs::path f = PickModel(fr); !f.empty())
+        AddFile(fr, w12, f);
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", fr ? "un catcheur de WWE '12 : son fichier chNNN.pac, ou un mod de catcheur ; sa tenue 1"
+                                 : "a WWE '12 character: his chNNN.pac, or a superstar mod; his attire 1");
     ImGui::EndDisabled();
     ImGui::BeginDisabled(busy || people_.empty() || game::IsRunning());
     if (ImGui::Button(fr ? "Créer le mod et l'installer..." : "Make the mod and install it..."))
@@ -74,6 +84,7 @@ class Page {
   struct Choice {
     std::string name, id;  // (an arena: its folder; a superstar of the game: his pac)
     fs::path file;         // (an added superstar's model)
+    std::shared_ptr<const Bytes> pac;  // (a file the player picked: his character file)
   };
   struct Made {
     Bytes body;
@@ -97,6 +108,162 @@ class Page {
         ImGui::PopID();
       }
       ImGui::EndCombo();
+    }
+  }
+
+  static fs::path PickModel(bool fr) {
+    IFileOpenDialog *dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
+      return {};
+    const COMDLG_FILTERSPEC filter[] = {{fr ? L"Modèle de personnage ou mod de catcheur" : L"Character model or superstar mod",
+                                         L"*.pac;*.svrmod"}};
+    dlg->SetFileTypes(1, filter);
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    fs::path picked;
+    if (SUCCEEDED(dlg->Show(GetActiveWindow()))) {
+      IShellItem *item = nullptr;
+      if (SUCCEEDED(dlg->GetResult(&item))) {
+        PWSTR p = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) {
+          picked = p;
+          CoTaskMemFree(p);
+        }
+        item->Release();
+      }
+    }
+    dlg->Release();
+    return picked;
+  }
+
+  // A picked file's character and name; false and why when it can't be used.
+  static bool FromFile(bool fr, const disc::GameDisc &w12, const fs::path &file, Choice &out, std::string &why,
+                       std::string *detail = nullptr) {
+    Bytes b = ReadFile(file);
+    out = {};
+    out.name = media::Utf8(file.filename().wstring());
+    if (b.size() > 4 && b[0] == 'P' && b[1] == 'K') {  // (a mod)
+      std::vector<share_mod::ZipEntry> z;
+      std::string err;
+      if (!share_mod::detail::ReadZip(b, z, err)) {
+        why = (fr ? "Mod illisible : " : "Unreadable mod: ") + err;
+        return false;
+      }
+      auto m = share_mod::detail::Manifest(z);
+      if (m["game"] != "wwe12") {
+        why = fr ? "Ce mod est fait pour un autre jeu que WWE '12." : "This mod is made for another game than WWE '12.";
+        return false;
+      }
+      if (m["type"] != "superstar") {
+        why = fr ? "Ce n'est pas un mod de catcheur." : "Not a superstar mod.";
+        return false;
+      }
+      b.clear();
+      for (auto &e : z)
+        if (share_mod::detail::Lower(e.name) == "superstar/ch.pac")
+          b = std::move(e.bytes);
+      if (b.empty()) {
+        why = fr ? "Ce mod n'a pas de modèle à lui (il a l'apparence d'un catcheur du jeu : prenez-le dans la liste)."
+                 : "This mod has no model of its own (it looks like a game superstar: pick him in the list).";
+        return false;
+      }
+      if (!m["name"].empty())
+        out.name = m["name"];
+    }
+    Bytes stock;
+    w12.Read("pac/ch/ch255.pac", stock);
+    switch (staff12::Check(b, stock, detail)) {
+    case staff12::Fit::kFine: break;
+    case staff12::Fit::kUnreadable: why = fr ? "Ce fichier ne se lit pas." : "This file can't be read."; return false;
+    case staff12::Fit::kNoModel:
+      why = fr ? "Ce fichier n'a pas de modèle de personnage." : "This file has no character model.";
+      return false;
+    case staff12::Fit::kOtherGame:
+      why = fr ? "Ce personnage n'est pas au format de WWE '12 (il vient d'un autre jeu). Faites-en d'abord un catcheur "
+                 "(page NOUVEAU), puis choisissez-le dans la liste."
+               : "This character isn't in WWE '12's format (it comes from another game). Make him a superstar first "
+                 "(NEW SUPERSTAR page), then pick him in the list.";
+      return false;
+    }
+    out.id = media::Utf8(file.wstring());
+    out.pac = std::make_shared<const Bytes>(std::move(b));
+    return true;
+  }
+
+  void AddFile(bool fr, const disc::GameDisc &w12, const fs::path &file) {
+    Choice c;
+    std::string why;
+    message_ok_ = FromFile(fr, w12, file, c, why);
+    if (!message_ok_) {
+      message_ = media::Utf8(file.filename().wstring()) + (fr ? " : " : ": ") + why;
+      return;
+    }
+    message_ = (fr ? "Modèle choisi : " : "Model picked: ") + c.name;
+    c.name += fr ? "  (fichier)" : "  (file)";
+    files_.erase(std::remove_if(files_.begin(), files_.end(), [&](const auto &f) { return f.id == c.id; }), files_.end());
+    people_.erase(std::remove_if(people_.begin(), people_.end(), [&](const auto &f) { return f.pac && f.id == c.id; }),
+                  people_.end());
+    files_.insert(files_.begin(), c);
+    people_.insert(people_.begin(), c);  // (on top of the list, chosen)
+    person_ = 0;
+  }
+
+  // (test aid: WWE12_MM_STAFF=<report file>|<a .pac or .svrmod>|<a game's disc>?<path in it>|...: every superstar of the
+  // game, then each of these, checked and cut down for both roles; what came of it written to the report)
+  void Test(const disc::GameDisc &w12) {
+    const char *t = getenv("WWE12_MM_STAFF");
+    if (!t || tested_)
+      return;
+    tested_ = true;
+    std::vector<std::string> parts(1);
+    for (; *t; ++t)
+      if (*t == '|')
+        parts.emplace_back();
+      else
+        parts.back() += *t;
+    std::ofstream out{fs::path(parts[0])};
+    Bytes stock, pac;
+    w12.Read("pac/ch/ch255.pac", stock);
+    std::string detail;
+    int fine = 0, all = 0;
+    for (const auto &f : w12.List("pac/ch")) {
+      if (!w12.Read("pac/ch/" + f, pac))
+        continue;
+      detail.clear();
+      const auto r = staff12::Check(pac, stock, &detail);
+      ++all;
+      if (r == staff12::Fit::kFine)
+        ++fine;
+      else
+        out << f << ": " << int(r) << " " << detail << "\n";
+    }
+    out << "the game's: " << fine << " of " << all << " fine\n";
+    for (size_t i = 1; i < parts.size(); ++i) {
+      std::string why;
+      Choice c;
+      detail.clear();
+      if (const size_t q = parts[i].find('?'); q != std::string::npos) {
+        disc::GameDisc d;
+        pac.clear();
+        const bool read = d.OpenPath(fs::path(parts[i].substr(0, q))) && d.Read(parts[i].substr(q + 1), pac);
+        const auto r = staff12::Check(pac, stock, &detail);
+        out << parts[i] << ": read " << read << " (" << pac.size() << "), " << int(r) << " " << detail << "\n";
+        continue;
+      }
+      if (!FromFile(false, w12, fs::path(parts[i]), c, why, &detail)) {
+        out << parts[i] << ": refused, " << why << " " << detail << "\n";
+        continue;
+      }
+      for (const bool referee : {true, false}) {
+        std::vector<std::string> halved;
+        const auto room = staff12::Room(w12, referee);
+        const Bytes b = staff12::Body(*c.pac, room, halved, &why);
+        const auto s = staff12::SizeOf(b);
+        out << parts[i] << ": " << c.name << (referee ? ", referee: " : ", announcer: ") << s.stored << " of " << room.stored
+            << ", unpacked " << s.unpacked << " of " << room.unpacked << ", " << halved.size() << " halved "
+            << (b.empty() ? why : "") << "\n";
+      }
     }
   }
 
@@ -124,6 +291,7 @@ class Page {
         people_.push_back({name, "pac/ch/" + file, {}});
     }
     std::stable_sort(people_.begin(), people_.end(), [](const auto &a, const auto &b) { return a.name < b.name; });
+    people_.insert(people_.begin(), files_.begin(), files_.end());
   }
 
   void Start(bool fr, const disc::GameDisc &w12) {
@@ -138,7 +306,9 @@ class Page {
     making_ = std::async(std::launch::async, [w, from = made_from_, referee = referee_]() {
       Made m;
       Bytes pac;
-      if (!from.file.empty())
+      if (from.pac)
+        pac = *from.pac;
+      else if (!from.file.empty())
         pac = ReadFile(from.file);
       else
         w->Read(from.id, pac);
@@ -177,8 +347,8 @@ class Page {
                      : "\nIts pictures were made smaller to fit this role's room.";
   }
 
-  bool listed_ = false, referee_ = true, made_referee_ = true, message_ok_ = false;
-  std::vector<Choice> arenas_, people_;
+  bool listed_ = false, tested_ = false, referee_ = true, made_referee_ = true, message_ok_ = false;
+  std::vector<Choice> arenas_, people_, files_;  // files_: those the player picked, also on top of people_
   int arena_ = 0, person_ = 0;
   Choice made_for_, made_from_;
   std::future<Made> making_;

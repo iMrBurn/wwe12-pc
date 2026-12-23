@@ -14,6 +14,7 @@
 
 #include "arena_edit.h"
 #include "entrance13.h"
+#include "svrfmt/jboy.h"
 
 namespace staff12 {
 
@@ -106,6 +107,60 @@ inline Bytes Body(const Bytes &pac, const Size &room, std::vector<std::string> &
   }
   *why = "too big";
   return {};
+}
+
+// The main bones of a character's body model ("Bip ..."), sorted: the fingers' order differs from one
+// character to another in WWE '12's own files (the women, 125, 337), and so do the other bones (chest, face, hair, cloth).
+inline std::vector<std::string> Bones(const svrfmt::Model &m) {
+  std::vector<std::string> out;
+  for (const auto &n : m.nodes)
+    if (n.name.rfind("Bip", 0) == 0)
+      out.push_back(n.name);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+// What a character file (.pac) from anywhere is: kFine when the game can draw it for one of its people. A file
+// of another game must be made WWE '12's first (NEW SUPERSTAR).
+enum class Fit { kFine, kUnreadable, kNoModel, kOtherGame };
+inline Fit Check(const Bytes &pac, const Bytes &stock, std::string *detail = nullptr) {
+  const auto body = [](const Bytes &file, svrfmt::Model &m) {
+    svrfmt::Archive a;
+    if (file.empty() || !svrfmt::ArchiveOpen(file, a, nullptr))
+      return Fit::kUnreadable;
+    if (a.xcompress || a.root.kind == svrfmt::ArcKind::Hspc)  // (WWE '13 to 2K17)
+      return Fit::kOtherGame;
+    for (auto &k : a.root.kids)
+      if (k.group.rfind("EMD", 0) == 0) {
+        if (!svrfmt::ArchiveExpand(k))
+          return Fit::kNoModel;
+        for (const auto &c : k.kids)
+          if (c.id == 0)
+            return svrfmt::JboyRead(svrfmt::ArchiveData(c), m, nullptr) ? Fit::kFine : Fit::kNoModel;
+        return Fit::kNoModel;
+      }
+    return Fit::kNoModel;
+  };
+  svrfmt::Model m, own;
+  if (const Fit f = body(pac, m); f != Fit::kFine)
+    return f;
+  if (!m.w12)  // (SmackDown vs. Raw)
+    return Fit::kOtherGame;
+  if (body(stock, own) != Fit::kFine)
+    return Fit::kUnreadable;
+  const auto a = Bones(m), b = Bones(own);
+  // (WWE '13 and later have two more thigh bones, even in an unpacked file: port13_star.h)
+  const bool later = std::any_of(m.nodes.begin(), m.nodes.end(), [](const auto &n) { return n.name == "L_Thigh_u"; });
+  if (a == b && !a.empty() && !later)
+    return Fit::kFine;
+  if (detail) {
+    size_t i = 0;
+    while (i < a.size() && i < b.size() && a[i] == b[i])
+      ++i;
+    *detail = std::to_string(a.size()) + " bones / " + std::to_string(b.size()) + ", bone " + std::to_string(i) + ": " +
+              (i < a.size() ? a[i] : "-") + " / " + (i < b.size() ? b[i] : "-");
+  }
+  return Fit::kOtherGame;
 }
 
 }  // namespace staff12

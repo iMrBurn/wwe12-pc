@@ -818,7 +818,10 @@ const Guide kGuides[] = {
       "STORY SCENES: 135 more scenes for Create a Story, from your WWE '13, 2K14 or 2K15 disc. You write the lines, "
       "there are no voices. Option: wwe12_story_scenes = true.",
       "Keep the scenes' mod as long as one of your stories uses them.",
-      "ARENA STAFF: a superstar's look for the referee or the ring announcer of an arena you added. The referee works in the game; the ring announcer hasn't been tried yet. Option: wwe12_arena_staff = true.",
+      "ARENA STAFF: a superstar's look for the referee or the ring announcer of an arena you added. "
+      "The referee works in the game; the ring announcer hasn't been tried yet. Option: wwe12_arena_staff = true.",
+      "Their look comes from the list (game superstars and those you added), or from \"A model file (.pac, .svrmod)...\": a "
+      "WWE '12 character's file or a superstar mod, its attire 1. One from another game: NEW SUPERSTAR first.",
       "The options are lines to add to wwe12.toml, beside the game. Remove the line to turn one off.",
       "These mods are for you alone: they can't be shared."},
      {"Ces deux pages sont encore à l'essai. Le jeu laisse leurs mods de côté tant qu'une option n'est pas activée. "
@@ -826,7 +829,11 @@ const Guide kGuides[] = {
       "SCÈNES : 135 scènes de plus pour Créer une histoire, depuis votre disque de WWE '13, 2K14 ou 2K15. Vous écrivez "
       "les dialogues, il n'y a pas de voix. Option : wwe12_story_scenes = true.",
       "Gardez le mod des scènes tant qu'une de vos histoires s'en sert.",
-      "ARBITRES : l'apparence d'un catcheur pour l'arbitre ou l'annonceur d'une arène que vous avez ajoutée. L'arbitre marche en jeu ; l'annonceur n'a pas encore été essayé. Option : wwe12_arena_staff = true.",
+      "ARBITRES : l'apparence d'un catcheur pour l'arbitre ou l'annonceur d'une arène que vous avez ajoutée. "
+      "L'arbitre marche en jeu ; l'annonceur n'a pas encore été essayé. Option : wwe12_arena_staff = true.",
+      "Leur apparence vient de la liste (catcheurs du jeu et ceux ajoutés), ou de « Un fichier de modèle (.pac, "
+      ".svrmod)... » : le fichier d'un personnage de WWE '12 ou un mod de catcheur, sa tenue 1. S'il vient d'un autre "
+      "jeu : page NOUVEAU d'abord.",
       "Les options sont des lignes à ajouter dans wwe12.toml, à côté du jeu. Enlevez la ligne pour en couper une.",
       "Ces mods sont pour vous seul : ils ne se partagent pas."}},
     {"Your mods: turn on, off, share",
@@ -1285,7 +1292,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_moves_page.user_root_ = UserRoot();
   // (test aid: WWE12_MM_PAGE=<page number> opens on that page)
   if (const char *pg = getenv("WWE12_MM_PAGE"))
-    g_page = Page(std::clamp(atoi(pg), 0, int(kLogos)));
+    g_page = Page(std::clamp(atoi(pg), 0, int(kStaff)));
 
   WNDCLASSEXW wc{sizeof(wc)};
   wc.style = CS_CLASSDC;

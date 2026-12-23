@@ -671,8 +671,8 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 
 ## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
 
-- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`) : une arène ajoutée, un rôle, un catcheur (du jeu
-  ou ajouté) dont l'arbitre ou l'annonceur prend l'apparence. Mod `type=staff`, `private=1`, `role=referee` ou
+- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`) : une arène ajoutée, un rôle, un catcheur (du jeu,
+  ajouté, ou d'un fichier .pac / .svrmod au format de WWE '12, vérifié par `staff12::Check` : modèle au format de WWE '12 et ses os principaux) dont l'arbitre ou l'annonceur prend l'apparence. Mod `type=staff`, `private=1`, `role=referee` ou
   `ring_announcer`, `arena=<dossier de l'arène>`, modèle `staff/body.bin`, dossier `.svrmods\Staff`.
 - Mêmes numéros que SvR 2011 : arbitre 255, annonceurs 187 et 188. Leur place est petite (un modèle de catcheur entier
   plantait chez Kaiko) : on ne garde que les parties qu'ils ont dans le jeu et on réduit les images. Limites : 1 901 568
