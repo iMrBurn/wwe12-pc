@@ -112,6 +112,9 @@ fs::path g_menu_dir;                    // the dressed menu files of this start,
 std::map<std::string, std::pair<uint32_t, uint32_t>> g_menu_entries[2];
 // The added arenas' photos (1.4): arena mod folder -> {its picture's name "Uni_arena_Mnn", that name in guest memory}
 std::map<std::string, std::pair<std::string, uint32_t>> g_arena_pictures;
+// The show mods' pictures (2.0): show mod folder -> its logo, small logo and banner ("PPV_M00", "PPV_M002", "PPVbg_M00"),
+// each with its name in guest memory.
+std::map<std::string, std::array<std::pair<std::string, uint32_t>, 3>> g_show_pictures;
 std::map<uint32_t, Bytes> g_records;    // added superstar -> its record as the save keeps it (286 bytes)
 // The game's situation sets (m.pac ZMVM, "STAT", "RUN"...) the pack serves with the added moves, under lowercase names
 // (zmvm_add.h), and those names' paths in guest memory for the lookup hook (sub_827D98D8).
@@ -622,6 +625,37 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
       adds.push_back(std::move(a));
     }
   }
+  // (the show mods' logo and banner, 2.0: mods\.svrmods\Shows\<id>\show\logo.dds, banner.dds, as new pictures beside
+  // the game's Add_01 / origin01; the Universe shows them by name, Wwe12ShowPictureName. Six at most: the game has room
+  // for six created shows, and every layout with those pictures grows)
+  g_show_pictures.clear();
+  {
+    std::vector<fs::path> shows;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Shows", ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_directory(ec) && !fs::exists(it->path() / "disabled", ec) &&
+          (fs::exists(it->path() / "show" / "logo.dds", ec) || fs::exists(it->path() / "show" / "banner.dds", ec)))
+        shows.push_back(it->path());
+    ec.clear();
+    std::sort(shows.begin(), shows.end());
+    if (shows.size() > 6) {
+      REXLOG_WARN("[menu pictures] {} show mods with pictures, 6 at most: the others keep their base show's", shows.size());
+      shows.resize(6);
+    }
+    for (size_t i = 0; i < shows.size(); ++i) {
+      const std::string nn = "M0" + std::to_string(i);
+      auto &names = g_show_pictures[rex::path_to_utf8(shows[i].filename())];
+      const auto add = [&](int which, const char *file, const std::string &name, const char *like, bool fill) {
+        menu_pictures::Added a{name, like, {}, fill};
+        if (!ReadHost(shows[i] / "show" / file, a.dds) || a.dds.empty())
+          return;
+        names[size_t(which)] = {name, 0};
+        adds.push_back(std::move(a));
+      };
+      add(0, "logo.dds", "PPV_" + nn, "Add_01", false);
+      add(1, "logo.dds", "PPV_" + nn + "2", "Add2_01", false);
+      add(2, "banner.dds", "PPVbg_" + nn, "PPVbg_origin01", true);
+    }
+  }
   std::map<std::string, Bytes> pics;
   for (const auto &d : dirs)
     for (fs::directory_iterator it(d / "pictures", ec), end; !ec && it != end; it.increment(ec)) {
@@ -710,6 +744,14 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
     g_menu_dir = dir;
 }
 
+// A picture's name kept in guest memory for the whole game: its address, 0 if there is no room.
+uint32_t GuestName(const std::string &n) {
+  const uint32_t at = REX_KERNEL_MEMORY()->SystemHeapAlloc(uint32_t(n.size() + 1), 4);
+  for (size_t i = 0; at && i <= n.size(); ++i)
+    bd::mem::store<uint8_t>(at + uint32_t(i), uint8_t(i < n.size() ? n[i] : 0));
+  return at;
+}
+
 }  // namespace
 
 // (wwe12_universe.cpp, 1.4) the photo of added arena `id` (its mod's folder name, Wwe12ArenaId) in the Universe's
@@ -718,16 +760,21 @@ uint32_t Wwe12ArenaPictureName(const std::string &id) {
   const auto it = g_arena_pictures.find(id);
   if (it == g_arena_pictures.end() || g_menu_dir.empty())
     return 0;
-  if (!it->second.second) {
-    const std::string &n = it->second.first;
-    const uint32_t at = REX_KERNEL_MEMORY()->SystemHeapAlloc(uint32_t(n.size() + 1), 4);
-    if (!at)
-      return 0;
-    for (size_t i = 0; i <= n.size(); ++i)
-      bd::mem::store<uint8_t>(at + uint32_t(i), uint8_t(i < n.size() ? n[i] : 0));
-    it->second.second = at;
-  }
+  if (!it->second.second)
+    it->second.second = GuestName(it->second.first);
   return it->second.second;
+}
+
+// (wwe12_universe.cpp, 2.0) a picture of show mod `id` (its folder's name): the guest address of its name, 0 if none.
+// `which`: 0 its logo, 1 its small logo (the game's pairs), 2 its banner (the match-up picture).
+uint32_t Wwe12ShowPictureName(const std::string &id, int which) {
+  const auto it = g_show_pictures.find(id);
+  if (it == g_show_pictures.end() || g_menu_dir.empty() || which < 0 || which > 2)
+    return 0;
+  auto &[name, at] = it->second[size_t(which)];
+  if (!name.empty() && !at)
+    at = GuestName(name);
+  return at;
 }
 
 // (wwe12_arena_pages.cpp, the file directory) a menu pictures mod's layout of MnLayHD.pac / MnLaySD.pac ("/MLYE/USEI"):

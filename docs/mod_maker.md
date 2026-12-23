@@ -689,21 +689,23 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
 - Limites connues : arènes ajoutées seulement, pas celles du jeu ; pas les commentateurs (150, 153 : refusés aussi par
   Kaiko).
 
-## Page Show pour les shows de l'Univers
+## Page Show pour les shows de l'Univers (2026-12-23)
 
-Pas faite : elle touche le mode Univers, à décider avec la session Univers. Chez Kaiko (`port/modmaker/show_page.cpp`) :
-`type=show`, `base=raw/smackdown/superstars`, nom, arène, `logo.png`, `banner.png`, `calendar.png`, `load.dds`.
+Go de l'utilisateur, relayé par Main. Partage : la session Mods fait la page et les images ; la session Univers lit le
+manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), derrière une option coupée jusqu'à l'essai.
 
-Avis de la session Univers (2026-12-22, pas revérifié ici) ; à faire seulement après le go de l'utilisateur, de
-préférence après l'essai du lot 2b (show ECW) :
-
-- Le jeu a 6 fiches de shows libres (4 à 9) dans la sauvegarde ; rien ne lit encore `Mods\Shows`.
-- Format prévu : `Mods\Shows\<id>\manifest.txt` avec `type=show`, `name` (31 caractères au plus), `base`, `arena` ou
-  `arena_mod`, `day` ; images en DDS. Aucun numéro de case dans le manifest : le lecteur les attribue.
-- Images, en remplaçant une case que la sauvegarde n'utilise pas : logo 256x128 (`PPV_Add_01..15`, numéros 24-38, table
-  0x82022CB8), bannière 512x128 (`PPVbg_origin01..10`, numéros 21-30, table 0x82022DF8).
-- Calendrier et image de chargement : pas trouvés dans WWE '12, à laisser de côté.
-- Partage proposé : Mods fait la page et les images ; Univers lit le manifest, choisit les cases et crée le show.
+- Page UNIVERSE SHOWS / SHOWS (`show_page.h`), disposition de Kaiko (`show_page.cpp`) sans le calendrier ni l'image de
+  chargement, pas trouvés dans WWE '12.
+- Mod `type=show`, dossier `.svrmods\Shows\<id>` (sans espace) : `name` (31 lettres au plus, sans accent), `base` =
+  raw / smackdown / superstars, `arena` = numéro de scène du jeu, `arena_mod` = dossier d'une arène ajoutée (passe avant),
+  `day` = monday à saturday. Tout sauf nom et base est facultatif. Images `show/logo.dds` (256 x 128) et
+  `show/banner.dds` (512 x 128), DXT5. Il se partage comme les autres mods.
+- Images : aucune case du jeu n'est prise. Au démarrage, `MenuPictures` (`wwe12_superstar_mods.cpp`) les ajoute sous des
+  noms nouveaux : `PPV_M0n` (modèle `Add_01`), `PPV_M0n2` (`Add2_01`), `PPVbg_M0n` (`PPVbg_origin01`). Le mode Univers
+  demande leur nom par `Wwe12ShowPictureName(id, 0 logo / 1 petit logo / 2 bannière)`. Six mods avec images au plus.
+- Mesuré hors jeu : ces modèles ne sont que dans la mise en page `MLYE/USEI` (HD et SD) ; six shows l'agrandissent
+  d'environ 450 Ko dans le fichier et 790 Ko une fois ouverte.
+- Vu : la page en anglais, le mod écrit. Non vu : le français à l'écran, et tout en jeu.
 
 ## Comparaison avec la source de Kaiko (608bf8c8, 2026-12-22)
 

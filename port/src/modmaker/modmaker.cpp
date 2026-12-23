@@ -38,6 +38,7 @@
 #include "mod_doctor.h"
 #include "share_mod.h"
 #include "scenes_page.h"
+#include "show_page.h"
 #include "staff_page.h"
 #include "signs_page.h"
 #include "mods.h"
@@ -202,7 +203,7 @@ void OpenFolder(const fs::path &p) {
 // ---------------------------------------------------------------------------------------------
 // State
 
-enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos, kScenes, kStaff };
+enum Page { kHome, kVideos, kTextures, kArenas, kStars, kNewStar, kMoves, kCaw, kObjects, kMedia, kSigns, kBackgrounds, kMenuPics, kLook, kFiles, kDiscs, kDoctor, kAbout, kLogos, kScenes, kStaff, kShows };
 Page g_page = kHome;
 bool g_fr = false;  // the game's language (wwe12.toml user_language = 4)
 TomlFile g_toml;
@@ -227,6 +228,7 @@ logo_page::Page g_logos;
 objects_page::Page g_objects;
 scenes_page::Page g_scenes;
 staff_page::Page g_staff_page;
+show_page::Page g_shows;
 look_page::Page g_look;
 ComPtr<ID3D11ShaderResourceView> g_logo;
 int g_logo_w = 0, g_logo_h = 0;
@@ -499,7 +501,7 @@ const Guide kGuides[] = {
      {"CREATE. Someone new: NEW SUPERSTAR. A game superstar's moves or entrance: MOVES & ENTRANCES. His attires: "
       "SUPERSTARS. His portrait and song: MEDIA. His titantron: VIDEOS.",
       "CREATE, the rest: ARENAS, SIGNS (the crowd's), BACKGROUNDS (main menu), UNIVERSE LOGOS, BELTS & WEAPONS, "
-      "STORY SCENES (Create a Story), and ARENA STAFF (referees and ring announcers).",
+      "STORY SCENES (Create a Story), ARENA STAFF (referees and ring announcers), and UNIVERSE SHOWS (being tested).",
       "PORTING. MY GAME DISCS: your other WWE games, added once for every page.",
       "SAVES. CAW: your created superstars. LOGOS: the Paint Tool's logos.",
       "LOOK. LOOK: the game's pictures, your mods in 3D and the animations. GAME FILES and TEXTURES: for those who "
@@ -509,7 +511,7 @@ const Guide kGuides[] = {
      {"CRÉER. Quelqu'un de nouveau : NOUVEAU. Les prises ou l'entrée d'un catcheur du jeu : PRISES & ENTRÉES. Ses "
       "tenues : CATCHEURS. Son portrait et sa musique : MÉDIA. Son titantron : VIDÉOS.",
       "CRÉER, le reste : ARÈNES, PANCARTES (celles du public), FONDS (menu principal), LOGOS UNIVERS, CEINTURES, "
-      "SCÈNES (Créer une histoire), et ARBITRES (et annonceurs de ring).",
+      "SCÈNES (Créer une histoire), ARBITRES (et annonceurs de ring), et SHOWS (à l'essai).",
       "PORTAGE. MES DISQUES : vos autres jeux WWE, ajoutés une fois pour toutes les pages.",
       "SAUVEGARDES. CAW : vos catcheurs créés. LOGOS : les logos du Paint Tool.",
       "REGARDER. REGARDER : les images du jeu, vos mods en 3D et les animations. FICHIERS et TEXTURES : pour aller "
@@ -843,6 +845,20 @@ const Guide kGuides[] = {
       "dialogues, il n'y a pas de voix.",
       "Gardez le mod tant qu'une de vos histoires s'en sert. Sans lui, une scène du jeu joue à la place.",
       "Ce mod est pour vous seul : il ne se partage pas."}},
+    {"Being tested: a show of your own in Universe",
+     "À l'essai : un show à vous dans l'Univers",
+     {"This page is still being tested: the game doesn't offer these shows yet without an option.",
+      "UNIVERSE SHOWS: give the show a name and choose the game's show it borrows (its matches, roster and titles).",
+      "Choose its arena if you like: one of the game's, or one you added.",
+      "Pick a logo and a banner, any PNG or JPG. Without them, the base show's are shown.",
+      "\"Make the mod and install it...\", then start the game: in the Universe's calendar, CREATE A SHOW offers it.",
+      "If you remove the mod later, the show stays in your Universe with the base show's pictures."},
+     {"Cette page est encore à l'essai : le jeu ne propose pas encore ces shows sans une option.",
+      "SHOWS : donnez un nom au show et choisissez le show du jeu qu'il emprunte (ses matchs, ses catcheurs, ses titres).",
+      "Choisissez son arène si vous voulez : une du jeu, ou une que vous avez ajoutée.",
+      "Choisissez un logo et une bannière, n'importe quel PNG ou JPG. Sans eux, ceux du show de base sont montrés.",
+      "« Créer le mod et l'installer... », puis lancez le jeu : dans le calendrier de l'Univers, CREATE A SHOW le propose.",
+      "Si vous retirez le mod plus tard, le show reste dans votre Univers avec les images du show de base."}},
     {"Your mods: turn on, off, share",
      "Vos mods : activer, désactiver, partager",
      {"A mod is a .svrmod file. The launcher (MODS page) installs the ones you receive, and turns each mod on or off "
@@ -1067,7 +1083,7 @@ void DrawUi() {
       {kArenas, nullptr, nullptr},       {kStars, nullptr, nullptr},       {kVideos, nullptr, nullptr},
       {kMedia, nullptr, nullptr},        {kSigns, nullptr, nullptr},       {kBackgrounds, nullptr, nullptr},
       {kMenuPics, nullptr, nullptr},     {kObjects, nullptr, nullptr},     {kScenes, nullptr, nullptr},
-      {kStaff, nullptr, nullptr},
+      {kStaff, nullptr, nullptr},        {kShows, nullptr, nullptr},
       {-1, "PORTING", "PORTAGE"},        {kDiscs, nullptr, nullptr},
       {-1, "SAVES", "SAUVEGARDES"},      {kCaw, nullptr, nullptr},         {kLogos, nullptr, nullptr},
       {-1, "LOOK", "REGARDER"},          {kLook, nullptr, nullptr},        {kFiles, nullptr, nullptr},
@@ -1077,10 +1093,10 @@ void DrawUi() {
   int headers = 0;
   for (const auto &r : kRail)
     headers += r.page < 0;
-  // The rail fits the window's height (21 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
+  // The rail fits the window's height (22 pages, 6 headers): the buttons get lower first (40 down to 30), then the logo
   // smaller, then the buttons again (down to 20); a 1080p screen was too short for all of them (HELP cut off,
   // 2026-10-26). Buttons closer together than the page's items.
-  constexpr int kPages = kStaff + 1;
+  constexpr int kPages = kShows + 1;
   constexpr float kHeaderH = 20;
   const float gap = 5, title_h = 42, room = H - 18 - title_h - 48 - headers * kHeaderH;
   const float logo_full = g_logo ? (kSide - 60) * float(g_logo_h) / float(g_logo_w) : 0;
@@ -1102,9 +1118,9 @@ void DrawUi() {
   ImGui::PopFont();
   ImGui::Dummy(ImVec2(0, 8));
   const char *names_en[] = {"HOME",       "VIDEOS",     "TEXTURES",     "ARENAS", "SUPERSTARS",
-                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS", "STORY SCENES", "ARENA STAFF"};
+                            "NEW SUPERSTAR", "MOVES & ENTRANCES", "CAW", "BELTS & WEAPONS", "MEDIA", "SIGNS", "BACKGROUNDS", "UNIVERSE LOGOS", "LOOK", "GAME FILES", "MY GAME DISCS", "CHECK MODS", "HELP", "LOGOS", "STORY SCENES", "ARENA STAFF", "UNIVERSE SHOWS"};
   const char *names_fr[] = {"ACCUEIL", "VIDÉOS",   "TEXTURES",   "ARÈNES",  "CATCHEURS",
-                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS", "SCÈNES", "ARBITRES"};
+                            "NOUVEAU", "PRISES & ENTRÉES", "CAW", "CEINTURES", "MÉDIA", "PANCARTES", "FONDS", "LOGOS UNIVERS", "REGARDER", "FICHIERS", "MES DISQUES", "VÉRIFIER", "AIDE", "LOGOS", "SCÈNES", "ARBITRES", "SHOWS"};
   static_assert(sizeof(names_en) / sizeof(*names_en) == kPages && sizeof(names_fr) / sizeof(*names_fr) == kPages);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, gap));
   for (const auto &r : kRail) {
@@ -1174,6 +1190,10 @@ void DrawUi() {
       g_staff_page.want_arenas_ = false;
       g_page = kArenas;
     }
+    break;
+  case kShows:
+    Title(g_fr ? "SHOWS DE L'UNIVERS" : "UNIVERSE SHOWS");
+    g_shows.Draw(g_fr, g_device.Get(), g_mods);
     break;
   case kBackgrounds:
     Title(g_fr ? "FONDS DU MENU" : "MENU BACKGROUNDS");
@@ -1303,7 +1323,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_moves_page.user_root_ = UserRoot();
   // (test aid: WWE12_MM_PAGE=<page number> opens on that page)
   if (const char *pg = getenv("WWE12_MM_PAGE"))
-    g_page = Page(std::clamp(atoi(pg), 0, int(kStaff)));
+    g_page = Page(std::clamp(atoi(pg), 0, int(kShows)));
 
   WNDCLASSEXW wc{sizeof(wc)};
   wc.style = CS_CLASSDC;

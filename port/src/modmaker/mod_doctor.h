@@ -118,7 +118,7 @@ class Page {
     std::set<std::string> superstar_ids;
     std::map<std::string, std::string> attire_owner;  // "NNN/entry" -> the first mod giving it
     std::map<int, std::string> moves_owner;           // a superstar -> the last moves mod for him so far
-    int added_arenas = 0;
+    int added_arenas = 0, shows = 0;
     std::vector<fs::path> dirs;
     for (fs::directory_iterator k(root, ec), end; !ec && k != end; k.increment(ec))
       if (k->is_directory(ec) && k->path().filename() != "." )
@@ -196,6 +196,20 @@ class Page {
             !fs::exists(dir / "superstar" / "theme.wem", ec) && !fs::exists(dir / "superstar" / "victory" / "EVP.bin", ec))
           add(1, fr ? "Il n'apporte rien au jeu (ni prises, ni entrée, ni scène de victoire, ni musique)."
                     : "It brings nothing to the game (no moves, entrance, victory scene or theme).");
+      } else if (type == "show") {
+        ++shows;
+        const std::string arena = Value(text, "arena_mod"), show = Value(text, "name");
+        if (show.empty() || show.size() > 31)
+          add(2, fr ? "Son nom manque ou dépasse 31 lettres : le jeu ne le proposera pas."
+                    : "Its name is missing or longer than 31 letters: the game won't offer it.",
+              off, disable());
+        std::error_code e2;
+        if (const fs::path a = dir.parent_path().parent_path() / "Arenas" / fs::path(std::u8string(arena.begin(), arena.end()));
+            !arena.empty() && (!fs::exists(a / "manifest.txt", e2) || fs::exists(a / "disabled", e2)))
+          add(1, (fr ? "Son arène ajoutée (" : "Its added arena (") + arena +
+                     (fr ? ") n'est pas installée ou est désactivée : il joue dans celle du jeu."
+                         : ") isn't installed or is turned off: it plays in the game's."),
+              off, disable());
       } else if (type == "arena" && Value(text, "slot") == "new") {
         ++added_arenas;
         CheckAddedArena(fr, dir, text, add, off, disable());
@@ -238,6 +252,11 @@ class Page {
     // (the game takes 35 added arenas at most - its banner pack has 35 free textures, two pages - and leaves the next
     // ones out; "[arena pages] arena mods: 35 added arenas at most, N ignored" in its log. A player saw only two pages,
     // 2026-11-10)
+    if (shows > 6)
+      problems_.push_back({1, fr ? "Shows de l'Univers" : "Universe shows",
+                           fr ? "Plus de 6 shows : le jeu n'a de la place que pour 6, et les images des suivants ne sont pas ajoutées."
+                              : "Over 6 shows: the game has room for 6, and the next ones' pictures aren't added.",
+                           "", {}});
     if (added_arenas > 35)
       problems_.push_back({2, fr ? "Arènes ajoutées" : "Added arenas",
                            fr ? "Plus de 35 arènes ajoutées (" + std::to_string(added_arenas) + ") : le jeu n'en prend "
