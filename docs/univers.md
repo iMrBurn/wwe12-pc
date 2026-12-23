@@ -1570,6 +1570,22 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
   Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
   2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
+- **Titres des shows** (2.0, `wwe12_universe_title_setup`, coupée par défaut, codée le 2026-12-23, essai à faire ; idées
+  de BryanCisf ; étape A sur 3 : premier champion + titres par équipes séparés) :
+  - 23 titres fixes ; par équipes : 12 Unified, 2 WWE Tag, 3 World Tag ; féminins : 7 Women's, 11 Divas ;
+  - un titre d'un show sans champion valable (512, ou un catcheur absent de l'Univers : les légendes des vieux titres) :
+    au menu de l'Univers, CHOISIR LE CHAMPION / LAISSER VACANT / TOURNOI (si actif et 4 prétendants) ; aussi pour un titre
+    qu'aucun show n'avait, donné dans SHOW EDIT et tenu par quelqu'un d'une autre marque ; « titlevacant titre jour » ;
+  - **pourquoi un titre vacant vidait le show** : `sub_826CFDA8` rend une liste vide si le champion n'est pas un catcheur
+    en service (`sub_826D3218`, retour 0x826CFE94). On y répond oui pour « personne » : classement sans champion, ses 2
+    premiers prennent les places du match de titre (l'écran RANKINGS garde la liste vide, il dessine le 1er en champion) ;
+  - EDIT CALENDAR > TAG TEAM TITLES : un titre pour les deux, ou WWE Tag à RAW et World Tag à SmackDown (shows créés selon
+    leur base) ; les champions Unified gardent le titre de leur marque, l'autre est demandé ;
+  - le classement par équipes (`sub_826D18E8`) ne regarde jamais la marque : filtré quand le titre est à une seule marque ;
+  - PPV : le booker prend les 4 titres de RAW ou de SmackDown un mois sur deux (`sub_826F1DC0`), genre 15 = titre par équipes
+    (+12) ; un PPV des deux marques reçoit aussi l'autre titre par équipes à la place d'un match sans titre
+    (`sub_826EA960` + `sub_826EA830`), un PPV d'une marque a le sien ;
+  - reste : B) titre vacant regagné en 2 PPV au plus ; C) page par marque et titres partagés.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :
   - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du

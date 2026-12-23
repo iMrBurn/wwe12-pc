@@ -111,6 +111,9 @@ Projets dont ce portage s'inspire :
   WWE '12 (accord du 2026-11-01) et, pour les prises (2026-11-10), la méthode de son `wwe12_port.py` : une animation
   ajoutée rangée à côté de sa prise modèle dans les « situations » ZMVM de m.pac qui l'ont. Méthode seulement, code
   écrit par nous (`port/src/modmaker/zmvm_add.h`).
+- **BryanCisf** (mod Universe pour SvR 2011) : l'idée des titres de l'Univers (2.0, 2026-12-23,
+  `port/src/native/wwe12_universe.cpp`) : premier champion d'une ceinture, titres vacants, titres par équipes séparés,
+  choix des titres par marque, titres partagés. L'idée seulement : code écrit pour WWE '12, rien repris de ses fichiers.
 - [wwe2k14-recomp](https://github.com/Jarrodfeng/wwe2k14-recomp) (recomp de WWE 2K14, Jarrodfeng) :
   licence BSD 3 clauses (vérifiée sur le dépôt le 2026-10-31) ; accord oral de l'auteur (Discord, 2026-10-31) pour s'inspirer de ses mises à
   jour. Idées Android étudiées dans `docs/android_optimisation_jarrod.md` (cadence 90/120 Hz, résolution
