@@ -42,6 +42,7 @@
 #include "port_svr_arena.h"
 #include "ps2_arena.h"
 #include "ps2_banner.h"
+#include "ps2_look.h"
 #include "strings2k.h"
 #include "game_disc.h"
 #include "game_discs.h"
@@ -2103,12 +2104,19 @@ class Page {
   bool ReadSvrArena(int n, Bytes &out) {
     if (svr_ps2_) {
       // (WWE '12's own picture names, the ring's, the crowd's: the PS2 ones named the same are renamed)
-      Bytes bg01;
-      if (disc_)
+      Bytes bg01, bg00, bg19;
+      if (disc_) {
         disc_->Read("pac/bg/bg01.pac", bg01);
+        disc_->Read("pac/bg/bg00.pac", bg00);
+        disc_->Read("pac/bg/bg19.pac", bg19);
+      }
       std::string why;
       ps2_arena::Info info;
-      const bool ok = ps2_arena::Build(ps2_disc_.Stage(svr_disc_, n), svr_ps2_, ps2_arena::PictureNames(bg01), out, &why, &info);
+      const auto stage = ps2_disc_.Stage(svr_disc_, n);
+      // (its own aprons and mat, else its base arena's show)
+      const auto ring = ps2_look::Ring(svr_disc_, svr_ps2_, n, SvrName(n), ps2_arena::Pictures(stage), bg00, bg19);
+      const bool ok =
+          ps2_arena::Build(stage, svr_ps2_, ps2_arena::PictureNames(bg01), out, &why, &info, &ring);
       if (!ok)
         port_note_ = why;
       return ok;
@@ -2236,9 +2244,10 @@ class Page {
     Bytes select_pics;
     if (svr_pick_ >= 0)
       svr_disc_.Read("pac/menu/MatchHD.pac", matchhd);
+    ps2_banner::Pieces ps2_pieces;
     if (Ps2Port()) {
       // (a PS2 game: its show's logo, poster or arena photo from its own disc, ps2_banner.h)
-      banner_custom_ = ps2_banner::Make(svr_disc_, svr_ps2_, svr_pick_, SvrName(svr_pick_), img);
+      banner_custom_ = ps2_banner::Make(svr_disc_, svr_ps2_, svr_pick_, SvrName(svr_pick_), img, &ps2_pieces);
       if (banner_custom_)
         SetBanner(img);
       else
@@ -2277,8 +2286,13 @@ class Page {
       port_note_ += fr ? " Avec son écran VS." : " With its VS screen.";
     // (SvR 2007: its background and logo from menuHD.pac, port_svr_arena::Svr07CardPictures)
     std::vector<svrfmt::BundleTexture> vs07;
-    if (!menuhd07.empty() && disc_ && (!matchhd12.empty() || disc_->Read("pac/menu/MatchHD.pac", matchhd12)) &&
-        port_svr_arena::Svr07CardPictures(menuhd07, svr_pick_, vs07) &&
+    // (a PS2 arena: made from its banner's pictures, ps2_look.h)
+    const bool ps2_dress = Ps2Port() && banner_custom_;
+    if (ps2_dress)
+      vs07 = ps2_look::Vs(ps2_pieces, img);
+    if ((ps2_dress || !menuhd07.empty()) && disc_ &&
+        (!matchhd12.empty() || disc_->Read("pac/menu/MatchHD.pac", matchhd12)) &&
+        (ps2_dress || port_svr_arena::Svr07CardPictures(menuhd07, svr_pick_, vs07)) &&
         port_svr_arena::CardWearing(vs07, matchhd12, banner_, card_mb_, card_mf_))
       port_note_ += fr ? " Avec son écran VS." : " With its VS screen.";
     // ... or its own SvR 2011 VS screen (port_svr_arena::SvrCard, after Kaiko's notes; Breaking Point seen in the game)
@@ -2304,9 +2318,17 @@ class Page {
     Bytes evtgd12;
     port_svr_arena::Plate2K plate;
     std::vector<svrfmt::Image> transition;
-    if (old_svr && svr_disc_.Read(svr_year_ == 2007 ? "pac/evt/evt2dHD.pac" : "pac/evt/_EvtGdHD.pac", evtgd) &&
+    if (ps2_dress) {
+      const port_svr_arena::PlateText t = port_svr_arena::PlateTextFor(slot_ >= 0 ? kSlots[slot_].number : 2);
+      if (disc_ && disc_->Read("pac/evt/evtgdhd.pac", evtgd12) &&
+          port_svr_arena::EtexWearing(evtgd12, svrfmt::Image(), 3.4, svrfmt::Image(), etex_,
+                                      ps2_look::Plate(ps2_pieces, img, t.city_x, t.city_y, 260),
+                                      ps2_look::Plate(ps2_pieces, img, t.name_x, t.name_y, 340)))
+        port_note_ += fr ? " Avec des plaques d'entrée à son logo." : " With entrance plates wearing its logo.";
+    }
+    if (ps2_dress || (old_svr && svr_disc_.Read(svr_year_ == 2007 ? "pac/evt/evt2dHD.pac" : "pac/evt/_EvtGdHD.pac", evtgd) &&
         port_svr_arena::OldSvrPlates(evtgd, svr_pick_, svr_year_, slot_ >= 0 ? kSlots[slot_].number : 2, plate,
-                                     &transition)) {
+                                     &transition))) {
       if (!plate.img.rgba.empty() && disc_ && disc_->Read("pac/evt/evtgdhd.pac", evtgd12)) {
         const port_svr_arena::PlateText t = port_svr_arena::PlateTextFor(slot_ >= 0 ? kSlots[slot_].number : 2);
         // (SvR 2008: its plate where that game shows it, from OldSvrPlates; no city plate in that game)
@@ -2347,7 +2369,7 @@ class Page {
       }
       // (SvR 2007: none of its own, one made from its VS screen's background and logo)
       bool made = false;
-      if (transition.empty() && svr_year_ == 2007) {
+      if (transition.empty() && (svr_year_ == 2007 || ps2_dress)) {
         transition = port_svr_arena::Svr07Transition(vs07, banner_);
         made = !transition.empty();
       }

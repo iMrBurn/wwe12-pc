@@ -328,16 +328,21 @@ inline Image Text(const std::string &name) {
   return o;
 }
 
-// The logo without its empty edges, as large as it fits in 212 x 100, on the banner's middle, over a soft shadow.
-inline void Put(Image &b, const Image &logo) {
+// The logo without its empty edges (empty: nothing in it).
+inline Image Trimmed(const Image &logo) {
   int x0 = logo.w, y0 = logo.h, x1 = -1, y1 = -1;
   for (int y = 0; y < logo.h; ++y)
     for (int x = 0; x < logo.w; ++x)
       if (logo.rgba[(size_t(y) * logo.w + x) * 4 + 3] > 24)
         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
-  if (x1 < x0 || y1 < y0)
+  return x1 < x0 || y1 < y0 ? Image() : Crop(logo, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+}
+
+// The logo without its empty edges, as large as it fits in 212 x 100, on the banner's middle, over a soft shadow.
+inline void Put(Image &b, const Image &logo) {
+  Image l = Trimmed(logo);
+  if (l.w <= 0)
     return;
-  Image l = Crop(logo, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   // (its colour times its alpha while it is resized: no dark or light edge from the see-through pixels)
   for (size_t i = 0; i < l.rgba.size(); i += 4)
     for (int c = 0; c < 3; ++c)
@@ -384,9 +389,15 @@ inline Image Plain(const Image &logo) {
 
 }  // namespace detail
 
+// What a banner was made of (ps2_look.h): its logo or its name written, see-through round it; empty for a poster.
+struct Pieces {
+  Image logo;
+};
+
 // The banner of the disc's arena `stage`; `name`: its show, written when the disc has no logo of it. False: no picture
 // of it on the disc and no text either.
-inline bool Make(const disc::GameDisc &d, uint32_t title, int stage, std::string name, Image &out) {
+inline bool Make(const disc::GameDisc &d, uint32_t title, int stage, std::string name, Image &out,
+                 Pieces *pieces = nullptr) {
   using namespace detail;
   Row row{stage, "", "="};
   for (const auto &r : Rows(title))
@@ -421,6 +432,8 @@ inline bool Make(const disc::GameDisc &d, uint32_t title, int stage, std::string
     out = Plain(logo);
   }
   Put(out, logo);
+  if (pieces)
+    pieces->logo = logo;
   return true;
 }
 

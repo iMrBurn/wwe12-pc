@@ -4504,7 +4504,9 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
       }
     };
     for (auto &k : gb.kids)
-      if (from_base.count(k.id) || model_name(k).rfind("ar_fen", 0) == 0)  // (the ring, the crowd, the barricades)
+      // (the ring, the crowd, the barricades; a PS2 arena takes all from 20000 on from the base, below: the crowd's
+      // camera flashes, 31000, drawn green without their picture flash01, seen 2026-12-23)
+      if (from_base.count(k.id) || model_name(k).rfind("ar_fen", 0) == 0 || (ps2 && k.id >= 20000))
         wanted(wanted, k);
     // The light maps WWE '12's code looks up by name in every arena (no model names them; SvR 2011 has
     // aud_lightmap instead): without them the crowd stays dark.

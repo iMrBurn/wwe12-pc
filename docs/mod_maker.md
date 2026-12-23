@@ -611,7 +611,7 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   puis `port_svr_arena::Port` fait le reste. Aucun SvR 2011 nécessaire (l'outil de Kaiko en demande un).
 - Dans le Mod Maker : ARÈNES, Nouvelle arène, carte « Jeux PS2 » (liste des jeux PS2 ajoutés dans MES DISQUES).
   Le mod est `private=1` : jamais partagé.
-- L'arène de base donne le ring et son tablier, les barrières, la foule 3D, les lumières et les mouvements.
+- L'arène de base donne le ring (sans ses images), les barrières, la foule 3D, les lumières et les mouvements.
 - **Bannière** (2026-12-23, demande de l'utilisateur : une arène PS2 montrait celle de son arène de base, Fatal 4 Way) :
   `ps2_banner.h` la prend sur le même disque PS2. Affiches toutes faites : 2007 / 2008 (`GM_MODE.PAC` GMMD/Hnnn, 256 x 128),
   2011 (`MATCH.PAC` MENU/MASI), 2010 (fonds d'écran VS). Photo de l'arène assombrie et logo du show : HCTP (`ENTR2D.PAC`
@@ -619,6 +619,14 @@ Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parti
   couleur : JBI (`EDIT.PAC` STME/PPV), SYM (`EVT.PAC` EVTD/CPPV). Pas de logo sur le disque : le nom écrit. Testé hors
   jeu : 172 arènes sur 172 ont une bannière ; nom écrit pour HCTP SmackDown! (2) et Rebellion, 2009 Night of Champions, et 2006 « Stage 19 » et
   « Stage 21 ».
+- **Habillage** (2026-12-23, retour de l'essai : tablier, plaques, écran VS de Fatal 4 Way) : `ps2_look.h`. Tabliers
+  `rin_ep00/01` ou `ar_ep00/01` du disque PS2 (même dessin que WWE '12) ; JBI et SYM : logo sur le tablier vierge de
+  bg19. Toile : celle d'ECW One Night Stand, sinon la toile unie de bg00. Écran VS (`CardWearing`), transition
+  (`Svr07Transition`) et plaques ville / nom (`EtexWearing`) faits du logo ou de l'affiche de la bannière.
+- **Flashs du public verts** : les objets du jeu à partir de 20000 viennent de la base, mais leurs images n'étaient
+  copiées que pour le ring, la foule et les barrières ; `flash01` (31000) et `rin_mask00` (40200) manquaient. Une image
+  absente s'affiche en vert.
+- Une arène PS2 déjà faite garde l'ancien habillage : la refaire.
 - Laissé de côté : les pièces qu'un mouvement du jeu PS2 déplace (projecteurs mobiles, sinon empilés au centre du
   ring), la table des commentateurs, les armes, la cage.
 - Dans les groupes numérotés de `BG.PAC` (JBI, SYM, HCTP, SvR 2004), le numéro s'écrit en hexadécimal : 0x10 = stage 10.

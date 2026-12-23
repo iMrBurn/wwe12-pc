@@ -505,10 +505,20 @@ struct Info {
   int screen_pictures = 0;  // its screens' own pictures, kept behind the movies (shown in the match)
 };
 
+// A stage's pictures by name.
+inline std::map<std::string, svrfmt::Image> Pictures(const std::map<uint16_t, Bytes> &stage) {
+  auto bank = stage.find(200);
+  if (bank == stage.end() || bank->second.size() < 48 || !std::memcmp(bank->second.data(), "TIM2", 4) ||
+      !std::memcmp(bank->second.data(), "YOBJ", 4))
+    bank = stage.find(0);  // (JBI: its 200 is a model)
+  return bank == stage.end() ? std::map<std::string, svrfmt::Image>() : ps2_star::TexBank(bank->second);
+}
+
 // A stage -> an arena file of the SvR 2008 kind (EPAC STG /0000: the models, 200 the pictures, 50001 the flags) for
 // port_svr_arena::Port. `taken`: picture names the WWE '12 arenas have for something else (theirs win: his are renamed).
+// `ring`: the ring's pictures under WWE '12's names (ps2_look::Ring), kept instead of the base arena's.
 inline bool Build(const std::map<uint16_t, Bytes> &stage, uint32_t title, const std::set<std::string> &taken, Bytes &out,
-                  std::string *why, Info *info = nullptr) {
+                  std::string *why, Info *info = nullptr, const std::vector<svrfmt::BundleTexture> *ring = nullptr) {
   using namespace detail;
   const auto fail = [&](const char *w) {
     if (why)
@@ -517,15 +527,9 @@ inline bool Build(const std::map<uint16_t, Bytes> &stage, uint32_t title, const 
   };
   Info in;
   const bool old = title <= 0x50320003;  // (JBI, SYM, HCTP: older material flags)
-  auto bank = stage.find(200);
-  if (bank == stage.end() || bank->second.size() < 48 || !std::memcmp(bank->second.data(), "TIM2", 4) ||
-      !std::memcmp(bank->second.data(), "YOBJ", 4))
-    bank = stage.find(0);  // (JBI: its 200 is a model)
-  if (bank == stage.end())
-    return fail("this stage has no pictures");
-  auto tex = ps2_star::TexBank(bank->second);
+  auto tex = Pictures(stage);
   if (tex.empty())
-    return fail("this stage's pictures can't be read");
+    return fail("this stage has no pictures, or they can't be read");
   std::map<std::string, Kind> kinds;
   for (const auto &[n, img] : tex)
     kinds[n] = KindOf(img);
@@ -801,6 +805,10 @@ inline bool Build(const std::map<uint16_t, Bytes> &stage, uint32_t title, const 
   for (const auto &t : used)
     if (const auto it = tex.find(t); it != tex.end())
       pics.push_back({rename[t], "dds", Dds(it->second, kinds[t])});
+  if (ring)
+    for (const auto &r : *ring)
+      if (std::none_of(pics.begin(), pics.end(), [&](const svrfmt::BundleTexture &p) { return p.name == r.name; }))
+        pics.push_back(r);
   in.pictures = int(pics.size());
   pach.push_back({200, svrfmt::BpeEncodeStored(svrfmt::BundleWrite(pics))});
   pach.push_back({50001, svrfmt::BpeEncodeStored(Bytes(text.begin(), text.end()))});
