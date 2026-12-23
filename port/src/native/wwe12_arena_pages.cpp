@@ -247,7 +247,7 @@ std::map<std::string, AddedEntrance> g_mitb_blue;
 std::map<std::string, AddedEntrance> g_look_scripts;
 // Staff mods (type=staff; Kaiko's idea, port/src/modmaker/staff12.h): "/EMD/00025500" (the referee; 18700 and 18800 the
 // ring announcers) + "|" + an added arena's folder -> the place of the model drawn for that person in that arena. The
-// game asks for them again at each match, after the arena is chosen (logs of 2026-11-11 and 2026-12-22).
+// game loads the referee from the menus on, before the arena is chosen, and keeps him: see sub_8268CA10 below.
 std::map<std::string, AddedEntrance> g_staff;
 std::set<std::pair<uint32_t, uint32_t>> g_mod_screens;
 // The mods' own entrances (entrance_own=), for CREATE AN ENTRANCE's lists: number, name shown.
@@ -2551,6 +2551,9 @@ extern "C" REX_FUNC(sub_827F29F0) {
     if (p != g_staff.end()) {
       bd::mem::store<u32>(out, p->second.sector);
       bd::mem::store<u32>(out + 8, p->second.units);
+      // (the loader finds a file it still keeps by its name alone, sub_827F44C8: another name, one per arena)
+      if (out + 14 != name && bd::mem::load<u8>(out + 14) == '/')
+        bd::mem::store<u8>(out + 15, u8('a' + g_chosen % 26));
       REXLOG_INFO("[staff] {}: the arena's own", p->first);
     }
   }
@@ -3031,6 +3034,72 @@ void OpenPageLabel() {
 void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer *drawer, std::function<void(std::function<void()>)> post) {
   g_label_drawer = drawer;
   g_label_post = std::move(post);
+}
+
+// ---- The arena's own referee when the game has already loaded its own ---------------------------------------------
+//
+// An exhibition match loads the referee (place 6 of the loader) as soon as the match type is chosen, before the arena
+// select; the match's loading then goes over the 12 places (sub_8268CA10; sub_8268C578 for one) and leaves a place alone
+// when the person loaded (record +52 = 1, +28 = who) is the one asked: the game's referee stayed in an added arena with
+// its own (test of 2026-12-23). With entrances he is loaded again after them, so it only showed without. Here the model
+// loaded for each place is kept in mind (sub_823BD8A0, the place's load), and when the arena wants another one the place
+// is loaded again the way the game does when it is told to (sub_8268C578's third argument).
+REX_EXTERN(__imp__sub_823BD8A0);
+REX_EXTERN(__imp__sub_8268C578);
+REX_EXTERN(__imp__sub_8268CA10);
+namespace {
+std::map<u32, int> g_staff_loaded;  // a place's record -> the added arena whose model it was loaded with (-1: the game's)
+
+// The added arena whose own model `who` (number * 100 + kind) gets now, -1: the game's.
+int StaffArena(u32 who) {
+  if (g_chosen < 0 || g_staff.empty())
+    return -1;
+  char name[32];
+  snprintf(name, sizeof(name), "/EMD/%06u%02u|", who / 100, who % 100);
+  return g_staff.count(name + g_added[size_t(g_chosen)].id) ? g_chosen : -1;
+}
+
+// Whether the loader's place holds the person asked, with another arena's model (or the game's).
+bool StaffToReload(u32 place) {
+  const u32 asked = bd::mem::load<u32>(0x8322DD44), loads = bd::mem::load<u32>(0x83175724);
+  if (g_staff.empty() || place >= 12 || !asked || !loads)
+    return false;
+  const u32 record = bd::mem::load<u32>(loads + 8) + 176 * place, who = bd::mem::load<u32>(asked + 44 * place);
+  if (bd::mem::load<u32>(record + 52) != 1 || bd::mem::load<u32>(record + 28) != who)
+    return false;
+  const auto had = g_staff_loaded.find(record);
+  const int now = StaffArena(who), then = had == g_staff_loaded.end() ? -1 : had->second;
+  if (now == then)
+    return false;
+  REXLOG_INFO("[staff] place {} ({}): loaded with {}, the arena wants {}: loaded again", place, who,
+              then < 0 ? "the game's model" : g_added[size_t(then)].id, now < 0 ? "the game's" : g_added[size_t(now)].id);
+  return true;
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_823BD8A0) {  // (load object, the person asked, ., the place's record, ...)
+  if (!g_staff.empty() && ctx.r4.u32 && ctx.r6.u32)
+    g_staff_loaded[ctx.r6.u32] = StaffArena(bd::mem::load<u32>(ctx.r4.u32));
+  __imp__sub_823BD8A0(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_8268C578) {  // (loader, place, load again even if it is the same person)
+  if (ctx.r5.u32 == 0 && StaffToReload(ctx.r4.u32))
+    ctx.r5.u64 = 1;
+  __imp__sub_8268C578(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_8268CA10) {  // (loader): all the places
+  if (!g_staff.empty()) {
+    const PPCContext before = ctx;
+    for (u32 place = 0; place < 12; ++place)
+      if (StaffToReload(place)) {
+        ctx.r3.u64 = before.r3.u32, ctx.r4.u64 = place, ctx.r5.u64 = 1;
+        __imp__sub_8268C578(ctx, base);
+        ctx = before;
+      }
+  }
+  __imp__sub_8268CA10(ctx, base);
 }
 
 // ---- For the Universe (wwe12_universe.cpp: a show's added arena, universe_arenas.txt) ----------------------------
