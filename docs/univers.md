@@ -1578,6 +1578,8 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     donnons quand le jeu cherche l'image d'un numéro : `sub_82550D60` / `sub_82550C70` (logo, 1er et 2e nom),
     `sub_82550BE8` (bannière). Le show est celui dont le numéro vient d'être lu (`sub_826CBF18` / `sub_826CBF88`) ou celui
     de SHOW EDIT ; les grilles de choix gardent les images du jeu ;
+  - vérifié dans le code : `sub_82550B68` prend toujours l'image dans la mise en page de la case 22 (+220 du gestionnaire
+    0x8324DEF4), chargée à l'entrée de l'Univers par `sub_82891C98` : c'est USEI, la seule où Mods ajoute les images ;
   - `universe_shows.txt` à côté de la sauvegarde (« show n id logo bannière ») : si la fiche change de numéro (SHOW EDIT),
     le choix du joueur gagne ; mod retiré : images du show de base ;
   - écran VS : hors de tout cela (MatchHD.pac, choisi par +897 ; 21-30 donne un numéro à part, `sub_828C2950`) ;
