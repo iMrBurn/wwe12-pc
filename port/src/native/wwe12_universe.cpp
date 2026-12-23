@@ -2352,8 +2352,17 @@ constexpr const char *kCreatedShowNames[] = {"ECW", "WCW NITRO", "MAIN EVENT", "
 
 void PutShow(u32 u, u32 show, u32 weekday);  // (below: a show on a weekday, 6 = off the calendar)
 
+// a Mod Maker show (type=show; "show mods" below, with the added arenas)
+struct ShowMod {
+  std::string id, name, arena_mod;
+  u32 base_show = 0, arena = 0xFFFF, day = 6;  // (its suggestions; 0xFFFF / 6: none)
+};
+std::vector<ShowMod> ShowMods();                            // the installed ones (none with the setting off)
+void ShowModMade(u32 record, u32 show, const ShowMod *mod);  // show made: its mod's arena and pictures, or none (null)
+void ShowModGone(u32 show);                                 // show deleted: its added arena and its mod forgotten
+
 void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day,
-                  u32 brand = kNoBrand) {
+                  u32 brand = kNoBrand, const ShowMod *mod = nullptr) {
   const u32 u = UniverseBlock(in, base);
   if (!u)
     return;
@@ -2377,6 +2386,7 @@ void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 b
   if (REXCVAR_GET(wwe12_universe_third_brand))
     for (const u32 b : kOwnBrands)  // (its own brand only, not one its base show was given in EDIT SHOW)
       bd::mem::store<u8>(to + 929 + b, u8(b == brand));
+  ShowModMade(to, k, mod);
   PutShow(u, k, day);
   BD_INFO("[univers] calendar: show {} created, '{}' (a copy of show {}), on weekday {}", k, name, base_show, day);
   const CreateWords &c = CrWords();
@@ -2405,22 +2415,38 @@ void CreateShow(const PPCContext &in, u8 *base) {
     Inform(in, base, CrWords().full);
     return;
   }
-  std::vector<std::string> names;  // (the names no show has yet)
-  for (const char *n : kCreatedShowNames) {
-    bool taken = false;
+  std::vector<std::string> names;  // (the names no show has yet, the show mods' first)
+  std::vector<ShowMod> mods;       // (mods[i] is line i)
+  const auto taken = [u](const std::string &n) {
     for (u32 k = 0; k < 10; ++k)
-      taken = taken || ShowName(u, k) == n;
-    if (!taken)
+      if (ShowName(u, k) == n)
+        return true;
+    return false;
+  };
+  for (const ShowMod &m : ShowMods())
+    if (!taken(m.name) && std::find(names.begin(), names.end(), m.name) == names.end()) {
+      names.push_back(m.name);
+      mods.push_back(m);
+    }
+  for (const char *n : kCreatedShowNames)
+    if (!taken(n) && std::find(names.begin(), names.end(), n) == names.end())
       names.push_back(n);
-  }
   if (names.empty())
     names.push_back("SHOW " + std::to_string(std::rand() % 90 + 10));
-  Choose(in, base, CrWords().pick_name, names, [names](const PPCContext &in, u8 *base, size_t n) {
+  std::vector<std::string> lines = names;
+  for (size_t i = 0; i < mods.size(); ++i)
+    lines[i] += " (MOD)";
+  Choose(in, base, CrWords().pick_name, lines, [names, mods](const PPCContext &in, u8 *base, size_t n) {
     if (n >= names.size())
       return;
     const std::string name = names[n];
+    const bool is_mod = n < mods.size();
+    const ShowMod mod = is_mod ? mods[n] : ShowMod{};
     const CreateWords &c = CrWords();
     std::vector<std::string> whose = {c.raw, c.smackdown, c.both};
+    std::vector<u32> bases = {0, 1, 2};  // (the first three lines: a mod's own first)
+    std::rotate(whose.begin(), whose.begin() + mod.base_show, whose.begin() + mod.base_show + 1);
+    std::rotate(bases.begin(), bases.begin() + mod.base_show, bases.begin() + mod.base_show + 1);
     std::vector<u32> brands;  // (the lines after these three: a brand of its own)
     const u32 u = UniverseBlock(in, base);
     if (u && REXCVAR_GET(wwe12_universe_third_brand))
@@ -2435,16 +2461,21 @@ void CreateShow(const PPCContext &in, u8 *base) {
         brands.push_back(b);
       }
     Choose(in, base, Format(c.pick_base, name), whose,
-           [name, brands](const PPCContext &in, u8 *base, size_t b) {
+           [name, brands, bases, is_mod, mod](const PPCContext &in, u8 *base, size_t b) {
              if (b >= 3 + brands.size())
                return;
              const u32 brand = b < 3 ? kNoBrand : brands[b - 3];
-             const u32 base_show = b < 3 ? u32(b) : 0;  // (a brand's show: booked by RAW's booker, then re-cast)
-             std::vector<std::string> days(CWords().days, CWords().days + 6);
+             const u32 base_show = b < 3 ? bases[b] : 0;  // (a brand's show: booked by RAW's booker, then re-cast)
+             std::vector<u32> order = {0, 1, 2, 3, 4, 5};  // (the days, a mod's own first)
+             if (mod.day < 6)
+               std::rotate(order.begin(), order.begin() + mod.day, order.begin() + mod.day + 1);
+             std::vector<std::string> days;
+             for (const u32 d : order)
+               days.push_back(CWords().days[d]);
              Choose(in, base, Format(CrWords().pick_day, name), days,
-                    [name, base_show, brand](const PPCContext &in, u8 *base, size_t day) {
+                    [name, base_show, brand, order, is_mod, mod](const PPCContext &in, u8 *base, size_t day) {
                       if (day < 6)
-                        CreateShowOn(in, base, name, base_show, u32(day), brand);
+                        CreateShowOn(in, base, name, base_show, order[day], brand, is_mod ? &mod : nullptr);
                     });
            });
   });
@@ -2480,6 +2511,7 @@ void DeleteShow(const PPCContext &in, u8 *base) {
     bd::mem::store<u8>(r + 928, 0);
     for (u32 b = 0; b < 13; ++b)
       bd::mem::store<u8>(r + 929 + b, 0);
+    ShowModGone(k);
     BD_INFO("[univers] calendar: created show {} '{}' deleted", k, name);
     // (a brand's last show: its members would wrestle nowhere - Kaiko's "release" to RAW or SmackDown, if asked)
     bool other_show = false;
@@ -10587,6 +10619,267 @@ extern "C" REX_FUNC(sub_82586428) {
     }
   }
   __imp__sub_82586428(ctx, base);
+}
+
+// ---- show mods (2.0): the Mod Maker's Show page -------------------------------------------------------------------
+//
+// mods\.svrmods\Shows\<id>\manifest.txt: type=show, name= (31 letters at most, no accent), base=raw|smackdown|
+// superstars, arena=<a stage of the game's list of places> or arena_mod=<an added arena's id>, day=monday..saturday;
+// show\logo.dds and show\banner.dds. CREATE A SHOW lists them first; the show made is then an ordinary created show, in
+// the save, with its base's logo and match-up numbers. Its mod is kept in universe_shows.txt, next to the save ("show
+// <the record's +927> <mod id> <+896> <+897>"): as long as the record keeps those two numbers, the menus draw the mod's
+// own pictures instead; another logo or match-up screen chosen in SHOW EDIT wins, a removed mod gives its base's back.
+// The pictures are added to the menus' layouts under names of their own at each start (Wwe12ShowPictureName), like the
+// added arenas' photos: no picture of the game replaced, no number of the save used.
+// Where the game turns a number into a picture's name: sub_82550D60 (a logo, its pair's 1st name), sub_82550C70 (its
+// 2nd), sub_82550BE8 (a match-up picture). They get the number only, so the show is the one whose number was read just
+// before (sub_826CBF18 the logo, sub_826CBF88 the match-up), or SHOW EDIT's; only for the calls listed here: the
+// choice grids of SHOW EDIT ask by number too and keep the game's pictures. The VS screen isn't one of them (MatchHD.pac).
+
+REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, false, "WWE12",
+                    "Universe: CREATE A SHOW offers the Mod Maker's shows (name, logo, match-up picture, arena). false = "
+                    "only the names built in.");
+
+uint32_t Wwe12ShowPictureName(const std::string &id, int which);  // wwe12_superstar_mods.cpp: the guest address of a
+                                                                  // show mod's picture's name, 0 logo, 1 logo 2, 2 banner
+REX_EXTERN(__imp__sub_826CBF18);  // a show record holder: its logo (+896)
+REX_EXTERN(__imp__sub_826CBF88);  // a show record holder: its match-up picture (+897)
+REX_EXTERN(__imp__sub_82550B68);  // a menu picture by name (out, name)
+REX_EXTERN(__imp__sub_82550D60);  // a show logo by number (out, number)
+REX_EXTERN(__imp__sub_82550C70);  // a show logo by number, its 2nd picture (out, number, custom one)
+REX_EXTERN(__imp__sub_82550BE8);  // a match-up picture by number (out, number)
+REX_EXTERN(__imp__sub_82550F58);  // a show logo put in an element (element, number, custom one) -> sub_82550D60
+
+namespace {
+
+struct ShowPictures {
+  std::string id;
+  u32 logo = 0, matchup = 0;  // the record's numbers as the show was made
+};
+std::mutex g_show_mods_lock;
+std::map<u32, ShowPictures> g_show_mods;  // show (+927) -> its mod
+bool g_show_mods_loaded = false;
+
+std::filesystem::path ShowModsFile() {
+  const std::filesystem::path arenas = ArenasFile();
+  return arenas.empty() ? arenas : arenas.parent_path() / "universe_shows.txt";
+}
+
+void LoadShowMods() {  // (g_show_mods_lock held)
+  if (g_show_mods_loaded)
+    return;
+  g_show_mods_loaded = true;
+  std::ifstream f(ShowModsFile());
+  std::string line;
+  while (std::getline(f, line)) {
+    u32 show = 0, logo = 0, matchup = 0;
+    char id[256] = {};
+    if (std::sscanf(line.c_str(), "show %u %255s %u %u", &show, id, &logo, &matchup) == 4)
+      g_show_mods[show] = {id, logo, matchup};
+  }
+}
+
+void SaveShowMods() {  // (g_show_mods_lock held)
+  const std::filesystem::path file = ShowModsFile();
+  if (file.empty())
+    return;
+  std::ofstream f(file);
+  for (const auto &[show, m] : g_show_mods)
+    f << "show " << show << ' ' << m.id << ' ' << m.logo << ' ' << m.matchup << '\n';
+}
+
+// one of the game's own stages, in its list of places (number 0x8324E250, 36 bytes each at *0x8324E24C, stage at +4)
+bool GameStage(u32 stage) {
+  const u32 n = bd::mem::try_load<u32>(0x8324E250), at = bd::mem::try_load<u32>(0x8324E24C);
+  for (u32 i = 0; at && i < n && i < 256; ++i)
+    if (bd::mem::try_load<u8>(at + i * 36 + 4) == stage)
+      return true;
+  return false;
+}
+
+std::vector<ShowMod> ShowMods() {
+  std::vector<ShowMod> out;
+  if (!REXCVAR_GET(wwe12_universe_show_mods))
+    return out;
+  std::error_code ec;
+  const std::filesystem::path shows = rex::filesystem::GetExecutableFolder() / "mods" / ".svrmods" / "Shows";
+  for (std::filesystem::directory_iterator it(shows, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code e;
+    if (!it->is_directory(e) || std::filesystem::exists(it->path() / "disabled", e))
+      continue;
+    std::ifstream f(it->path() / "manifest.txt", std::ios::binary);
+    std::map<std::string, std::string> v;
+    for (std::string line; f && std::getline(f, line);) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+        line.pop_back();
+      const size_t eq = line.find('=');
+      if (eq != std::string::npos)
+        v[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    if (v["type"] != "show")
+      continue;
+    ShowMod m;
+    m.id = rex::path_to_utf8(it->path().filename());
+    m.name = v["name"];
+    bool fine = !m.name.empty() && m.name.size() <= 31 && m.id.size() < 256 && m.id.find(' ') == std::string::npos;
+    for (char &c : m.name) {
+      fine = fine && u8(c) >= 0x20 && u8(c) < 0x7F;
+      if (c >= 'a' && c <= 'z')
+        c = char(c - 'a' + 'A');
+    }
+    if (!fine) {
+      BD_WARN("[univers] show mod {}: its name (1 to 31 letters, no accent) or its folder (no space) can't be used", m.id);
+      continue;
+    }
+    m.base_show = v["base"] == "smackdown" ? 1 : v["base"] == "superstars" ? 2 : 0;
+    const std::string &arena = v["arena"];
+    if (!arena.empty() && arena.size() <= 3 && arena.find_first_not_of("0123456789") == std::string::npos)
+      m.arena = u32(std::stoul(arena));
+    m.arena_mod = v["arena_mod"];
+    constexpr const char *kDays[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday"};
+    for (u32 d = 0; d < 6; ++d)
+      if (v["day"] == kDays[d])
+        m.day = d;
+    out.push_back(std::move(m));
+  }
+  std::sort(out.begin(), out.end(), [](const ShowMod &a, const ShowMod &b) { return a.id < b.id; });
+  return out;
+}
+
+void SetShowArena(u32 show, const std::string &id) {
+  std::lock_guard<std::mutex> lock(g_arenas_lock);
+  LoadShowArenas();
+  const auto it = g_show_arenas.find(show);
+  if (it == g_show_arenas.end() ? id.empty() : it->second == id)
+    return;
+  if (id.empty())
+    g_show_arenas.erase(it);
+  else
+    g_show_arenas[show] = id;
+  SaveShowArenas();
+}
+
+void ShowModGone(u32 show) {
+  SetShowArena(show, {});  // (else the next show made in its place would play there)
+  std::lock_guard<std::mutex> lock(g_show_mods_lock);
+  LoadShowMods();
+  if (g_show_mods.erase(show))
+    SaveShowMods();
+}
+
+void ShowModMade(u32 record, u32 show, const ShowMod *mod) {
+  ShowModGone(show);  // (the place's last show, gone by RESET UNIVERSE)
+  if (!mod)
+    return;
+  // its arena: the added one if installed, else the game's one it names, else its base's
+  u32 stage = 0;
+  const bool added = !mod->arena_mod.empty() && REXCVAR_GET(wwe12_universe_added_arenas) &&
+                     Wwe12ArenaFind(mod->arena_mod, stage) >= 0;
+  if (added) {
+    bd::mem::store<u16>(record + 898, u16(stage));
+    SetShowArena(show, mod->arena_mod);
+  } else if (GameStage(mod->arena)) {
+    bd::mem::store<u16>(record + 898, u16(mod->arena));
+  }
+  // (a base wearing a logo of the player's, 40: its picture comes from elsewhere, the mod's could not take its place)
+  if (bd::mem::load<u8>(record + 896) == 40)
+    bd::mem::store<u8>(record + 896, u8(mod->base_show));
+  std::lock_guard<std::mutex> lock(g_show_mods_lock);
+  LoadShowMods();
+  g_show_mods[show] = {mod->id, bd::mem::load<u8>(record + 896), bd::mem::load<u8>(record + 897)};
+  SaveShowMods();
+  BD_INFO("[univers] show {} comes from the mod {}: stage {}{}, logo {}, match-up {}", show, mod->id,
+          bd::mem::load<u16>(record + 898), added ? " (" + mod->arena_mod + ")" : "", bd::mem::load<u8>(record + 896),
+          bd::mem::load<u8>(record + 897));
+}
+
+// the number read last, and the show it is of (the menus read it, then ask its picture on the same thread)
+struct NumberRead {
+  u32 number = 0xFFFF, show = 0xFF;
+};
+thread_local NumberRead t_logo_read, t_matchup_read;
+thread_local u32 t_logo_for = 0;  // who called sub_82550F58
+
+void NoteRead(NumberRead &r, u32 holder, u32 number) {
+  const u32 record = holder ? bd::mem::try_load<u32>(holder) : 0;
+  r = {number, record ? bd::mem::try_load<u8>(record + 927) : 0xFFu};
+}
+
+// the mod's picture for that number of that show (its name's guest address), 0: the game's
+u32 ShowPicture(u32 show, u32 number, int which) {
+  if (show < kFirstCreatedShow || show > kLastCreatedShow || !REXCVAR_GET(wwe12_universe_show_mods))
+    return 0;
+  std::string id;
+  {
+    std::lock_guard<std::mutex> lock(g_show_mods_lock);
+    LoadShowMods();
+    const auto it = g_show_mods.find(show);
+    if (it == g_show_mods.end() || (which == 2 ? it->second.matchup : it->second.logo) != number)
+      return 0;
+    id = it->second.id;
+  }
+  const u32 name = Wwe12ShowPictureName(id, which);
+  static std::atomic<u32> s_logged{0};
+  const u32 bit = 1u << ((show - kFirstCreatedShow) * 3 + u32(which));
+  if (!(s_logged.fetch_or(bit) & bit))
+    BD_INFO("[univers] show {}: {} of the mod {}: {}", show, which == 2 ? "match-up picture" : "logo", id,
+            name ? bd::mem::try_at<const char>(name) : "none, the game's");
+  return name;
+}
+u32 EditedShow() {
+  return g_show_edit_open && g_show_edit_owner ? bd::mem::try_load<u8>(g_show_edit_owner + 320 + 927) : 0xFFu;
+}
+u32 ReadShow(const NumberRead &r, u32 number) { return r.number == number ? r.show : 0xFFu; }
+
+// draws it (true), or leaves the game to
+bool DrawShowPicture(PPCContext &ctx, u8 *base, u32 show, int which) {
+  const u32 out = ctx.r3.u32, name = ShowPicture(show, ctx.r4.u32, which);
+  if (!name)
+    return false;
+  Call(ctx, base, __imp__sub_82550B68, out, name);
+  ctx.r3.u64 = out;
+  return true;
+}
+
+}  // namespace
+
+extern "C" REX_FUNC(sub_826CBF18) {
+  const u32 holder = ctx.r3.u32;
+  __imp__sub_826CBF18(ctx, base);
+  NoteRead(t_logo_read, holder, ctx.r3.u32);
+}
+extern "C" REX_FUNC(sub_826CBF88) {
+  const u32 holder = ctx.r3.u32;
+  __imp__sub_826CBF88(ctx, base);
+  NoteRead(t_matchup_read, holder, ctx.r3.u32);
+}
+extern "C" REX_FUNC(sub_82550F58) {
+  t_logo_for = u32(ctx.lr);
+  __imp__sub_82550F58(ctx, base);
+  t_logo_for = 0;
+}
+extern "C" REX_FUNC(sub_82550D60) {
+  const u32 lr = u32(ctx.lr);
+  u32 show = 0xFF;
+  if (lr == 0x8255C06C || (lr == 0x82550FE0 && (t_logo_for == 0x82551238 || t_logo_for == 0x8255BE7C)))
+    show = ReadShow(t_logo_read, ctx.r4.u32);  // the calendar's, the show's panels
+  else if (lr == 0x82550FE0 && t_logo_for == 0x82587260)
+    show = EditedShow();
+  if (!DrawShowPicture(ctx, base, show, 0))
+    __imp__sub_82550D60(ctx, base);
+}
+extern "C" REX_FUNC(sub_82550C70) {
+  const u32 show = u32(ctx.lr) == 0x8255398C ? ReadShow(t_logo_read, ctx.r4.u32) : 0xFFu;
+  if (!DrawShowPicture(ctx, base, show, 1))
+    __imp__sub_82550C70(ctx, base);
+}
+extern "C" REX_FUNC(sub_82550BE8) {
+  const u32 lr = u32(ctx.lr);
+  const u32 show = lr == 0x82554194   ? ReadShow(t_matchup_read, ctx.r4.u32)
+                   : lr == 0x82587214 ? EditedShow()
+                                      : 0xFFu;
+  if (!DrawShowPicture(ctx, base, show, 2))
+    __imp__sub_82550BE8(ctx, base);
 }
 
 namespace {

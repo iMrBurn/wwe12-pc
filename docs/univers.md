@@ -1570,6 +1570,18 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
   Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
   2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
+- **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, coupée par défaut, codée le 2026-12-23, essai à faire) :
+  - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
+    jeu) ou arena_mod=, day= ; `show\logo.dds`, `show\banner.dds`. CREATE A SHOW les liste en premier (« (MOD) ») ; base et
+    day ne sont que la première ligne des deux questions suivantes ;
+  - images sans prendre de numéro : Mods les ajoute aux layouts sous leurs propres noms (`Wwe12ShowPictureName`), nous les
+    donnons quand le jeu cherche l'image d'un numéro : `sub_82550D60` / `sub_82550C70` (logo, 1er et 2e nom),
+    `sub_82550BE8` (bannière). Le show est celui dont le numéro vient d'être lu (`sub_826CBF18` / `sub_826CBF88`) ou celui
+    de SHOW EDIT ; les grilles de choix gardent les images du jeu ;
+  - `universe_shows.txt` à côté de la sauvegarde (« show n id logo bannière ») : si la fiche change de numéro (SHOW EDIT),
+    le choix du joueur gagne ; mod retiré : images du show de base ;
+  - écran VS : hors de tout cela (MatchHD.pac, choisi par +897 ; 21-30 donne un numéro à part, `sub_828C2950`) ;
+  - corrigé au passage : DELETE A SHOW laissait l'arène ajoutée du show à celui créé ensuite à sa place.
 - **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
   sauvegarde / rechargement pas encore confirmés) :
   - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;
