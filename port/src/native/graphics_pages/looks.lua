@@ -1,6 +1,6 @@
 
 local inst, pad = -1, -1
-local NAME = "DrawHUDXbox"
+local NAME = "DrawHUDPS3"
 local WIN, FONT0 = "OptionWindow", "font000"
 local N = 6
 local LBL = {"font001_R01", "font001_R02", "font001_R03", "font001_R04", "font001_R05", "font001_R06"}

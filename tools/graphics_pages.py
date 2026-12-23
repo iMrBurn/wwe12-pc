@@ -48,6 +48,10 @@ TABS = [
     [4, 3, 3, 2, 2],  # graphics API, CPU priority, frame rate (original/30/60), EXIT entry, FPS counter
 ]
 
+# The rows each frame of the option screens' layout holds (ScrLayHD.pac, LOPN, read 2026-12-23): a name it hasn't
+# crashes the page when it opens (write to guest 0x28). DrawHUDXbox has 4 rows, only DrawHUDPS3 the game's 6.
+FRAME_ROWS = {'DrawIngameOptions': 4, 'DrawRTWMOptions': 5, 'DrawHUDXbox': 4, 'DrawHUDPS3': 6}
+
 TEMPLATE = r'''
 local inst, pad = -1, -1
 local NAME = "%(frame)s"
@@ -325,12 +329,14 @@ def cpu_ai_source():
 
 
 def looks_source():
-    """The SUPERSTAR LOOKS page (2.0, wwe12_looks_page.cpp): 6 rows, on the frame of the game's HUD page. The rows
+    """The SUPERSTAR LOOKS page (2.0, wwe12_looks_page.cpp): 6 rows, on the PS3 frame of the game's HUD page (the
+    Xbox one has 4: the page crashed when it opened, the user's test of 2026-12-23). The rows
     depend on each other, so the exe is asked after each change (UpdateInGameOptions(PAGE + 1), word 3N = the row
     changed) and every row is read again; one text id per row. Word 3N + 1: something isn't saved yet."""
     n = 6
+    assert n <= FRAME_ROWS['DrawHUDPS3']
     src = TEMPLATE % {
-        'frame': 'DrawHUDXbox',
+        'frame': 'DrawHUDPS3',
         'n': n,
         'lbl': ', '.join('"font001_R0%d"' % (r + 1) for r in range(n)),
         'val': ', '.join('"font001_L0%d"' % (r + 1) for r in range(n)),

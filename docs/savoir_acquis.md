@@ -347,3 +347,5 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
   (« /SOBJ/2557 ») au chargement du match d'encaissement, et dans les scènes Season1 1360 / 1370 / 1380, Season4 2570.
   Copie bleue (rouge et bleu échangés dans les couleurs des blocs DXT5) servie à la place par `sub_827F29F0` quand
   `Wwe12MitbBlue()` (Univers) le dit ; vu bon en jeu (RAW rouge puis SmackDown bleue dans la même partie).
+
+- **Pages d'options (LOPN de `ScrLayHD.pac`)** : un nom absent du cadre (ligne en trop) plante à l'ouverture (écriture à 0x28). Lignes par cadre : DrawIngameOptions 4, DrawRTWMOptions 5, DrawHUDXbox 4, DrawHUDPS3 6 (`FRAME_ROWS` dans `tools/graphics_pages.py`).
