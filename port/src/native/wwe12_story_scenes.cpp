@@ -16,6 +16,7 @@
 // MIT, KaikoClanworth1 and contributors), written again for WWE '12's code.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -419,4 +420,74 @@ extern "C" REX_FUNC(sub_8277CA20) {
   ctx = in;
   ctx.r4.u64 = uint32_t(StandInFor(int(n)));
   __imp__sub_8277CA20(ctx, base);
+}
+
+// ---- a story that never starts (log only, wwe12_story_scenes on)
+//
+// Playing a story with an added scene waited forever right after the player asked the library twice, nothing read any
+// more (2026-12-23, cause not known). The player's own steps, sub_823E49E8(player): +68 the step, +72 where it is in it,
+// +40 the story played, +44 its saved file; step 0 waits for two objects of the story, +3152 (the questions) and +3160
+// (the places), +16 set when their file is there. When it hasn't moved for 5 s: all of it and the file loader's lists.
+namespace {
+void TellLoader(const char *what, uint32_t list) {
+  using bd::mem::try_load;
+  uint32_t node = list ? try_load<uint32_t>(list + 4) : 0;
+  for (int i = 0; node && i < 40; ++i, node = try_load<uint32_t>(node)) {
+    const uint32_t e = try_load<uint32_t>(node + 8), data = e ? try_load<uint32_t>(e + 96) : 0;
+    std::string name;
+    for (uint32_t k = 0; e && k < 24; ++k) {
+      const uint8_t c = try_load<uint8_t>(e + 50 + k);
+      if (c < 32 || c > 126)
+        break;
+      name += char(c);
+    }
+    if (!name.empty())
+      REXLOG_WARN("[story]   {} {}: state {}, cancel {}, sector {:X}, units {:X}, file {}, heap {}, data {:08X}: {:08X} {:08X}",
+                  what, name, try_load<uint32_t>(e + 100), try_load<uint32_t>(e + 104), try_load<uint32_t>(e + 36),
+                  try_load<uint32_t>(e + 44), try_load<uint16_t>(e + 48), int(try_load<uint32_t>(e + 112)), data,
+                  data ? try_load<uint32_t>(data) : 0, data ? try_load<uint32_t>(data + 4) : 0);
+  }
+}
+
+void TellStuck(uint32_t player) {
+  using bd::mem::try_load;
+  const uint32_t story = try_load<uint32_t>(player + 40), file = try_load<uint32_t>(player + 44);
+  REXLOG_WARN("[story] the player hasn't moved for 5 s: step {}.{}, story {:08X}, file {:08X}", try_load<uint32_t>(player + 68),
+              try_load<uint32_t>(player + 72), story, file);
+  for (const uint32_t at : {3152u, 3160u})
+    if (const uint32_t o = story ? try_load<uint32_t>(story + at) : 0)
+      REXLOG_WARN("[story]   +{}: there {}, asked {}, request {:08X} {:08X}, +48.. {:X} {:X} {:X} {:X} {:X} {:X}", at,
+                  try_load<uint32_t>(o + 16), try_load<uint32_t>(o + 36), try_load<uint32_t>(o + 8), try_load<uint32_t>(o + 12),
+                  try_load<uint32_t>(o + 48), try_load<uint32_t>(o + 52), try_load<uint32_t>(o + 56), try_load<uint32_t>(o + 60),
+                  at == 3152 ? try_load<uint32_t>(o + 64) : 0, at == 3152 ? try_load<uint32_t>(o + 68) : 0);
+  if (file)
+    REXLOG_WARN("[story]   saved file: +16.. {} {} {} {} {}, +60.. {:X} {:X} {:X} {}", try_load<uint32_t>(file + 16),
+                try_load<uint32_t>(file + 20), try_load<uint32_t>(file + 24), try_load<uint32_t>(file + 28),
+                try_load<uint32_t>(file + 32), try_load<uint32_t>(file + 60), try_load<uint32_t>(file + 64),
+                try_load<uint32_t>(file + 68), try_load<uint32_t>(file + 72));
+  REXLOG_WARN("[story]   loader: current {:08X}", try_load<uint32_t>(0x83242B38));
+  TellLoader("asked", try_load<uint32_t>(0x83242B3C));
+  TellLoader("kept", try_load<uint32_t>(0x83242B40));
+}
+}  // namespace
+
+REX_EXTERN(__imp__sub_823E49E8);
+extern "C" REX_FUNC(sub_823E49E8) {
+  const uint32_t player = ctx.r3.u32;
+  __imp__sub_823E49E8(ctx, base);
+  if (!REXCVAR_GET(wwe12_story_scenes) || !player)
+    return;
+  using clock = std::chrono::steady_clock;
+  static uint32_t s_player = 0, s_step = 0, s_at = 0;
+  static clock::time_point s_since;
+  static bool s_told = false;
+  const uint32_t step = bd::mem::try_load<uint32_t>(player + 68), at = bd::mem::try_load<uint32_t>(player + 72);
+  const auto now = clock::now();
+  if (player != s_player || step != s_step || at != s_at) {
+    REXLOG_INFO("[story] player step {}.{}", step, at);
+    s_player = player, s_step = step, s_at = at, s_since = now, s_told = false;
+  } else if (!s_told && now - s_since > std::chrono::seconds(5)) {
+    s_told = true;
+    TellStuck(player);
+  }
 }
