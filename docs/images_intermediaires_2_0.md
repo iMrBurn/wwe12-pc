@@ -1,6 +1,7 @@
 # Images intermédiaires : 120 / 180 / 240 images par seconde (2.0, Rendu, 2026-12-22)
 
-État : essayé en match le 2026-12-23 (aucun défaut vu, mais ~83 affichées au lieu de 120 ; cause corrigée, à revoir). Coupé par défaut (`wwe12_frame_interp`, pas de clé toml).
+État : **validé en match par l'utilisateur le 2026-12-23** en mode 1 (« c'était fluide », ~118 affichées par seconde,
+585 images sur 599 avec intermédiaire). 180 et 240 pas essayés. Coupé par défaut (`wwe12_frame_interp`, pas de clé toml).
 
 ## Ce que c'est
 Le jeu reste à 60 (vitesse, animations, commandes, 3 modes de cadence inchangés). Entre deux images du jeu, le rendu
