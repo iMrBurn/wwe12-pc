@@ -4,7 +4,7 @@
 // Written here for WWE '12's own files. MIT notice kept: "Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port
 // contributors".
 //
-// Behind the cvar wwe12_superstar_looks (off). The looks are in superstar_looks.txt, in the save's folder:
+// Behind the cvar wwe12_superstar_looks (on since 2026-12-23). The looks are in superstar_looks.txt, in the save's folder:
 //   superstar=139 attire=1 part=31:37 colour=323232,d2c8b4 side=0     (category:record of the CAW lists)
 //   superstar=139 attire=1 caw=00 from=3                              (what CAW 00 wears in his attire 3)
 //   superstar=139 attire=1 entrance_props=keep                        (his entrance's own hat or glasses: keep / remove,
