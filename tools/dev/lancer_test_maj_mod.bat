@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Mise a jour d'un mod sans perdre les prises changees en jeu (2.0), option wwe12_mods_keep_edits, coupee par defaut.
+rem Mise a jour d'un mod sans perdre les prises changees en jeu (2.0), option wwe12_mods_keep_edits, activee par defaut (essai valide le 2026-12-23).
 rem Tout est automatique : sauvegarde copiee, mod d'essai v1 pose (Randy Orton : finisher 1 = Pedigree 2, finisher 2 =
 rem Super Kick 2), jeu lance ; a sa fermeture le mod passe en v2 (Attitude Adjustment 4, Tombstone Piledriver 3) et le
 rem jeu se relance ; a la fin le mod d'essai est retire (Orton reprend ses prises au lancement suivant).

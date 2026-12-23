@@ -73,8 +73,8 @@ REXCVAR_DEFINE_BOOL(wwe12_superstar_mods, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_added_moves, false, "WWE12",
                     "Superstar and moves mods: their moves WWE '12 hasn't (from other games) added to the game. Off: "
                     "their slots keep the base superstar's moves (the added ones changed shared move data, 2026-11-10).");
-REXCVAR_DEFINE_BOOL(wwe12_mods_keep_edits, false, "WWE12",
-                    "Test: a mod updated keeps the moves and entrance of its superstar edited in the game (only what "
+REXCVAR_DEFINE_BOOL(wwe12_mods_keep_edits, true, "WWE12",
+                    "A mod updated keeps the moves and entrance of its superstar edited in the game (only what "
                     "the player changed; the rest is the mod's new one).");
 REXCVAR_DEFINE_BOOL(wwe12_belt_donor, true, "WWE12",
                     "Added superstars with their own model: the waist belt's fit of the game's superstar nearest in build.");
@@ -153,7 +153,8 @@ std::map<uint32_t, Bytes> g_originals;  // a moves mod's superstar -> the game's
 // moves copy, in the same place, is another's too (made again at the select screen, then forgotten).
 std::set<uint32_t> g_slot_was_another;
 
-// A mod updated after the player edited his moves or entrance in the game: the edits stay (wwe12_mods_keep_edits, off).
+// A mod updated after the player edited his moves or entrance in the game: the edits stay (wwe12_mods_keep_edits; on since the
+// user's test of 2026-12-23).
 // The mod's record as it was put in the save is kept in Documents\wwe12\mod_moves (NNN.bin, checked by its hash in
 // moves_applied.txt); NNN_before.bin, the one before, only until the game has saved after an update: closed unsaved,
 // the save still holds the copy from before the update, merged again from that one.
