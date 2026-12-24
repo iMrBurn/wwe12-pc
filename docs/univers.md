@@ -1775,3 +1775,20 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
 - **Retiré** : la page RELATIONS (laide et redondante, selon l'utilisateur).
 - **En réserve** : l'écran OPTIONS du jeu lui-même (il faudrait un dump de son layout) ; idées de BryanCisf et
   MITB / Chamber : voir docs/feuille_de_route_2_0.md, état au 2026-12-20.
+
+## 49. Night of Champions et nom des PPV (2.0, 2026-12-24, compilé, pas encore essayé en jeu)
+
+**Night of Champions** (`wwe12_universe_night_of_champions`, coupé par défaut) : quand la fiche du PPV a la table de cartes
+8 (Night of Champions, ou un autre PPV avec ce THEME), chaque match est un match de titre.
+- `ChampionsCard` : tous les titres des marques qui participent. 8 matchs au plus : les titres majeurs d'abord, puis ceux
+  défendus il y a le plus longtemps. Les majeurs passent en dernier, le main event du jeu reste le dernier match.
+- Un titre vacant est remis en jeu. Un champion de deux titres défend le plus important.
+- La carte est refaite après chaque match : la même liste est gardée toute la soirée, même si un champion change.
+- Un PPV d'une marque à nous seule (ni RAW ni SmackDown) garde l'ancienne façon.
+- Journal : `[univers] night of champions: ... titles ...; left out: ...`.
+
+**Nom d'un PPV** (`wwe12_universe_ppv_names`, coupé par défaut) : ligne NAME dans EDIT CALENDAR > PPV.
+- SHOW EDIT > SHOW NAME n'ouvre rien d'utile dans le jeu : son objet (`sub_825823A0`, vtable 0x82026C10) n'a pas de code à lui.
+- Le nom vient d'une liste, ou est tapé au clavier (petite fenêtre ImGui, 31 lettres, ASCII en majuscules). La manette et les
+  touches sont cachées au jeu pendant la saisie (`Wwe12UniverseNamePad`, appelé par wwe12_intros.cpp).
+- Écrit dans la fiche (+832). Le premier nom est gardé dans `universe_shows.txt` (`ppvname <ppv> <nom>`) pour DEFAULT.

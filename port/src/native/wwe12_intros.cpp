@@ -38,6 +38,7 @@ void Wwe12MouseProbePad(u16 buttons, int16_t lx, int16_t ly);  // wwe12_mouse_pr
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt);  // wwe12_match_modes.cpp: buttons to hide from the game
 int Wwe12JukeboxPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);
 int Wwe12CpuAiPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);  // wwe12_cpu_ai.cpp: -1 = all hidden
+int Wwe12UniverseNamePad(uint32_t user, uint16_t buttons);  // wwe12_universe.cpp: -1 = all hidden (a name is typed)
 uint16_t Wwe12CpuAiPress();  // wwe12_cpu_ai.cpp: B for the page once its screen closed  // wwe12_jukebox.cpp: -1 = all hidden
 void Wwe12BootMovieAsked(u32 movie);  // wwe12_load_turbo.cpp (fast boot)
 void Wwe12BenchmarkRecordPad(u16 buttons, int16_t stick_x, int16_t stick_y, bool loading);  // wwe12_benchmark.cpp
@@ -154,6 +155,18 @@ extern "C" REX_FUNC(sub_82A8C070) {
   if (state && ctx.r3.u32 == 0 && !free_cam) {  // (Gameplay, 2.0) OPTIONS > GRAPHICS > CPU AI's screen takes the pad
     const int hide = Wwe12CpuAiPad(user, bd::mem::load<u16>(state + 4), bd::mem::load<int16_t>(state + 8),
                                    bd::mem::load<int16_t>(state + 10));
+    if (hide < 0) {
+      bd::mem::store<u16>(state + 4, 0);
+      bd::mem::store<u16>(state + 6, 0);
+      for (u32 i = 8; i < 16; i += 4)
+        bd::mem::store<u32>(state + i, 0);
+      return;
+    }
+    if (hide)
+      bd::mem::store<u16>(state + 4, u16(bd::mem::load<u16>(state + 4) & ~u32(hide)));
+  }
+  if (state && ctx.r3.u32 == 0 && !free_cam) {  // Universe: a PPV's name typed on the keyboard
+    const int hide = Wwe12UniverseNamePad(user, bd::mem::load<u16>(state + 4));
     if (hide < 0) {
       bd::mem::store<u16>(state + 4, 0);
       bd::mem::store<u16>(state + 6, 0);

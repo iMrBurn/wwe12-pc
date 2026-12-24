@@ -73,6 +73,11 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+
+#include <imgui.h>
+#include <rex/ui/imgui_dialog.h>
+#include <rex/ui/imgui_drawer.h>
+
 #include <initializer_list>
 #include <map>
 #include <random>
@@ -101,6 +106,8 @@ REXCVAR_DECLARE(uint32_t, user_language);
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
                     "Universe: a show's title without a champion asks for its first one (or stays vacant, its ranking "
                     "kept), and EDIT CALENDAR > TAG TEAM TITLES gives RAW and SmackDown one tag title each.");
+REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_names, false, "WWE12",
+                    "Universe: a NAME line in EDIT CALENDAR > PPV (a name from a list, or typed on the keyboard).");
 REXCVAR_DEFINE_BOOL(wwe12_universe_vacant_titles, true, "WWE12",
                     "Universe: TITLE MANAGEMENT may vacate a show's title, and a vacant title is decided at the next PPV "
                     "of its brand, first against second of its ranking (needs wwe12_universe_title_setup).");
@@ -118,6 +125,15 @@ struct BrandPpvMatch {
   u32 title, kind;
 };
 std::vector<BrandPpvMatch> BrandPpvTitles(const PPCContext &in, u8 *base, u32 u, u32 ppv);
+// Night of Champions (2.0, at the end of the file): every match for a title
+REXCVAR_DEFINE_BOOL(wwe12_universe_night_of_champions, false, "WWE12",
+                    "Universe: at Night of Champions (or a PPV with its THEME), every match is a title match: all the "
+                    "titles of the brands taking part, 8 at most (needs wwe12_universe_title_setup).");
+struct ChampionsMatch {
+  u32 title, tpl;
+};
+std::vector<ChampionsMatch> ChampionsCard(const PPCContext &in, u8 *base, u32 u, u32 ppv, u32 brands,
+                                          const std::map<u32, u32> &layout, u32 main_event);
 u32 PpvBrand(u32 u, u32 ppv);
 bool PpvHas(u32 u, u32 ppv, u32 brand);
 u32 OwnBrandShow(u32 u, u32 brand);
@@ -218,6 +234,10 @@ REX_EXTERN(__imp__sub_82565A30);  // TITLE MANAGEMENT: destructor (object, 1 = f
 REX_EXTERN(__imp__sub_828942C0);  // button bar: prompt set (9 = A SELECT, B BACK)
 
 bool Wwe12AddedSuperstar(uint32_t id);  // wwe12_superstar_mods.cpp: a superstar added by a mod
+
+rex::ui::ImGuiDrawer *Wwe12OverlayDrawer();      // wwe12_iquit.cpp
+void Wwe12OverlayPost(std::function<void()> f);  // wwe12_iquit.cpp: runs f on the UI thread
+void Wwe12MouseMenusDrop();                      // wwe12_mouse_menus.cpp: queued menu clicks dropped
 
 namespace {
 
@@ -974,7 +994,7 @@ bool ResetUniverse(const PPCContext &in, u8 *base) {
 // ---- the EDIT UNIVERSE dialogue -------------------------------------------------------------
 
 enum class Step {
-  kIdle, kMenu, kConfirm, kDone, kHint, kVacateAsk, kVacateDone, kTitles, kAttire, kSaving, kChoose
+  kIdle, kMenu, kConfirm, kDone, kHint, kVacateAsk, kVacateDone, kTitles, kAttire, kSaving, kChoose, kTyping
 };
 Step g_step = Step::kIdle;
 u32 g_screen = 0;  // the Universe menu screen the dialogue belongs to
@@ -1882,6 +1902,135 @@ void Chosen(const PPCContext &in, u8 *base, u32 answer) {
   done(in, base, c.page[answer]);
 }
 
+// ---- a name typed on the keyboard (2.0) ----------------------------------------------------------------
+//
+// SHOW EDIT's SHOW NAME line opens nothing: its owner (sub_825823A0, vtable 0x82026C10) has no code of its own, a
+// screen THQ took out. So a small window of ours asks the name (ENTER keeps it, ESC does not; on a pad A / START and
+// B). The pad is hidden from the game meanwhile, and the letters too (the keyboard is a pad for the game): a button
+// counts when it is held 150 ms and no key is down.
+struct NameEntry {
+  std::mutex mutex;
+  std::string title;
+  std::array<char, 32> text{};                           // (a show's name: 31 letters)
+  std::function<void(const PPCContext &, u8 *, std::string)> done;  // game thread, "" is never given
+  bool kept = false;
+  std::atomic<bool> open{false};
+  std::atomic<int64_t> closed_at{0}, key_at{0};
+};
+NameEntry g_name;
+int64_t NameNow() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+void CloseName(bool keep) {  // (g_name.mutex held) any thread
+  if (!g_name.open.load())
+    return;
+  g_name.kept = keep;
+  g_name.closed_at = NameNow();
+  g_name.open = false;
+  Wwe12MouseMenusDrop();
+}
+
+class NameWindow final : public rex::ui::ImGuiDialog {
+ public:
+  explicit NameWindow(rex::ui::ImGuiDrawer *drawer) : ImGuiDialog(drawer) {}
+
+ protected:
+  void OnDraw(ImGuiIO &io) override {
+    std::lock_guard<std::mutex> lock(g_name.mutex);
+    if (!g_name.open.load()) {
+      Close();
+      return;
+    }
+    for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_GamepadStart; ++key)
+      if (ImGui::IsKeyDown(ImGuiKey(key)))
+        g_name.key_at = NameNow();
+    static const char *const kKeys[5] = {"ENTER: OK     ESC: CANCEL", "ENTR\xC3\x89" "E : OK     \xC3\x89" "CHAP : ANNULER",
+                                         "ENTER: OK     ESC: ABBRECHEN", "INTRO: OK     ESC: CANCELAR",
+                                         "INVIO: OK     ESC: ANNULLA"};
+    const float k = std::max(0.5f, io.DisplaySize.y / 1080.0f);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(860 * k, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(16, 16, 22, 250));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(185, 0, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(44, 44, 54, 255));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(30 * k, 26 * k));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2 * k);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10 * k, 18 * k));
+    int end = 0;
+    if (ImGui::Begin("##universe_name", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+      const float one = ImGui::GetFontSize();
+      ImGui::SetWindowFontScale(32 * k / one);
+      ImGui::TextWrapped("%s", g_name.title.c_str());
+      ImGui::SetNextItemWidth(-1);
+      if (!ImGui::IsAnyItemActive())
+        ImGui::SetKeyboardFocusHere();
+      const auto letters = [](ImGuiInputTextCallbackData *d) -> int {  // (what the game's font has)
+        return d->EventChar < 32 || d->EventChar > 126 || d->EventChar == '%';
+      };
+      if (ImGui::InputText("##name", g_name.text.data(), g_name.text.size(),
+                           ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase |
+                               ImGuiInputTextFlags_CallbackCharFilter,
+                           letters))
+        end = 1;
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        end = 2;
+      ImGui::SetWindowFontScale(24 * k / one);
+      ImGui::TextUnformatted(kKeys[CurrentLang()]);
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(4);
+    if (end)
+      CloseName(end == 1);
+  }
+};
+
+bool CanTypeName() { return Wwe12OverlayDrawer() != nullptr; }
+void TypeName(const std::string &title, const std::string &now,
+              std::function<void(const PPCContext &, u8 *, std::string)> done) {
+  {
+    std::lock_guard<std::mutex> lock(g_name.mutex);
+    g_name.title = title;
+    g_name.text.fill(0);
+    std::memcpy(g_name.text.data(), now.data(), std::min(now.size(), g_name.text.size() - 1));
+    g_name.done = std::move(done);
+    g_name.kept = false;
+    g_name.key_at = NameNow();
+    g_name.open = true;
+  }
+  g_step = Step::kTyping;
+  Wwe12OverlayPost([] {
+    std::lock_guard<std::mutex> lock(g_name.mutex);
+    if (rex::ui::ImGuiDrawer *d = Wwe12OverlayDrawer())
+      new NameWindow(d);  // (deletes itself once closed)
+    else
+      CloseName(false);
+  });
+}
+// The per-frame driver while Step::kTyping.
+void NameTyped(const PPCContext &in, u8 *base) {
+  std::function<void(const PPCContext &, u8 *, std::string)> done;
+  std::string text;
+  {
+    std::lock_guard<std::mutex> lock(g_name.mutex);
+    if (g_name.open.load() || NameNow() - g_name.closed_at.load() < 200)
+      return;
+    if (g_name.kept)
+      text = g_name.text.data();
+    done = std::move(g_name.done);
+    g_name.done = {};
+  }
+  g_step = Step::kIdle;
+  const size_t a = text.find_first_not_of(' '), b = text.find_last_not_of(' ');
+  if (a != std::string::npos && done)
+    done(in, base, text.substr(a, b - a + 1));
+}
+
 // ---- the Universe's schedule (as WWE 2K14's EDIT CALENDAR) -----------------------------------------
 //
 // U + 0xDE00: 7 bytes, a weekday each (Monday first) = the weekly show airing then (0 RAW, 1
@@ -2308,14 +2457,95 @@ void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 
           bd::mem::load<u16>(r + 902), bd::mem::load<u8>(r + 928));
 }
 
+// NAME: a PPV's own name (its record +832). The first name is kept in universe_shows.txt ("ppvname <ppv> <name>") for
+// NAME > DEFAULT; "" gives it back.
+void NamePpv(const PPCContext &in, u8 *base, u32 ppv, std::string name) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u || ppv < 10 || ppv > 22)
+    return;
+  const u32 r = u + kShowRecords + ppv * kShowRecordSize;
+  const std::string before = ShowName(u, ppv), mine = fmt::format("ppvname {} ", ppv);
+  std::string first = before;
+  std::vector<std::string> keep;
+  {
+    std::ifstream file(ShowsFile());
+    std::string line;
+    while (std::getline(file, line))
+      if (line.rfind(mine, 0) == 0 && line.size() > mine.size())
+        first = line.substr(mine.size());
+      else
+        keep.push_back(line);
+  }
+  if (name.empty())
+    name = first;
+  name.resize(std::min<size_t>(name.size(), 31));
+  if (name != first)
+    keep.push_back(mine + first);
+  {
+    std::ofstream out(ShowsFile(), std::ios::trunc);
+    for (const auto &l : keep)
+      out << l << "\n";
+  }
+  std::memset(bd::mem::at<char>(r + 832), 0, 32);
+  std::memcpy(bd::mem::at<char>(r + 832), name.data(), name.size());
+  BD_INFO("[univers] PPV {} name: '{}' -> '{}' (first name '{}')", ppv, before, name, first);
+  Inform(in, base, before + "\n->  " + name);
+}
+void PickPpvName(const PPCContext &in, u8 *base, u32 ppv) {
+  static const char *const kType[5] = {"TYPE A NAME...", "TAPER UN NOM...", "NAMEN EINGEBEN...",
+                                       "ESCRIBIR UN NOMBRE...", "SCRIVI UN NOME..."};
+  static const char *const kAsk[5] = {"%s: which name?", "%s : quel nom ?", "%s: welcher Name?",
+                                      "%s: \xC2\xBFqu\xC3\xA9 nombre?", "%s: quale nome?"};
+  static const char *const kDefault[5] = {"DEFAULT", "PAR D\xC3\x89" "FAUT", "STANDARD", "PREDETERMINADO", "PREDEFINITO"};
+  static constexpr const char *kNames[] = {
+      "BACKLASH", "VENGEANCE", "KING OF THE RING", "NO MERCY", "UNFORGIVEN", "JUDGMENT DAY", "ARMAGEDDON", "NO WAY OUT",
+      "THE GREAT AMERICAN BASH", "CYBER SUNDAY", "BAD BLOOD", "INVASION", "IN YOUR HOUSE", "ONE NIGHT STAND",
+      "NEW YEAR'S REVOLUTION", "STARRCADE", "HALLOWEEN HAVOC", "BASH AT THE BEACH", "BATTLEGROUND", "PAYBACK"};
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  std::vector<std::string> lines = {kDefault[CurrentLang()]}, names = {""};
+  if (CanTypeName())
+    lines.insert(lines.begin(), kType[CurrentLang()]), names.insert(names.begin(), "");
+  const bool type = lines.size() == 2;
+  for (const char *n : kNames) {
+    bool taken = false;
+    for (u32 k = 0; k < 23; ++k)
+      taken = taken || ShowName(u, k) == n;
+    if (!taken)
+      lines.push_back(n), names.push_back(n);
+  }
+  Choose(in, base, Format(kAsk[CurrentLang()], ShowName(u, ppv)), lines,
+         [ppv, names, type](const PPCContext &in, u8 *base, size_t i) {
+           if (i >= names.size())
+             return;
+           if (!type || i) {
+             NamePpv(in, base, ppv, names[i]);
+             return;
+           }
+           const std::string now = ShowName(UniverseBlock(in, base), ppv);
+           TypeName(Format(kAsk[CurrentLang()], now), now,
+                    [ppv](const PPCContext &in, u8 *base, std::string name) { NamePpv(in, base, ppv, std::move(name)); });
+         });
+}
+
 void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
   std::vector<std::string> what_lines = {w.move, w.host, w.remove};
   if (kPpvThemes)
     what_lines.push_back(ThemeWord(false));
+  const size_t name_line = REXCVAR_GET(wwe12_universe_ppv_names) ? what_lines.size() : 99;
+  if (name_line != 99) {
+    static const char *const kName[5] = {"NAME", "NOM", "NAME", "NOMBRE", "NOME"};
+    what_lines.push_back(kName[CurrentLang()]);
+  }
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
-         what_lines, [ppv](const PPCContext &in, u8 *base, size_t what) {
+         what_lines, [ppv, name_line](const PPCContext &in, u8 *base, size_t what) {
+           if (what == name_line) {
+             PickPpvName(in, base, ppv);
+             return;
+           }
            if (what == 3) {  // THEME: another PPV's matches, or the game's
              const u32 u = UniverseBlock(in, base);
              std::vector<std::string> sources = {ThemeWord(true)};
@@ -8931,7 +9161,10 @@ extern "C" REX_FUNC(sub_824D3458) {
   // the layout screens' update reads it; 1 gives it back from the next frame). The screen is
   // closed from another screen's update, never from its own.
   // Saving after a reset: the saver works on its own; the Universe menu waits, then says it is done.
-  if (g_step == Step::kSaving) {
+  if (g_step == Step::kTyping) {
+    if (ctx.r3.u32 == g_screen)
+      NameTyped(ctx, base);
+  } else if (g_step == Step::kSaving) {
     if (ctx.r3.u32 == g_screen && (!g_saver || SaveFinished())) {
       if (g_saver)
         EndSave(ctx, base);
@@ -9813,6 +10046,7 @@ struct PpvTitles {
   std::vector<PpvExtra> extra;  // ours
   std::map<u32, u32> plain;     // a vacant title's kind on the card -> the plain template
   std::map<u32, PpvExtra> again;  // a shared title's other kind on the card -> its contenders' match
+  bool all = false;             // ours are the whole card (Night of Champions)
   u32 now = 23;                 // the template just given is ours: its title, asked next (sub_826EA830)
 };
 thread_local PpvTitles t_ppv_titles;
@@ -9869,7 +10103,7 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   PpvCount(ctx, base);
   t_ppv_titles = {};
   const u32 n = ctx.r3.u32;
-  if (!Enabled() || !REXCVAR_GET(wwe12_universe_title_setup) || n < 2 || n > 7 ||
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_title_setup) || n < 2 ||
       bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u || bd::mem::load<u32>(kInUniverseFlag) != 1)
     return;
   PPCContext x = in;
@@ -9884,7 +10118,8 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   if (ppv < 10 || ppv > 22)
     return;
   const u32 r = u + kShowRecords + ppv * kShowRecordSize, table = bd::mem::load<u16>(r + 900);
-  if (table >= 13)
+  const bool champions = table == 8 && REXCVAR_GET(wwe12_universe_night_of_champions);
+  if (table >= 13 || (n > 7 && !champions))
     return;
   const u32 tb = Call(x, base, __imp__sub_826D6800, table);
   const u32 group = SurvivorGroup(x, base, table, bd::mem::load<u16>(r + 902) & 0xFF, false);
@@ -9922,6 +10157,32 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   u32 raw = 23, sd = 23;
   const bool two = TwoTagTitles(x, base, raw, sd);
   const bool of_raw = bd::mem::load<u8>(r + 929) != 0, of_sd = bd::mem::load<u8>(r + 930) != 0;
+  if (champions && (of_raw || of_sd)) {
+    std::map<u32, u32> layout;  // title -> the game's template for it there
+    u32 main_event = 23;
+    for (const auto &[kind, at] : card) {
+      const u32 title = kind < 15 ? kind_title(kind) : of_raw ? raw : sd;
+      if (title < 23)
+        layout[title] = at;
+      if (title < 23 && at == g + 4 + (std::min(count, 6u) - 1) * 84)
+        main_event = title;
+    }
+    u32 brands = u32(of_raw) | u32(of_sd) << 1;
+    for (u32 b = 2; b < 13; ++b)
+      if ((OwnBrandsMask(u) >> b & 1) && PpvHas(u, ppv, b))
+        brands |= 1u << b;
+    if (const auto all = ChampionsCard(x, base, u, ppv, brands, layout, main_event); all.size() >= 2) {
+      for (const ChampionsMatch &m : all)
+        ours.extra.push_back({m.title, m.tpl});
+      ours.matches = u32(all.size()), ours.all = true;
+      t_ppv_booker = in.r3.u32;
+      ctx.r3.u64 = all.size();
+      t_ppv_titles = std::move(ours);
+      return;
+    }
+  }
+  if (n > 7)
+    return;
   if (two && of_raw == of_sd && card.count(15))
     ours.extra.push_back({kOtherTag, card[15]});
   if (VacantTitlesOn()) {
@@ -9974,6 +10235,23 @@ extern "C" REX_FUNC(sub_826EA960) {
   t_ppv_titles.now = 23;
   if (!Enabled() || !n || bd::mem::try_load<u32>(booker) != 0x8203EB44u) {
     PpvTemplate(ctx, base);
+    return;
+  }
+  if (t_ppv_titles.all) {
+    // (Night of Champions: the most important ones last, a story's places - its own match - for the first ones)
+    if (i >= n) {
+      PpvTemplate(ctx, base);
+      return;
+    }
+    std::vector<u32> order;
+    for (const bool story : {true, false})
+      for (u32 j = 0; j < n; ++j)
+        if ((bd::mem::try_load<u32>(booker + 11100 + 4 * j) != 0xFFFFFFFFu) == story)
+          order.push_back(j);
+    const PpvExtra &e = t_ppv_titles.extra[std::find(order.begin(), order.end(), i) - order.begin()];
+    t_ppv_titles.now = e.title;
+    ctx.r3.u64 = e.tpl;
+    BD_INFO("[univers] night of champions: match {} of {} is for the title {}", i, n, e.title);
     return;
   }
   // our matches' places: before the main event, the last ones no story has (else the last ones)
@@ -16673,6 +16951,119 @@ std::vector<BrandPpvMatch> BrandPpvTitles(const PPCContext &in, u8 *base, u32 u,
   return out;
 }
 
+// Night of Champions: the titles of these brands that can be at stake, the first match first (the majors last, the
+// game's main event the last one). More than 8: the majors, then the oldest defenses. A Superstar with two titles
+// defends the more important one. The card is made again after each match: the same list all night (one for all
+// threads), though the holders change.
+std::vector<ChampionsMatch> ChampionsCard(const PPCContext &in, u8 *base, u32 u, u32 ppv, u32 brands,
+                                          const std::map<u32, u32> &layout, u32 main_event) {
+  static std::mutex s_mutex;
+  static std::string s_night, s_state;
+  static std::vector<ChampionsMatch> s_card;
+  std::lock_guard<std::mutex> lock(s_mutex);
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  std::string night = fmt::format("{} {} {:X}", day, ppv, brands), state;
+  for (u32 t = 0; t < 23; ++t) {
+    if (!(TitleBrands(u, t) & brands))
+      continue;
+    night += fmt::format(" {}", t);
+    state += fmt::format(" {}:{}/{}", t, TitleHolder(t, 0), TitleHolder(t, 1));
+    if (TitleHolder(t, 0) == kNobody)
+      if (const std::vector<u32> made = VacantMatch(t); !made.empty())
+        state += fmt::format("f{}", made[0]);
+  }
+  if (night == s_night && !s_card.empty()) {
+    if (state == s_state)
+      return s_card;
+    std::ifstream f(StatsFile());
+    std::string line;
+    const std::string today = fmt::format("match {} {} ", day, ppv);
+    while (std::getline(f, line))
+      if (line.rfind(today, 0) == 0)
+        return s_card;  // (one of its matches is over)
+  }
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  struct Row {
+    u32 title, sort, when, tpl;  // sort: 0 major, 1 minor, 2 tag, 3 Divas
+    bool own;
+  };
+  std::vector<Row> rows;
+  const auto last = BrandDefenses(day);
+  const auto vacant = VacantTitlesOn() ? VacantForPpv(x, base, u, brands) : std::vector<std::pair<u32, u32>>();
+  std::string left;
+  for (u32 t = 0; t < 23; ++t) {
+    const u32 of = TitleBrands(u, t);
+    if (!(of & brands))
+      continue;
+    const bool own = !(of & 3), tag = Call(x, base, __imp__sub_82A39CE8, t) != 0, held = TitleHolder(t, 0) != kNobody;
+    bool ready = !own || BrandTitlesOn();
+    if (held)
+      ready = ready && TitleHeld(x, base, t) && BrandFit(x, base, u, TitleHolder(t, 0)) &&
+              (!tag || BrandFit(x, base, u, TitleHolder(t, 1))) && (!own || HolderOfBrands(x, base, t, of)) &&
+              !BrandRanking(x, base, t).empty();
+    else
+      ready = ready && std::any_of(vacant.begin(), vacant.end(), [&](const auto &v) { return v.first == t; });
+    u32 sort = tag ? 2 : 1;
+    for (u32 k = 0; k < 10; ++k)
+      if (ShowHas(u, k, t))
+        if (const u32 kind = bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + t); kind >= 1 && kind <= 4) {
+          sort = kind - 1;
+          break;
+        }
+    static constexpr u32 kKind[4] = {14, 12, 15, 13};
+    const u32 kind = kKind[sort] - ((of & 3) == 1 && sort != 2 ? 3 : 0);
+    u32 tpl = PlainTitleTemplate(x, base, kind);
+    if (!tpl && sort != 2)
+      tpl = PlainTitleTemplate(x, base, kind < 12 ? kind + 3 : kind - 3);
+    if (const auto it = layout.find(t); held && !own && it != layout.end()) {
+      tpl = it->second;
+    } else if (!held && tpl) {
+      const std::vector<u32> made = VacantMatch(t);
+      tpl = MadeTitleTemplate(tpl, t, made.empty() ? (tag ? 4 : 1) : made[0]);
+    }
+    if (!ready || !tpl) {
+      left += fmt::format(" {}", t);
+      continue;
+    }
+    const auto had = last.find(t);
+    rows.push_back({t, sort, had == last.end() ? 0 : had->second + 1, tpl, own});
+  }
+  std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+    return std::make_tuple(a.sort != 0, a.when, a.sort, a.title) < std::make_tuple(b.sort != 0, b.when, b.sort, b.title);
+  });
+  std::set<u32> busy;
+  std::vector<Row> card;
+  for (const Row &r : rows) {
+    std::vector<u32> ids;
+    for (u32 p = 0; p < 2; ++p)
+      if (const u32 id = TitleHolder(r.title, p); id != kNobody && (p == 0 || r.sort == 2))
+        ids.push_back(id);
+    if (card.size() >= 8 || std::any_of(ids.begin(), ids.end(), [&](u32 id) { return busy.count(id) != 0; })) {
+      left += fmt::format(" {}", r.title);
+      continue;
+    }
+    busy.insert(ids.begin(), ids.end());
+    card.push_back(r);
+  }
+  std::sort(card.begin(), card.end(), [&](const Row &a, const Row &b) {
+    const auto key = [&](const Row &r) {
+      return std::make_tuple(r.title == main_event, 3 - r.sort, !r.own, r.title);
+    };
+    return key(a) < key(b);
+  });
+  s_night = night, s_state = state;
+  s_card.clear();
+  std::string titles;
+  for (const Row &r : card) {
+    s_card.push_back({r.title, r.tpl});
+    titles += fmt::format(" {}", r.title);
+  }
+  BD_INFO("[univers] night of champions: PPV {} (day {}, brands {:X}): titles{}; left out:{}", ppv, day, brands, titles,
+          left.empty() ? " none" : left);
+  return s_card;
+}
+
 // A title's ranking: the Superstars of its shows' brands (sub_826E1968(filter, id)), those of ours too.
 REX_EXTERN(__imp__sub_826CFDA8);
 REX_EXTERN(__imp__sub_826E1968);
@@ -16772,4 +17163,40 @@ extern "C" REX_FUNC(sub_82553848) {
     g_rank_show = BrandTitlesOn() ? g_rank_show : -1;
   }
   __imp__sub_82553848(ctx, base);
+}
+
+// From the XInputGetState hook (wwe12_intros.cpp), every pad, while a name is typed: -1 = the whole pad hidden from the
+// game, else the buttons to hide (still held from the window).
+int Wwe12UniverseNamePad(uint32_t user, uint16_t buttons) {
+  if (user >= 4)
+    return 0;
+  static u16 s_hold[4] = {}, s_was[4] = {};
+  static int64_t s_since[4] = {};
+  const int64_t now = NameNow();
+  if (!g_name.open.load()) {
+    if (now - g_name.closed_at.load() < 250) {
+      s_hold[user] = buttons;
+      return -1;
+    }
+    s_hold[user] &= buttons;
+    return s_hold[user];
+  }
+  constexpr u16 kStart = 0x0010, kA = 0x1000, kB = 0x2000;
+  const u16 pressed = buttons & (kStart | kA | kB);
+  if (pressed != s_was[user]) {
+    s_was[user] = pressed;
+    s_since[user] = now;
+  }
+  static bool s_free[4] = {};  // (the A that opened the window was let go)
+  static int64_t s_seen[4] = {};
+  if (now - s_seen[user] > 250)
+    s_free[user] = false;
+  s_seen[user] = now;
+  if (!pressed)
+    s_free[user] = true;
+  else if (s_free[user] && now - s_since[user] >= 150 && now - g_name.key_at.load() >= 400) {
+    std::lock_guard<std::mutex> lock(g_name.mutex);
+    CloseName(!(pressed & kB));
+  }
+  return -1;
 }

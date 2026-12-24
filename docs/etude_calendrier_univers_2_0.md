@@ -40,8 +40,8 @@ Tout est dans le bloc Univers U (`sub_82683A30`), donc dans la sauvegarde.
 | B. Émissions nouvelles : les shows cachés 4-9 du jeu comme émissions hebdomadaires en plus, avec nom, marques et logo d'un show existant | probable : NXT (show 3) marche déjà ainsi | 2-3 séances | faible : les fiches existent déjà dans la sauvegarde |
 | C. Deux émissions le même jour | difficile : la semaine type n'a qu'un octet par jour, il faudrait notre propre table et des cartes en plus | 3-5 séances | moyen |
 | D. Calendrier qui change selon la semaine (une émission spéciale une seule fois, un PPV un an sur deux) | difficile : la semaine type est la même toute l'année ; il faudrait réécrire la table au passage de chaque semaine depuis notre fichier | 2-3 séances | moyen |
-| E. Plus de 1 PPV le même dimanche, ou un 14e PPV | non : 13 fiches de PPV fixes, une case par dimanche | — | — |
-| F. PPV un autre jour que le dimanche | très difficile (le dimanche est codé en dur dans le jeu) | — | élevé |
+| E. Plus de 13 PPV | **revu le 2026-12-24 : oui, voir §6** (deux PPV le même dimanche : toujours non) | 2 séances | moyen |
+| F. PPV un autre jour que le dimanche | **revu le 2026-12-24 : le samedi, oui, voir §6** | 1-2 séances | moyen |
 
 Contrainte commune : rien ne change dans le format de la sauvegarde. Les tables restent celles du jeu, et nos
 ajouts vont dans `universe_shows.txt`, comme les matchs par émission. Une sauvegarde reste donc lisible sans nos
@@ -119,3 +119,25 @@ ni sauvegardes.
 
 Conclusion : ce qui manque vraiment à WWE '12 par rapport à 2K14, c'est **créer des émissions** (palier 2,
 shows 4-9) et le **thème d'un PPV** (nouveau palier, petit). Le reste existe déjà, ou n'existe pas non plus dans 2K14.
+
+## 6. PPV du samedi et PPV en plus (étude du 2026-12-24, rien n'est codé ni essayé)
+
+**PPV en plus (jusqu'à 6).** Les fiches 4 à 9 (celles de CREATE A SHOW) ont tout ce qu'un PPV a : nom, logo, arène, écran
+d'affiche, table de cartes (+900). La table des PPV (`U + 0xDDD0`) accepte leur numéro : `sub_826CCCD8` donne la fiche de
+n'importe quel numéro. Ce qui fait un PPV est `sub_826D2830(numéro)` (10 à 22, 15 appels) : un crochet y ajouterait nos
+fiches marquées « événement ». Les 6 places sont partagées avec les émissions créées.
+- À vérifier : les 8 autres fonctions qui comparent elles-mêmes à 10 et 22/23 (`sub_8259FEE0`, `sub_8259F560`, `sub_826A59A8`,
+  `sub_825C88D0`, `sub_82571560`, `sub_825A0360`, `sub_826C2A78`, `sub_826C8690`), et nos propres tests « 10 à 22 ».
+
+**PPV du samedi.** Tout passe par `sub_826CCCD8(vue, jour)` : du lundi au samedi il lit la semaine type, le dimanche la table
+des PPV. Un crochet peut répondre un PPV pour un samedi précis, depuis `universe_shows.txt` (le format de la sauvegarde ne
+change pas).
+- À vérifier : le dessin de SCHEDULE (`sub_8255C770`, `sub_8255CE40`, `sub_8255CCC8` calculent le dimanche eux-mêmes), la
+  préparation des stories (`sub_826CF3D8` ne regarde que les dimanches) et notre code qui cherche « le PPV de la semaine » par
+  jour / 7 (PpvCount, `sub_826F1EF8`, titres vacants, tournois).
+- Un samedi occupé par une émission : l'émission saute cette semaine-là.
+
+**Le même PPV deux fois par an.** La table l'accepte, mais la carte d'un PPV n'est renouvelée qu'au changement d'année
+(`sub_826D1078` → `sub_826CC020`) : il faudrait la renouveler après chaque date. Moins utile que les fiches en plus.
+
+**Ordre conseillé** : les PPV en plus le dimanche d'abord, le samedi ensuite (il réutilise les mêmes fiches).
