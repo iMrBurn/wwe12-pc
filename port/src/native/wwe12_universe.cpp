@@ -1546,6 +1546,8 @@ bool TitleUsedByAShow(const PPCContext &in, u8 *base, u32 title) {
 REX_EXTERN(__imp__sub_825B47B0);  // the belt grid's action
 REX_EXTERN(__imp__sub_82A39FC8);  // holder (title, place, universe check)
 REX_EXTERN(__imp__sub_82A3A060);  // set holder (title, holder, place)
+static std::map<u32, u32> g_news_champion;       // title -> the last new champion announced
+static std::map<u32, u32> g_title_match_change;  // title -> its new holder, from a match's result ("New Champion")
 extern "C" REX_FUNC(sub_825B47B0) {
   const u32 grid = ctx.r3.u32;
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(grid) == kBeltGridVtbl &&
@@ -2339,6 +2341,12 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
              for (const u32 b : kOwnBrands)
                if (mask >> b & 1)
                  brands.push_back(b), hosts.push_back(BrandName(u, b));
+             if (!brands.empty()) {  // (the last line: everybody)
+               std::string all = std::string(w.raw) + " + " + w.smackdown;
+               for (const u32 b : brands)
+                 all += " + " + BrandName(u, b);
+               hosts.push_back(all);
+             }
              Choose(in, base, ShowName(u, ppv), hosts,
                     [ppv, brands, hosts](const PPCContext &in, u8 *base, size_t host) {
                       const CalendarWords &w = CWords();
@@ -2346,11 +2354,11 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
                       if (!u || host >= hosts.size())
                         return;
                       const u32 record = u + kShowRecords + ppv * kShowRecordSize;
-                      if (host != 2)  // (one brand only; both: the others stay as they were)
-                        for (const u32 b : kOwnBrands)
-                          bd::mem::store<u8>(record + 929 + b, host >= 3 && brands[host - 3] == b);
-                      bd::mem::store<u8>(record + 929, host == 0 || host == 2);  // RAW
-                      bd::mem::store<u8>(record + 930, host == 1 || host == 2);  // SmackDown
+                      const bool all = host == 3 + brands.size();  // (only offered with brands of their own)
+                      for (const u32 b : kOwnBrands)
+                        bd::mem::store<u8>(record + 929 + b, all || (host >= 3 && brands[host - 3] == b));
+                      bd::mem::store<u8>(record + 929, host == 0 || host == 2 || all);  // RAW
+                      bd::mem::store<u8>(record + 930, host == 1 || host == 2 || all);  // SmackDown
                       BD_INFO("[univers] calendar: PPV {} hosted by {}", ppv, host);
                       Inform(in, base,
                              Format(w.done_host, ShowName(u, ppv), hosts[host].c_str()));
@@ -6124,6 +6132,10 @@ extern "C" REX_FUNC(sub_82A3A060) {
   BD_INFO("[univers] stats: title {} place {}: {} -> {} (day {}, from 0x{:08X})", title, place,
           old_holder, holder, day, u32(in.lr));
   TitleChangeNews(in, base, title, holder);
+  if (place == 0 && holder < 512 && u32(in.lr) == 0x826D4208)  // (a match's result)
+    g_title_match_change[title] = holder;
+  else if (place == 0)
+    g_news_champion.erase(title);  // (vacated, or given in a menu: the same one may win it again)
   if (holder == kNobody && place == 0 && !VacantTitlesOn())  // (on: asked on the Universe menu)
     UltimateTitleVacated(in, base, title);  // ("ultimate" Universe: a tournament for a show's title)
 }
@@ -6519,6 +6531,15 @@ extern "C" REX_FUNC(sub_826CCAB8) {
 // <b> <day>", "qualified <event> <year> <id> <day>", "qualbegin <event> <year>" (year = day / 336).
 
 REX_EXTERN(__imp__sub_826D1630);  // Universe view: add a news (view, record of 16 bytes)
+// "New Champion" (its type 7: +0 / +2 the new holders, u32 +4 the title) is written only when a champion was in the
+// match and lost it (MATCH CARDS + 208, his place, 6 = none; sub_826D3418, matches of 5 at most): nothing for a vacant
+// title decided there. Those title changes are kept here, and announced after the match's own news.
+extern "C" REX_FUNC(sub_826D1630) {
+  if (const u32 r = ctx.r4.u32; r && bd::mem::load<u8>(r + 12) == 7)
+    if (const u32 title = bd::mem::load<u32>(r + 4); title < 23)
+      g_news_champion[title] = bd::mem::load<u16>(r);
+  __imp__sub_826D1630(ctx, base);
+}
 REX_EXTERN(__imp__sub_826D51A0);  // a news record: cleared
 
 namespace {
@@ -7130,6 +7151,8 @@ void FlushNews(const PPCContext &in, u8 *base) {
     if (n.event >= kNativeEvent) {  // one of the game's own types
       bd::mem::store<u16>(record + 2, u16(n.b2 < 512 ? n.b2 : 512));
       bd::mem::store<u8>(record + 12, u8(n.event - kNativeEvent));
+      if (n.event == kNativeEvent + 7)
+        bd::mem::store<u32>(record + 4, n.year);  // (its title)
       Call(x, base, __imp__sub_826D1630, view, record);
       Call(x, base, __imp__sub_826CE098, view);
       BD_INFO("[univers] news: the game's type {} (Superstars {}, {})", n.event - kNativeEvent, n.b, n.b2);
@@ -7712,6 +7735,20 @@ extern "C" REX_FUNC(sub_826C8690) {
   const PPCContext in = ctx;
   __imp__sub_826C8690(ctx, base);
   DraftCheck(in, base);
+  for (const auto &[title, holder] : std::exchange(g_title_match_change, {})) {  // (titles won, not announced by the game)
+    const auto said = g_news_champion.find(title);
+    if (!REXCVAR_GET(wwe12_universe_more_news) || (said != g_news_champion.end() && said->second == holder))
+      continue;
+    g_news_champion[title] = holder;
+    const u32 partner = Call(in, base, __imp__sub_82A39CE8, title) ? Call(in, base, __imp__sub_82A39FC8, title, 1, 1) & 0xFFFF : 512;
+    Qualifier q{kNativeEvent + 7, title, 7, holder};
+    q.b2 = partner;
+    {
+      std::lock_guard<std::mutex> lock(g_qual_mutex);
+      g_pending_news.push_back(q);
+    }
+    BD_INFO("[univers] news: new champion {} / {} of title {} (not announced by the game)", holder, partner, title);
+  }
   WeeklyNews(in, base);  // (also here: shows simulated from MATCH CARDS never pass by the Universe menu, test of 2026-11-13)
   FlushNews(in, base);
 }
@@ -12337,7 +12374,7 @@ void RecastBrandNight(const PPCContext &in, u8 *base, BrandNight &night) {
               "brands' people on it", brand, i, names_was);
   }
   BD_INFO("[univers] third brand: {}'s night (show {}, day {}): {} of {} matches re-cast with its {} members ({} kept: "
-          "played or edited)", brand, night.show, day, std::popcount(night.recast), todo.size(), members, kept.size());
+          "played or edited)", brand, night.show, day, std::popcount(night.recast), todo.size() + night.defenses.size(), members, kept.size());
 }
 
 // The weekly card made (sub_826EB510(booker), the booker's records at +20 + j * 1320): with our number, how many
@@ -16176,22 +16213,57 @@ static bool BrandFit(const PPCContext &x, u8 *base, u32 u, u32 id) {
   const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
   return index >= 0 && !(bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u);
 }
-// its defenses: "branddefense <title> <day>" on its show, "... <day> ppv" at a PPV (the day its card was made)
-static std::map<u32, std::pair<u32, bool>> BrandDefenses(u32 before) {  // title -> the last one before that day
-  std::map<u32, std::pair<u32, bool>> last;
+// each title's last match before that day, from the results ("match <day> <show> <n> <type> <title> ...")
+static std::map<u32, u32> BrandDefenses(u32 before) {
+  std::map<u32, u32> last;
   std::ifstream f(StatsFile());
   std::string line;
-  u32 t = 0, d = 0;
+  u32 d = 0, k = 0, n = 0, type = 0, t = 0;
   while (std::getline(f, line))
-    if (std::sscanf(line.c_str(), "branddefense %u %u", &t, &d) == 2 && d < before)
-      last[t] = {d, line.find(" ppv") != std::string::npos};
+    if (std::sscanf(line.c_str(), "match %u %u %u %u %u", &d, &k, &n, &type, &t) == 5 && t < 23 && d < before)
+      last[t] = d;
   return last;
 }
-static void NoteBrandDefense(u32 u, u32 title) {
+// the champion of another title of these brands (he has his own match)
+static bool BrandChampion(u32 u, u32 id, u32 title, u32 brands) {
+  for (u32 t = 0; t < 23; ++t)
+    if (t != title && (TitleBrands(u, t) & brands) && (TitleHolder(t, 0) == id || TitleHolder(t, 1) == id))
+      return true;
+  return false;
+}
+// who wrestled today already, and who is on this show's next matches (its card is made again after each match, without
+// the played ones: the ECW champion wrestled twice, test of 2026-12-24); this title's own match aside
+static std::set<u32> OnTonight(const PPCContext &in, u8 *base, u32 u, u32 show, u32 title) {
+  std::set<u32> out, played;
   const u32 day = bd::mem::load<u32>(u + kUniverseDay);
-  const auto last = BrandDefenses(day + 1);
-  if (const auto it = last.find(title); it == last.end() || it->second != std::make_pair(day, true))
-    AppendStats({fmt::format("branddefense {} {} ppv", title, day)});
+  std::ifstream f(StatsFile());
+  std::string line;
+  while (std::getline(f, line)) {
+    u32 d = 0, k = 0, n = 0;
+    if (std::sscanf(line.c_str(), "match %u %u %u", &d, &k, &n) != 3 || d != day)
+      continue;
+    if (k == show)
+      played.insert(n - 1);
+    for (size_t at = line.find(':'); at != std::string::npos; at = line.find(':', at + 1))
+      out.insert(u32(std::strtoul(line.c_str() + line.rfind(' ', at) + 1, nullptr, 10)));
+  }
+  if (played.empty())
+    return out;  // (the show's list may still be last year's)
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800;
+  Call(x, base, __imp__sub_826CDC48, view);
+  const u32 card = Call(x, base, __imp__sub_826CCC38, view, show), list = card ? bd::mem::load<u32>(card + 4) : 0;
+  for (u32 k = 0; list && k < 8; ++k) {
+    const u32 e = list + k * 104, places = std::min<u32>(bd::mem::load<u8>(e + 2), 6);
+    if (played.count(k) || (bd::mem::load<u8>(e + 1) == title && Call(x, base, __imp__sub_826D4DC8, e)))
+      continue;
+    for (u32 p = 0; p < places; ++p)
+      if (const u32 id = bd::mem::load<u16>(e + 16 + p * 12); id < 373)
+        out.insert(id);
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  return out;
 }
 static bool OnPpvCard(u32 id) {
   if (!t_ppv_booker || bd::mem::try_load<u32>(t_ppv_booker) != 0x8203EB44u)
@@ -16232,7 +16304,10 @@ extern "C" REX_FUNC(sub_826EEC10) {
     teams[bd::mem::load<u16>(slot + 2)].push_back(place);
     champion = champion || bd::mem::load<u16>(slot + 2) == 1;
   }
-  if (!champion)
+  if (own && held)  // (the game puts the champion in his place itself: only the contender's is empty then)
+    for (u32 k = 0; k < 6; ++k)
+      champion = champion || (bd::mem::load<u8>(tpl + 20 + k * 4) == 0 && bd::mem::load<u16>(tpl + 22 + k * 4) == 1);
+  if (!champion || teams.empty())
     return;  // (a contenders' match: the game's)
   std::vector<u32> chosen;
   if (bd::mem::load<u32>(entry + 4) >= 10 && VacantTitlesOn())
@@ -16247,9 +16322,13 @@ extern "C" REX_FUNC(sub_826EEC10) {
     }
   };
   const std::vector<Holders> ranked = own ? BrandRanking(x, base, title) : std::vector<Holders>();
+  const std::set<u32> tonight = own ? OnTonight(x, base, u, bd::mem::load<u32>(entry + 4), title) : std::set<u32>();
   const auto free = [&](const std::vector<u32> &ids) {
     if (own)
-      return std::all_of(ids.begin(), ids.end(), [&](u32 id) { return BrandFit(x, base, u, id) && !OnPpvCard(id); });
+      return std::all_of(ids.begin(), ids.end(), [&](u32 id) {
+        return BrandFit(x, base, u, id) && !OnPpvCard(id) && !tonight.count(id) &&
+               (TitleHolder(title, 0) == id || TitleHolder(title, 1) == id || !BrandChampion(u, id, title, brands));
+      });
     return std::all_of(ids.begin(), ids.end(), [&](u32 id) { return id < 373 && Call(x, base, __imp__sub_826E1E08, set, id) != 1; });
   };
   size_t next = 0;  // in the chosen ones
@@ -16260,8 +16339,9 @@ extern "C" REX_FUNC(sub_826EEC10) {
       std::vector<u32> ids;
       for (size_t k = 0; k < places.size(); ++k)
         ids.push_back(TitleHolder(title, u32(std::min<size_t>(k, 1))));
-      if (free(ids))
-        put(places, ids);
+      if (!free(ids))
+        return;  // (no champion, no title match)
+      put(places, ids);
       continue;
     }
     while (!done && next + places.size() <= chosen.size()) {
@@ -16280,8 +16360,6 @@ extern "C" REX_FUNC(sub_826EEC10) {
         put(places, ids);
     }
   }
-  if (own && held && !who.empty())
-    NoteBrandDefense(u, title);
   BD_INFO("[univers] titles: {} title {}'s match (show {}):{} ({} chosen)", held ? "brand" : "vacant", title, bd::mem::load<u32>(entry + 4), who,
           chosen.size());
 }
@@ -16468,7 +16546,7 @@ bool ChampionElsewhere(u32 u, u32 id, u32 brand) {
   return false;
 }
 
-// A PPV's brands, as the player chose them (SHOW EDIT's brands, or EDIT CALENDAR > HOST SHOW): all 13 at first.
+// A PPV's brands, as the player chose them (EDIT CALENDAR > HOST SHOW; SHOW EDIT's are greyed for a PPV): all 13 at first.
 bool PpvHas(u32 u, u32 ppv, u32 brand) {
   return ppv >= 10 && ppv <= 22 && brand < 13 && bd::mem::load<u8>(u + kShowRecords + ppv * kShowRecordSize + 929 + brand);
 }
@@ -16505,10 +16583,9 @@ bool BrandHasTitle(u32 u, u32 brand, u32 title) {
 bool PickBrandDefense(const PPCContext &in, u8 *base, u32 u, u32 show, const std::vector<u32> &fit,
                       const std::set<u32> &used, bool team_match, bool ppv, const std::set<u32> &done, BrandDefense &out) {
   const u32 day = bd::mem::load<u32>(u + kUniverseDay);
-  const auto last = BrandDefenses(day + 1);
+  const auto last = BrandDefenses(day);  // (not tonight's: the card made again keeps the same title)
   const bool at_ppvs = BrandAtPpvs(u, OwnBrand(u, show));  // (else its show is the only place for its titles)
   std::vector<std::array<u32, 3>> order;  // {last defense + 1 or 0, kind, title}
-  bool today = false;
   for (u32 t = 0; t < 23; ++t) {
     if (!ShowHas(u, show, t) || done.count(t))
       continue;
@@ -16518,13 +16595,8 @@ bool PickBrandDefense(const PPCContext &in, u8 *base, u32 u, u32 show, const std
       order.push_back({0, kind, t});
       continue;
     }
-    if (had != last.end() && had->second == std::make_pair(day, false)) {  // (this night's card made again: the same title)
-      order.assign(1, {day + 1, 0, t});
-      today = true;
-      break;
-    }
-    if (had == last.end() || day - had->second.first >= (at_ppvs ? 56u : 28u))
-      order.push_back({had == last.end() ? 0 : had->second.first + 1, kind, t});
+    if (had == last.end() || day - had->second >= (at_ppvs ? 56u : 28u))
+      order.push_back({had == last.end() ? 0 : had->second + 1, kind, t});
   }
   std::sort(order.begin(), order.end());
   const auto ready = [&](u32 id) { return !used.count(id) && std::find(fit.begin(), fit.end(), id) != fit.end(); };
@@ -16542,7 +16614,8 @@ bool PickBrandDefense(const PPCContext &in, u8 *base, u32 u, u32 show, const std
     if (!vacant)
       two.push_back(champion);
     for (const Holders &h : BrandRanking(in, base, t))
-      if (two.size() < 2 && ready(h[0]) && (!tag || ready(h[1])))
+      if (two.size() < 2 && ready(h[0]) && (!tag || ready(h[1])) &&
+          !(ppv && BrandChampion(u, h[0], t, 1u << OwnBrand(u, show))))
         two.push_back(h);
     if (two.size() < 2) {
       BD_INFO("[univers] brand titles: title {} has no contender ready", t);
@@ -16551,10 +16624,6 @@ bool PickBrandDefense(const PPCContext &in, u8 *base, u32 u, u32 show, const std
     out.title = t;
     out.champion[0] = two[0][0], out.champion[1] = two[0][1];
     out.contender[0] = two[1][0], out.contender[1] = two[1][1];
-    if (ppv)
-      NoteBrandDefense(u, t);
-    else if (!today)
-      AppendStats({fmt::format("branddefense {} {}", t, day)});
     return true;
   }
   return false;
@@ -16573,7 +16642,7 @@ std::vector<BrandPpvMatch> BrandPpvTitles(const PPCContext &in, u8 *base, u32 u,
           (tag && !BrandFit(in, base, u, TitleHolder(t, 1))) || BrandRanking(in, base, t).empty())
         continue;
       const auto had = last.find(t);
-      order.push_back({had == last.end() ? 0 : had->second.first + 1, bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + t), t});
+      order.push_back({had == last.end() ? 0 : had->second + 1, bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + t), t});
     }
   std::sort(order.begin(), order.end());
   std::vector<BrandPpvMatch> out;

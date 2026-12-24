@@ -1621,12 +1621,18 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     de plus gardent R+2352 = 1 et changent le show demandé (`sub_826CCB88` aux retours 0x82551F84 / 0x82552088 / 0x82553624,
     `sub_82551320` pour le logo) ;
     Une ligne sans titre montrait le catcheur 0 (le titre 23 est lu après la table) : vidée dans `sub_82552048` ;
-  - **marques d'un PPV** : +929 + marque de sa fiche, **les 13 cochées d'origine** ; le joueur les choisit dans SHOW EDIT
-    (`sub_82583B78`) ou par HOST SHOW d'EDIT CALENDAR (qui propose maintenant aussi ses marques). Titres d'ECW en jeu
+  - **marques d'un PPV** : +929 + marque de sa fiche, **les 13 cochées d'origine** ; le joueur les choisit par
+    HOST SHOW d'EDIT CALENDAR (RAW, SmackDown, les deux, chaque marque à lui, toutes) : SHOW EDIT grise ROSTERS et
+    CHAMPIONSHIPS pour un PPV. Titres d'ECW en jeu
     (champion contre 1er, plus ancienne défense d'abord, 8 matchs au plus, `sub_826EEC10`) si ECW est cochée. Ni RAW ni
     SmackDown : c'est le PPV de la marque, carte refaite avec ses membres et tous ses titres (`RecastBrandNight`) ;
   - soirée de la marque : pas de défense obligatoire (choix de l'utilisateur) ; un titre seulement s'il n'a pas été
-    défendu depuis 8 semaines, ou 4 si la marque n'est cochée sur aucun PPV (« branddefense titre jour », « ... ppv ») ;
+    défendu depuis 8 semaines, ou 4 si la marque n'est cochée sur aucun PPV (lu dans les résultats, lignes « match » d'universe_stats.txt) ;
+  - carte refaite après chaque match : le jeu pose lui-même le champion, nous le prétendant (`sub_826EEC10`), jamais
+    quelqu'un qui a déjà lutté ce jour, qui est sur un autre match de la carte ou qui tient un autre titre de la marque ;
+  - **news « New Champion »** (type 7, titre en +4) : le jeu ne l'écrit que si un champion présent perd (MATCH CARDS +208,
+    6 = aucun ; `sub_826D3418`, 5 participants au plus) : rien pour un titre vacant, quel que soit le titre. Écrite par nous
+    dans ce cas, après `sub_826C8690` ;
   - question du champion : KEEP THE CHAMPION le fait entrer dans la marque (« KEEP THE CHAMPION (ECW) »), sinon son
     titre n'était jamais en jeu ; pas proposé s'il a un titre ailleurs ;
   - **piège** : le travail du planificateur (`sub_826EB510`) pose « fini » (+10580) à sa fin, et le jeu peut alors le
