@@ -1570,7 +1570,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
   Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
   2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
-- **Titres des shows** (2.0, `wwe12_universe_title_setup`, coupée par défaut, codée le 2026-12-23, essai à faire ; idées
+- **Titres des shows** (2.0, `wwe12_universe_title_setup`, active par défaut, validée en jeu le 2026-12-24 ; idées
   de BryanCisf ; étape A sur 3 : premier champion + titres par équipes séparés) :
   - 23 titres fixes ; par équipes : 12 Unified, 2 WWE Tag, 3 World Tag ; féminins : 7 Women's, 11 Divas ;
   - un titre d'un show sans champion valable (512, ou un catcheur absent de l'Univers : les légendes des vieux titres) :
@@ -1591,7 +1591,14 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   - 1er essai (2026-12-23) : la séparation et la question marchent ; la sauvegarde n'avait qu'une équipe par marque, donc pas
     de prétendants. Ajoutés : GARDER LE CHAMPION, CRÉER UNE ÉQUIPE (`sub_826E7AD0`, relations à +3), avertissement sous
     2 équipes par marque ;
-  - reste : B) titre vacant regagné en 2 PPV au plus ; C) page par marque et titres partagés.
+  - 2e essai (2026-12-24) : équipe créée et championne, SummerSlam à 7 matchs avec les deux titres (capture) ;
+  - **étape B, titres vacants** (`wwe12_universe_vacant_titles`, coupée par défaut, codée le 2026-12-24, essai à faire) :
+    TITLE MANAGEMENT > X libère aussi le titre d'un show, par équipes compris (refusé avant, ou tournoi imposé) ; de retour
+    au menu, la question du champion est posée (choisir / équipe / tournoi / laisser vacant). Laissé vacant, sans tournoi et
+    avec 2 prétendants : au prochain PPV de sa marque, 1er contre 2e du classement. Si la carte n'a pas ce titre, un match de
+    plus (8 au plus, avant le main event, `sub_826F1EF8` / `sub_826EA960` / `sub_826EA830`) ; si elle l'a à plus de deux, le
+    même match simple (sauf Elimination Chamber). Le jeu couronne déjà le gagnant d'un titre vacant (`sub_826D4030`) ;
+  - reste : C) page par marque et titres partagés.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :
   - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
