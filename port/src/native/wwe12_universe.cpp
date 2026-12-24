@@ -85,6 +85,7 @@
 #include <rex/filesystem.h>
 #include <rex/runtime.h>
 
+#include "wwe12_show_banner.h"
 #include "../launcher/toml_file.h"
 #include "../modmaker/svrfmt/pac.h"
 #include "core/logging.h"
@@ -11226,8 +11227,8 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, true, "WWE12",
                     "only the names built in.");
 
 REXCVAR_DEFINE_BOOL(wwe12_universe_ecw_show, false, "WWE12",
-                    "Universe: a created show named ECW gets ECW's logo, a match-up picture made from that logo (from the "
-                    "next start on) and, if one is installed, an added ECW arena.");
+                    "Universe: a created show named ECW gets ECW's logo, a match-up picture (from the next "
+                    "start on) and, if one was added with the Mod Maker, the ECW arena.");
 
 uint32_t Wwe12ShowPictureName(const std::string &id, int which);  // wwe12_superstar_mods.cpp: the guest address of a
                                                                   // show mod's picture's name, 0 logo, 1 logo 2, 2 banner
@@ -11279,19 +11280,10 @@ void SaveShowMods() {  // (g_show_mods_lock held)
 
 // An ECW show's own look (the user, 2026-12-24): kept as a show mod's, with the id "*ECW" ("*ECW+" once its arena was
 // dealt with), so another logo, picture or arena chosen in SHOW EDIT wins and is never taken back. The match-up picture is
-// drawn at the next start (wwe12_superstar_mods.cpp reads the file for "*ECW"; wwe12_show_banner.h). No arena of another
+// made at the next start (wwe12_superstar_mods.cpp reads the file for "*ECW"; wwe12_show_banner.h). No arena of another
 // game comes with the port: only one the player added with the Mod Maker is used.
 constexpr const char *kEcwLook = "*ECW", *kEcwDone = "*ECW+";
 void SetShowArena(u32 show, const std::string &id);  // (below)
-int EcwArenaRank(const std::string &id) {            // 0: not ECW's
-  std::string s = id;
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::toupper(c)); });
-  if (s.find("ECW") == std::string::npos)
-    return 0;
-  if (s.find("NIGHT") != std::string::npos)  // (One Night Stand)
-    return 1;
-  return s.find("2011") != std::string::npos ? 4 : s.find("2010") != std::string::npos ? 3 : 2;
-}
 void EcwLook(u32 u) {
   if (!u || !REXCVAR_GET(wwe12_universe_ecw_show))
     return;
@@ -11333,7 +11325,7 @@ void EcwLook(u32 u) {
       const std::string id = Wwe12ArenaId(n);
       if (id.empty())
         break;
-      if (EcwArenaRank(id) > (best.empty() ? 0 : EcwArenaRank(best)))
+      if (show_banner::ArenaRank(id) > (best.empty() ? 0 : show_banner::ArenaRank(best)))
         best = id;
     }
     if (best.empty() || Wwe12ArenaFind(best, stage) < 0)

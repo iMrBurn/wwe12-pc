@@ -1796,9 +1796,12 @@ a été écrite puis retirée le même jour.
 Option `wwe12_universe_ecw_show`, **coupée par défaut** en attendant l'essai. Concerne un show créé dont le nom est ECW (ou
 commence par « ECW »). Fonction `EcwLook`, appelée à la création et sur le menu Univers.
 - **Logo** : celui d'ECW que le jeu a déjà (`PPV_ECW`, n° 21), si le show a encore le logo d'un show de la semaine.
-- **Affiche (MATCH-UP SCREEN)** : le jeu n'en a pas pour ECW. Elle est dessinée au démarrage sur le PC du joueur, avec le logo pris
-  dans son propre jeu et un fond à nous (`wwe12_show_banner.h`) : aucune image du jeu dans le dépôt. Gardée dans
-  `menu_pictures\ecw_banner.dds`, ajoutée aux menus sous le nom `PPVbg_ECW`. **Visible au démarrage suivant** la création du show.
+- **Affiche (MATCH-UP SCREEN)** : le jeu n'en a pas pour ECW. Elle est faite au démarrage sur le PC du joueur
+  (`wwe12_show_banner.h`), aucune image de jeu dans le dépôt :
+  - arène ECW ajoutée : son image `arena\banner.dds` (pour SvR 2011 c'est `arena_ECW` de MatchHD.pac, MENU/MASI, 256 x 128,
+    **choisie par l'utilisateur**), entière au milieu, ses deux bords prolongés jusqu'à 512 x 128 (`Widened`) ;
+  - sinon : le logo pris dans le jeu du joueur sur un fond à nous (`Ecw`), gardé dans `menu_pictures\ecw_banner.dds`.
+  Ajoutée aux menus sous le nom `PPVbg_ECW`. **Visible au démarrage suivant** la création du show.
 - **Arène** : une arène ajoutée (Mod Maker) dont le dossier contient « ECW » : 2011, puis 2010, puis une autre, One Night Stand en
   dernier. Aucune n'est livrée avec le port (données d'un autre jeu). Sans arène installée, celle du show reste.
 - Un choix fait dans SHOW EDIT passe avant. L'état est dans `universe_show_mods.txt` : `*ECW`, puis `*ECW+` une fois l'arène réglée.

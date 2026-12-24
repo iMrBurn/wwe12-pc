@@ -1,15 +1,29 @@
 // The match-up picture of an "ECW" show (Universe, 2.0): the game has ECW's logo (PPV_ECW) but no picture for SHOW EDIT >
-// MATCH-UP SCREEN. This one is drawn at start-up on the player's PC, from the logo in their own game file: nothing of
-// the game is in this source. The background is ours: a dark worn wall, a red light behind the logo.
+// MATCH-UP SCREEN. It is made at start-up on the player's PC, nothing of any game is in this source:
+//   - an ECW arena added with the Mod Maker: its own banner (SvR 2011's arena_ECW, 256 x 128, the user's choice), in the
+//     middle at its own proportions, its two ends drawn out to the sides (Widened);
+//   - else drawn from the logo in the player's own game file, on a background of ours (Ecw).
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
+#include <string>
 
 #include "../modmaker/svrfmt/texture.h"
 
 namespace show_banner {
+
+// How much an added arena (its mod's folder) is ECW's: 0 not at all; SvR 2011's, SvR 2010's, another, One Night Stand's.
+inline int ArenaRank(std::string id) {
+  std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+  if (id.find("ECW") == std::string::npos)
+    return 0;
+  if (id.find("NIGHT") != std::string::npos)
+    return 1;
+  return id.find("2011") != std::string::npos ? 4 : id.find("2010") != std::string::npos ? 3 : 2;
+}
 
 inline float Rough(int x, int y, uint32_t seed) {  // 0..1, the same for the same point
   uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + seed * 2246822519u;
@@ -78,6 +92,41 @@ inline svrfmt::Image Ecw(const svrfmt::Image &logo) {
       uint8_t *o = &out.rgba[(size_t(y) * W + x) * 4];
       o[0] = uint8_t(std::clamp(r, 0.0f, 255.0f)), o[1] = uint8_t(std::clamp(g, 0.0f, 255.0f)),
       o[2] = uint8_t(std::clamp(b, 0.0f, 255.0f));
+    }
+  return out;
+}
+
+// A picture made 512 x 128: whole in the middle, the columns of its two ends drawn out to the sides.
+inline svrfmt::Image Widened(const svrfmt::Image &from) {
+  constexpr int W = 512, H = 128, kEnd = 20, kSoft = 16;
+  svrfmt::Image out;
+  if (from.w < 2 * kEnd || from.h <= 0)
+    return out;
+  const int mw = std::min(W, from.w * H / from.h);
+  const svrfmt::Image mid = svrfmt::Resize(from, mw, H);
+  if (mw >= W)
+    return mid;
+  if (mw < 2 * kEnd)
+    return out;
+  const int x0 = (W - mw) / 2;
+  out.w = W, out.h = H;
+  out.rgba.assign(size_t(W) * H * 4, 255);
+  const auto column = [&](float x, int y, int c) {  // (between two columns)
+    x = std::clamp(x, 0.0f, float(mw - 1));
+    const int a = int(x), b = std::min(a + 1, mw - 1);
+    const float f = x - float(a);
+    return float(mid.rgba[(size_t(y) * mw + a) * 4 + c]) * (1 - f) + float(mid.rgba[(size_t(y) * mw + b) * 4 + c]) * f;
+  };
+  const float side = float(x0 + kSoft);  // (the sides go a little under the middle)
+  for (int y = 0; y < H; ++y)
+    for (int x = 0; x < W; ++x) {
+      const int in = x - x0, edge = std::min(in, mw - 1 - in);
+      const float a = std::clamp(float(edge) / kSoft, 0.0f, 1.0f);
+      const float s = x < W / 2 ? float(x) / side * kEnd : float(mw - 1) - float(W - 1 - x) / side * kEnd;
+      for (int c = 0; c < 3; ++c) {
+        const float v = column(s, y, c) * (1 - a) + (a > 0 ? column(float(in), y, c) * a : 0.0f);
+        out.rgba[(size_t(y) * W + x) * 4 + c] = uint8_t(std::clamp(v + 0.5f, 0.0f, 255.0f));
+      }
     }
   return out;
 }

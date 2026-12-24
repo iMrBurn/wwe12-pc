@@ -657,12 +657,29 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
       add(2, "banner.dds", "PPVbg_" + nn, "PPVbg_origin01", true);
     }
   }
-  // (an ECW show in the Universe, "*ECW" in universe_show_mods.txt: its match-up picture, drawn once from the game's logo)
+  // (an ECW show in the Universe, "*ECW" in universe_show_mods.txt: its match-up picture, from the added ECW arena's
+  // banner, else drawn once from the game's logo)
   if (Bytes list; ReadHost(user_root / "universe_show_mods.txt", list) &&
                   std::string(list.begin(), list.end()).find(" *ECW") != std::string::npos) {
     const fs::path kept = user_root / "menu_pictures" / "ecw_banner.dds";
     menu_pictures::Added a{"PPVbg_ECW", "PPVbg_origin01", {}, true};
-    if (!ReadHost(kept, a.dds) || a.dds.empty()) {
+    std::string arena;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Arenas", ec), end; !ec && it != end; it.increment(ec)) {
+      const std::string id = rex::path_to_utf8(it->path().filename());
+      std::error_code e;
+      if (!fs::exists(it->path() / "disabled", e) && fs::exists(it->path() / "arena" / "banner.dds", e) &&
+          show_banner::ArenaRank(id) > (arena.empty() ? 0 : show_banner::ArenaRank(arena)))
+        arena = id;
+    }
+    ec.clear();
+    if (Bytes b; !arena.empty() && ReadHost(mods / ".svrmods" / "Arenas" / fs::path(arena) / "arena" / "banner.dds", b)) {
+      svrfmt::Image img;
+      if (svrfmt::DdsDecode(b, img))
+        if (const svrfmt::Image wide = show_banner::Widened(img); wide.w > 0)
+          a.dds = svrfmt::DdsEncode(wide, svrfmt::DxtFormat::kDxt5, false);
+      REXLOG_INFO("[menu pictures] ECW's match-up picture: {}'s banner{}", arena, a.dds.empty() ? ", not readable" : "");
+    }
+    if (a.dds.empty() && (!ReadHost(kept, a.dds) || a.dds.empty())) {
       Bytes game;
       svrfmt::Image logo;
       if (ReadGame(vfs, "pac/menu/MnLayHD.pac", game) &&
