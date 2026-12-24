@@ -11226,7 +11226,7 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, true, "WWE12",
                     "Universe: CREATE A SHOW offers the Mod Maker's shows (name, logo, match-up picture, arena). false = "
                     "only the names built in.");
 
-REXCVAR_DEFINE_BOOL(wwe12_universe_ecw_show, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_ecw_show, true, "WWE12",
                     "Universe: a created show named ECW gets ECW's logo, a match-up picture (from the next "
                     "start on) and, if one was added with the Mod Maker, the ECW arena.");
 
@@ -11280,8 +11280,8 @@ void SaveShowMods() {  // (g_show_mods_lock held)
 
 // An ECW show's own look (the user, 2026-12-24): kept as a show mod's, with the id "*ECW" ("*ECW+" once its arena was
 // dealt with), so another logo, picture or arena chosen in SHOW EDIT wins and is never taken back. The match-up picture is
-// made at the next start (wwe12_superstar_mods.cpp reads the file for "*ECW"; wwe12_show_banner.h). No arena of another
-// game comes with the port: only one the player added with the Mod Maker is used.
+// made at the next start (wwe12_superstar_mods.cpp reads the file for "*ECW"; wwe12_show_banner.h). The arena is
+// one of the added ones (mods\.svrmods\Arenas), if there is one of ECW's.
 constexpr const char *kEcwLook = "*ECW", *kEcwDone = "*ECW+";
 void SetShowArena(u32 show, const std::string &id);  // (below)
 void EcwLook(u32 u) {
@@ -11317,10 +11317,30 @@ void EcwLook(u32 u) {
       }
       arena = it->second.id == kEcwLook;
     }
-    if (!arena || !REXCVAR_GET(wwe12_universe_added_arenas))
+    if (!REXCVAR_GET(wwe12_universe_added_arenas))
       continue;
+    bool weekly = false;  // (still a weekly show's stage: else chosen in SHOW EDIT)
+    for (u32 s = 0; s < kFirstCreatedShow; ++s)
+      weekly = weekly || bd::mem::load<u16>(r + 898) == bd::mem::load<u16>(u + kShowRecords + s * kShowRecordSize + 898);
     std::string best;
     u32 stage = 0;
+    if (!arena) {
+      // (dealt with, but the game was closed before it saved: its stage is the old one again, while a game's arena chosen
+      // in SHOW EDIT would have taken ours out of the list)
+      std::string id;
+      {
+        std::lock_guard<std::mutex> lock(g_arenas_lock);
+        LoadShowArenas();
+        if (const auto it = g_show_arenas.find(k); it != g_show_arenas.end())
+          id = it->second;
+      }
+      if (weekly && show_banner::ArenaRank(id) && Wwe12ArenaFind(id, stage) >= 0 &&
+          bd::mem::load<u16>(r + 898) != stage) {
+        bd::mem::store<u16>(r + 898, u16(stage));
+        BD_INFO("[univers] ECW show {}: arena {} again, stage {} (not saved last time)", k, id, stage);
+      }
+      continue;
+    }
     for (int n = 0;; ++n) {
       const std::string id = Wwe12ArenaId(n);
       if (id.empty())
@@ -11334,11 +11354,10 @@ void EcwLook(u32 u) {
     {
       std::lock_guard<std::mutex> lock(g_arenas_lock);
       LoadShowArenas();
-      chosen = g_show_arenas.count(k) != 0;
+      u32 on = 0;
+      const auto it = g_show_arenas.find(k);
+      chosen = it != g_show_arenas.end() && Wwe12ArenaFind(it->second, on) >= 0;  // (not one since removed)
     }
-    bool weekly = false;  // (still a weekly show's stage: else chosen in SHOW EDIT)
-    for (u32 s = 0; s < kFirstCreatedShow; ++s)
-      weekly = weekly || bd::mem::load<u16>(r + 898) == bd::mem::load<u16>(u + kShowRecords + s * kShowRecordSize + 898);
     chosen = chosen || !weekly;
     if (!chosen) {
       bd::mem::store<u16>(r + 898, u16(stage));
