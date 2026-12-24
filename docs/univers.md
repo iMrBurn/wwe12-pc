@@ -1605,7 +1605,9 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     permet à ce format (listes 0x8203DC18), les meilleurs du classement ou des catcheurs choisis. Ligne « vacantmatch
     titre format type jour n catcheurs » ; type posé après `sub_826DC758` (retour 0x826F1FA4) ; un catcheur choisi mais
     pris ou blessé est remplacé par le premier du classement qui est libre ;
-  - **étape C, titres par marque et partagés** (codée le 2026-12-24, essai à faire) : la page existe dans le jeu, SHOW EDIT >
+  - **étape C, titres par marque et partagés** (validée en jeu le 2026-12-24 : WWE Championship à RAW et SmackDown, une seule
+    fois sur la carte d'Elimination Chamber, plus un match de prétendants ; dès le partage, des Superstars de chaque marque
+    luttent aussi dans l'autre show, champion compris) : la page existe dans le jeu, SHOW EDIT >
     CHAMPIONSHIPS (A sur un genre, grille des 23 ceintures) ; elle ne retire jamais un titre à l'autre show (lu dans
     `sub_825883E0`), donc un titre peut être à RAW et à SmackDown, son classement prend alors les deux marques. Mais une carte
     de PPV a un match majeur et un mineur par marque (genres 9/12, 11/14) : même titre deux fois en jeu. Le premier des deux
