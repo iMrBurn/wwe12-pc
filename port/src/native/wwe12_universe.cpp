@@ -2126,7 +2126,7 @@ std::string ShowDay(u32 u, u32 show) {
 // nothing (the game passes over an empty day by itself). So one PPV a week, Saturday or Sunday. The save is not changed: which PPVs are
 // on a Saturday is kept in universe_shows.txt ("ppvday <ppv> 5"); without that file or this setting they are back on
 // Sunday.
-REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_saturday, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_saturday, true, "WWE12",
                     "Universe: a PPV can be moved to the Saturday of its week (SCHEDULE > Y EDIT DAY, EDIT CALENDAR > "
                     "PPVs). false = every PPV on a Sunday, as the game.");
 std::filesystem::path ShowsFile();         // (below: universe_shows.txt)

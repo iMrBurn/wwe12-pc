@@ -1840,9 +1840,9 @@ d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l
     empêchaient sans doute le sol d'être dessiné dessous. Repliées ;
   - flashs blancs du minitron pendant l'entrée d'Evan Bourne : sa propre vidéo (`titantron/265.bik`), pas un défaut.
 
-## 51. PPV du samedi (2.0, 2026-12-24, codé et compilé, pas encore vu en jeu)
+## 51. PPV du samedi (2.0, validé en jeu par l'utilisateur le 2026-12-24)
 
-Option `wwe12_universe_ppv_saturday`, **désactivée** tant qu'elle n'est pas validée (`--wwe12_universe_ppv_saturday=true`).
+Option `wwe12_universe_ppv_saturday`, **activée** par défaut depuis la validation. Sans action du joueur, tous les PPV restent le dimanche, comme dans le jeu.
 - **Pour le joueur** : SCHEDULE > Y sur un samedi propose « METTRE UN PPV ICI », ou « <PPV> : PASSER AU SAMEDI » si la semaine en a
   déjà un. Y sur un PPV, ou EDIT CALENDAR > PPV : ligne « PASSER AU SAMEDI » / « PASSER AU DIMANCHE ».
 - **Principe** : le PPV garde sa semaine dans `U + 0xDDD0`, donc tout ce qui cherche « le PPV de la semaine » reste juste. Seul
@@ -1853,4 +1853,5 @@ Option `wwe12_universe_ppv_saturday`, **désactivée** tant qu'elle n'est pas va
 - **Piège évité** : ACCEPT de SHOW EDIT réécrit le show dans la semaine type (`sub_826CCFC8`, `U + 0xDE00` + jour). Sans danger le
   dimanche (octet jamais lu), mais un PPV modifié un samedi serait passé tous les samedis : il est écrit dans l'octet du dimanche.
 - La case du samedi n'a que des éléments vides dans SCHEDULE : elle reçoit de vraies images, comme pour une émission.
-- À voir en jeu : la case du samedi, le passage du vendredi au PPV puis au lundi, la carte du PPV et ses défenses de titre.
+- Vu au journal (test_titres17) : WrestleMania joué au jour 82 (un samedi), 8 matchs avec leurs titres, puis le RAW du lundi avec sa
+  carte et la revanche. Matchs simulés : pas encore vu en le jouant. Le retour au dimanche et l'ACCEPT de SHOW EDIT un samedi non plus.
