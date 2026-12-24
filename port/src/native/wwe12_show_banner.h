@@ -2,7 +2,7 @@
 // MATCH-UP SCREEN. It is made at start-up on the player's PC, nothing of any game is in this source:
 //   - an ECW arena added with the Mod Maker: its own banner (SvR 2011's arena_ECW, 256 x 128, the user's choice), in the
 //     middle at its own proportions, its two ends drawn out to the sides (Widened);
-//   - else drawn from the logo in the player's own game file, on a background of ours (Ecw).
+//   - else drawn from the logo in the player's own game file, on a background of ours, blades of steel and red light (Ecw).
 #pragma once
 
 #include <algorithm>
@@ -71,17 +71,25 @@ inline svrfmt::Image Ecw(const svrfmt::Image &logo) {
   for (int y = 0; y < H; ++y)
     for (int x = 0; x < W; ++x) {
       const float fx = float(x), fy = float(y);
-      const float wall = 0.55f * Noise(fx / 42, fy / 30, 1) + 0.30f * Noise(fx / 13, fy / 11, 2) + 0.15f * Rough(x, y, 3);
-      const float scratch = Noise((fx + fy * 1.7f) / 3.2f, (fy - fx * 0.12f) / 60, 4);
-      const float dx = (fx - W * 0.5f) / (W * 0.46f), dy = (fy - H * 0.5f) / (H * 0.80f);
-      const float light = std::max(0.0f, 1.0f - std::sqrt(dx * dx + dy * dy));
-      float v = 14 + 58 * wall * wall + (scratch > 0.80f ? 34 * (scratch - 0.80f) * 5 : 0);
-      float r = v + light * (70 + 130 * wall), g = v * 0.92f + light * 8 * wall, b = v * 0.92f + light * 8 * wall;
-      // splashes of red paint at the two ends
-      const float side = std::fabs(fx - W * 0.5f) / (W * 0.5f);
-      const float paint = Noise(fx / 26, fy / 20, 7) * 0.7f + Noise(fx / 7, fy / 7, 8) * 0.3f;
-      const float splash = std::clamp((paint - (1.16f - 0.62f * side)) * 7.0f, 0.0f, 1.0f);
-      r += (150 * (0.6f + 0.4f * wall) - r) * splash, g += (10 - g) * splash, b += (12 - b) * splash;
+      // blades of steel (left) and of red light (right), all from one point above the logo; dark at the top and the ends
+      const float dx = fx - W * 0.5f, dy = fy + 26.0f;
+      const float turn = std::atan2(dx, dy) * 9.0f;  // (0 straight down)
+      const float grain = Rough(x, y, 3), dust = Noise(fx / 38, fy / 26, 1);
+      const int blade = int(std::floor(turn + 0.35f * Noise(fx / 90, fy / 60, 5)));
+      const float in = turn - std::floor(turn);
+      const float tone = Rough(blade, 0, 11), thin = Rough(int(std::floor(turn * 6)), 0, 12);
+      const float lit = 0.35f + 0.65f * tone, edge = in < 0.05f ? 0.45f : 1.0f;
+      const float red = std::clamp((dx + 40.0f) / 150.0f + (tone - 0.5f) * 0.5f, 0.0f, 1.0f);
+      const float steel = (34 + 78 * lit + 22 * thin) * edge;
+      float r = steel * (1 - red) + (90 + 150 * lit + 15 * thin) * edge * red;
+      float g = steel * (1 - red) + (8 + 78 * lit * thin * thin) * edge * red;
+      float b = steel * 1.04f * (1 - red) + (8 + 14 * lit) * edge * red;
+      if (thin > 0.93f && tone > 0.4f)  // (a few bright lines)
+        r += 70, g += 62, b += 58;
+      const float ends = 1.0f - 0.55f * std::pow(std::fabs(dx) / (W * 0.5f), 3.0f);
+      const float top = std::clamp((fy + 14 * dust - 4) / 30.0f, 0.0f, 1.0f);
+      const float dim = ends * (0.10f + 0.90f * top) * (0.72f + 0.34f * dust);
+      r = r * dim + 8 * (grain - 0.5f), g = g * dim + 8 * (grain - 0.5f), b = b * dim + 8 * (grain - 0.5f);
       // the logo's shadow, then the logo
       const float shade = 1 - 0.75f * std::max(cover(x - 4, y - 4), 0.6f * cover(x - 7, y - 6));
       r *= shade, g *= shade, b *= shade;
