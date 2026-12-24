@@ -51,6 +51,9 @@
 //    (Documents\wwe12\arena_movies) and is only rebuilt when the videos change. (Appended to the served MatchHD.pac
 //    instead, with the directory's file number at +12 changed to it: the video player waited forever on a black
 //    screen.)
+//  - an added arena's own show intro (arena\intro.bik: Bink 1, 1024 x 512, 30 a second, no sound, made from a recording
+//    by tools\dev\intro_bik.ps1), served as movies\season\intro_NN.bik: the Universe's ECW show plays it where the
+//    others play movies\season\loading_<show>_pyro.bik (themselves recordings of the shows' opening scenes).
 // 4:3 (the game's flag at 0x8324CE3C, set below 1280 x 720: sub_826A5F60 then reads plist360_4x3.arc, whose file
 // numbers are the same with the SD files: 234 = MatchSD.pac, 233 = LoadSD.pac, 190 = evtgdsd.pac): MatchSD.pac gets
 // the same banner pack and VS screens (the same 71 textures, 256 x 128); the entrance graphics and pre-match screen
@@ -213,6 +216,7 @@ struct Added {
   u32 load_sector = 0, load_units = 0;  // ... appended to LoadHD.pac (0: the base's)
   std::vector<uint8_t> movie;  // its own transition video (until appended), else empty
   u32 movie_sector = 0, movie_units = 0;  // ... appended to evtmov.pac (0: the base's)
+  std::string intro;  // its own show intro, as served ("" = none)
   std::vector<uint8_t> screens;  // its own wall movie, for every MVSW/M* (until appended), else empty
   u32 screens_sector = 0, screens_units = 0;  // ... appended to evtmov.pac (0: the base's)
   std::vector<uint8_t> ribbon;  // its own ribbon movie, for every MVAB/M* and MVSB/M* (until appended), else empty
@@ -1924,6 +1928,8 @@ void InstallEcwArena(const fs::path &mods) {
   if (ok && fs::exists(dest / "disabled", ec))
     ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
   if (ok) {
+    if (fs::exists(dest / "arena" / "intro.bik", ec))  // (the player's own, made for it)
+      fs::copy_file(dest / "arena" / "intro.bik", incoming / "arena" / "intro.bik", ec);
     fs::remove_all(dest, ec);
     ec.clear();
     fs::rename(incoming, dest, ec);
@@ -1992,6 +1998,7 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       ++ignored;
       continue;
     }
+    uint64_t intro_size = 0;
     uint64_t pac_size = 0;  // (its STG record only: the whole file is read when it plays, Serve)
     if (!ReadHostHead(d / "arena" / "arena.pac", 0x818, pac, pac_size))
       continue;
@@ -2063,6 +2070,16 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
                     a.id, a.movie.size(), largest);
         a.movie.clear();
       }
+    }
+    // (its show intro: only its header here, the file is copied when the served ones are made. The game's own: 64 KB a
+    // frame, 14 MB at most)
+    if (std::vector<uint8_t> h; ReadHostHead(d / "arena" / "intro.bik", 28, h, intro_size)) {
+      const auto le = [&h](size_t at) { return uint32_t(h[at]) | uint32_t(h[at + 1]) << 8 | uint32_t(h[at + 2]) << 16; };
+      if (h.size() < 28 || memcmp(h.data(), "BIKi", 4) != 0 || le(20) != 1024 || le(24) != 512 || le(12) > 66000 ||
+          intro_size > 16000000)
+        REXLOG_WARN("[arena pages] {}: its show intro isn't one the game takes (Bink 1, 1024 x 512)", a.id);
+      else
+        a.intro = "movies/season/intro_" + std::to_string(10 + g_added.size()) + ".bik";
     }
     // (its screens' movies, a wall and a ribbon, as the game's own walls (MVSW, 256 x 256) and ribbons (MVAB, MVSB,
     // 1024 x 32): 1.8 MB, frames of 32 KB at most; WWE 2K14's arenas show theirs in the entrances too)
@@ -2179,6 +2196,12 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       }
       write("pac/menu/LoadHD.pac", loadhd);
     }
+  }
+  for (auto &a : g_added) {
+    std::vector<uint8_t> movie;
+    if (!a.intro.empty() && (!ReadHost(mods / ".svrmods" / "Arenas" / rex::to_path(a.id) / "arena" / "intro.bik", movie) ||
+                             !write(a.intro, movie)))
+      a.intro.clear();
   }
   REXLOG_INFO("[arena pages] made again ({} file(s) written, {} ms)", written.size(), ms());
   SaveArenasCache(out, key, written);
@@ -3277,6 +3300,15 @@ int Wwe12ArenaFind(const std::string &id, uint32_t &base) {
       return int(i);
     }
   return -1;
+}
+
+// (2.0) the show intro of the added arena playing now, as the game's paths ("" = none).
+std::string Wwe12ArenaIntro() {
+  if (g_chosen < 0 || size_t(g_chosen) >= g_added.size() || g_added[size_t(g_chosen)].intro.empty())
+    return {};
+  std::string path = "GAME:\\" + g_added[size_t(g_chosen)].intro;
+  std::replace(path.begin(), path.end(), '/', '\\');
+  return path;
 }
 
 // (2.0) added arena `id` plays now and has a VS screen of its own: the number of its base's, which the directory answers

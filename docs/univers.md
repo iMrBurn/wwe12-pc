@@ -1819,4 +1819,12 @@ d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l
   ses pyros = numéro + 23. Pour ECW : 24 et 47 (`loading_car`, `loading_car_pyro`), sans nom de show. La musique est peut-être restée
   celle de Fatal 4-Way : son choix n'est pas connu (`docs/etude_musique_pyro_2_0.md`).
 - **La vraie ouverture d'ECW** existe dans SvR 2011 : scène 3D « Show-Intro_ECW » (`pac/evt/RSC2.pac`, EVPW, bibliothèque de Create a
-  Story ; WWE '12 n'a pas de scène ECW). Pas une vidéo : en Univers le jeu ne joue que des vidéos à cet endroit. À étudier si demandé.
+  Story ; WWE '12 n'en a pas). En Univers le jeu ne joue que des vidéos à cet endroit, et les siennes sont déjà des enregistrements de ces
+  scènes : on fait pareil (idée de l'utilisateur).
+  1. Enregistrer la scène dans SvR 2011 (Win+Alt+R).
+  2. `tools\dev\intro_bik.ps1 -Video <mp4> -Out <mod d'arène>\arena\intro.bik -Start <s> -Seconds <s, 23 au plus>`. Bink 1, 1024 x 512,
+     30 images/s, sans son. L'encodeur (`tools/dev/intro_bik.c`) écrit aussi les blocs DCT, que celui du Mod Maker n'a pas : essai
+     sur `loading_raw_pyro.bik`, 43 dB au lieu de 26 au même poids (26 Ko par image, 59 au plus).
+  3. Le jeu sert `arena\intro.bik` sous `movies\season\intro_NN.bik` et le joue à la place de la vidéo 47 (`sub_821A9AC0`,
+     `wwe12_intros.cpp`). Gardé quand l'arène fournie avec le jeu est mise à jour.
+  Le fichier reste sur le PC du joueur, rien dans le dépôt. **Pas encore vu en jeu** (enregistrement à faire).

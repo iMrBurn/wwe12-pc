@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <string>
 
 #include <rex/cvar.h>
 #include <rex/memory.h>
@@ -39,6 +40,7 @@ u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt);  // wwe12_match_modes.cp
 int Wwe12JukeboxPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);
 int Wwe12CpuAiPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);  // wwe12_cpu_ai.cpp: -1 = all hidden
 uint16_t Wwe12CpuAiPress();  // wwe12_cpu_ai.cpp: B for the page once its screen closed  // wwe12_jukebox.cpp: -1 = all hidden
+std::string Wwe12ArenaIntro();  // wwe12_arena_pages.cpp
 void Wwe12BootMovieAsked(u32 movie);  // wwe12_load_turbo.cpp (fast boot)
 void Wwe12BenchmarkRecordPad(u16 buttons, int16_t stick_x, int16_t stick_y, bool loading);  // wwe12_benchmark.cpp
 bool Wwe12LoadingScreenUp();  // wwe12_load_turbo.cpp
@@ -70,7 +72,16 @@ extern "C" REX_FUNC(sub_821A9AC0) {
       return;
     }
   }
+  const u32 out = ctx.r3.u32;
   __imp__sub_821A9AC0(ctx, base);
+  // (2.0: an added arena's own show intro, in place of a created arena's pyros: the Universe's ECW show asks for those,
+  // wwe12_universe.cpp. The callers' buffers are 256 bytes.)
+  if (movie == 47 && ctx.r3.u32)
+    if (const std::string own = Wwe12ArenaIntro(); !own.empty() && own.size() < 200) {
+      for (size_t i = 0; i <= own.size(); ++i)
+        bd::mem::store<u8>(out + u32(i), i < own.size() ? u8(own[i]) : 0);
+      BD_INFO("[intros] the arena's own show intro: {}", own);
+    }
 }
 
 // 2.0 (chantier 3, 2026-11-28): every pad plugged in plays player 1 (a pad Windows put in another slot, a
