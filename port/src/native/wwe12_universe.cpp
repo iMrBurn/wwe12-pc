@@ -11035,6 +11035,7 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_added_arenas, true, "WWE12",
 int Wwe12ArenaChosen();                                  // the added arena chosen last (-1: one of the game's)
 std::string Wwe12ArenaId(int n);                         // an added arena's mod id ("" if none)
 int Wwe12ArenaFind(const std::string &id, uint32_t &base);  // an added arena by mod id (-1: not installed)
+int Wwe12ArenaTransition();                              // the stage whose transition it answers with its own (200: a neutral one)
 int Wwe12ArenaVsScreen(const std::string &id);           // the VS screen number it answers with its own (-1: none)
 void Wwe12ArenaPlay(int n, uint32_t stage);              // put added arena n (or the game's, n < 0) on its stage
 
@@ -11573,6 +11574,26 @@ extern "C" REX_FUNC(sub_826D2B90) {
   __imp__sub_826D2B90(ctx, base);
   if (const int own = EcwMatchScreen(matchup); own >= 0)
     ctx.r3.u64 = u32(own);
+}
+// The third number of that table (user, 2026-12-24: « nickel ! sauf la transition qui est encore NXT »): the stage whose
+// transition video (/MOVT/M0NN) plays between the match and its replays, kept by sub_82686370; its three callers are the
+// transition's. Its sound is picked in sub_8270B548 from the same number: a created arena's (WWE's), not Fatal 4-Way's.
+REX_EXTERN(__imp__sub_826D2BC8);
+extern "C" REX_FUNC(sub_826D2BC8) {
+  const u32 matchup = ctx.r3.u32;
+  __imp__sub_826D2BC8(ctx, base);
+  if (EcwMatchScreen(matchup) >= 0) {
+    const u32 own = u32(Wwe12ArenaTransition());
+    BD_INFO("[univers] ECW show: transition of stage {} -> {} ({})", ctx.r3.u32, own, own == 200 ? "neutral" : "its arena's own");
+    ctx.r3.u64 = own;
+  }
+}
+REX_EXTERN(__imp__sub_82686378);
+extern "C" REX_FUNC(sub_82686378) {
+  const u32 from = u32(ctx.lr);
+  __imp__sub_82686378(ctx, base);
+  if (from == 0x8270B580 && ctx.r3.u32 < 200 && EcwMatchScreen(~0u) >= 0)
+    ctx.r3.u64 = 200;
 }
 REX_EXTERN(__imp__sub_826BB500);
 extern "C" REX_FUNC(sub_826BB500) {

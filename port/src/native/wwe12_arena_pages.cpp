@@ -3320,6 +3320,14 @@ int Wwe12ArenaVsScreen(const std::string &id) {
              : -1;
 }
 
+// The chosen added arena brings its own transition video: its base's number (/MOVT/M0NN above), else 200, a created
+// arena's (the WWE logo).
+int Wwe12ArenaTransition() {
+  return g_chosen >= 0 && size_t(g_chosen) < g_added.size() && g_added[size_t(g_chosen)].movie_units
+             ? int(g_added[size_t(g_chosen)].base)
+             : 200;
+}
+
 // Puts added arena n on its base's stage, or (n < 0) the game's arena back on `stage`, as a choice on the arena
 // select does (sub_825A56C8 above): its file served, the stage object loads it again if it changed. Called just
 // before sub_828AC150 sets the match's stage: no "VS screen again" (g_reload_vs) there, also none left from SHOW
