@@ -1613,6 +1613,19 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     de PPV a un match majeur et un mineur par marque (genres 9/12, 11/14) : même titre deux fois en jeu. Le premier des deux
     devient un match de prétendants (genre 1 ou 3 de la semaine, sans titre, rangs suivants du classement) ; pareil pour le
     2e match féminin de l'option WOMEN'S MATCHES quand le titre Divas est commun.
+- **Titres d'une troisième marque** (2.0, `wwe12_universe_brand_titles`, coupée par défaut, codée le 2026-12-24, essai à
+  faire) : pour un show créé qui a sa propre marque (ECW, NXT...) :
+  - `sub_826CFDA8` (classement d'un titre) ne regarde que les shows 0-3 : le titre d'un show créé n'avait personne. Filtre
+    `sub_826E1968` (retour 0x826CFEF4) : les membres des marques du titre (`TitleBrands`) ;
+  - RANKINGS n'a que 2 pages (R+2352, inversé par LB et RB, `sub_82553848`, cases 10 et 13 de la vtable 0x82023240). Les pages
+    de plus gardent R+2352 = 1 et changent le show demandé (`sub_826CCB88` aux retours 0x82551F84 / 0x82552088 / 0x82553624,
+    `sub_82551320` pour le logo) ;
+  - soirée de la marque : un titre défendu, chacun toutes les 4 semaines, le plus ancien d'abord (« branddefense titre
+    jour ») ; un titre par équipes attend un match à deux équipes ; ses champions y luttent aussi ;
+  - PPV des deux marques avec une place libre (8 au plus) : son titre majeur, champion contre 1er. Un titre vacant de la
+    marque : au prochain PPV, comme les autres. Places remplies par nous (`sub_826EEC10`) ;
+  - fiche d'un Superstar (EDIT SUPERSTARS) : son show était cherché avec son numéro au lieu de sa marque (toujours RAW ou
+    presque), corrigé, option coupée comprise.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :
   - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
