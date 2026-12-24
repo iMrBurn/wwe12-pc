@@ -1937,7 +1937,7 @@ u32 CreatedBase(u32 u, u32 k) {
 REXCVAR_DEFINE_BOOL(wwe12_universe_third_brand, true, "WWE12",
                     "Universe: CREATE A SHOW also offers the other brands of EDIT BRAND (NXT, WCW, a new ECW...): only "
                     "the brand's members wrestle on that show (8 needed). false = RAW's and SmackDown's only.");
-REXCVAR_DEFINE_BOOL(wwe12_universe_brand_titles, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_brand_titles, true, "WWE12",
                     "Universe: the titles of a created show's own brand (ECW...) are really its: RANKINGS has a page for "
                     "it (LB / RB), its members are ranked, its champions defend on its shows and at the PPVs.");
 constexpr u32 kBrandTable = 0xC348, kBrandSize = 53, kNoBrand = 0xFF;

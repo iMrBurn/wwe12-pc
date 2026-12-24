@@ -1613,7 +1613,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     de PPV a un match majeur et un mineur par marque (genres 9/12, 11/14) : même titre deux fois en jeu. Le premier des deux
     devient un match de prétendants (genre 1 ou 3 de la semaine, sans titre, rangs suivants du classement) ; pareil pour le
     2e match féminin de l'option WOMEN'S MATCHES quand le titre Divas est commun.
-- **Titres d'une troisième marque** (2.0, `wwe12_universe_brand_titles`, coupée par défaut, codée le 2026-12-24 ;
+- **Titres d'une troisième marque** (2.0, `wwe12_universe_brand_titles`, active par défaut, validée en jeu le 2026-12-24 ;
   RANKINGS vu en jeu, PPV et défenses à essayer) : pour un show créé qui a sa propre marque (ECW, NXT...) :
   - `sub_826CFDA8` (classement d'un titre) ne regarde que les shows 0-3 : le titre d'un show créé n'avait personne. Filtre
     `sub_826E1968` (retour 0x826CFEF4) : les membres des marques du titre (`TitleBrands`) ;
