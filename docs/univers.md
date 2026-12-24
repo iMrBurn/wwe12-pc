@@ -1675,7 +1675,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     PPV si `sub_826D2830`) ; pendant cet appel, notre crochet de `sub_826D0840` répond le show de base ;
   - supprimer : retiré de la semaine type, fiche remise vide (+927 = 255, nom, marques, +928) ;
   - limites : le nombre de matchs et le logo sont ceux du show de base.
-- **Thème des PPV (à faire)** : le booker des PPV (`sub_826F1F00`) ne prend les modèles de la fiche (+900 table,
+- **Thème des PPV** (codé et allumé depuis e042d769 : EDIT CALENDAR > PPV > THEME ; étude de départ :) : le booker des PPV (`sub_826F1F00`) ne prend les modèles de la fiche (+900 table,
   +902 groupe, `sub_826EA960` → `sub_826D6800` / `sub_826DC6E8`) que si +928 a le bit 0x40 (`sub_826CBE50`, posé par
   `sub_826CBE70`, « modifié par SHOW EDIT ») ; sinon ceux du mois. Un journal relève une fois par session les +900 /
   +902 / +928 des 23 fiches (« show records … »), pour choisir les bonnes valeurs avant de coder.
@@ -1833,3 +1833,9 @@ d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l
   3. Le jeu sert `arena\intro.bik` sous `movies\season\intro_NN.bik` et le joue à la place de la vidéo 47 (`sub_821A9AC0`,
      `wwe12_intros.cpp`). Gardé quand l'arène fournie avec le jeu est mise à jour.
   Le fichier reste sur le PC du joueur, rien dans le dépôt. **Pas encore vu en jeu** (enregistrement à faire).
+- **Arène 1.3** (8a6e1ad4, à voir en jeu), d'après deux photos de l'utilisateur :
+  - ring blanc, foule rouge : les lumières de match de SvR 2011 inondent le ring. Jeux 10-14, 100 et 200-202 des banques 30000 /
+    31010 repris de WWE '12. Sa carte `aud_lightmap` monte à 255, WWE '12 double la sienne (maximum 128) : ramenée à ce niveau, 40 % moins rouge ;
+  - arc sombre au pied du minitron : un trou. Les bandes de faux reflet au sol (modèles 214, 234, 806, 807, presque transparentes)
+    empêchaient sans doute le sol d'être dessiné dessous. Repliées ;
+  - flashs blancs du minitron pendant l'entrée d'Evan Bourne : sa propre vidéo (`titantron/265.bik`), pas un défaut.
