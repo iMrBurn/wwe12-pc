@@ -20,7 +20,11 @@ DESCRIPTION = "description=ECW (SvR 2011), ported from SvR 2011, playing as Fata
 #      own match lights (light sets 10-14 of banks 30000 / 31010 from SvR 2011's bg02.pac, scaled 10 times) and its own
 #      light map aud_lightmap stretched square as fade_lightmap00 / 01, instead of Fatal 4-Way's (found a bit dark).
 #      Still Fatal 4-Way's: the ring's and the barricades' shapes (wearing ECW's pictures), the collision, small tables.
-VERSION = "version=1.2\n"
+# 1.3: after the user's photos: WWE '12's match lights again (sets 10-14, and 100, 200-202, 2 to 8 times too strong:
+#      SvR 2011's flood the ring, a white mat); aud_lightmap at WWE '12's level (its engine doubles the map: peak 128,
+#      SvR 2011's 255), 40% less red; the minitron's see-through "reflections" on the stage floor folded away (models
+#      214, 234, 806, 807: the floor under them wasn't drawn, a dark arc at the minitron's foot).
+VERSION = "version=1.3\n"
 
 
 def main():
