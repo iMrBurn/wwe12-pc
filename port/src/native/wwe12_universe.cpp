@@ -101,7 +101,7 @@ REXCVAR_DECLARE(uint32_t, user_language);
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
                     "Universe: a show's title without a champion asks for its first one (or stays vacant, its ranking "
                     "kept), and EDIT CALENDAR > TAG TEAM TITLES gives RAW and SmackDown one tag title each.");
-REXCVAR_DEFINE_BOOL(wwe12_universe_vacant_titles, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_vacant_titles, true, "WWE12",
                     "Universe: TITLE MANAGEMENT may vacate a show's title, and a vacant title is decided at the next PPV "
                     "of its brand, first against second of its ranking (needs wwe12_universe_title_setup).");
 // may a show's title be vacant (both settings)
@@ -9540,7 +9540,38 @@ static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
 REX_EXTERN(__imp__sub_826EA960);
 REX_EXTERN(__imp__sub_826D6800);  // the card templates' table n (0-16)
 REX_EXTERN(__imp__sub_826D26D8);  // a brand's title of a kind (brand, 0 major / 1 minor / 3 Divas), 23 none
+// A title both brands have (SHOW EDIT > CHAMPIONSHIPS gives any title to any show) was at stake twice on a PPV: RAW's and
+// SmackDown's matches of that sort. The first of the two on the card is a contenders' match instead: a singles match
+// without a title (the weekly kind 1, or 3 for the Divas), the title's ranks after those of its real match.
+thread_local u32 t_card_give = 23;  // the title of the template just given, when it isn't its kind's
+static u32 ContenderTemplate(const PPCContext &x, u8 *base, u32 title, bool divas, u32 first) {
+  const u32 tb = Call(x, base, __imp__sub_826D6800, 13);
+  static thread_local u32 s_made = 0;
+  if (!s_made)
+    s_made = REX_KERNEL_MEMORY()->SystemHeapAlloc(23 * 84, 0x10);
+  if (!tb || !s_made || title >= 23)
+    return 0;
+  const u32 groups = std::min<u32>(bd::mem::load<u32>(tb + 4), 32), t = s_made + title * 84;
+  for (u32 q = 0; q < groups; ++q) {
+    const u32 g = tb + 8 + q * 508, n = std::min<u32>(bd::mem::load<u16>(g + 2), 6);
+    for (u32 k = 0; k < n; ++k) {
+      const u32 at = g + 4 + k * 84;
+      if (bd::mem::load<u32>(at + 4) != (divas ? 3u : 1u) || bd::mem::load<u32>(at + 8) != 1 ||
+          bd::mem::load<u32>(at + 12) != 1)
+        continue;
+      std::memcpy(bd::mem::at<u8>(t), bd::mem::at<u8>(at), 84);
+      for (u32 slot = 0; slot < 10; ++slot) {
+        bd::mem::store<u8>(t + 20 + slot * 4, slot < 2 ? 0 : 255);
+        bd::mem::store<u8>(t + 21 + slot * 4, 0);
+        bd::mem::store<u16>(t + 22 + slot * 4, slot < 2 ? u16(first + slot) : u16(0xFFFF));
+      }
+      return t;
+    }
+  }
+  return 0;
+}
 static void PpvTemplate(PPCContext &ctx, u8 *base) {
+  t_card_give = 23;
   bool cut = false;
   if (Enabled() && bd::mem::try_load<u32>(ctx.r3.u32) == 0x8203EB44u) {
     PPCContext x = ctx;
@@ -9614,6 +9645,16 @@ static void PpvTemplate(PPCContext &ctx, u8 *base) {
       kind = p.second;
   if (!kind)
     return;
+  const u32 divas = Call(x, base, __imp__sub_826D26D8, kind == 10 ? 0 : 1, 3) & 0xFFFF;
+  if (REXCVAR_GET(wwe12_universe_title_setup) && (kind == 13 || has(13)) && (have || placed.size() > 1) && divas < 23 &&
+      divas == (Call(x, base, __imp__sub_826D26D8, kind == 10 ? 1 : 0, 3) & 0xFFFF)) {
+    if (const u32 t = ContenderTemplate(x, base, divas, true, 4)) {  // (one Divas title for both: once at stake)
+      BD_INFO("[univers] women: PPV match {} of {} (kind {}) becomes a Divas contenders' match", i, total, kinds[i]);
+      t_card_give = divas;
+      ctx.r3.u64 = t;
+      return;
+    }
+  }
   for (u32 t = 0; t < 13; ++t) {  // a game's singles template of that kind
     const u32 tb = Call(x, base, __imp__sub_826D6800, t);
     if (!tb)
@@ -9648,6 +9689,7 @@ struct PpvTitles {
   u32 matches = 0;              // the card's matches without ours
   std::vector<PpvExtra> extra;  // ours
   std::map<u32, u32> plain;     // a vacant title's kind on the card -> the plain template
+  std::map<u32, PpvExtra> again;  // a shared title's other kind on the card -> its contenders' match
   u32 now = 23;                 // the template just given is ours: its title, asked next (sub_826EA830)
 };
 thread_local PpvTitles t_ppv_titles;
@@ -9726,14 +9768,33 @@ extern "C" REX_FUNC(sub_826F1EF8) {
     return;
   const u32 g = tb + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
   const bool cut = t_ppv_cut.table == table && t_ppv_cut.group == group;  // (one brand's)
+  PpvTitles ours;
+  ours.matches = n;
+  const auto kind_title = [&](u32 kind) {  // 9 / 10 / 11 RAW's minor / Divas / major, 12 / 13 / 14 SmackDown's
+    static constexpr u32 kSort[3] = {1, 3, 0};
+    return Call(x, base, __imp__sub_826D26D8, kind < 12 ? 0 : 1, kSort[(kind - 9) % 3]) & 0xFFFF;
+  };
   std::map<u32, u32> card;  // the title kinds on the card -> their template
   for (u32 j = 0; j < (cut ? u32(t_ppv_cut.keep.size()) : std::min(n, count)); ++j) {
     const u32 at = g + 4 + (cut ? t_ppv_cut.keep[j] : j) * 84, kind = bd::mem::load<u32>(at + 4);
-    if (kind >= 9 && kind <= 15)
-      card[kind] = at;
+    if (kind < 9 || kind > 15)
+      continue;
+    card[kind] = at;
+    const u32 other = kind < 12 ? kind + 3 : kind - 3;
+    if (kind == 15 || !card.count(other))
+      continue;
+    const u32 title = kind_title(kind);
+    if (title >= 23 || title != kind_title(other))
+      continue;
+    u32 last = 1;  // (the real match, the later of the two, takes the ranking's first ones)
+    for (u32 slot = 0; slot < 10; ++slot)
+      if (bd::mem::load<u8>(at + 20 + slot * 4) == 0 && bd::mem::load<u16>(at + 22 + slot * 4) < 30)
+        last = std::max<u32>(last, bd::mem::load<u16>(at + 22 + slot * 4));
+    if (const u32 t = ContenderTemplate(x, base, title, kind == 13 || kind == 10, last + 1)) {
+      ours.again[other] = {title, t};
+      card.erase(other);
+    }
   }
-  PpvTitles ours;
-  ours.matches = n;
   u32 raw = 23, sd = 23;
   const bool two = TwoTagTitles(x, base, raw, sd);
   const bool of_raw = bd::mem::load<u8>(r + 929) != 0, of_sd = bd::mem::load<u8>(r + 930) != 0;
@@ -9742,9 +9803,8 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   if (VacantTitlesOn()) {
     std::set<u32> there;  // the titles on the card
     for (const auto &[kind, at] : card) {
-      if (kind < 15) {  // 9 / 10 / 11 RAW's minor / Divas / major, 12 / 13 / 14 SmackDown's
-        static constexpr u32 kSort[3] = {1, 3, 0};
-        there.insert(Call(x, base, __imp__sub_826D26D8, kind < 12 ? 0 : 1, kSort[(kind - 9) % 3]) & 0xFFFF);
+      if (kind < 15) {
+        there.insert(kind_title(kind));
       } else {
         if (of_raw || of_raw == of_sd)
           there.insert(raw);
@@ -9753,7 +9813,9 @@ extern "C" REX_FUNC(sub_826F1EF8) {
       }
     }
     const u32 brands = of_raw == of_sd ? 3 : of_raw ? 1 : 2;
-    for (const auto &[title, kind] : VacantForPpv(x, base, u, brands)) {
+    for (auto [title, kind] : VacantForPpv(x, base, u, brands)) {
+      if (kind < 12 && !card.count(kind) && card.count(kind + 3) && kind_title(kind + 3) == title)
+        kind += 3;  // (a shared title: its match is SmackDown's)
       const std::vector<u32> made = VacantMatch(title);
       const u32 plain = MadeTitleTemplate(PlainTitleTemplate(x, base, kind), title, made.empty() ? kind == 15 ? 4 : 1 : made[0]);
       if (!plain)
@@ -9798,7 +9860,18 @@ extern "C" REX_FUNC(sub_826EA960) {
   }
   ctx.r6.u64 = i - before;
   PpvTemplate(ctx, base);
+  if (t_card_give < 23) {
+    t_ppv_titles.now = t_card_give;
+    return;
+  }
   const u32 kind = ctx.r3.u32 ? bd::mem::load<u32>(ctx.r3.u32 + 4) : 0;
+  if (const auto it = t_ppv_titles.again.find(kind); it != t_ppv_titles.again.end()) {
+    BD_INFO("[univers] titles: PPV card: match {} of {} (kind {}): title {} is both brands', a contenders' match", i, total,
+            kind, it->second.title);
+    t_ppv_titles.now = it->second.title;
+    ctx.r3.u64 = it->second.tpl;
+    return;
+  }
   if (const auto it = t_ppv_titles.plain.find(kind); it != t_ppv_titles.plain.end()) {
     BD_INFO("[univers] titles: PPV card: match {} of {} (kind {}, its title vacant): the match for it", i, total,
             kind);

@@ -1591,7 +1591,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     de prétendants. Ajoutés : GARDER LE CHAMPION, CRÉER UNE ÉQUIPE (`sub_826E7AD0`, relations à +3), avertissement sous
     2 équipes par marque ;
   - 2e essai (2026-12-24) : équipe créée et championne, SummerSlam à 7 matchs avec les deux titres (capture) ;
-  - **étape B, titres vacants** (`wwe12_universe_vacant_titles`, coupée par défaut, codée le 2026-12-24, essai à faire) :
+  - **étape B, titres vacants** (`wwe12_universe_vacant_titles`, active par défaut, validée en jeu le 2026-12-24) :
     TITLE MANAGEMENT > X libère aussi le titre d'un show, par équipes compris (refusé avant, ou tournoi imposé) ; de retour
     au menu, la question du champion est posée (choisir / équipe / tournoi / laisser vacant). Laissé vacant, sans tournoi et
     avec 2 prétendants : au prochain PPV de sa marque, 1er contre 2e du classement. Si la carte n'a pas ce titre, un match de
@@ -1605,7 +1605,12 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     permet à ce format (listes 0x8203DC18), les meilleurs du classement ou des catcheurs choisis. Ligne « vacantmatch
     titre format type jour n catcheurs » ; type posé après `sub_826DC758` (retour 0x826F1FA4) ; un catcheur choisi mais
     pris ou blessé est remplacé par le premier du classement qui est libre ;
-  - reste : C) page par marque et titres partagés.
+  - **étape C, titres par marque et partagés** (codée le 2026-12-24, essai à faire) : la page existe dans le jeu, SHOW EDIT >
+    CHAMPIONSHIPS (A sur un genre, grille des 23 ceintures) ; elle ne retire jamais un titre à l'autre show (lu dans
+    `sub_825883E0`), donc un titre peut être à RAW et à SmackDown, son classement prend alors les deux marques. Mais une carte
+    de PPV a un match majeur et un mineur par marque (genres 9/12, 11/14) : même titre deux fois en jeu. Le premier des deux
+    devient un match de prétendants (genre 1 ou 3 de la semaine, sans titre, rangs suivants du classement) ; pareil pour le
+    2e match féminin de l'option WOMEN'S MATCHES quand le titre Divas est commun.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :
   - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
