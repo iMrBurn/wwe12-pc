@@ -103,6 +103,7 @@
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
+#include "wwe12_prematch_card.h"
 #include "wwe12_story_scenes.h"
 
 #include "../modmaker/bpe_like.h"
@@ -208,6 +209,7 @@ struct Added {
   std::vector<uint8_t> etex;  // its own entrance graphics (until appended), else empty
   u32 etex_sector = 0, etex_units = 0;  // ... appended to evtgdhd.pac (0: the base's)
   std::vector<uint8_t> load;  // its own pre-match screen (until appended), else empty
+  std::vector<uint8_t> own_card;  // (its VS screen kept a moment, to make its pre-match screen of it)
   u32 load_sector = 0, load_units = 0;  // ... appended to LoadHD.pac (0: the base's)
   std::vector<uint8_t> movie;  // its own transition video (until appended), else empty
   u32 movie_sector = 0, movie_units = 0;  // ... appended to evtmov.pac (0: the base's)
@@ -1942,6 +1944,22 @@ void InstallEcwArena(const fs::path &mods) {
 #endif
 }
 
+// An arena with its own VS screen (g_added's own_card) and no pre-match screen gets one made of it (wwe12_prematch_card.h).
+void LoadsFromCards(const std::vector<uint8_t> &loadhd) {
+  svrfmt::Archive a;
+  uint64_t room = 0;
+  for (auto &x : g_added) {
+    if (!x.own_card.empty() && x.load.empty()) {
+      if (!room && (!svrfmt::ArchiveOpen(loadhd, a, nullptr) || !(room = prematch_card::Room(a))))
+        break;
+      x.load = prematch_card::Make(a, x.base, x.own_card, room);
+      REXLOG_INFO("[arena pages] {}: pre-match screen {}", x.id,
+                  x.load.empty() ? "left as its base's" : "made of its VS screen, " + std::to_string(x.load.size()) + " bytes");
+    }
+    x.own_card = {};
+  }
+}
+
 }  // namespace
 
 void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
@@ -2132,6 +2150,8 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
     write(hd ? "pac/menu/MatchHD.pac" : "pac/menu/MatchSD.pac", match);
   }
   for (auto &a : g_added) {
+    if (a.load.empty())
+      a.own_card = std::move(a.card_mb);  // (its pre-match screen is made of it: LoadsFromCards)
     a.card_mb = {};
     a.card_mf = {};
   }
@@ -2147,9 +2167,10 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       write("pac/evt/evtgdhd.pac", evtgd);
     }
   }
-  if (std::any_of(g_added.begin(), g_added.end(), [](const Added &a) { return !a.load.empty(); })) {
+  if (std::any_of(g_added.begin(), g_added.end(), [](const Added &a) { return !a.load.empty() || !a.own_card.empty(); })) {
     std::vector<uint8_t> loadhd;
     if (ReadForGame(vfs, mods, "pac/menu/LoadHD.pac", loadhd)) {
+      LoadsFromCards(loadhd);
       for (auto &a : g_added) {
         if (a.load.empty())
           continue;
@@ -3256,6 +3277,15 @@ int Wwe12ArenaFind(const std::string &id, uint32_t &base) {
       return int(i);
     }
   return -1;
+}
+
+// (2.0) added arena `id` plays now and has a VS screen of its own: the number of its base's, which the directory answers
+// with it; -1: it doesn't.
+int Wwe12ArenaVsScreen(const std::string &id) {
+  return g_chosen >= 0 && size_t(g_chosen) < g_added.size() && g_added[size_t(g_chosen)].id == id &&
+                 Card(g_added[size_t(g_chosen)])[1]
+             ? int(g_added[size_t(g_chosen)].base)
+             : -1;
 }
 
 // Puts added arena n on its base's stage, or (n < 0) the game's arena back on `stage`, as a choice on the arena

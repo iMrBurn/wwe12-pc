@@ -11035,6 +11035,7 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_added_arenas, true, "WWE12",
 int Wwe12ArenaChosen();                                  // the added arena chosen last (-1: one of the game's)
 std::string Wwe12ArenaId(int n);                         // an added arena's mod id ("" if none)
 int Wwe12ArenaFind(const std::string &id, uint32_t &base);  // an added arena by mod id (-1: not installed)
+int Wwe12ArenaVsScreen(const std::string &id);           // the VS screen number it answers with its own (-1: none)
 void Wwe12ArenaPlay(int n, uint32_t stage);              // put added arena n (or the game's, n < 0) on its stage
 
 // Asked by wwe12_arena_pages.cpp: whether the arena select shows the added arenas' pages in the Universe.
@@ -11131,6 +11132,9 @@ extern "C" REX_FUNC(sub_826CCD90) {
   if (from == 0x826BBE58)
     t_show_holder = ctx.r3.u32;
 }
+// (the show of the match set last and the added arena it plays in, "" if none: ECW's VS screen and intro, below)
+u32 g_match_show = 0xFF;
+std::string g_match_arena;
 void Wwe12RumbleArenaCommit(PPCContext &ctx, uint8_t *base);  // wwe12_rumble_arena.cpp
 void Wwe12StoryArenaStage(const PPCContext &ctx);  // wwe12_story_arenas.cpp (a probe, off)
 extern "C" REX_FUNC(sub_828AC150) {
@@ -11143,8 +11147,10 @@ extern "C" REX_FUNC(sub_828AC150) {
     const u32 record = holder ? bd::mem::try_load<u32>(holder) : 0;
     int n = -1;
     std::string id;
+    g_match_show = 0xFF;
     if (record) {
       const u32 show = bd::mem::load<u8>(record + 927);
+      g_match_show = show;
       BD_INFO("[univers] match of show {} ({}) on stage {}", show,
               std::string(reinterpret_cast<const char *>(base + record + 832),
                           strnlen(reinterpret_cast<const char *>(base + record + 832), 31)), stage);
@@ -11162,6 +11168,7 @@ extern "C" REX_FUNC(sub_828AC150) {
       }
     }
     Wwe12ArenaPlay(n, stage);
+    g_match_arena = n >= 0 ? id : std::string();
     g_universe_stage = stage;  // (the scene experiment's aux)
   }
   Wwe12RumbleArenaCommit(ctx, base);  // (the game's, with the Royal Rumble's pick let through: wwe12_rumble_arena.cpp)
@@ -11529,6 +11536,54 @@ bool DrawShowPicture(PPCContext &ctx, u8 *base, u32 show, int which) {
 }
 
 }  // namespace
+
+// The ECW show's match (2026-12-24): its VS screen and the pre-match one were its match-up number's (3: NXT's), the show's
+// intro videos its stage's (5: Fatal 4-Way's, titles and pyros). When its added arena brings a VS screen, the
+// numbers asked give that arena's base's, answered with its own (wwe12_arena_pages.cpp); its intro is a created arena's,
+// with no show's name on it. A table gives both from the match-up number: sub_826D2B58 the screen (MLYE/MBnn, LOAD/90nn),
+// sub_826D2B90 its letters (MENU/MnnF). sub_826BB500(owner, holder, show) gives the video, 24 = a created arena's (51: none),
+// and its pyros' is 23 further.
+namespace {
+int EcwMatchScreen(u32 matchup) {  // (matchup ~0u: whichever)
+  if (g_match_arena.empty() || !REXCVAR_GET(wwe12_universe_ecw_show))
+    return -1;
+  {
+    std::lock_guard<std::mutex> lock(g_show_mods_lock);
+    LoadShowMods();
+    const auto it = g_show_mods.find(g_match_show);
+    if (it == g_show_mods.end() || (it->second.id != kEcwDone && it->second.id != kEcwLook) ||
+        (matchup != ~0u && it->second.matchup != matchup))
+      return -1;
+  }
+  return Wwe12ArenaVsScreen(g_match_arena);
+}
+}  // namespace
+REX_EXTERN(__imp__sub_826D2B58);
+extern "C" REX_FUNC(sub_826D2B58) {
+  const u32 matchup = ctx.r3.u32;
+  __imp__sub_826D2B58(ctx, base);
+  if (const int own = EcwMatchScreen(matchup); own >= 0) {
+    BD_INFO("[univers] ECW show: VS screen {} -> {} (its arena's own)", ctx.r3.u32, own);
+    ctx.r3.u64 = u32(own);
+  }
+}
+REX_EXTERN(__imp__sub_826D2B90);
+extern "C" REX_FUNC(sub_826D2B90) {
+  const u32 matchup = ctx.r3.u32;
+  __imp__sub_826D2B90(ctx, base);
+  if (const int own = EcwMatchScreen(matchup); own >= 0)
+    ctx.r3.u64 = u32(own);
+}
+REX_EXTERN(__imp__sub_826BB500);
+extern "C" REX_FUNC(sub_826BB500) {
+  const u32 show = ctx.r5.u32;
+  __imp__sub_826BB500(ctx, base);
+  constexpr u32 kCreatedArena = 24, kNone = 51;
+  if (show == g_match_show && ctx.r3.u32 != kNone && ctx.r3.u32 != kCreatedArena && EcwMatchScreen(~0u) >= 0) {
+    BD_INFO("[univers] ECW show: intro video {} -> {} (no other show's)", ctx.r3.u32, kCreatedArena);
+    ctx.r3.u64 = kCreatedArena;
+  }
+}
 
 extern "C" REX_FUNC(sub_826CBF18) {
   const u32 holder = ctx.r3.u32;
