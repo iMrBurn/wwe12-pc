@@ -1577,8 +1577,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     au menu de l'Univers, CHOISIR LE CHAMPION / LAISSER VACANT / TOURNOI (si actif et 4 prétendants) ; aussi pour un titre
     qu'aucun show n'avait, donné dans SHOW EDIT et tenu par quelqu'un d'une autre marque ; « titlevacant titre jour » ;
   - **pourquoi un titre vacant vidait le show** : `sub_826CFDA8` rend une liste vide si le champion n'est pas un catcheur
-    en service (`sub_826D3218`, retour 0x826CFE94). On y répond oui pour « personne » : classement sans champion, ses 2
-    premiers prennent les places du match de titre (l'écran RANKINGS garde la liste vide, il dessine le 1er en champion) ;
+    en service (`sub_826D3218`, retour 0x826CFE94). On y répond oui pour « personne » : classement sans champion (l'écran RANKINGS garde la liste vide, il dessine le 1er en champion) ;
   - EDIT CALENDAR > TAG TEAM TITLES : un titre pour les deux, ou WWE Tag à RAW et World Tag à SmackDown (shows créés selon
     leur base) ; les champions Unified gardent le titre de leur marque, l'autre est demandé ;
   - le classement par équipes (`sub_826D18E8`) ne regarde jamais la marque : filtré quand le titre est à une seule marque ;
@@ -1598,6 +1597,14 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
     avec 2 prétendants : au prochain PPV de sa marque, 1er contre 2e du classement. Si la carte n'a pas ce titre, un match de
     plus (8 au plus, avant le main event, `sub_826F1EF8` / `sub_826EA960` / `sub_826EA830`) ; si elle l'a à plus de deux, le
     même match simple (sauf Elimination Chamber). Le jeu couronne déjà le gagnant d'un titre vacant (`sub_826D4030`) ;
+  - **places d'un match pour un titre vacant** : la place du champion (code 0, rang 1) vient des détenteurs (règle 4 du
+    booker, `sub_826EEC10`), et la règle 5 (`sub_826EF468`) saute le rang 1 : elle restait vide et la règle 22 en faisait un
+    match ordinaire. Le crochet de la règle 4 remplit donc toutes les places du classement d'un titre vacant ;
+  - LAISSER VACANT demande le match du prochain PPV : premier contre deuxième, ou COMPOSER LE MATCH (idée de
+    l'utilisateur) : 2 à 6 Superstars (formats 1, 8, 9, 14, 13 ; par équipes : 2 équipes, format 4), un des types que le jeu
+    permet à ce format (listes 0x8203DC18), les meilleurs du classement ou des catcheurs choisis. Ligne « vacantmatch
+    titre format type jour n catcheurs » ; type posé après `sub_826DC758` (retour 0x826F1FA4) ; un catcheur choisi mais
+    pris ou blessé est remplacé par le premier du classement qui est libre ;
   - reste : C) page par marque et titres partagés.
 - **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
   2026-12-23) :
