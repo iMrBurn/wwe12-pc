@@ -1,0 +1,37 @@
+"""Packs SvR 2011's ECW arena, made with the Mod Maker, into port/res/ecw_svr11.bin (embedded in wwe12.exe, resource 103).
+
+Usage: python -I tools/pack_ecw_svr11.py <arena mod folder> [out]
+
+The folder is the Mod Maker's added arena made from the user's own SvR 2011 (pac/bg/bg02.pac), playing as Fatal 4-Way:
+mods/.svrmods/Arenas/newarena_bg05_ECW__SvR_2011_ (manifest.txt, arena/arena.pac, banner.dds, card_mb.pac, card_mf.pac,
+etex_hd.pac, transition.bik). The game writes it back there at start-up (wwe12_arena_pages.cpp, InstallShippedArena).
+THE OUTPUT IS SvR 2011 GAME DATA. It is in the repository and in the exe by the user's own decision of 2026-12-24
+(docs/donnees_autorisees.md); nothing else of a game goes there.
+Format, little-endian: "AR11", u32 count, then per file: u16 name length, name (forward slashes), u32 size, bytes.
+"""
+import struct
+import sys
+from pathlib import Path
+
+DESCRIPTION = "description=ECW (SvR 2011), ported from SvR 2011, playing as Fatal 4-Way: comes with the game.\n"
+
+
+def main():
+    src = Path(sys.argv[1])
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[1] / "port" / "res" / "ecw_svr11.bin"
+    files = sorted(p for p in src.rglob("*") if p.is_file() and p.name != "disabled")
+    blob = bytearray(b"AR11" + struct.pack("<I", len(files)))
+    for p in files:
+        name = p.relative_to(src).as_posix()
+        data = p.read_bytes()
+        if name == "manifest.txt":
+            lines = data.decode("utf-8").splitlines(keepends=True)
+            data = "".join(DESCRIPTION if l.startswith("description=") else l for l in lines).encode("utf-8")
+        name = name.encode()
+        blob += struct.pack("<H", len(name)) + name + struct.pack("<I", len(data)) + data
+    out.write_bytes(blob)
+    print(f"{len(files)} files, {len(blob)} bytes -> {out}")
+
+
+if __name__ == "__main__":
+    main()

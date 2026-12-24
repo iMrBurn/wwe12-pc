@@ -192,6 +192,13 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   `/MLYE/MB<base>` réécrite en `MB21` / `MB22`. **Même base via le menu principal (2026-11-11, pas vérifié en jeu)** :
   +36 du chargeur (`*0x8322DD48`, `sub_8268B960`) remis à -1. Piège : base verrouillée dans la sauvegarde → thème
   « /MLYE/MB-1 », écran de SmackDown.
+- **ECW de SvR 2011 livrée avec le jeu (2026-12-24, décision de l'utilisateur, pas encore vue en jeu)** : l'arène
+  ajoutée faite par le Mod Maker (`newarena_bg05_ECW__SvR_2011_`, jouée comme Fatal 4-Way) est dans l'exe (ressource
+  103, `port/res/ecw_svr11.bin`, refaite par `tools/pack_ecw_svr11.py <dossier du mod>`). Au démarrage
+  (`InstallEcwArena`), écrite une fois dans `mods\.svrmods\Arenas\` comme une installation du launcher ; l'id est noté
+  dans `mods\.svrmods\default_arenas.txt` : coupée ou supprimée par le joueur, elle le reste. Pas écrite s'il a déjà
+  une ECW de SvR 2011 à lui (dossier `*_ECW__SvR_2011_`). Cvar `wwe12_ecw_arena` (ON). Pas sur Android/iOS pour
+  l'instant (ressource absente de la bibliothèque : rien ne se passe).
 - **Univers** : arènes ajoutées retirées (décision de l'utilisateur, 2026-10-26 ; indicateur 0x8324E51C = 1,
   `sub_8253A028`). Créer un scénario : mis de côté. Limite : `MatchSD.pac` (4:3) pas fait.
 - **Cache au démarrage (1.3, 2026-11-10, pas de build, pas d'essai en jeu)** : seul le début d'`arena.pac` est lu

@@ -116,6 +116,8 @@ REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
 REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
                     "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
+REXCVAR_DEFINE_BOOL(wwe12_ecw_arena, true, "WWE12",
+                    "SvR 2011's ECW arena, in the exe: installed once as an added arena (mods\\.svrmods\\Arenas).");
 REXCVAR_DEFINE_DOUBLE(wwe12_belt_scale_test, 0.0, "WWE12",
                       "Test: an added superstar's waist belt object's three floats at wwe12_belt_scale_at set to this (0: off).");
 REXCVAR_DEFINE_INT32(wwe12_belt_scale_at, 64, "WWE12", "Test: where in the belt object (bytes) the scale tried is.");
@@ -1847,12 +1849,79 @@ void SaveArenasCache(const fs::path &out, const std::string &key,
   WriteHost(out / kArenasCache, std::vector<uint8_t>(t.begin(), t.end()));
 }
 
+// ---- SvR 2011's ECW arena in the exe: resource 103 (port/res/ecw_svr11.bin, tools/pack_ecw_svr11.py), the Mod Maker's
+// added arena made from the user's SvR 2011, playing as Fatal 4-Way. The user's decision of 2026-12-24: every player has
+// it, no mod to make (docs/donnees_autorisees.md). Written once into mods\.svrmods\Arenas\<id> as the launcher installs a
+// mod, then it is an added arena like the others: turned off or removed in the launcher, it stays so (default_arenas.txt
+// keeps the ids written). Not while the player has an ECW of SvR 2011 of his own (on any base).
+constexpr const char *kEcwArenaId = "newarena_bg05_ECW__SvR_2011_";
+
+void InstallEcwArena(const fs::path &mods) {
+#if defined(_WIN32) || defined(__ANDROID__)
+  if (!REXCVAR_GET(wwe12_ecw_arena))
+    return;
+  std::error_code ec;
+  const fs::path arenas = mods / ".svrmods" / "Arenas", done = mods / ".svrmods" / "default_arenas.txt";
+  std::vector<uint8_t> list;
+  ReadHost(done, list);
+  if (std::string(list.begin(), list.end()).find(kEcwArenaId) != std::string::npos)
+    return;
+  for (fs::directory_iterator it(arenas, ec), end; !ec && it != end; it.increment(ec))
+    if (rex::path_to_utf8(it->path().filename()).find("_ECW__SvR_2011_") != std::string::npos)
+      return;
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(103), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
+  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
+  const size_t size = res ? SizeofResource(nullptr, res) : 0;
+  if (!d || size < 8 || std::memcmp(d, "AR11", 4) != 0)
+    return;
+  uint32_t count;
+  std::memcpy(&count, d + 4, 4);
+  const fs::path incoming = arenas / ".incoming_ecw";
+  fs::remove_all(incoming, ec);
+  size_t o = 8;
+  bool ok = count > 0;
+  for (uint32_t i = 0; ok && i < count; ++i) {
+    uint16_t nlen;
+    uint32_t len;
+    ok = o + 2 <= size;
+    if (!ok)
+      break;
+    std::memcpy(&nlen, d + o, 2);
+    o += 2;
+    ok = o + nlen + 4 <= size;
+    if (!ok)
+      break;
+    const std::string name(reinterpret_cast<const char *>(d + o), nlen);
+    o += nlen;
+    std::memcpy(&len, d + o, 4);
+    o += 4;
+    ok = o + len <= size && WriteHost(incoming / fs::path(name), std::vector<uint8_t>(d + o, d + o + len));
+    o += len;
+  }
+  if (ok)
+    fs::rename(incoming, arenas / kEcwArenaId, ec);
+  if (!ok || ec) {
+    REXLOG_WARN("[arena pages] SvR 2011's ECW arena could not be written into {}", rex::path_to_utf8(arenas));
+    fs::remove_all(incoming, ec);
+    return;
+  }
+  const std::string line = std::string(kEcwArenaId) + "\n";
+  list.insert(list.end(), line.begin(), line.end());
+  WriteHost(done, list);
+  REXLOG_INFO("[arena pages] SvR 2011's ECW arena installed ({} files)", count);
+#else
+  (void)mods;
+#endif
+}
+
 }  // namespace
 
 void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
                           const fs::path &user_root, const fs::path &mods) {
   if (!REXCVAR_GET(wwe12_arena_pages) || user_root.empty())
     return;
+  InstallEcwArena(mods);
   const fs::path out = user_root / "arena_slots";
   const auto t0 = std::chrono::steady_clock::now();
   auto ms = [&] {

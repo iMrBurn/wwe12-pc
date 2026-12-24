@@ -12,6 +12,7 @@ explicite, pour une fonction précise, et se note ici.
 | Ce dont le Special Guest Referee a besoin dans WWE '13 (animations, images) | dépôt + exe | 2026-11-16 : « je t'autorise à prendre tout ce que t'as besoin dans wwe 13 pour mettre dans le 12 (comme pour le i quit) » |
 | Montée sur la table des commentateurs (1400 / 1403 / 1401 de WWE '13, renumérotées 1578 / 1581 / 1582) | `port/res/iquit13.bin` | 2026-12-14 : « faut importer par défaut les données de wwe 13, comme on a fait pour le i quit et special guest » |
 | Chute de la table des commentateurs (1410 / 1411 de WWE '13 → 1583 / 1584) | `port/res/iquit13.bin` | 2026-12-14 |
+| Arène ECW de SvR 2011 (arène ajoutée faite par le Mod Maker, jouée comme Fatal 4-Way : arène, bannière, écran VS, plaques d'entrée, transition ; ~12 Mo) | `port/res/ecw_svr11.bin` (dépôt + exe, ressource 103 ; `tools/pack_ecw_svr11.py`) | 2026-12-24 : « peux-tu me mettre l'arène de ECW de svr 2011 sur WWE 12 par défaut ? […] je te donne l'autorisation », puis choix « embarquée dans l'exe pour tous » |
 
 Le 2026-12-14, l'utilisateur a ajouté que cela vaut aussi pour les autres jeux WWE (« et même dans d'autres
 jeux WWE »), toujours au cas par cas, pour une fonction précise et en le notant ici.
