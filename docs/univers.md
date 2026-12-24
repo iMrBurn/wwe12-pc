@@ -1817,7 +1817,9 @@ d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l
   lui au démarrage (`wwe12_prematch_card.h`). Cela vaut pour toutes les arènes ajoutées, pas seulement ECW.
 - `sub_826D2BC8` donne le 3e nombre de la même table (0x8203D8A8, trois mots par affiche) : la scène dont la **transition**
   (`/MOVT/M0NN`) passe entre le match et ses ralentis ; `misc.pac` fait scène → vidéo (5 → 5, 200 → 21, le logo WWE). ECW : la
-  sienne (`arena\transition.bik`), sinon la neutre. Son bruitage (`sub_8270B548`) : celui de la neutre. **Pas encore vu en jeu.**
+  sienne (`arena\transition.bik`), sinon la neutre. Son bruitage (`sub_8270B548`) : celui de la neutre. Journal du 2026-12-24 : `/MOVT/M005` répondu par celle de l'arène.
+- L'intro aux pyros ne joue qu'avant le **premier match de la soirée** (`sub_826BB090`, demandé par `sub_826AC5A8` ; vu : match 0
+  avec, match 1 sans). C'est la règle du jeu, pas un défaut.
 - `sub_826BB500(…, show en r5)` choisit la vidéo d'intro d'après la scène (table dans la fonction ; 24 = arène créée, 51 = aucune) ;
   ses pyros = numéro + 23. Pour ECW : 24 et 47 (`loading_car`, `loading_car_pyro`), sans nom de show. La musique est peut-être restée
   celle de Fatal 4-Way : son choix n'est pas connu (`docs/etude_musique_pyro_2_0.md`).
