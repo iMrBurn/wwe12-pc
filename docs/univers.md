@@ -1633,6 +1633,10 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   - **news « New Champion »** (type 7, titre en +4) : le jeu ne l'écrit que si un champion présent perd (MATCH CARDS +208,
     6 = aucun ; `sub_826D3418`, 5 participants au plus) : rien pour un titre vacant, quel que soit le titre. Écrite par nous
     dans ce cas, après `sub_826C8690` ;
+    Match simulé : le titre change après `sub_826C8690`, donc annoncé au match suivant ou dans les menus (`AnnounceChampions`).
+    Vu en jeu le 2026-12-24 (ECW et Hardcore à Elimination Chamber) ;
+  - **piège** : le texte 27059 (notre NO TITLE de SHOW EDIT) est aussi celui des bandeaux de NEWS (« NEWS #%d ») : à nous
+    seulement quand cette barre est affichée ;
   - question du champion : KEEP THE CHAMPION le fait entrer dans la marque (« KEEP THE CHAMPION (ECW) »), sinon son
     titre n'était jamais en jeu ; pas proposé s'il a un titre ailleurs ;
   - **piège** : le travail du planificateur (`sub_826EB510`) pose « fini » (+10580) à sa fin, et le jeu peut alors le

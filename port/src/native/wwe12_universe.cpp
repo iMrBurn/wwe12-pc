@@ -1303,6 +1303,7 @@ REX_EXTERN(__imp__sub_821A4400);
 namespace {
 u32 QualNewsText(u32 id);
 void FlushNews(const PPCContext &in, u8 *base);
+void AnnounceChampions(const PPCContext &in, u8 *base, bool menu);
 void DraftCheck(const PPCContext &in, u8 *base);
 }  // namespace
 
@@ -1314,7 +1315,9 @@ constexpr u32 kEditPlusDayText = 27053, kBackPlusDayText = 27054;
 constexpr u32 kGameEditText = 45409, kGameBackText = 45040;
 u32 g_universe_menu_for_bar = 0;  // the Universe menu (its +288 the panel shown, +276 SCHEDULE)
 // CHAMPIONSHIPS of a show of its own brand (SHOW EDIT): the bar's X.
+// (27059 is also the game's own, NEWS' lines: ours only while that bar shows; "NO TITLE" on each news, test of 2026-12-24)
 constexpr u32 kNoTitleText = 27059;
+int g_no_title_label = -1;  // set 505's own third label while the page's bar shows (-1: not lent)
 // SHOW EDIT's bar (set 4: A SELECT, B CANCEL, shared): its CANCEL becomes 27055 = the game's CANCEL
 // plus "   Y MATCHES" while SHOW EDIT is open.
 constexpr u32 kCancelPlusMatchesText = 27055, kGameCancelText = 45041;
@@ -1404,7 +1407,7 @@ extern "C" REX_FUNC(sub_821A4400) {
     }
     return;
   }
-  if (asked == kNoTitleText) {
+  if (asked == kNoTitleText && g_no_title_label >= 0) {
     static const char *const kNoTitle[5] = {"NO TITLE", "AUCUN TITRE", "KEIN TITEL", "SIN T\xC3\x8DTULO",
                                             "NESSUN TITOLO"};
     static u32 s_at = 0;
@@ -1547,7 +1550,12 @@ REX_EXTERN(__imp__sub_825B47B0);  // the belt grid's action
 REX_EXTERN(__imp__sub_82A39FC8);  // holder (title, place, universe check)
 REX_EXTERN(__imp__sub_82A3A060);  // set holder (title, holder, place)
 static std::map<u32, u32> g_news_champion;       // title -> the last new champion announced
-static std::map<u32, u32> g_title_match_change;  // title -> its new holder, from a match's result ("New Champion")
+struct TitleWon {
+  u32 holder;
+  bool vacant;  // (nobody held it: the game never announces it)
+  ULONGLONG tick;
+};
+static std::map<u32, TitleWon> g_title_match_change;  // titles won in a match, to announce ("New Champion")
 extern "C" REX_FUNC(sub_825B47B0) {
   const u32 grid = ctx.r3.u32;
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(grid) == kBeltGridVtbl &&
@@ -5797,6 +5805,7 @@ extern "C" REX_FUNC(sub_824D20A0) {
   Wwe12MouseProbeTick(2, ctx, base);
   const u32 screen = ctx.r3.u32;
   ChoiceColumns(screen);
+  AnnounceChampions(ctx, base, true);
   FlushNews(ctx, base);
   if (CardButtons(ctx, base, screen))
     return;
@@ -6133,7 +6142,7 @@ extern "C" REX_FUNC(sub_82A3A060) {
           old_holder, holder, day, u32(in.lr));
   TitleChangeNews(in, base, title, holder);
   if (place == 0 && holder < 512 && u32(in.lr) == 0x826D4208)  // (a match's result)
-    g_title_match_change[title] = holder;
+    g_title_match_change[title] = {holder, old_holder == kNobody, GetTickCount64()};
   else if (place == 0)
     g_news_champion.erase(title);  // (vacated, or given in a menu: the same one may win it again)
   if (holder == kNobody && place == 0 && !VacantTitlesOn())  // (on: asked on the Universe menu)
@@ -7132,6 +7141,33 @@ void ContenderWonNews(u32 record, u32 winner_id) {
 
 namespace {
 
+// Titles won in a match that the game did not announce. A simulated match's result comes after its news (sub_826C8690):
+// the next one does it, or the menus after a show's last match (menu: a title that was vacant only, a second later -
+// for another one the game's own news may still come).
+void AnnounceChampions(const PPCContext &in, u8 *base, bool menu) {
+  if (g_title_match_change.empty() || bd::mem::load<u32>(kInUniverseFlag) != 1)
+    return;
+  for (auto it = g_title_match_change.begin(); it != g_title_match_change.end();) {
+    const auto [title, won] = *it;
+    if (menu && (!won.vacant || GetTickCount64() - won.tick < 1000)) {
+      ++it;
+      continue;
+    }
+    it = g_title_match_change.erase(it);
+    const auto said = g_news_champion.find(title);
+    if (!REXCVAR_GET(wwe12_universe_more_news) || (said != g_news_champion.end() && said->second == won.holder))
+      continue;
+    g_news_champion[title] = won.holder;
+    PPCContext x = in;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    Qualifier q{kNativeEvent + 7, title, 7, won.holder};
+    q.b2 = Call(x, base, __imp__sub_82A39CE8, title) ? Call(x, base, __imp__sub_82A39FC8, title, 1, 1) & 0xFFFF : 512;
+    BD_INFO("[univers] news: new champion {} / {} of title {} (not announced by the game)", won.holder, q.b2, title);
+    std::lock_guard<std::mutex> lock(g_qual_mutex);
+    g_pending_news.push_back(q);
+  }
+}
+
 // The queued news, added on the game's thread (from the menus' input dispatch).
 void FlushNews(const PPCContext &in, u8 *base) {
   std::vector<Qualifier> news;
@@ -7735,20 +7771,7 @@ extern "C" REX_FUNC(sub_826C8690) {
   const PPCContext in = ctx;
   __imp__sub_826C8690(ctx, base);
   DraftCheck(in, base);
-  for (const auto &[title, holder] : std::exchange(g_title_match_change, {})) {  // (titles won, not announced by the game)
-    const auto said = g_news_champion.find(title);
-    if (!REXCVAR_GET(wwe12_universe_more_news) || (said != g_news_champion.end() && said->second == holder))
-      continue;
-    g_news_champion[title] = holder;
-    const u32 partner = Call(in, base, __imp__sub_82A39CE8, title) ? Call(in, base, __imp__sub_82A39FC8, title, 1, 1) & 0xFFFF : 512;
-    Qualifier q{kNativeEvent + 7, title, 7, holder};
-    q.b2 = partner;
-    {
-      std::lock_guard<std::mutex> lock(g_qual_mutex);
-      g_pending_news.push_back(q);
-    }
-    BD_INFO("[univers] news: new champion {} / {} of title {} (not announced by the game)", holder, partner, title);
-  }
+  AnnounceChampions(in, base, false);
   WeeklyNews(in, base);  // (also here: shows simulated from MATCH CARDS never pass by the Universe menu, test of 2026-11-13)
   FlushNews(in, base);
 }
@@ -10800,7 +10823,6 @@ constexpr u32 kNoTitle = 23, kDefaultBarSet = 505;  // (505: A SELECT, B BACK, X
 extern "C" REX_FUNC(sub_82586AA0);
 REX_EXTERN(__imp__sub_82586AA0);  // CHAMPIONSHIPS' view: the title pointed at (view, title)
 namespace {
-int g_no_title_label = -1;  // set 505's own third label while the page's bar shows (-1: not lent)
 ULONGLONG g_titles_page_tick = 0;
 
 u32 HelpSetRecord(u32 set) {
