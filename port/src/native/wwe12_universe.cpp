@@ -965,6 +965,8 @@ void RestoreBrands(const PPCContext &ctx, u8 *base) {
     memory->SystemHeapFree(records);
 }
 
+void ClearSaturdayPpvs();  // (the PPVs of a Saturday, below)
+
 bool ResetUniverse(const PPCContext &in, u8 *base) {
   const u32 universe = Call(in, base, __imp__sub_82683A30, 0);
   if (!g_start_data || !g_start_size || !universe) {
@@ -977,6 +979,7 @@ bool ResetUniverse(const PPCContext &in, u8 *base) {
   ResetUniverseChampions();
   RestoreBrands(in, base);
   StatsReset();
+  ClearSaturdayPpvs();
   BD_INFO("[univers] reset: done (block 0x{:08X} cleared, start data applied, default champions)",
           universe);
   return true;
@@ -2114,22 +2117,110 @@ std::string ShowDay(u32 u, u32 show) {
   return CWords().no_show;
 }
 
+// ---- PPVs on a Saturday (2.0) -------------------------------------------------------------------------------------
+//
+// The game keeps a PPV by week (U + 0xDDD0, month * 4 + week) and always plays it on that week's Sunday. A PPV set to
+// SATURDAY keeps its week there (so everything that reads "this week's PPV" stays right), and only the question "which
+// show airs on this day" (sub_826CCCD8, asked by the calendar, the cards, the news and the passing days) answers
+// otherwise: on that week's Saturday the PPV (a weekly show of the Saturdays does not air that week), on its Sunday
+// nothing (the game passes over an empty day by itself). So one PPV a week, Saturday or Sunday. The save is not changed: which PPVs are
+// on a Saturday is kept in universe_shows.txt ("ppvday <ppv> 5"); without that file or this setting they are back on
+// Sunday.
+REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_saturday, false, "WWE12",
+                    "Universe: a PPV can be moved to the Saturday of its week (SCHEDULE > Y EDIT DAY, EDIT CALENDAR > "
+                    "PPVs). false = every PPV on a Sunday, as the game.");
+std::filesystem::path ShowsFile();         // (below: universe_shows.txt)
+std::atomic<u32> g_saturday_ppvs{0};       // bit k: PPV k is on a Saturday
+std::atomic<bool> g_saturday_loaded{false};
+u32 SaturdayMask() {
+  if (!g_saturday_loaded.load(std::memory_order_acquire)) {
+    const std::filesystem::path file = ShowsFile();
+    if (file.empty())
+      return 0;
+    u32 mask = 0, ppv = 0, day = 0;
+    std::ifstream f(file);
+    std::string line;
+    while (std::getline(f, line))
+      if (std::sscanf(line.c_str(), "ppvday %u %u", &ppv, &day) == 2 && ppv >= 10 && ppv <= 22 && day == 5)
+        mask |= 1u << ppv;
+    g_saturday_ppvs = mask;
+    g_saturday_loaded.store(true, std::memory_order_release);
+  }
+  return g_saturday_ppvs;
+}
+void SetSaturdayMask(u32 mask) {
+  if (SaturdayMask() == mask)
+    return;
+  const std::filesystem::path file = ShowsFile();
+  if (file.empty())
+    return;
+  g_saturday_ppvs = mask;
+  std::vector<std::string> others;
+  {
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line))
+      if (line.rfind("ppvday ", 0) != 0 && !line.empty())
+        others.push_back(line);
+  }
+  std::ofstream f(file, std::ios::trunc);
+  for (const auto &l : others)
+    f << l << '\n';
+  for (u32 k = 10; k <= 22; ++k)
+    if (mask >> k & 1)
+      f << "ppvday " << k << " 5\n";
+  BD_INFO("[univers] calendar: PPVs on a Saturday: mask {:06X}", mask);
+}
+void ClearSaturdayPpvs() { SetSaturdayMask(0); }
+bool SaturdayPpvsOn() { return Enabled() && REXCVAR_GET(wwe12_universe_ppv_saturday); }
+bool OnSaturday(u32 ppv) { return ppv >= 10 && ppv <= 22 && SaturdayPpvsOn() && (SaturdayMask() >> ppv & 1); }
+void SetOnSaturday(u32 ppv, bool saturday) {
+  if (ppv >= 10 && ppv <= 22)
+    SetSaturdayMask(saturday ? SaturdayMask() | 1u << ppv : SaturdayMask() & ~(1u << ppv));
+}
+u32 WeekPpv(u32 u, u32 day) {  // the PPV of a day's week, kNoShow if none
+  const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (day / 28) % 12 * 4 + (day / 7) % 4);
+  return ppv >= 10 && ppv <= 22 ? ppv : kNoShow;
+}
+u32 SaturdayPpv(u32 u, u32 day) {  // the PPV this day's week plays on its Saturday, kNoShow if none
+  const u32 ppv = WeekPpv(u, day);
+  return OnSaturday(ppv) ? ppv : kNoShow;
+}
+const char *SundayWord() {
+  static const char *const kText[5] = {"SUNDAY", "DIMANCHE", "SONNTAG", "DOMINGO", "DOMENICA"};
+  return kText[CurrentLang()];
+}
+const char *PpvDayWord(u32 ppv) { return OnSaturday(ppv) ? CWords().days[5] : SundayWord(); }
+const char *MoveDayWord(bool saturday) {  // the choice that puts a PPV on the other day
+  static const char *const kText[2][5] = {
+      {"MOVE TO SUNDAY", "PASSER AU DIMANCHE", "AUF SONNTAG LEGEN", "PASAR AL DOMINGO", "SPOSTA A DOMENICA"},
+      {"MOVE TO SATURDAY", "PASSER AU SAMEDI", "AUF SAMSTAG LEGEN", "PASAR AL S\xC3\x81" "BADO", "SPOSTA A SABATO"}};
+  return kText[saturday][CurrentLang()];
+}
+
 // Today must keep a show: the game never stands on a day without one (it goes from one to the next), and its MATCH
 // CARDS then read the matches of no show (sub_82558EA0: 8 of them, each at address 0; crash of 2026-12-23, ECW deleted
 // on its own day). So a change of the calendar that would leave today empty is undone, and said.
 struct CalendarCopy {
   u8 week[7], ppvs[48];
+  u32 saturdays;  // (SaturdayMask)
+  u32 today;      // (TodayShow)
 };
+u32 TodayShow(u32 u);
 CalendarCopy CopyCalendar(u32 u) {
   CalendarCopy c;
   std::memcpy(c.week, bd::mem::at<u8>(u + kWeekTable), sizeof c.week);
   std::memcpy(c.ppvs, bd::mem::at<u8>(u + kPpvTable), sizeof c.ppvs);
+  c.saturdays = SaturdayMask();
+  c.today = TodayShow(u);
   return c;
 }
 u32 TodayShow(u32 u) {  // as sub_826D0840: kNoShow if none
   const u32 day = bd::mem::load<u32>(u + kUniverseDay), weekday = day % 7;
-  const u32 k = weekday < 6 ? bd::mem::load<u8>(u + kWeekTable + weekday)
-                            : bd::mem::load<u8>(u + kPpvTable + (day / 28) % 12 * 4 + (day / 7) % 4);
+  const u32 saturday = weekday >= 5 ? SaturdayPpv(u, day) : u32(kNoShow);
+  const u32 k = saturday != kNoShow ? (weekday == 5 ? saturday : u32(kNoShow))
+                : weekday < 6       ? bd::mem::load<u8>(u + kWeekTable + weekday)
+                                    : bd::mem::load<u8>(u + kPpvTable + (day / 28) % 12 * 4 + (day / 7) % 4);
   const u32 r = u + kShowRecords + k * kShowRecordSize;
   return k < 23 && (bd::mem::load<u8>(r + 928) & 0x40) && bd::mem::load<u8>(r + 927) != kNoShow ? k : u32(kNoShow);
 }
@@ -2143,17 +2234,23 @@ void SayTodayKept(const PPCContext &in, u8 *base, const std::string &name) {
   BD_INFO("[univers] calendar: '{}' is today's show, left where it is", name);
   Inform(in, base, Format(kText[CurrentLang()], name));
 }
-// after a change: true if it emptied today (the calendar is put back, the player told)
+// after a change: true if it emptied today, or changed a Saturday's show of today for a PPV or back (its card is not
+// made for today) (the calendar is put back, the player told)
 bool TodayEmptied(const PPCContext &in, u8 *base, u32 u, const CalendarCopy &before) {
-  if (TodayShow(u) != kNoShow)
+  const u32 today_now = TodayShow(u);
+  const bool saturday = bd::mem::load<u32>(u + kUniverseDay) % 7 == 5 && today_now != before.today &&
+                        ((today_now >= 10 && today_now <= 22) || (before.today >= 10 && before.today <= 22));
+  if (today_now != kNoShow && !saturday)
     return false;
   const CalendarCopy now = CopyCalendar(u);
   std::memcpy(bd::mem::at<u8>(u + kWeekTable), before.week, sizeof before.week);
   std::memcpy(bd::mem::at<u8>(u + kPpvTable), before.ppvs, sizeof before.ppvs);
+  SetSaturdayMask(before.saturdays);
   const u32 today = TodayShow(u);
   if (today == kNoShow) {  // (empty before too: the change stands)
     std::memcpy(bd::mem::at<u8>(u + kWeekTable), now.week, sizeof now.week);
     std::memcpy(bd::mem::at<u8>(u + kPpvTable), now.ppvs, sizeof now.ppvs);
+    SetSaturdayMask(now.saturdays);
     return false;
   }
   SayTodayKept(in, base, ShowName(u, today));
@@ -2220,10 +2317,28 @@ std::string PpvWhen(const PPCContext &in, u8 *base, u32 u, u32 ppv) {
   const u32 slot = PpvSlot(u, ppv);
   if (slot >= 48)
     return CWords().no_show;
-  return MonthName(in, base, slot / 4) + " - " + CWords().week + " " + std::to_string(slot % 4 + 1);
+  return MonthName(in, base, slot / 4) + " - " + CWords().week + " " + std::to_string(slot % 4 + 1) +
+         (OnSaturday(ppv) ? std::string(" - ") + CWords().days[5] : std::string());
 }
 
-void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
+// SCHEDULE's screen when a box opened from it changes the calendar (0: from EDIT CALENDAR): its cells drawn again
+void RedrawSchedule(const PPCContext &in, u8 *base, u32 screen);
+
+// A PPV to the Saturday or the Sunday of its week.
+void SetPpvDay(const PPCContext &in, u8 *base, u32 ppv, bool saturday, u32 screen) {
+  const u32 u = UniverseBlock(in, base);
+  if (!u || PpvSlot(u, ppv) >= 48)
+    return;
+  const CalendarCopy before = CopyCalendar(u);
+  SetOnSaturday(ppv, saturday);
+  if (TodayEmptied(in, base, u, before))
+    return;
+  BD_INFO("[univers] calendar: PPV {} on the {} of its week", ppv, saturday ? "Saturday" : "Sunday");
+  RedrawSchedule(in, base, screen);
+  Inform(in, base, Format(CWords().done_day, ShowName(u, ppv), PpvDayWord(ppv)) + "\n" + PpvWhen(in, base, u, ppv));
+}
+
+void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month, u32 screen) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
   const std::string name = ShowName(u, ppv), month_name = MonthName(in, base, month);
@@ -2235,7 +2350,7 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
   }
   char question[256];
   std::snprintf(question, sizeof(question), w.pick_week, name.c_str(), month_name.c_str());
-  Choose(in, base, question, weeks, [ppv, month](const PPCContext &in, u8 *base, size_t week) {
+  Choose(in, base, question, weeks, [ppv, month, screen](const PPCContext &in, u8 *base, size_t week) {
     const CalendarWords &w = CWords();
     const u32 u = UniverseBlock(in, base);
     if (!u)
@@ -2253,6 +2368,7 @@ void MovePpv(const PPCContext &in, u8 *base, u32 ppv, u32 month) {
       return;
     BD_INFO("[univers] calendar: PPV {} in month {} week {} (was slot {}, {} moved)", ppv, month,
             week + 1, old, there);
+    RedrawSchedule(in, base, screen);
     char text[256];
     std::snprintf(text, sizeof(text), w.done_ppv, ShowName(u, ppv).c_str(), u32(week + 1),
                   MonthName(in, base, month).c_str());
@@ -2279,7 +2395,6 @@ const char *ThemeWord(bool default_word) {
                                           "PREDEFINITO (I SUOI INCONTRI)"};
   return (default_word ? kDefault : kTheme)[CurrentLang()];
 }
-std::filesystem::path ShowsFile();  // (below: universe_shows.txt)
 void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 0xFF: back to the game's
   const u32 u = UniverseBlock(in, base);
   if (!u || ppv < 10 || ppv > 22)
@@ -2319,14 +2434,20 @@ void ThemePpv(const PPCContext &in, u8 *base, u32 ppv, u32 source) {  // source 
           bd::mem::load<u16>(r + 902), bd::mem::load<u8>(r + 928));
 }
 
-void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
+void EditPpv(const PPCContext &in, u8 *base, u32 ppv, u32 screen = 0) {
   const CalendarWords &w = CWords();
   const u32 u = UniverseBlock(in, base);
   std::vector<std::string> what_lines = {w.move, w.host, w.remove};
   if (kPpvThemes)
     what_lines.push_back(ThemeWord(false));
+  if (SaturdayPpvsOn() && PpvSlot(u, ppv) < 48)
+    what_lines.push_back(MoveDayWord(!OnSaturday(ppv)));
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
-         what_lines, [ppv](const PPCContext &in, u8 *base, size_t what) {
+         what_lines, [ppv, screen](const PPCContext &in, u8 *base, size_t what) {
+           if (what == (kPpvThemes ? 4 : 3)) {  // the other day of its week
+             SetPpvDay(in, base, ppv, !OnSaturday(ppv), screen);
+             return;
+           }
            if (what == 3) {  // THEME: another PPV's matches, or the game's
              const u32 u = UniverseBlock(in, base);
              std::vector<std::string> sources = {ThemeWord(true)};
@@ -2350,8 +2471,8 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
              for (u32 m = 0; m < 12; ++m)
                months.push_back(MonthName(in, base, m));
              Choose(in, base, Format(w.pick_month, ShowName(u, ppv)), months,
-                    [ppv](const PPCContext &in, u8 *base, size_t month) {
-                      MovePpv(in, base, ppv, u32(month));
+                    [ppv, screen](const PPCContext &in, u8 *base, size_t month) {
+                      MovePpv(in, base, ppv, u32(month), screen);
                     });
            } else if (what == 1) {
              std::vector<std::string> hosts = {w.raw, w.smackdown, w.both};
@@ -2390,6 +2511,7 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv) {
              if (TodayEmptied(in, base, u, before))
                return;
              BD_INFO("[univers] calendar: PPV {} removed", ppv);
+             RedrawSchedule(in, base, screen);
              Inform(in, base, Format(w.done_ppv_none, ShowName(u, ppv)));
            }
            (void)record;
@@ -2840,6 +2962,53 @@ const ScheduleWords &SWords() {
   return kWords[CurrentLang()];
 }
 
+// SCHEDULE's Y on a Saturday: the line that puts a PPV there - the week's one (on its Sunday until now), or one to choose.
+std::string SaturdayLine(u32 u, u32 day) {
+  static const char *const kPut[5] = {"PUT A PPV HERE", "METTRE UN PPV ICI", "PPV HIERHER", "PONER UN PPV AQU\xC3\x8D",
+                                      "METTI UN PPV QUI"};
+  const u32 ppv = WeekPpv(u, day);
+  return ppv == kNoShow ? std::string(kPut[CurrentLang()]) : ShowName(u, ppv) + ": " + MoveDayWord(true);
+}
+// A PPV into an empty week, on its Saturday or its Sunday (from its old date, if any).
+void PutPpv(const PPCContext &in, u8 *base, u32 screen, u32 day, bool saturday) {
+  const CalendarWords &w = CWords();
+  const u32 u = UniverseBlock(in, base);
+  if (!u)
+    return;
+  const u32 month = (day / 28) % 12, week = (day / 7) % 4, slot = month * 4 + week;
+  std::vector<std::string> ppvs;
+  for (u32 k = 10; k < 23; ++k)
+    ppvs.push_back(ShowName(u, k));
+  Choose(in, base, MonthName(in, base, month) + " - " + w.week + " " + std::to_string(week + 1) +
+                       (saturday ? std::string(" - ") + w.days[5] : std::string()) + "\n" + w.pick_ppv,
+         ppvs, [screen, slot, month, week, saturday](const PPCContext &in, u8 *base, size_t k) {
+           const u32 u = UniverseBlock(in, base);
+           const u32 ppv = 10 + u32(k);
+           const CalendarCopy before = CopyCalendar(u);
+           for (u32 i = 0; i < 48; ++i)
+             if (bd::mem::load<u8>(u + kPpvTable + i) == ppv)
+               bd::mem::store<u8>(u + kPpvTable + i, kNoShow);
+           bd::mem::store<u8>(u + kPpvTable + slot, u8(ppv));
+           if (SaturdayPpvsOn())
+             SetOnSaturday(ppv, saturday);
+           if (TodayEmptied(in, base, u, before))
+             return;
+           BD_INFO("[univers] schedule: PPV {} put in slot {}{}", ppv, slot, saturday ? " (Saturday)" : "");
+           RedrawSchedule(in, base, screen);
+           char text[256];
+           std::snprintf(text, sizeof(text), CWords().done_ppv, ShowName(u, ppv).c_str(), week + 1,
+                         MonthName(in, base, month).c_str());
+           Inform(in, base, saturday ? std::string(text) + "\n" + CWords().days[5] : std::string(text));
+         });
+}
+void PutSaturdayPpv(const PPCContext &in, u8 *base, u32 screen, u32 day) {
+  const u32 u = UniverseBlock(in, base), ppv = u ? WeekPpv(u, day) : u32(kNoShow);
+  if (ppv != kNoShow)
+    SetPpvDay(in, base, ppv, true, screen);
+  else
+    PutPpv(in, base, screen, day, true);
+}
+
 void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
   const CalendarWords &w = CWords();
   const ScheduleWords &sw = SWords();
@@ -2849,6 +3018,11 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
   const u32 day = bd::mem::load<u32>(screen + 284);
   const u32 weekday = day % 7;
   g_screen = screen;
+  const bool saturday = weekday == 5 && SaturdayPpvsOn();
+  if (saturday && SaturdayPpv(u, day) != kNoShow) {  // the week's PPV airs here
+    EditPpv(in, base, SaturdayPpv(u, day), screen);
+    return;
+  }
   if (weekday < 6) {
     const u8 show = bd::mem::load<u8>(u + kWeekTable + weekday);
     if (!IsWeeklyShow(u, show)) {  // empty (or a show we don't schedule): put one here
@@ -2856,9 +3030,15 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
       const std::vector<u32> list = WeeklyShowList(u);
       for (const u32 k : list)
         shows.push_back(ShowName(u, k) + "  (" + ShowDay(u, k) + ")");
+      if (saturday)
+        shows.push_back(SaturdayLine(u, day));
       Choose(in, base, std::string(w.days[weekday]) + "\n" + sw.put, shows,
-             [screen, weekday, list](const PPCContext &in, u8 *base, size_t pick) {
+             [screen, weekday, list, day, saturday](const PPCContext &in, u8 *base, size_t pick) {
                const u32 u = UniverseBlock(in, base);
+               if (saturday && pick == list.size()) {
+                 PutSaturdayPpv(in, base, screen, day);
+                 return;
+               }
                if (pick >= list.size())
                  return;
                const u32 k = list[pick];
@@ -2873,11 +3053,16 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
       return;
     }
     const std::string name = ShowName(u, show);
-    Choose(in, base, name + "  (" + w.days[weekday] + ")", {sw.move, sw.matches, sw.remove},
-           [screen, show, name](const PPCContext &in, u8 *base, size_t what) {
+    std::vector<std::string> what_lines = {sw.move, sw.matches, sw.remove};
+    if (saturday)
+      what_lines.push_back(SaturdayLine(u, day));
+    Choose(in, base, name + "  (" + w.days[weekday] + ")", what_lines,
+           [screen, show, name, day](const PPCContext &in, u8 *base, size_t what) {
              const CalendarWords &w = CWords();
              const u32 u = UniverseBlock(in, base);
-             if (what == 0) {
+             if (what == 3) {
+               PutSaturdayPpv(in, base, screen, day);
+             } else if (what == 0) {
                std::vector<std::string> days(w.days, w.days + 6);
                Choose(in, base, Format(w.pick_day, name, ShowDay(u, show)), days,
                       [screen, show, name](const PPCContext &in, u8 *base, size_t to) {
@@ -2907,36 +3092,13 @@ void ScheduleCell(const PPCContext &in, u8 *base, u32 screen) {
            });
     return;
   }
-  // a Sunday: a PPV date
-  const u32 month = Call(in, base, __imp__sub_826D2890, day) % 12, week = (day / 7) % 4;
-  const u32 slot = month * 4 + week;
-  const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot);
-  if (ppv < 10 || ppv > 22) {
-    std::vector<std::string> ppvs;
-    for (u32 k = 10; k < 23; ++k)
-      ppvs.push_back(ShowName(u, k));
-    Choose(in, base, MonthName(in, base, month) + " - " + w.week + " " + std::to_string(week + 1) +
-                         "\n" + w.pick_ppv,
-           ppvs, [screen, slot, month, week](const PPCContext &in, u8 *base, size_t k) {
-             const u32 u = UniverseBlock(in, base);
-             const u32 ppv = 10 + u32(k);
-             const CalendarCopy before = CopyCalendar(u);
-             for (u32 i = 0; i < 48; ++i)
-               if (bd::mem::load<u8>(u + kPpvTable + i) == ppv)
-                 bd::mem::store<u8>(u + kPpvTable + i, kNoShow);
-             bd::mem::store<u8>(u + kPpvTable + slot, u8(ppv));
-             if (TodayEmptied(in, base, u, before))
-               return;
-             BD_INFO("[univers] schedule: PPV {} put in slot {}", ppv, slot);
-             RedrawSchedule(in, base, screen);
-             char text[256];
-             std::snprintf(text, sizeof(text), CWords().done_ppv, ShowName(u, ppv).c_str(), week + 1,
-                           MonthName(in, base, month).c_str());
-             Inform(in, base, text);
-           });
+  // a Sunday: a PPV date (or the empty Sunday of a week whose PPV airs on its Saturday: that PPV)
+  const u32 ppv = WeekPpv(u, day);
+  if (ppv == kNoShow) {
+    PutPpv(in, base, screen, day, false);
     return;
   }
-  EditPpv(in, base, ppv);  // MOVE / HOST SHOW / REMOVE, as from EDIT CALENDAR
+  EditPpv(in, base, ppv, screen);  // MOVE / HOST SHOW / REMOVE, as from EDIT CALENDAR
 }
 
 // ---- EDIT UNIVERSE (as WWE 2K14's list) -------------------------------------------------------
@@ -5166,7 +5328,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot);
       if (ppv >= 10 && ppv <= 22)
         t.push_back({ShowName(u, ppv) + "  -  " + MonthName(in, base, slot / 4) + " " + cw.week + " " +
-                         num(slot % 4 + 1),
+                         num(slot % 4 + 1) + (OnSaturday(ppv) ? std::string(" - ") + cw.days[5] : std::string()),
                      ""});
     }
     break;
@@ -10116,6 +10278,32 @@ static void CardTitle(PPCContext &ctx, u8 *base) {
   BD_INFO("[univers] titles: PPV {} tag title match for title {} (the game's: {})", ppv, ctx.r3.u32, was);
 }
 
+// Which show airs on a day (view, day): a PPV set to Saturday is there, not on its week's Sunday (SaturdayPpv).
+REX_EXTERN(__imp__sub_826CCCD8);
+REX_EXTERN(sub_826CCB88);
+extern "C" REX_FUNC(sub_826CCCD8) {
+  const u32 view = ctx.r3.u32, day = ctx.r4.u32, weekday = day % 7;
+  if (weekday >= 5 && SaturdayPpvsOn() && SaturdayMask()) {
+    const u32 u = bd::mem::load<u32>(view + 4), ppv = u ? SaturdayPpv(u, day) : u32(kNoShow);
+    if (ppv != kNoShow) {
+      if (weekday == 5)
+        ctx.r3.u64 = Call(ctx, base, sub_826CCB88, view, ppv);
+      else
+        ctx.r3.u64 = view + 292;  // the view's empty entry, as the game's own answer
+      return;
+    }
+  }
+  __imp__sub_826CCCD8(ctx, base);
+}
+// SHOW EDIT's ACCEPT writes the show back on its weekday (U + 0xDE00 + weekday): harmless for a PPV on a Sunday (byte 6
+// is never read), but a PPV edited on a Saturday would air every Saturday. It goes to byte 6 as the others.
+REX_EXTERN(__imp__sub_826CCFC8);
+extern "C" REX_FUNC(sub_826CCFC8) {
+  if (ctx.r4.u32 < 6 && ctx.r5.u32 >= 10 && ctx.r5.u32 <= 22 && Enabled())
+    ctx.r4.u64 = 6;
+  __imp__sub_826CCFC8(ctx, base);
+}
+
 // SCHEDULE's cells (sub_8255C408): 28 cells (4 weeks x 7 days), each a 16-byte entry (table at
 // 0x82023790..: +4 the layout group 0x2C, +8 its first element, +12 another), drawn with
 // sub_8255BFD8(screen, day, cell): the show of the day (sub_826CCCD8(screen+29708, day)) gives its
@@ -10125,7 +10313,6 @@ static void CardTitle(PPCContext &ctx, u8 *base) {
 // and a dummy first element gets a copy of a real picture element (Monday's cell of the same group),
 // keeping its own place (+4 x, +8 y), name (+96) and picture object (+204).
 REX_EXTERN(__imp__sub_8255BFD8);
-REX_EXTERN(__imp__sub_826CCCD8);  // Universe view: the show of a day (view, day)
 REX_EXTERN(__imp__sub_824C5490);  // layout manager: element (manager, group, index)
 constexpr u32 kDummyElement = 0x1027;
 std::map<u32, std::array<u8, 240>> g_cell_original;  // cells' dummy elements we made pictures
@@ -10159,7 +10346,7 @@ extern "C" REX_FUNC(sub_8255BFD8) {
     PPCContext x = ctx;
     x.r1.u32 = (x.r1.u32 - 0x200) & ~0xFu;
     const u32 view = bd::mem::load<u32>(screen + 29708);
-    const u32 show = view ? Call(x, base, __imp__sub_826CCCD8, view, day) : 0;
+    const u32 show = view ? Call(x, base, sub_826CCCD8, view, day) : 0;
     const u32 record = show ? bd::mem::load<u32>(show) : 0;
     const u32 holder = bd::mem::load<u32>(0x8324DEF4);
     const u32 manager = holder ? bd::mem::load<u32>(holder + 96) : 0;
@@ -10215,7 +10402,8 @@ extern "C" REX_FUNC(sub_8255BFD8) {
       } else {
         t_empty_cells.push_back({manager, cell});
       }
-      const bool weekly = record && bd::mem::load<u8>(record + 927) < 10 && day % 7 != 6;
+      // (a PPV on a Saturday: that cell has only dummies, as a weekly show moved there)
+      const bool weekly = record && day % 7 != 6 && (bd::mem::load<u8>(record + 927) < 10 || day % 7 == 5);
       if (weekly) {
         for (u32 n : {first, first + 3, first + 6, first + 7, chosen})
           convert(n);
@@ -14784,7 +14972,7 @@ u32 PpvDayFrom(u32 u, u32 ppv, u32 from) {
   const u32 slot = PpvSlot(u, ppv);
   if (slot >= 48)
     return ~0u;
-  u32 d = from / 336 * 336 + slot * 7 + 6;
+  u32 d = from / 336 * 336 + slot * 7 + (OnSaturday(ppv) ? 5 : 6);
   if (d < from)
     d += 336;
   return d;

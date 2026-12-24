@@ -1839,3 +1839,18 @@ d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l
   - arc sombre au pied du minitron : un trou. Les bandes de faux reflet au sol (modèles 214, 234, 806, 807, presque transparentes)
     empêchaient sans doute le sol d'être dessiné dessous. Repliées ;
   - flashs blancs du minitron pendant l'entrée d'Evan Bourne : sa propre vidéo (`titantron/265.bik`), pas un défaut.
+
+## 51. PPV du samedi (2.0, 2026-12-24, codé et compilé, pas encore vu en jeu)
+
+Option `wwe12_universe_ppv_saturday`, **désactivée** tant qu'elle n'est pas validée (`--wwe12_universe_ppv_saturday=true`).
+- **Pour le joueur** : SCHEDULE > Y sur un samedi propose « METTRE UN PPV ICI », ou « <PPV> : PASSER AU SAMEDI » si la semaine en a
+  déjà un. Y sur un PPV, ou EDIT CALENDAR > PPV : ligne « PASSER AU SAMEDI » / « PASSER AU DIMANCHE ».
+- **Principe** : le PPV garde sa semaine dans `U + 0xDDD0`, donc tout ce qui cherche « le PPV de la semaine » reste juste. Seul
+  `sub_826CCCD8(vue, jour)` répond autrement : le PPV le samedi, rien le dimanche (le jeu saute seul un jour vide). La
+  sauvegarde ne change pas : lignes `ppvday <ppv> 5` de `universe_shows.txt`, effacées par RESET UNIVERSE.
+- **Limites** : un seul PPV par semaine (samedi ou dimanche). Une émission du samedi saute cette semaine-là. Le show du jour ne peut
+  pas être échangé contre un PPV : il faut d'abord jouer ou passer la journée.
+- **Piège évité** : ACCEPT de SHOW EDIT réécrit le show dans la semaine type (`sub_826CCFC8`, `U + 0xDE00` + jour). Sans danger le
+  dimanche (octet jamais lu), mais un PPV modifié un samedi serait passé tous les samedis : il est écrit dans l'octet du dimanche.
+- La case du samedi n'a que des éléments vides dans SCHEDULE : elle reçoit de vraies images, comme pour une émission.
+- À voir en jeu : la case du samedi, le passage du vendredi au PPV puis au lundi, la carte du PPV et ses défenses de titre.

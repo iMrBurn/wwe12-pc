@@ -120,7 +120,9 @@ ni sauvegardes.
 Conclusion : ce qui manque vraiment à WWE '12 par rapport à 2K14, c'est **créer des émissions** (palier 2,
 shows 4-9) et le **thème d'un PPV** (nouveau palier, petit). Le reste existe déjà, ou n'existe pas non plus dans 2K14.
 
-## 6. PPV du samedi et PPV en plus (étude du 2026-12-24, rien n'est codé ni essayé)
+## 6. PPV du samedi et PPV en plus (étude du 2026-12-24)
+
+**Le samedi est codé** (`univers.md` §51), sans les fiches en plus. Les PPV en plus restent une étude.
 
 **PPV en plus (jusqu'à 6).** Les fiches 4 à 9 (celles de CREATE A SHOW) ont tout ce qu'un PPV a : nom, logo, arène, écran
 d'affiche, table de cartes (+900). La table des PPV (`U + 0xDDD0`) accepte leur numéro : `sub_826CCCD8` donne la fiche de
