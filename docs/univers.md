@@ -1791,7 +1791,7 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
 (vu par l'utilisateur le 2026-12-24). La lecture du code (`sub_825823A0`) avait fait croire à une ligne vide : une ligne NAME à nous
 a été écrite puis retirée le même jour.
 
-## 50. Le show ECW a son affiche et son arène (2.0, 2026-12-24 ; affiche validée en jeu, arène pas encore vue en match)
+## 50. Le show ECW a son affiche et son arène (2.0, 2026-12-24 ; affiche validée en jeu ; écran VS et intro codés, à voir en jeu)
 
 Option `wwe12_universe_ecw_show`, allumée par défaut (demande de l'utilisateur). Concerne un show créé dont le nom est ECW (ou
 commence par « ECW »). Fonction `EcwLook`, appelée à la création et sur le menu Univers.
@@ -1805,4 +1805,18 @@ commence par « ECW »). Fonction `EcwLook`, appelée à la création et sur le 
 - **Arène** : une arène ajoutée (Mod Maker) dont le dossier contient « ECW » : 2011, puis 2010, puis une autre, One Night Stand en
   dernier. Celle de SvR 2011 vient de `wwe12_ecw_arena` (`docs/donnees_autorisees.md`). Sans arène installée, celle du show reste.
 - Un choix fait dans SHOW EDIT passe avant. L'état est dans `universe_show_mods.txt` : `*ECW`, puis `*ECW+` une fois l'arène réglée.
-- Vérifié hors du jeu : l'image entre dans `MLYE/USEI`, en HD et en SD. L'écran VS n'est pas concerné (MatchHD.pac).
+- Vérifié hors du jeu : l'image entre dans `MLYE/USEI`, en HD et en SD.
+
+**Écran VS et intro du match** (2026-12-24, commit 5788f07d, **pas encore vu en jeu**). L'utilisateur avait l'écran VS de NXT (numéro
+d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l'arène).
+- `sub_826D2B58` / `sub_826D2B90` donnent, à partir du numéro d'affiche, l'écran (`MLYE/MBnn`, `LOAD/90nn`) et ses lettres
+  (`MENU/MnnF`) : table 0x8203D8A8, 31 x 12 octets. Pour le match du show ECW dans son arène, on répond la base de l'arène, que le
+  crochet du répertoire sert avec son propre écran.
+- `LOAD/90nn` (avant le match) contient les mêmes fichiers que `MLYE/MBnn` : 2, 3, 4 = 7000, 7001, 7002 (identiques pour toutes les
+  arènes sauf 12, 18 et 19, qui ont là l'écran général). Une arène ajoutée qui a un écran VS sans `load_hd.pac` en reçoit donc un fait avec
+  lui au démarrage (`wwe12_prematch_card.h`). Cela vaut pour toutes les arènes ajoutées, pas seulement ECW.
+- `sub_826BB500(…, show en r5)` choisit la vidéo d'intro d'après la scène (table dans la fonction ; 24 = arène créée, 51 = aucune) ;
+  ses pyros = numéro + 23. Pour ECW : 24 et 47 (`loading_car`, `loading_car_pyro`), sans nom de show. La musique est peut-être restée
+  celle de Fatal 4-Way : son choix n'est pas connu (`docs/etude_musique_pyro_2_0.md`).
+- **La vraie ouverture d'ECW** existe dans SvR 2011 : scène 3D « Show-Intro_ECW » (`pac/evt/RSC2.pac`, EVPW, bibliothèque de Create a
+  Story ; WWE '12 n'a pas de scène ECW). Pas une vidéo : en Univers le jeu ne joue que des vidéos à cet endroit. À étudier si demandé.
