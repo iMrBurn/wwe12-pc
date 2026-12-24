@@ -59,6 +59,7 @@
 #include "svr_hook.h"
 
 #include "../modmaker/menu_pictures.h"
+#include "wwe12_show_banner.h"
 #include "wwe12_mod_merge.h"
 #include "../modmaker/superstar_pack.h"
 #include "../modmaker/svrfmt/jboy.h"
@@ -654,6 +655,26 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
       add(0, "logo.dds", "PPV_" + nn, "Add_01", false);
       add(1, "logo.dds", "PPV_" + nn + "2", "Add2_01", false);
       add(2, "banner.dds", "PPVbg_" + nn, "PPVbg_origin01", true);
+    }
+  }
+  // (an ECW show in the Universe, "*ECW" in universe_show_mods.txt: its match-up picture, drawn once from the game's logo)
+  if (Bytes list; ReadHost(user_root / "universe_show_mods.txt", list) &&
+                  std::string(list.begin(), list.end()).find(" *ECW") != std::string::npos) {
+    const fs::path kept = user_root / "menu_pictures" / "ecw_banner.dds";
+    menu_pictures::Added a{"PPVbg_ECW", "PPVbg_origin01", {}, true};
+    if (!ReadHost(kept, a.dds) || a.dds.empty()) {
+      Bytes game;
+      svrfmt::Image logo;
+      if (ReadGame(vfs, "pac/menu/MnLayHD.pac", game) &&
+          svrfmt::DdsDecode(menu_pictures::Find(game, "PPV_ECW"), logo) && logo.w > 0) {
+        a.dds = svrfmt::DdsEncode(show_banner::Ecw(logo), svrfmt::DxtFormat::kDxt5, false);
+        WriteHost(kept, a.dds);
+      }
+      REXLOG_INFO("[menu pictures] ECW's match-up picture: {}", a.dds.empty() ? "no logo found" : "drawn");
+    }
+    if (!a.dds.empty()) {
+      g_show_pictures["*ECW"][2] = {a.name, 0};
+      adds.push_back(std::move(a));
     }
   }
   std::map<std::string, Bytes> pics;

@@ -1776,9 +1776,9 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
 - **En réserve** : l'écran OPTIONS du jeu lui-même (il faudrait un dump de son layout) ; idées de BryanCisf et
   MITB / Chamber : voir docs/feuille_de_route_2_0.md, état au 2026-12-20.
 
-## 49. Night of Champions, tous les titres (2.0, 2026-12-24, compilé, pas encore essayé en jeu)
+## 49. Night of Champions, tous les titres (2.0, validé en jeu par l'utilisateur le 2026-12-24)
 
-**Night of Champions** (`wwe12_universe_night_of_champions`, coupé par défaut) : quand la fiche du PPV a la table de cartes
+**Night of Champions** (`wwe12_universe_night_of_champions`, allumé par défaut) : quand la fiche du PPV a la table de cartes
 8 (Night of Champions, ou un autre PPV avec ce THEME), chaque match est un match de titre.
 - `ChampionsCard` : tous les titres des marques qui participent. 8 matchs au plus : les titres majeurs d'abord, puis ceux
   défendus il y a le plus longtemps. Les majeurs passent en dernier, le main event du jeu reste le dernier match.
@@ -1790,3 +1790,16 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
 **Nom d'un PPV** : le jeu le fait déjà. SCHEDULE > X EDIT > SHOW NAME ouvre son propre clavier à l'écran (20 lettres), puis SAVE
 (vu par l'utilisateur le 2026-12-24). La lecture du code (`sub_825823A0`) avait fait croire à une ligne vide : une ligne NAME à nous
 a été écrite puis retirée le même jour.
+
+## 50. Le show ECW a son affiche et son arène (2.0, 2026-12-24, compilé, pas encore essayé en jeu)
+
+Option `wwe12_universe_ecw_show`, **coupée par défaut** en attendant l'essai. Concerne un show créé dont le nom est ECW (ou
+commence par « ECW »). Fonction `EcwLook`, appelée à la création et sur le menu Univers.
+- **Logo** : celui d'ECW que le jeu a déjà (`PPV_ECW`, n° 21), si le show a encore le logo d'un show de la semaine.
+- **Affiche (MATCH-UP SCREEN)** : le jeu n'en a pas pour ECW. Elle est dessinée au démarrage sur le PC du joueur, avec le logo pris
+  dans son propre jeu et un fond à nous (`wwe12_show_banner.h`) : aucune image du jeu dans le dépôt. Gardée dans
+  `menu_pictures\ecw_banner.dds`, ajoutée aux menus sous le nom `PPVbg_ECW`. **Visible au démarrage suivant** la création du show.
+- **Arène** : une arène ajoutée (Mod Maker) dont le dossier contient « ECW » : 2011, puis 2010, puis une autre, One Night Stand en
+  dernier. Aucune n'est livrée avec le port (données d'un autre jeu). Sans arène installée, celle du show reste.
+- Un choix fait dans SHOW EDIT passe avant. L'état est dans `universe_show_mods.txt` : `*ECW`, puis `*ECW+` une fois l'arène réglée.
+- Vérifié hors du jeu : l'image entre dans `MLYE/USEI`, en HD et en SD. L'écran VS n'est pas concerné (MatchHD.pac).

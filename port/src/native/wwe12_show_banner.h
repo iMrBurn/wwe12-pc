@@ -1,0 +1,85 @@
+// The match-up picture of an "ECW" show (Universe, 2.0): the game has ECW's logo (PPV_ECW) but no picture for SHOW EDIT >
+// MATCH-UP SCREEN. This one is drawn at start-up on the player's PC, from the logo in their own game file: nothing of
+// the game is in this source. The background is ours: a dark worn wall, a red light behind the logo.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#include "../modmaker/svrfmt/texture.h"
+
+namespace show_banner {
+
+inline float Rough(int x, int y, uint32_t seed) {  // 0..1, the same for the same point
+  uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + seed * 2246822519u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0f;
+}
+inline float Noise(float x, float y, uint32_t seed) {  // the same, smooth
+  const int ix = int(std::floor(x)), iy = int(std::floor(y));
+  float fx = x - float(ix), fy = y - float(iy);
+  fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+  const float a = Rough(ix, iy, seed), b = Rough(ix + 1, iy, seed), c = Rough(ix, iy + 1, seed),
+              d = Rough(ix + 1, iy + 1, seed);
+  return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+}
+
+inline svrfmt::Image Ecw(const svrfmt::Image &logo) {
+  constexpr int W = 512, H = 128;
+  svrfmt::Image out;
+  out.w = W, out.h = H;
+  out.rgba.assign(size_t(W) * H * 4, 255);
+  if (logo.w <= 0 || logo.h <= 0)
+    return out;
+  // the logo's own part (its picture is clear around it)
+  int x0 = logo.w, x1 = 0, y0 = logo.h, y1 = 0;
+  for (int y = 0; y < logo.h; ++y)
+    for (int x = 0; x < logo.w; ++x)
+      if (logo.rgba[(size_t(y) * logo.w + x) * 4 + 3] > 40)
+        x0 = std::min(x0, x), x1 = std::max(x1, x + 1), y0 = std::min(y0, y), y1 = std::max(y1, y + 1);
+  if (x1 <= x0 || y1 <= y0)
+    x0 = y0 = 0, x1 = logo.w, y1 = logo.h;
+  svrfmt::Image cut;
+  cut.w = x1 - x0, cut.h = y1 - y0;
+  cut.rgba.resize(size_t(cut.w) * cut.h * 4);
+  for (int y = 0; y < cut.h; ++y)
+    std::copy_n(&logo.rgba[(size_t(y + y0) * logo.w + x0) * 4], size_t(cut.w) * 4, &cut.rgba[size_t(y) * cut.w * 4]);
+  const float scale = std::min(250.0f / float(cut.w), 96.0f / float(cut.h));
+  const int lw = std::max(1, int(float(cut.w) * scale)), lh = std::max(1, int(float(cut.h) * scale));
+  const svrfmt::Image mark = svrfmt::Resize(cut, lw, lh);
+  const int lx = (W - lw) / 2, ly = (H - lh) / 2;
+  const auto cover = [&](int x, int y) {  // the logo's opacity there
+    return x < lx || y < ly || x >= lx + lw || y >= ly + lh
+               ? 0.0f
+               : float(mark.rgba[(size_t(y - ly) * lw + (x - lx)) * 4 + 3]) / 255.0f;
+  };
+  for (int y = 0; y < H; ++y)
+    for (int x = 0; x < W; ++x) {
+      const float fx = float(x), fy = float(y);
+      const float wall = 0.55f * Noise(fx / 42, fy / 30, 1) + 0.30f * Noise(fx / 13, fy / 11, 2) + 0.15f * Rough(x, y, 3);
+      const float scratch = Noise((fx + fy * 1.7f) / 3.2f, (fy - fx * 0.12f) / 60, 4);
+      const float dx = (fx - W * 0.5f) / (W * 0.46f), dy = (fy - H * 0.5f) / (H * 0.80f);
+      const float light = std::max(0.0f, 1.0f - std::sqrt(dx * dx + dy * dy));
+      float v = 14 + 58 * wall * wall + (scratch > 0.80f ? 34 * (scratch - 0.80f) * 5 : 0);
+      float r = v + light * (70 + 130 * wall), g = v * 0.92f + light * 8 * wall, b = v * 0.92f + light * 8 * wall;
+      // splashes of red paint at the two ends
+      const float side = std::fabs(fx - W * 0.5f) / (W * 0.5f);
+      const float paint = Noise(fx / 26, fy / 20, 7) * 0.7f + Noise(fx / 7, fy / 7, 8) * 0.3f;
+      const float splash = std::clamp((paint - (1.16f - 0.62f * side)) * 7.0f, 0.0f, 1.0f);
+      r += (150 * (0.6f + 0.4f * wall) - r) * splash, g += (10 - g) * splash, b += (12 - b) * splash;
+      // the logo's shadow, then the logo
+      const float shade = 1 - 0.75f * std::max(cover(x - 4, y - 4), 0.6f * cover(x - 7, y - 6));
+      r *= shade, g *= shade, b *= shade;
+      if (const float a = cover(x, y); a > 0) {
+        const uint8_t *p = &mark.rgba[(size_t(y - ly) * lw + (x - lx)) * 4];
+        r += (p[0] - r) * a, g += (p[1] - g) * a, b += (p[2] - b) * a;
+      }
+      uint8_t *o = &out.rgba[(size_t(y) * W + x) * 4];
+      o[0] = uint8_t(std::clamp(r, 0.0f, 255.0f)), o[1] = uint8_t(std::clamp(g, 0.0f, 255.0f)),
+      o[2] = uint8_t(std::clamp(b, 0.0f, 255.0f));
+    }
+  return out;
+}
+
+}  // namespace show_banner

@@ -95,6 +95,7 @@
 #include "wwe12_preset_names.h"
 
 REXCVAR_DECLARE(uint32_t, user_language);
+REXCVAR_DECLARE(bool, wwe12_universe_ecw_show);  // (defined with the show mods)
 
 // ("ultimate" Universe, tournaments for a vacant title, at the end of the file)
 // (2.0) the shows' titles: first champion, one tag title per brand (code at the end of the file)
@@ -119,7 +120,7 @@ struct BrandPpvMatch {
 };
 std::vector<BrandPpvMatch> BrandPpvTitles(const PPCContext &in, u8 *base, u32 u, u32 ppv);
 // Night of Champions (2.0, at the end of the file): every match for a title
-REXCVAR_DEFINE_BOOL(wwe12_universe_night_of_champions, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_night_of_champions, true, "WWE12",
                     "Universe: at Night of Champions (or a PPV with its THEME), every match is a title match: all the "
                     "titles of the brands taking part, 8 at most (needs wwe12_universe_title_setup).");
 struct ChampionsMatch {
@@ -2487,6 +2488,7 @@ struct ShowMod {
 std::vector<ShowMod> ShowMods();                            // the installed ones (none with the setting off)
 void ShowModMade(u32 record, u32 show, const ShowMod *mod);  // show made: its mod's arena and pictures, or none (null)
 void ShowModGone(u32 show);                                 // show deleted: its added arena and its mod forgotten
+void EcwLook(u32 u);                                        // the created shows named ECW: ECW's logo, picture, arena
 
 void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 base_show, u32 day,
                   u32 brand = kNoBrand, const ShowMod *mod = nullptr) {
@@ -2514,6 +2516,8 @@ void CreateShowOn(const PPCContext &in, u8 *base, const std::string &name, u32 b
     for (const u32 b : kOwnBrands)  // (its own brand only, not one its base show was given in EDIT SHOW)
       bd::mem::store<u8>(to + 929 + b, u8(b == brand));
   ShowModMade(to, k, mod);
+  if (!mod)
+    EcwLook(u);
   PutShow(u, k, day);
   BD_INFO("[univers] calendar: show {} created, '{}' (a copy of show {}), on weekday {}", k, name, base_show, day);
   const CreateWords &c = CrWords();
@@ -8936,6 +8940,12 @@ extern "C" REX_FUNC(sub_824D3458) {
   if (Enabled() && REXCVAR_GET(wwe12_universe_title_setup) && g_step == Step::kIdle &&
       bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl)
     TitleSetupTick(ctx, base, ctx.r3.u32);
+  if (Enabled() && REXCVAR_GET(wwe12_universe_ecw_show) && g_step == Step::kIdle &&
+      bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl) {
+    static u32 s_ticks = 0;
+    if (s_ticks++ % 120 == 0)
+      EcwLook(UniverseBlock(ctx, base));
+  }
   // TITLE MANAGEMENT open: the Universe menu takes no input meanwhile (its word +224 = 0, as
   // the layout screens' update reads it; 1 gives it back from the next frame). The screen is
   // closed from another screen's update, never from its own.
@@ -11215,6 +11225,10 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_show_mods, true, "WWE12",
                     "Universe: CREATE A SHOW offers the Mod Maker's shows (name, logo, match-up picture, arena). false = "
                     "only the names built in.");
 
+REXCVAR_DEFINE_BOOL(wwe12_universe_ecw_show, false, "WWE12",
+                    "Universe: a created show named ECW gets ECW's logo, a match-up picture made from that logo (from the "
+                    "next start on) and, if one is installed, an added ECW arena.");
+
 uint32_t Wwe12ShowPictureName(const std::string &id, int which);  // wwe12_superstar_mods.cpp: the guest address of a
                                                                   // show mod's picture's name, 0 logo, 1 logo 2, 2 banner
 REX_EXTERN(__imp__sub_826CBF18);  // a show record holder: its logo (+896)
@@ -11261,6 +11275,88 @@ void SaveShowMods() {  // (g_show_mods_lock held)
   std::ofstream f(file);
   for (const auto &[show, m] : g_show_mods)
     f << "show " << show << ' ' << m.id << ' ' << m.logo << ' ' << m.matchup << '\n';
+}
+
+// An ECW show's own look (the user, 2026-12-24): kept as a show mod's, with the id "*ECW" ("*ECW+" once its arena was
+// dealt with), so another logo, picture or arena chosen in SHOW EDIT wins and is never taken back. The match-up picture is
+// drawn at the next start (wwe12_superstar_mods.cpp reads the file for "*ECW"; wwe12_show_banner.h). No arena of another
+// game comes with the port: only one the player added with the Mod Maker is used.
+constexpr const char *kEcwLook = "*ECW", *kEcwDone = "*ECW+";
+void SetShowArena(u32 show, const std::string &id);  // (below)
+int EcwArenaRank(const std::string &id) {            // 0: not ECW's
+  std::string s = id;
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+  if (s.find("ECW") == std::string::npos)
+    return 0;
+  if (s.find("NIGHT") != std::string::npos)  // (One Night Stand)
+    return 1;
+  return s.find("2011") != std::string::npos ? 4 : s.find("2010") != std::string::npos ? 3 : 2;
+}
+void EcwLook(u32 u) {
+  if (!u || !REXCVAR_GET(wwe12_universe_ecw_show))
+    return;
+  for (u32 k = kFirstCreatedShow; k <= kLastCreatedShow; ++k) {
+    if (!CreatedShow(u, k))
+      continue;
+    const std::string name = ShowName(u, k);
+    if (name.rfind("ECW", 0) != 0 || (name.size() > 3 && name[3] != ' '))
+      continue;
+    const u32 r = u + kShowRecords + k * kShowRecordSize;
+    bool arena = false;
+    {
+      std::lock_guard<std::mutex> lock(g_show_mods_lock);
+      LoadShowMods();
+      auto it = g_show_mods.find(k);
+      std::error_code ec;
+      if (it != g_show_mods.end() && it->second.id[0] != '*' &&
+          !std::filesystem::exists(
+              rex::filesystem::GetExecutableFolder() / "mods" / ".svrmods" / "Shows" / it->second.id, ec)) {
+        g_show_mods.erase(it);  // (made from a show mod since removed)
+        it = g_show_mods.end();
+      }
+      if (it == g_show_mods.end()) {
+        if (bd::mem::load<u8>(r + 896) < 4)  // (still a weekly show's)
+          bd::mem::store<u8>(r + 896, 21);   // PPV_ECW, in the game's table of logos (0x82022CB8)
+        const u32 matchup = bd::mem::load<u8>(r + 897);
+        it = g_show_mods.insert({k, {kEcwLook, bd::mem::load<u8>(r + 896), matchup < 4 ? matchup : 255}}).first;
+        SaveShowMods();
+        BD_INFO("[univers] ECW show {}: logo {}, match-up picture {}", k, bd::mem::load<u8>(r + 896),
+                matchup < 4 ? "ECW's at the next start" : "kept");
+      }
+      arena = it->second.id == kEcwLook;
+    }
+    if (!arena || !REXCVAR_GET(wwe12_universe_added_arenas))
+      continue;
+    std::string best;
+    u32 stage = 0;
+    for (int n = 0;; ++n) {
+      const std::string id = Wwe12ArenaId(n);
+      if (id.empty())
+        break;
+      if (EcwArenaRank(id) > (best.empty() ? 0 : EcwArenaRank(best)))
+        best = id;
+    }
+    if (best.empty() || Wwe12ArenaFind(best, stage) < 0)
+      continue;  // (looked for again: it may be added later)
+    bool chosen = false;
+    {
+      std::lock_guard<std::mutex> lock(g_arenas_lock);
+      LoadShowArenas();
+      chosen = g_show_arenas.count(k) != 0;
+    }
+    bool weekly = false;  // (still a weekly show's stage: else chosen in SHOW EDIT)
+    for (u32 s = 0; s < kFirstCreatedShow; ++s)
+      weekly = weekly || bd::mem::load<u16>(r + 898) == bd::mem::load<u16>(u + kShowRecords + s * kShowRecordSize + 898);
+    chosen = chosen || !weekly;
+    if (!chosen) {
+      bd::mem::store<u16>(r + 898, u16(stage));
+      SetShowArena(k, best);
+    }
+    std::lock_guard<std::mutex> lock(g_show_mods_lock);
+    g_show_mods[k].id = kEcwDone;
+    SaveShowMods();
+    BD_INFO("[univers] ECW show {}: arena {}", k, chosen ? "already chosen, kept" : best + ", stage " + std::to_string(stage));
+  }
 }
 
 // one of the game's own stages, in its list of places (number 0x8324E250, 36 bytes each at *0x8324E24C, stage at +4)
@@ -11392,6 +11488,11 @@ u32 ShowPicture(u32 show, u32 number, int which) {
     if (it == g_show_mods.end() || (which == 2 ? it->second.matchup : it->second.logo) != number)
       return 0;
     id = it->second.id;
+  }
+  if (id == kEcwDone || id == kEcwLook) {
+    if (which != 2 || !REXCVAR_GET(wwe12_universe_ecw_show))
+      return 0;
+    id = kEcwLook;
   }
   const u32 name = Wwe12ShowPictureName(id, which);
   static std::atomic<u32> s_logged{0};
