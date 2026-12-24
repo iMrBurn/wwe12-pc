@@ -16,7 +16,11 @@ from pathlib import Path
 DESCRIPTION = "description=ECW (SvR 2011), ported from SvR 2011, playing as Fatal 4-Way: comes with the game.\n"
 # (raised at each new arena: the game replaces a copy it wrote before, its manifest different)
 # 1.1: the stage covers 3 cm behind their screens and the minitron's picture flat (port_svr_arena::StageCover, 2026-12-24)
-VERSION = "version=1.1\n"
+# 1.2: all of SvR 2011's ECW that WWE '12 reads (the user: "ECW par défaut, pas prendre d'une base", 2026-12-24): its
+#      own match lights (light sets 10-14 of banks 30000 / 31010 from SvR 2011's bg02.pac, scaled 10 times) and its own
+#      light map aud_lightmap stretched square as fade_lightmap00 / 01, instead of Fatal 4-Way's (found a bit dark).
+#      Still Fatal 4-Way's: the ring's and the barricades' shapes (wearing ECW's pictures), the collision, small tables.
+VERSION = "version=1.2\n"
 
 
 def main():
