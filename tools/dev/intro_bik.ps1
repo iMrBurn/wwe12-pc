@@ -2,7 +2,8 @@
 #   tools\dev\intro_bik.ps1 -Video <recording.mp4> -Out <arena mod>\arena\intro.bik [-Start 3.5] [-Seconds 15] [-Crop W:H:X:Y]
 # The picture is squeezed to 1024 x 512, as the game's own intros are. Needs ffmpeg and clang-cl (tools\env.ps1).
 param([Parameter(Mandatory)][string]$Video, [Parameter(Mandatory)][string]$Out, [double]$Start = 0,
-      [double]$Seconds = 15, [string]$Crop = "")
+      [double]$Seconds = 15, [string]$Crop = "",
+      [string]$Matrix = "bt709")  # (a recording in HD that names no colours is BT.709; the games' own movies: bt601)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $tmp = Join-Path $env:TEMP "wwe12_intro_bik"
@@ -20,7 +21,7 @@ if (-not $ff) { throw "ffmpeg not found" }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 if ($Seconds -gt 23) { $Seconds = 23 }  # (the game's longest: WrestleMania's, 23 s)
 $frames = [int]($Seconds * 30)
-$filter = "fps=30000/1001,scale=1024:512:flags=lanczos"
+$filter = "fps=30000/1001,scale=1024:512:flags=lanczos:in_color_matrix=$Matrix"
 if ($Crop) { $filter = "crop=$Crop,$filter" }
 $line = '""{0}" -v error -ss {1} -i "{2}" -t {3} -an -vf "{4}" -f rawvideo -pix_fmt bgra - | "{5}" "{6}" {7}"' -f `
   $ff, $Start.ToString($inv), $Video, $Seconds.ToString($inv), $filter, $exe, $Out, $frames
