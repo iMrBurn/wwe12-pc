@@ -14,6 +14,9 @@ import sys
 from pathlib import Path
 
 DESCRIPTION = "description=ECW (SvR 2011), ported from SvR 2011, playing as Fatal 4-Way: comes with the game.\n"
+# (raised at each new arena: the game replaces a copy it wrote before, its manifest different)
+# 1.1: the stage covers 3 cm behind their screens and the minitron's picture flat (port_svr_arena::StageCover, 2026-12-24)
+VERSION = "version=1.1\n"
 
 
 def main():
@@ -26,7 +29,8 @@ def main():
         data = p.read_bytes()
         if name == "manifest.txt":
             lines = data.decode("utf-8").splitlines(keepends=True)
-            data = "".join(DESCRIPTION if l.startswith("description=") else l for l in lines).encode("utf-8")
+            data = "".join(DESCRIPTION if l.startswith("description=") else VERSION if l.startswith("version=") else l
+                           for l in lines).encode("utf-8")
         name = name.encode()
         blob += struct.pack("<H", len(name)) + name + struct.pack("<I", len(data)) + data
     out.write_bytes(blob)

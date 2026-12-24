@@ -1853,22 +1853,15 @@ void SaveArenasCache(const fs::path &out, const std::string &key,
 // added arena made from the user's SvR 2011, playing as Fatal 4-Way. The user's decision of 2026-12-24: every player has
 // it, no mod to make (docs/donnees_autorisees.md). Written once into mods\.svrmods\Arenas\<id> as the launcher installs a
 // mod, then it is an added arena like the others: turned off or removed in the launcher, it stays so (default_arenas.txt
-// keeps the ids written). Not while the player has an ECW of SvR 2011 of his own (on any base).
+// keeps the ids written). Not while the player has an ECW of SvR 2011 of his own (on any base). A copy written before
+// (its manifest says "comes with the game") is written again when the exe's manifest differs (a newer arena: its
+// version raised by the pack tool), turned off if it was.
 constexpr const char *kEcwArenaId = "newarena_bg05_ECW__SvR_2011_";
 
 void InstallEcwArena(const fs::path &mods) {
 #if defined(_WIN32) || defined(__ANDROID__)
   if (!REXCVAR_GET(wwe12_ecw_arena))
     return;
-  std::error_code ec;
-  const fs::path arenas = mods / ".svrmods" / "Arenas", done = mods / ".svrmods" / "default_arenas.txt";
-  std::vector<uint8_t> list;
-  ReadHost(done, list);
-  if (std::string(list.begin(), list.end()).find(kEcwArenaId) != std::string::npos)
-    return;
-  for (fs::directory_iterator it(arenas, ec), end; !ec && it != end; it.increment(ec))
-    if (rex::path_to_utf8(it->path().filename()).find("_ECW__SvR_2011_") != std::string::npos)
-      return;
   HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(103), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
   HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
   const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
@@ -1877,39 +1870,73 @@ void InstallEcwArena(const fs::path &mods) {
     return;
   uint32_t count;
   std::memcpy(&count, d + 4, 4);
-  const fs::path incoming = arenas / ".incoming_ecw";
-  fs::remove_all(incoming, ec);
-  size_t o = 8;
-  bool ok = count > 0;
-  for (uint32_t i = 0; ok && i < count; ++i) {
+  struct Entry {
+    std::string name;
+    const uint8_t *data;
+    uint32_t len;
+  };
+  std::vector<Entry> files;
+  for (size_t o = 8, i = 0; i < count; ++i) {
     uint16_t nlen;
     uint32_t len;
-    ok = o + 2 <= size;
-    if (!ok)
-      break;
+    if (o + 2 > size)
+      return;
     std::memcpy(&nlen, d + o, 2);
     o += 2;
-    ok = o + nlen + 4 <= size;
-    if (!ok)
-      break;
-    const std::string name(reinterpret_cast<const char *>(d + o), nlen);
+    if (o + nlen + 4 > size)
+      return;
+    std::string name(reinterpret_cast<const char *>(d + o), nlen);
     o += nlen;
     std::memcpy(&len, d + o, 4);
     o += 4;
-    ok = o + len <= size && WriteHost(incoming / fs::path(name), std::vector<uint8_t>(d + o, d + o + len));
+    if (o + len > size)
+      return;
+    files.push_back({std::move(name), d + o, len});
     o += len;
   }
-  if (ok)
-    fs::rename(incoming, arenas / kEcwArenaId, ec);
+  const auto manifest = std::find_if(files.begin(), files.end(), [](const Entry &e) { return e.name == "manifest.txt"; });
+  if (manifest == files.end())
+    return;
+  std::error_code ec;
+  const fs::path arenas = mods / ".svrmods" / "Arenas", done = mods / ".svrmods" / "default_arenas.txt",
+                 dest = arenas / kEcwArenaId;
+  std::vector<uint8_t> list;
+  ReadHost(done, list);
+  const bool listed = std::string(list.begin(), list.end()).find(kEcwArenaId) != std::string::npos;
+  if (listed) {
+    std::vector<uint8_t> m;
+    if (!fs::exists(dest, ec) || !ReadHost(dest / "manifest.txt", m) ||
+        std::string(m.begin(), m.end()).find("comes with the game") == std::string::npos ||
+        (m.size() == manifest->len && std::memcmp(m.data(), manifest->data, m.size()) == 0))
+      return;  // (removed by the player, his own since, or the same arena)
+  } else {
+    for (fs::directory_iterator it(arenas, ec), end; !ec && it != end; it.increment(ec))
+      if (rex::path_to_utf8(it->path().filename()).find("_ECW__SvR_2011_") != std::string::npos)
+        return;
+  }
+  const fs::path incoming = arenas / ".incoming_ecw";
+  fs::remove_all(incoming, ec);
+  bool ok = true;
+  for (const auto &f : files)
+    ok = ok && WriteHost(incoming / fs::path(f.name), std::vector<uint8_t>(f.data, f.data + f.len));
+  if (ok && fs::exists(dest / "disabled", ec))
+    ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
+  if (ok) {
+    fs::remove_all(dest, ec);
+    ec.clear();
+    fs::rename(incoming, dest, ec);
+  }
   if (!ok || ec) {
     REXLOG_WARN("[arena pages] SvR 2011's ECW arena could not be written into {}", rex::path_to_utf8(arenas));
     fs::remove_all(incoming, ec);
     return;
   }
-  const std::string line = std::string(kEcwArenaId) + "\n";
-  list.insert(list.end(), line.begin(), line.end());
-  WriteHost(done, list);
-  REXLOG_INFO("[arena pages] SvR 2011's ECW arena installed ({} files)", count);
+  if (!listed) {
+    const std::string line = std::string(kEcwArenaId) + "\n";
+    list.insert(list.end(), line.begin(), line.end());
+    WriteHost(done, list);
+  }
+  REXLOG_INFO("[arena pages] SvR 2011's ECW arena {} ({} files)", listed ? "updated" : "installed", files.size());
 #else
   (void)mods;
 #endif

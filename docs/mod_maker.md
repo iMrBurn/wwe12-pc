@@ -198,7 +198,16 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   (`InstallEcwArena`), écrite une fois dans `mods\.svrmods\Arenas\` comme une installation du launcher ; l'id est noté
   dans `mods\.svrmods\default_arenas.txt` : coupée ou supprimée par le joueur, elle le reste. Pas écrite s'il a déjà
   une ECW de SvR 2011 à lui (dossier `*_ECW__SvR_2011_`). Cvar `wwe12_ecw_arena` (ON). Pas sur Android/iOS pour
-  l'instant (ressource absente de la bibliothèque : rien ne se passe).
+  l'instant (ressource absente de la bibliothèque : rien ne se passe). Une copie déjà écrite par le jeu (manifest
+  « comes with the game ») est réécrite quand le manifest de l'exe diffère : monter `VERSION` dans le script à chaque
+  nouvelle arène (1.1 = couvercles corrigés ci-dessous).
+- **Couvercles des écrans (`StageCover`), corrigé 2026-12-24 (essai ECW de l'utilisateur)** : ils reculaient de 3 cm
+  dans la direction de la sphère englobante du maillage, or celle des arènes SvR 2011 portées a z = 0 et r = 0
+  (défaut du portage, pas corrigé) : couvercles décalés de côté, au ras des écrans, mélangés aux vidéos pendant les
+  entrées. Maintenant chaque sommet recule de 3 cm le long de sa normale, du côté opposé au ring vu à 1,5 m. Le
+  minitron (806) porte l'image à plat vue de face (u sur la largeur, v sur la hauteur, faces debout) : le long de son
+  propre u (ruban ondulé d'ECW) elle était étirée et pliée en morceaux. 803 = 808 et 806 = 807 au même endroit est
+  normal (aussi dans les arènes de WWE '12).
 - **Univers** : arènes ajoutées retirées (décision de l'utilisateur, 2026-10-26 ; indicateur 0x8324E51C = 1,
   `sub_8253A028`). Créer un scénario : mis de côté. Limite : `MatchSD.pac` (4:3) pas fait.
 - **Cache au démarrage (1.3, 2026-11-10, pas de build, pas d'essai en jeu)** : seul le début d'`arena.pac` est lu
