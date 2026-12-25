@@ -4608,6 +4608,7 @@ bool UltimateHeaderOn();     // the RIVALRY MATCH header is on
 void Show3Experiment(u32 u);  // (dev, at the end of the file)
 void WeeklyNews(const PPCContext &in, u8 *base);  // (more news, below)
 void AppendStats(const std::vector<std::string> &lines);
+void Wwe12EncyclopediaNewMenu();
 
 extern "C" REX_FUNC(sub_82545A70) {
   Wwe12DiscordUniverseMenu();
@@ -4620,6 +4621,7 @@ extern "C" REX_FUNC(sub_82545A70) {
   Show3Experiment(Call(ctx, base, __imp__sub_82683A30, 0));  // (dev: a 4th weekly show)
   g_universe_menu = ctx.r3.u32;
   g_universe_menu_for_bar = ctx.r3.u32;
+  Wwe12EncyclopediaNewMenu();
   if (Enabled())
     SetPromptLabel(9, 1, kGameBackText, kBackPlusStatsText);  // before the Universe's bars
   if (const u32 u = Enabled() ? Call(ctx, base, __imp__sub_82683A30, 0) : 0) {
@@ -4694,6 +4696,8 @@ struct SuperstarPages {
   bool global = false;        // the Universe's statistics (RANKINGS, Y), not a Superstar's
   bool options = false;       // UNIVERSE OPTIONS' panel (2.0): only the rows shown have their stripe, the chosen one
                               // its red stripe
+  bool menu = false;          // (2.0) opened from the Universe menu's ENCYCLOPEDIA line, its buttons are there
+  std::string menu_place;     // "(2 / 6)", the page's place in the encyclopedia's list
   u32 section = 0;            // their page: titles, champions, Money in the Bank, Royal Rumble
   u32 global_place = 0;       // RANKINGS' title place (R+56) before they opened
   // TITLES / CHAMPIONS: one title a table page, with the game's banner (its belt, R+8848 = the title)
@@ -5837,13 +5841,18 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     break;
   }
   }
-  // (2.0, as WWE '13's page marks) the page's place among the sections
-  g_pages.subtitle += "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " + std::to_string(kGlobalPages) + ")";
   hist::World keys;  // (2.0) A chooses what is shown, X goes to a page
   keys.lang = int(CurrentLang());
+  // (2.0, as WWE '13's page marks) the page's place among the sections
+  g_pages.subtitle += g_pages.menu ? "   " + g_pages.menu_place
+                                   : "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " +
+                                         std::to_string(kGlobalPages) + ")";
   if (kind == 9 || kind == 11 || kind == 13)
     g_pages.subtitle += std::string("   \xEE\x80\x89 ") + hist::T(keys, hist::kChooseKey);
-  g_pages.subtitle += std::string("   \xEE\x80\x8A ") + hist::T(keys, hist::kPagesKey);
+  else if (g_pages.menu)
+    g_pages.subtitle += std::string("   \xEE\x80\x88 ") + hist::T(keys, hist::kBackKey);
+  if (!g_pages.menu)
+    g_pages.subtitle += std::string("   \xEE\x80\x8A ") + hist::T(keys, hist::kPagesKey);
 }
 
 u32 TableText(u32 slot, const std::string &text) {  // guest strings of ours, 64 bytes each
@@ -6340,7 +6349,7 @@ void AskOpponent(const PPCContext &ctx, u8 *base) {
     who.push_back({h.w.name(id), id});
   AskSuperstar(in, base, HistoryAsk(hist::Say(hist::T(h.w, hist::kAskSecond), h.w.name(g_pages.id))), who,
                [](const PPCContext &ctx, u8 *base, u32 id) {
-                 if (g_pages.page != 2 || !g_universe_menu)
+                 if ((g_pages.page != 2 && !g_pages.menu) || !g_universe_menu)
                    return;
                  PPCContext in = ctx;
                  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
@@ -6451,6 +6460,10 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
   const bool detail = bd::mem::load<u32>(screen + 2332) == 1;
   // (2.0: a box of ours over the table, and a few frames after: its buttons are not the table's)
   static u32 s_quiet = 0;
+  if (g_pages.menu) {  // (the encyclopedia: the Universe menu has the buttons, EncyclopediaButtons)
+    bd::mem::store<u32>(screen + 64, 0);
+    return true;
+  }
   if (g_pages.global && !g_pages.options && detail && (g_step != Step::kIdle || s_quiet)) {
     s_quiet = g_step != Step::kIdle ? 10 : s_quiet - 1;
     bd::mem::store<u32>(screen + 64, 0);
@@ -9517,6 +9530,54 @@ void BuildOptionsTable() {
   g_pages.subtitle = fmt::format("{}/{}", g_pages.table_page, pages);
 }
 
+// ---- ENCYCLOPEDIA, a line of the Universe menu (2.0, user 2026-12-25: "on devrait creer un menu carrement") ----------
+//
+// The short menu left the game's 7th line (EDIT BRAND) hidden: it is ours. The game moves its cursor and its red bar
+// there by itself; the right panel becomes our table (OptionsPanel, as UNIVERSE OPTIONS). On the line: the list of the
+// pages of a category (LB / RB: shows, titles, Superstars); A: in the list; A: the page itself; B: back.
+REXCVAR_DEFINE_BOOL(wwe12_universe_encyclopedia, false, "WWE12",
+                    "Universe: an ENCYCLOPEDIA line in the short Universe menu (past shows, title history, head to head, "
+                    "Slammy Awards...) (2.0, test).");
+constexpr u32 kProfile = 100;  // (not one of BuildGlobal's kinds: a Superstar's STATISTICS)
+struct Encyclopedia {
+  bool on = false;          // our panel shows
+  u32 level = 0;            // 0 on the menu's line, 1 in the list, 2 a page
+  u32 category = 0, row = 0;
+  u32 quiet = 0;            // frames without buttons after a box of ours
+  bool brand = false;       // the game's EDIT BRAND was opened (cursor 6): back to EDIT UNIVERSE after it
+  u32 string = 0;           // the line's text (guest)
+} g_enc;
+const std::vector<u32> &EncyclopediaPages(u32 category) {
+  static const std::vector<u32> kPages[3] = {{12, 9, 7, 10, 2, 3}, {1, 0, 6}, {kProfile, 11, 5, 8, 4, 13}};
+  return kPages[category % 3];
+}
+std::string EncyclopediaWord(hist::Word word) {
+  hist::World w;
+  w.lang = int(CurrentLang());
+  return hist::T(w, word);
+}
+std::string EncyclopediaName(u32 kind) {
+  return kind == kProfile ? EncyclopediaWord(hist::kProfileWord)
+         : kind == 0      ? EncyclopediaWord(hist::kTitleRecords)
+         : kind == 7      ? EncyclopediaWord(hist::kShowStats)
+                          : SectionName(kind);
+}
+void EncyclopediaList() {
+  auto &t = g_pages.table;
+  t.clear();
+  const std::vector<u32> &pages = EncyclopediaPages(g_enc.category);
+  for (size_t i = 0; i < pages.size(); ++i)
+    t.push_back({EncyclopediaName(pages[i]), "", g_enc.level == 1 && i == g_enc.row});
+  g_pages.options = true;
+  g_pages.page_titles.clear();
+  g_pages.table_page = 1;
+  static const hist::Word kNames[3] = {hist::kCatShows, hist::kCatTitles, hist::kCatPeople};
+  g_pages.top = EncyclopediaWord(hist::kEncyclopedia) + "  -  " + EncyclopediaWord(kNames[g_enc.category % 3]);
+  g_pages.subtitle = fmt::format("{} / 3   \xEE\x80\x89 {}", g_enc.category % 3 + 1, EncyclopediaWord(hist::kOpenKey));
+  if (g_enc.level)
+    g_pages.subtitle += "   \xEE\x80\x88 " + EncyclopediaWord(hist::kBackKey);
+}
+
 void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
   const u32 m = g_universe_menu;
   const u32 r = m ? bd::mem::load<u32>(m + kRankingsPanel) : 0;
@@ -9534,7 +9595,10 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
     g_pages.global = true;
     g_pages.page_titles.clear();
     g_pages.table_page = 1;
-    BuildOptionsTable();
+    if (g_enc.on)
+      EncyclopediaList();
+    else
+      BuildOptionsTable();
     OpenTable(in, base, r);
     BD_INFO("[univers] menu line: panel shown ({} rows; panel before {:08X})", g_pages.table.size(), g_line.old_panel);
   } else if (!on && g_line.panel) {
@@ -9546,9 +9610,169 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
     g_pages.global = false;
     g_pages.options = false;
     g_line.editing = false;
-    SetPanel(in, base, g_line.old_panel);
+    if (bd::mem::load<u32>(m + kPanelShown) == r)  // (else the game has shown another already)
+      SetPanel(in, base, g_line.old_panel);
     BD_INFO("[univers] menu line: panel closed");
   }
+}
+
+void EncyclopediaShow(const PPCContext &in, u8 *base) {
+  ShowTablePage(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel), 1);
+}
+void EncyclopediaProfile(const PPCContext &in, u8 *base) {  // (g_pages.id's)
+  g_pages.options = false;
+  g_pages.page_titles.clear();
+  g_pages.name = NameOf(in, base, g_pages.id);
+  BuildTable(in, base);
+  g_pages.subtitle += "   \xEE\x80\x88 " + EncyclopediaWord(hist::kBackKey);
+  EncyclopediaShow(in, base);
+}
+void EncyclopediaOpen(const PPCContext &in, u8 *base) {  // the list's chosen page
+  const std::vector<u32> &pages = EncyclopediaPages(g_enc.category);
+  const u32 kind = pages[std::min<size_t>(g_enc.row, pages.size() - 1)];
+  BD_INFO("[univers] encyclopedia: page {}", kind);
+  g_hist = {};
+  g_pages.menu_place = fmt::format("({} / {})", g_enc.row + 1, pages.size());
+  if (kind == kProfile) {
+    PPCContext x = in;
+    x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+    std::vector<std::pair<std::string, u32>> who;
+    std::set<u32> there;
+    {
+      HistoryView h;
+      LoadHistory(x, base, h);
+      for (const auto &[name, id] : HistoryPeople(h))
+        there.insert(id);
+    }
+    for (u32 id = 0; id < 373; ++id)
+      if (Call(x, base, __imp__sub_826D3218, id, 1))
+        there.insert(id);
+    for (const u32 id : there)
+      who.push_back({NameOf(x, base, id), id});
+    AskSuperstar(x, base, EncyclopediaWord(hist::kEncyclopedia) + "\n" + EncyclopediaWord(hist::kAskProfile), who,
+                 [](const PPCContext &in, u8 *base, u32 id) {
+                   if (!g_enc.on || !g_universe_menu)
+                     return;
+                   g_pages.id = id;
+                   g_enc.level = 2;
+                   EncyclopediaProfile(in, base);
+                 });
+    return;
+  }
+  g_enc.level = 2;
+  g_pages.options = false;
+  g_pages.section = u32(std::find(std::begin(kGlobalOrder), std::end(kGlobalOrder), kind) - std::begin(kGlobalOrder));
+  BuildGlobal(in, base);
+  EncyclopediaShow(in, base);
+}
+void EncyclopediaClose(const PPCContext &in, u8 *base) {
+  g_enc.on = false;
+  g_enc.level = 0;
+  g_pages.menu = false;
+  g_pages.page_titles.clear();
+  g_hist = {};
+  OptionsPanel(in, base, false);
+}
+
+// the Universe menu's buttons while its cursor is on the 7th line. True: taken.
+bool EncyclopediaButtons(const PPCContext &in, u8 *base, u32 screen, u32 pressed, u32 up, u32 down) {
+  const u32 r = bd::mem::load<u32>(g_universe_menu + kRankingsPanel);
+  if (!g_enc.on) {
+    if (g_line.panel)
+      return false;
+    g_enc.on = true;
+    g_enc.level = 0;
+    g_enc.row = 0;
+    OptionsPanel(in, base, true);
+    if (!g_line.panel) {  // (RANKINGS' panel is busy: at the next frame)
+      g_enc.on = false;
+      return false;
+    }
+    g_pages.menu = true;
+    g_pages.global_title = g_line.r8848;
+    BD_INFO("[univers] encyclopedia: shown");
+    return false;
+  }
+  if (g_enc.quiet) {
+    --g_enc.quiet;
+    bd::mem::store<u32>(screen + 64, 0);
+    return true;
+  }
+  if (!pressed)
+    return false;
+  const u32 page_step = pressed & kRB ? 1 : 2;  // (LB / RB among the 3 categories)
+  if (g_enc.level == 0) {
+    if (pressed & kA) {
+      g_enc.level = 1;
+      g_enc.row = 0;
+      EncyclopediaList();
+    } else if (pressed & (kLB | kRB)) {
+      g_enc.category = (g_enc.category + page_step) % 3;
+      EncyclopediaList();
+    } else {
+      if (pressed & (up | down | kB))
+        EncyclopediaClose(in, base);  // (before the game moves its cursor or leaves the menu)
+      return false;
+    }
+  } else if (g_enc.level == 1) {
+    const u32 rows = u32(EncyclopediaPages(g_enc.category).size());
+    if (pressed & kB)
+      g_enc.level = 0;
+    else if (pressed & up)
+      g_enc.row = (g_enc.row + rows - 1) % rows;
+    else if (pressed & down)
+      g_enc.row = (g_enc.row + 1) % rows;
+    else if (pressed & (kLB | kRB))
+      g_enc.category = (g_enc.category + page_step) % 3, g_enc.row = 0;
+    if (pressed & kA) {
+      g_screen = screen;
+      EncyclopediaOpen(in, base);
+    } else {
+      EncyclopediaList();
+    }
+  } else {
+    const std::vector<u32> &pages = EncyclopediaPages(g_enc.category);
+    const u32 kind = pages[std::min<size_t>(g_enc.row, pages.size() - 1)];
+    const u32 count = u32((g_pages.table.size() + kTableRows - 1) / kTableRows);
+    if (pressed & kB) {
+      if (kind == kProfile && g_hist.duel < kNobody) {
+        EncyclopediaProfile(in, base);
+      } else if (kind == 11 && g_hist.a < kNobody) {
+        g_hist.a = g_hist.b = kNobody;
+        BuildGlobal(in, base);
+        EncyclopediaShow(in, base);
+      } else {
+        g_enc.level = 1;
+        EncyclopediaList();
+        EncyclopediaShow(in, base);
+      }
+    } else if (pressed & kA) {
+      g_screen = screen;
+      if (kind == kProfile)
+        AskOpponent(in, base);
+      else if (kind == 9)
+        AskPastShows(in, base);
+      else if (kind == 11)
+        AskHeadToHead(in, base);
+      else if (kind == 13)
+        AskSlammy(in, base);
+    } else if (pressed & (kLB | kRB)) {  // the list's next page (a Superstar's profile is chosen in the list only)
+      const u32 n = u32(pages.size());
+      do {
+        g_enc.row = (g_enc.row + (pressed & kRB ? 1 : n - 1)) % n;
+      } while (pages[g_enc.row] == kProfile);
+      EncyclopediaOpen(in, base);
+    } else if ((pressed & up) && g_pages.table_page > 1) {
+      ShowTablePage(in, base, r, g_pages.table_page - 1);
+    } else if ((pressed & down) && g_pages.table_page < count) {
+      ShowTablePage(in, base, r, g_pages.table_page + 1);
+    }
+  }
+  if (g_step != Step::kIdle)
+    g_enc.quiet = 10;
+  ApplyTable(r);
+  bd::mem::store<u32>(screen + 64, 0);
+  return true;
 }
 
 // ---- the short Universe menu (2.0, user 2026-12-20, as WWE '13's): MATCH CARDS, SCHEDULE, RANKINGS, NEWS,
@@ -9559,6 +9783,8 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
 REXCVAR_DEFINE_BOOL(wwe12_universe_short_menu, true, "WWE12",  // (validated by the user 2026-12-20)
                     "Universe: the short menu (6 lines: EDIT SUPERSTARS, EDIT UNIVERSE with EDIT TEAM / EDIT BRAND / "
                     "UNIVERSE OPTIONS inside), as WWE '13's (2.0, test).");
+
+bool EncyclopediaOn() { return REXCVAR_GET(wwe12_universe_encyclopedia) && REXCVAR_GET(wwe12_universe_short_menu); }
 
 void ShortMenuShow(u32 screen) {
   auto *memory = REX_KERNEL_MEMORY();
@@ -9600,8 +9826,17 @@ void ShortMenuShow(u32 screen) {
   const u32 universe = bd::mem::load<u32>(t5 + 200);  // (the game's EDIT UNIVERSE: its text moves down a line)
   bd::mem::store<u32>(t5 + 200, g_line.string2);
   bd::mem::store<u32>(t6 + 200, universe);
-  bd::mem::store<u32>(t7 + 180, 1);
-  bd::mem::store<u32>(b7 + 180, 1);
+  if (EncyclopediaOn() && !g_enc.string)
+    g_enc.string = memory->SystemHeapAlloc(64, 0x10);
+  if (EncyclopediaOn() && g_enc.string) {
+    const std::string text = EncyclopediaWord(hist::kEncyclopedia);
+    std::memset(bd::mem::at<char>(g_enc.string), 0, 64);
+    std::memcpy(bd::mem::at<char>(g_enc.string), text.data(), std::min<size_t>(text.size(), 63));
+    bd::mem::store<u32>(t7 + 200, g_enc.string);
+  } else {
+    bd::mem::store<u32>(t7 + 180, 1);
+    bd::mem::store<u32>(b7 + 180, 1);
+  }
   g_line.shown.assign(copy, copy + g_line.count * kSprite);
   bd::mem::store<u32>(g_line.record + g_line.list_at, g_line.copy);
   bd::mem::store<u32>(g_line.record + g_line.count_at, g_line.count);
@@ -9622,6 +9857,7 @@ void ShortMenuEntry(const PPCContext &in, u8 *base, u32 entry) {
   if (!s || !m)
     return;
   bd::mem::store<u32>(s + 28, entry);
+  g_enc.brand = entry == 6;
   SetPanel(in, base, bd::mem::load<u32>(m + (entry == 5 ? 272 : 284)));
   BD_INFO("[univers] short menu: entry {} (the game's)", entry);
   PPCContext x = in;
@@ -9688,7 +9924,7 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
     ShortMenuShow(screen);
     if (g_line.panel) {  // (UNIVERSE OPTIONS' panel: our rows every frame, the values again every 30)
       static u32 s_frames = 0;
-      if (++s_frames % 30 == 0)
+      if (++s_frames % 30 == 0 && !g_enc.on)
         BuildOptionsTable();
       ApplyTable(bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
     }
@@ -9831,8 +10067,25 @@ void MenuLineShow(const PPCContext &in, u8 *base, u32 screen) {
 }
 }  // namespace
 
+// (a new Universe menu, sub_82545A70: our panel of the one before is gone with it)
+void Wwe12EncyclopediaNewMenu() {
+  const u32 string = g_enc.string;
+  if (g_enc.on) {
+    g_line.panel = false;
+    g_pages.global = g_pages.options = g_pages.menu = false;
+    g_pages.page_titles.clear();
+  }
+  g_enc = {};
+  g_enc.string = string;
+}
+
 // the screens' buttons (sub_824D20A0): down on EDIT BRAND takes our line, up / down leave it
 bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
+  if (g_enc.on && g_step != Step::kIdle && bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl) {
+    g_enc.quiet = 10;  // (a box over the encyclopedia: its buttons are not the menu's)
+    bd::mem::store<u32>(screen + 64, 0);
+    return true;
+  }
   if (Enabled() && REXCVAR_GET(wwe12_universe_short_menu) && g_step == Step::kIdle &&
       bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl && g_line.record) {
     const u32 pressed = bd::mem::load<u32>(screen + 64), cursor = bd::mem::load<u32>(screen + 28);
@@ -9865,12 +10118,19 @@ bool Wwe12MenuLineButtons(const PPCContext &in, u8 *base, u32 screen) {
       bd::mem::store<u32>(screen + 64, 0);
       return true;
     }
+    if (g_enc.on && cursor != 6)  // (never seen: the cursor moved without a press)
+      EncyclopediaClose(in, base);
+    if (EncyclopediaOn() && cursor == 6 && !g_enc.brand && g_universe_menu)
+      return EncyclopediaButtons(in, base, screen, pressed, up, down);
     if (cursor == 6) {  // the hidden line: on at once, the way the cursor came (a press of ours)
+      if (g_enc.brand)  // (back from the game's EDIT BRAND: up to EDIT UNIVERSE)
+        g_line.skip_down = false;
       const u32 way = g_line.skip_down ? bd::mem::load<u32>(kListMasks + dir * 16 + 8) : bd::mem::load<u32>(kListMasks + dir * 16);
       bd::mem::store<u32>(screen + 64, way ? way : (g_line.skip_down ? kDown : kUp));
       g_line.skip_down = false;
       return false;
     }
+    g_enc.brand = false;
     if ((pressed & down) && cursor == 5)
       g_line.skip_down = true;
     else if ((pressed & up) && cursor == 0)
@@ -9958,6 +10218,8 @@ bool Wwe12MenuLineChosen(const PPCContext &in, u8 *base, u32 screen) {
   if (Enabled() && REXCVAR_GET(wwe12_universe_short_menu) && g_step == Step::kIdle &&
       bd::mem::try_load<u32>(screen) == kUniverseMenuVtbl) {
     const u32 cursor = bd::mem::load<u32>(screen + 28);
+    if (cursor == 6 && EncyclopediaOn() && !g_enc.brand)
+      return true;  // (ENCYCLOPEDIA: EncyclopediaButtons)
     if (cursor == 4) {  // EDIT SUPERSTARS: the game's editor at once
       BD_INFO("[univers] short menu: EDIT SUPERSTARS");
       PPCContext x = in;

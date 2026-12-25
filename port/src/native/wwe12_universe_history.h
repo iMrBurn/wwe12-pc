@@ -182,6 +182,16 @@ enum Word {
   kPagesKey,
   kAskPage,
   kTourneys,
+  kEncyclopedia,
+  kCatShows,
+  kCatTitles,
+  kCatPeople,
+  kProfileWord,
+  kAskProfile,
+  kTitleRecords,
+  kShowStats,
+  kOpenKey,
+  kBackKey,
   kChooseKey,
   kWords
 };
@@ -277,6 +287,16 @@ inline const char *T(const World &w, Word word) {
       {"PAGES", "PAGES", "SEITEN", "P\xC3\x81GINAS", "PAGINE"},
       {"WHICH PAGE?", "QUELLE PAGE ?", "WELCHE SEITE?", "\xC2\xBFQU\xC3\x89 P\xC3\x81GINA?", "QUALE PAGINA?"},
       {"TOURNAMENTS", "TOURNOIS", "TURNIERE", "TORNEOS", "TORNEI"},
+      {"ENCYCLOPEDIA", "ENCYCLOP\xC3\x89" "DIE", "ENZYKLOP\xC3\x84" "DIE", "ENCICLOPEDIA", "ENCICLOPEDIA"},
+      {"SHOWS", "SHOWS", "SHOWS", "SHOWS", "SHOW"},
+      {"TITLES", "TITRES", "TITEL", "T\xC3\x8DTULOS", "TITOLI"},
+      {"SUPERSTARS", "CATCHEURS", "SUPERSTARS", "SUPERSTARS", "SUPERSTAR"},
+      {"SUPERSTAR PROFILE", "FICHE D'UN CATCHEUR", "SUPERSTAR-PROFIL", "PERFIL DE UNA SUPERSTAR", "SCHEDA DI UNA SUPERSTAR"},
+      {"WHICH SUPERSTAR?", "QUEL CATCHEUR ?", "WELCHER SUPERSTAR?", "\xC2\xBFQU\xC3\x89 SUPERSTAR?", "QUALE SUPERSTAR?"},
+      {"RECORDS BY TITLE", "RECORDS PAR TITRE", "REKORDE PRO TITEL", "R\xC3\x89" "CORDS POR T\xC3\x8DTULO", "RECORD PER TITOLO"},
+      {"SHOW STATISTICS", "STATS DES SHOWS", "SHOW-STATISTIKEN", "ESTAD\xC3\x8DSTICAS DE SHOWS", "STATISTICHE SHOW"},
+      {"OPEN", "OUVRIR", "\xC3\x96" "FFNEN", "ABRIR", "APRI"},
+      {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"},
       {"CHOOSE", "CHOISIR", "W\xC3\x84HLEN", "ELEGIR", "SCEGLI"},
   };
   return kTexts[word][w.lang >= 0 && w.lang < 5 ? w.lang : 0];
