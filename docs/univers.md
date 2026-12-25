@@ -2042,7 +2042,7 @@ Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve éta
 
 Code : `port/src/native/wwe12_universe_mitb.h` (inclus à la fin de `wwe12_universe.cpp`, après les extras) ; mallette violette dans
 `wwe12_arena_pages.cpp`. Idées du mod Univers de BryanCisf pour SvR 2011, avec son accord ; code écrit pour WWE '12, rien repris de ses fichiers.
-**Compilé, pas encore vu en jeu.** Options, toutes comme le jeu d'origine par défaut :
+**Tournoi en poules vu en jeu (essai 28) ; le reste compilé, pas encore vu.** Options, toutes comme le jeu d'origine par défaut :
 
 | Option | Effet | Où |
 |---|---|---|
@@ -2081,6 +2081,9 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
     place ne bloque pas les autres. La finale peut opposer deux catcheurs déjà rencontrés : son « bdue » est noté avec 512 ajouté à chaque numéro.
   - 6 par poule : abandon après 24 semaines au lieu de 16 (`LastDay`) ; un match prêt depuis 5 semaines (3 pour les autres
     tournois) est décidé au hasard. Logique vérifiée hors du jeu (8000 tournois simulés).
+  - Vu en jeu le 2026-12-25 (essai 28, « tout marche ») : une poule de 4 sur SmackDown, 6 matchs, finale et vainqueur en 4 semaines, tous simulés.
+    Les points étaient écrasés : la colonne de droite des pages (`kRowHeld`) fait 18 de large, pour un nombre. `WidenValue` l'élargit vers la
+    gauche pour tout texte de 5 lettres ou plus, dans toutes les pages.
 - **Finale en PPV** : seuls les PPV avant la limite du tournoi sont proposés (avant, on pouvait en choisir un trop loin, et le tournoi
   s'arrêtait sans finale ; King of the Ring compris).
 - **Limite connue** : l'arbre d'un tournoi est reconnu par son jour et son genre, donc jamais deux du même genre créés le même jour.

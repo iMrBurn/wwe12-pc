@@ -6481,6 +6481,28 @@ void Place(u32 array, u32 e, float x, float y, float scale, bool hidden) {
 
 std::map<u32, float> g_width_saved;  // the texts' widths we changed (+20)
 
+// about how wide a text is drawn (capitals, digits; a unit is 3 pixels of 1920 x 1080)
+float DrawnWidth(const std::string &s, float scale) {
+  float w = 0;
+  for (const char c : s)
+    if ((u8(c) & 0xC0) != 0x80)
+      w += c == ' ' ? 3.8f : c && std::strchr("1-().:I", c) ? 5.4f : c >= '0' && c <= '9' ? 8.4f : 9.5f;
+  return w * scale;
+}
+// A row's value: its column is 18 wide (+20), made for a number, and a longer text is squeezed into it (user's photo of
+// 2026-12-25): as wide as it needs, with the same right edge, without reaching the row's label.
+void WidenValue(u32 array, u32 k, const std::string &label, const std::string &value) {
+  if (value.size() < 5)
+    return;
+  const u32 v = array + (kRowHeld + k) * 240, l = array + (kRowLabel + k) * 240;
+  const float right = bd::mem::load<float>(v + 4) + 18.0f;
+  const float from = bd::mem::load<float>(l + 4) + std::min(280.0f, DrawnWidth(label, bd::mem::load<float>(l + 12))) + 8.0f;
+  const float room = std::clamp(DrawnWidth(value, bd::mem::load<float>(v + 12)) * 1.08f, 18.0f, std::max(18.0f, right - from));
+  g_width_saved.emplace(v, bd::mem::load<float>(v + 20));  // (put back with the rest of the layout)
+  bd::mem::store<float>(v + 20, room);
+  bd::mem::store<float>(v + 4, right - room);
+}
+
 // The pages with pictures (2.0): RANKINGS' own pieces. A tag title's page (R+8848 a tag title) draws ten portraits, loaded
 // by the game from their Superstars' numbers (R+8900 + 4 i: the banner's two, then two a card); a belt or a logo goes in
 // the panel's picture objects: the banner's (R+640) and the overview's four belts' (R+976 + k * 336, put back by the game
@@ -6609,6 +6631,7 @@ void RowsUnderBanner(u32 array) {
     if (!shown)
       continue;
     const auto &row = g_pages.table[i];
+    WidenValue(array, k, row.label, row.value);
     const float red[4] = {0.8039f, 0.0784f, 0.0784f, 1.0f}, white[4] = {1, 1, 1, 1}, grey[4] = {0.72f, 0.72f, 0.72f, 1};
     const float *const colour = row.section ? red : second ? grey : white;
     for (const u32 e : {kRowLabel + k, kRowHeld + k}) {
@@ -6844,6 +6867,8 @@ void ApplyTable(u32 r) {
     if (!shown)
       continue;
     const auto &row = g_pages.table[i];
+    if (!g_pages.options)
+      WidenValue(array, k, row.label, row.value);
     text(kRowLabel + k, TableText(k * 3, row.label));
     text(kRowHeld + k, TableText(k * 3 + 1, row.value));
     const float red[4] = {0.8039f, 0.0784f, 0.0784f, 1.0f}, white[4] = {1, 1, 1, 1};

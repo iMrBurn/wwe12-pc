@@ -941,6 +941,7 @@ std::string LeagueHeader(const Bracket &b, u32 id, u32 round) {
 // the encyclopedia's rows: the blocks' tables, the final, then every match
 void LeagueRows(const PPCContext &in, u8 *base, const Bracket &b) {
   static const Words5 kPoints = {{"PTS", "PTS", "PKT", "PTS", "PTI"}};
+  static const Words5 kRecord = {{"W-L-D    PTS", "V-D-N    PTS", "S-N-U    PKT", "G-P-E    PTS", "V-P-N    PTI"}};
   static const Words5 kTable = {{"STANDINGS", "CLASSEMENT", "TABELLE", "CLASIFICACIÓN", "CLASSIFICA"}};
   static const Words5 kMatches = {{"MATCHES", "MATCHS", "MATCHES", "COMBATES", "INCONTRI"}};
   static const Words5 kFinal = {{"FINAL", "FINALE", "FINALE", "FINAL", "FINALE"}};
@@ -954,11 +955,11 @@ void LeagueRows(const PPCContext &in, u8 *base, const Bracket &b) {
   const auto title = [&](u32 block, const char *what) { return b.Blocks() == 2 ? BlockName(block) + "  -  " + what : std::string(what); };
   for (u32 block = 0; block < b.Blocks(); ++block) {
     room(b.BlockSize() + 1);
-    t.push_back({title(block, kTable()), "", true});
+    t.push_back({title(block, kTable()), kRecord(), true});
     u32 place = 0;
-    for (const auto &s : b.Table(block))  // "1.  JOHN CENA        4 PTS  (2-0-1)": won, lost, drawn
+    for (const auto &s : b.Table(block))  // "1.  JOHN CENA        2-0-1    5 PTS": won, lost, drawn
       t.push_back({fmt::format("{}.  {}", ++place, name(s.id)),
-                   fmt::format("{} {}  ({}-{}-{})", s.Points(), kPoints(), s.won, s.lost, s.drawn)});
+                   fmt::format("{}-{}-{}    {} {}", s.won, s.lost, s.drawn, s.Points(), kPoints())});
   }
   const auto f = b.Finalists();
   room(2);
