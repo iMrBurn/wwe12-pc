@@ -634,7 +634,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
-                                        (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w" : "") +
+                                        (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
@@ -837,13 +837,32 @@ static void WhiteDxt5(std::vector<uint8_t> &dds) {
     for (size_t c = 0; c < 3; ++c)
       img.rgba[i + c] = uint8_t(std::clamp(float(img.rgba[i + c]) * (1.0f - k) + to[c] * k, 0.0f, 255.0f));
   }
-  const auto made = svrfmt::DdsEncode(img, svrfmt::DxtFormat::kDxt5, false);
-  const size_t top = (size_t(img.w) + 3) / 4 * ((size_t(img.h) + 3) / 4) * 16;
-  if (made.size() < 128 + top || dds.size() != 128 + top) {
-    REXLOG_WARN("[mitb] a briefcase picture of an unexpected size ({} / {}): left red", dds.size(), made.size());
-    return;
+  // the game's own header kept; each smaller size the picture has (mibhl's: 9 of them) made from the one before
+  for (size_t at = 128; at < dds.size();) {
+    const auto made = svrfmt::DdsEncode(img, svrfmt::DxtFormat::kDxt5, false);
+    const size_t size = (size_t(img.w) + 3) / 4 * ((size_t(img.h) + 3) / 4) * 16;
+    if (made.size() < 128 + size || at + size > dds.size()) {
+      REXLOG_WARN("[mitb] a briefcase picture of an unexpected size ({}, {} x {} at {}): red from there", dds.size(),
+                  int(img.w), int(img.h), at);
+      return;
+    }
+    std::copy(made.begin() + 128, made.begin() + 128 + long(size), dds.begin() + long(at));
+    at += size;
+    if (img.w <= 1 && img.h <= 1)
+      return;
+    svrfmt::Image half = img;
+    half.w = std::max<decltype(img.w)>(img.w / 2, 1), half.h = std::max<decltype(img.h)>(img.h / 2, 1);
+    half.rgba.assign(size_t(half.w) * size_t(half.h) * 4, 0);
+    for (size_t y = 0; y < size_t(half.h); ++y)
+      for (size_t x = 0; x < size_t(half.w); ++x)
+        for (size_t c = 0; c < 4; ++c) {
+          const size_t x0 = std::min(x * 2, size_t(img.w) - 1), x1 = std::min(x * 2 + 1, size_t(img.w) - 1);
+          const size_t y0 = std::min(y * 2, size_t(img.h) - 1), y1 = std::min(y * 2 + 1, size_t(img.h) - 1);
+          const auto px = [&](size_t u, size_t v) { return unsigned(img.rgba[(v * size_t(img.w) + u) * 4 + c]); };
+          half.rgba[(y * size_t(half.w) + x) * 4 + c] = uint8_t((px(x0, y0) + px(x1, y0) + px(x0, y1) + px(x1, y1) + 2) / 4);
+        }
+    img = std::move(half);
   }
-  std::copy(made.begin() + 128, made.begin() + 128 + long(top), dds.begin() + 128);  // (the game's own header kept)
 }
 // A texture bundle (u32 count, 12 bytes, count x {name[16], ext[4], u32 size, u32 offset}) with each DDS made blue.
 static void BlueBundle(std::vector<uint8_t> &t, bool white) {
