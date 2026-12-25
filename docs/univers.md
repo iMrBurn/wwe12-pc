@@ -2000,8 +2000,8 @@ jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `G
 
 ## 56. Plus de façons de jouer (2.0, image « 06 MORE WAYS TO PLAY » du 2026-12-25)
 
-Code : `port/src/native/wwe12_universe_extras.h` (inclus à la fin de `wwe12_universe.cpp`). Option `wwe12_universe_extras`, désactivée tant
-qu'elle n'est pas validée, et `wwe12_universe_fatigue` (0 par défaut), réglable dans UNIVERSE OPTIONS > SUPERSTARS.
+Code : `port/src/native/wwe12_universe_extras.h` (inclus à la fin de `wwe12_universe.cpp`). Option `wwe12_universe_extras`, **activée par défaut**
+depuis le 2026-12-25 (accord de l'utilisateur après l'essai 27), et `wwe12_universe_fatigue` (0 par défaut), réglable dans UNIVERSE OPTIONS > SUPERSTARS.
 
 **Déjà faits avant** : blessures du jeu (ON / OFF), mois de départ (RESET UNIVERSE). **Pas faits** : « Own launcher » (refusé par
 l'utilisateur, le Mod Maker a déjà ces réglages), entrées enregistrées des annonceurs (il faudrait des voix, que l'on ne peut pas livrer ;

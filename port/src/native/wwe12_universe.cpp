@@ -110,9 +110,9 @@ uint32_t BigNumberText(uint32_t id, uint32_t game);
 bool BigCardFlip(const PPCContext &in, uint8_t *base, uint32_t card);
 void BigCardLeft(const PPCContext &in, uint8_t *base, uint32_t card);
 // (2.0) "More ways to play" (wwe12_universe_extras.h, included at the end of the file)
-REXCVAR_DEFINE_BOOL(wwe12_universe_extras, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_extras, true, "WWE12",
                     "Universe: stakes and open challenges in MATCH OPTIONS, UNIVERSE SLOTS (three Universes) in EDIT "
-                    "UNIVERSE, and the first year asked by RESET UNIVERSE (2.0, test).");
+                    "UNIVERSE, and the first year asked by RESET UNIVERSE (2.0).");
 REXCVAR_DEFINE_INT32(wwe12_universe_fatigue, 0, "WWE12",
                      "Universe: Superstars who wrestle too often may get injured and miss 2 to 4 weeks (0 off, 1 rare, 2 "
                      "normal, 3 often).");
