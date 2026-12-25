@@ -6971,7 +6971,6 @@ extern "C" REX_FUNC(sub_826CCAB8) {
 // The Royal Rumble's winner (U + 51000, set by sub_826CEF28 at its result): the women's is ours only, WrestleMania's
 // main event keeps the men's.
 REX_EXTERN(__imp__sub_826CCA20);
-void WomenRumbleNews(u32 id);
 extern "C" REX_FUNC(sub_826CCA20) {
   const u32 id = ctx.r4.u32, u = bd::mem::load<u32>(ctx.r3.u32 + 4);
   if (WomenEvents() && u && id < 512) {
@@ -6980,7 +6979,6 @@ extern "C" REX_FUNC(sub_826CCA20) {
     if (Call(x, base, __imp__sub_82A32DB8, id)) {
       AppendStats({fmt::format("wrumble {} {}", id, bd::mem::load<u32>(u + kUniverseDay))});
       g_women_dirty = true;
-      WomenRumbleNews(id);
       BD_INFO("[univers] women's Royal Rumble: {} wins it (a women's title match at WrestleMania)", id);
       return;
     }
@@ -7098,6 +7096,7 @@ enum MoreKind : u32 {
 // or title + 256 * a number)
 u32 g_news_more = 0;
 u32 g_news_more_arg = 0;  // the news' +10 while drawn
+bool g_news_woman = false;  // the news drawn is a woman's (its +0)
 std::string g_more_title1, g_more_title2;  // ... its titles' names, and number (set by the drawing hooks)
 std::string g_more_name2, g_more_name3, g_more_brand;     // ... and its 2nd / 3rd Superstars' names (+2, +4)
 u32 g_more_number = 0;
@@ -7208,11 +7207,6 @@ void QueueNews(u32 event, u32 type, u32 id, u32 arg) {
   g_pending_news.push_back({event, arg, type, id});  // (year = the more news' argument)
 }
 }  // namespace
-
-void WomenRumbleNews(u32 id) {
-  if (REXCVAR_GET(wwe12_universe_more_news))
-    QueueNews(kMoreEvent + kWomenRumble, kNewsQualified, id);
-}
 
 void CashInNews(u32 id, bool won) {
   if (!REXCVAR_GET(wwe12_universe_more_news) || id >= 512)
@@ -7700,11 +7694,22 @@ void MoreNewsNames(const PPCContext &in, u8 *base, u32 rec) {
   g_more_name3 = rec ? NameOf(in, base, bd::mem::load<u16>(rec + 4)) : std::string();
 }
 
+bool WomanNews(const PPCContext &in, u8 *base, u32 rec) {
+  const u32 id = rec ? bd::mem::load<u16>(rec) : 512;
+  if (id >= 512)
+    return false;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  return Call(x, base, __imp__sub_82A32DB8, id) != 0;
+}
+
 REX_EXTERN(__imp__sub_82559468);
 extern "C" REX_FUNC(sub_82559468) {
   g_news_event = NewsEvent(ctx.r4.u32);
   MoreNewsNames(ctx, base, ctx.r4.u32);
+  g_news_woman = WomanNews(ctx, base, ctx.r4.u32);
   __imp__sub_82559468(ctx, base);
+  g_news_woman = false;
   g_news_event = 0;
   g_news_draft = 0;
   g_news_more = 0;
@@ -7713,7 +7718,9 @@ REX_EXTERN(__imp__sub_82559A08);
 extern "C" REX_FUNC(sub_82559A08) {
   g_news_event = NewsEvent(ctx.r4.u32);
   MoreNewsNames(ctx, base, ctx.r4.u32);
+  g_news_woman = WomanNews(ctx, base, ctx.r4.u32);
   __imp__sub_82559A08(ctx, base);
+  g_news_woman = false;
   g_news_event = 0;
   g_news_draft = 0;
   g_news_more = 0;
@@ -8092,7 +8099,42 @@ u32 MoreNewsText(u32 id) {
   return at;
 }
 
+// The game's own news of a Royal Rumble / Money in the Bank winner (types 11 / 12, texts 27083-27086) are a man's
+// ("MR. MONEY IN THE BANK!", "He can cash in...", the user 2026-12-25): a woman's while one is drawn.
+u32 WomanNewsText(u32 id) {
+  static const char *const kTexts[4][5] = {
+      {"WOMEN'S ROYAL RUMBLE WINNER", "ROYAL RUMBLE F\xC3\x89MININ", "ROYAL RUMBLE DER DAMEN", "ROYAL RUMBLE FEMENINO",
+       "ROYAL RUMBLE FEMMINILE"},
+      {"%s has won the Women's Royal Rumble, winning her chance at a title at WrestleMania!",
+       "%s a remport\xC3\xA9 le Royal Rumble f\xC3\xA9minin ! \xC3\x80 elle un match de titre \xC3\xA0 WrestleMania !",
+       "%s hat den Royal Rumble der Damen gewonnen und bekommt ein Titelmatch bei WrestleMania!",
+       "\xC2\xA1%s ha ganado el Royal Rumble femenino y tendr\xC3\xA1 un combate por el t\xC3\xADtulo en WrestleMania!",
+       "%s ha vinto la Royal Rumble femminile e avr\xC3\xA0 un incontro per il titolo a WrestleMania!"},
+      {"MS. MONEY IN THE BANK!", "MISS MONEY IN THE BANK !", "MISS MONEY IN THE BANK!",
+       "\xC2\xA1MISS MONEY IN THE BANK!", "MISS MONEY IN THE BANK!"},
+      {"%s has won a Women's Money in the Bank Match. She can cash in and challenge the current champion whenever she "
+       "wants.",
+       "%s a remport\xC3\xA9 un Money in the Bank f\xC3\xA9minin et peut d\xC3\xA9" "fier une championne \xC3\xA0 n'importe quel "
+       "moment.",
+       "%s hat das Money in the Bank Match der Damen gewonnen und kann somit die Championesse herausfordern.",
+       "%s es la ganadora del Money in the Bank femenino. Desde ahora puede cobrar el dinero y retar a la campeona "
+       "cuando le apetezca.",
+       "%s ha vinto un Money in the Bank Match femminile e pu\xC3\xB2 sfidare la campionessa quando vuole."}};
+  const char *text = kTexts[id - 27083][CurrentLang()];
+  static u32 s_at[4] = {};
+  u32 &at = s_at[id - 27083];
+  if (!at)
+    at = REX_KERNEL_MEMORY()->SystemHeapAlloc(512, 0x10);
+  if (!at)
+    return 0;
+  std::memset(bd::mem::at<char>(at), 0, 512);
+  std::memcpy(bd::mem::at<char>(at), text, std::min<size_t>(std::strlen(text), 511));
+  return at;
+}
+
 u32 QualNewsText(u32 id) {
+  if (g_news_woman && id >= 27083 && id <= 27086)
+    return WomanNewsText(id);
   if (g_news_more && id >= 27068 && id <= 27071)
     return MoreNewsText(id);
   if (g_news_draft && id >= 27068 && id <= 27071)
@@ -10469,7 +10511,36 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   }
   if (n > 7)
     return;
-  if (two && of_raw == of_sd && card.count(15))
+  // (2.0: before the vacant and the other brands' titles, which took the last places at the user's first test,
+  // 2026-12-25: more matches for the special ones asked, made of them by MakeSpecialMatches; one less for each title match of
+  // the women that a women's Chamber or the Rumble winner's match takes the place of)
+  if (SpecialMatchesOn() || WomenEvents()) {
+    const WomenLines &w = WomenToday(day);
+    const int titled = int(card.count(10)) + int(card.count(13));
+    const u32 e = ppv == 16 ? 1 : ppv == 11 ? 2 : ppv == 10 ? 3 : 0;
+    int more = 0;
+    if (e) {
+      const int men = SpecialCount(e, false), women = SpecialCount(e, true);
+      more = (men < 0 ? 0 : men - 1) + (e == 2 ? std::max(0, women - titled) : women);
+    } else if (ppv == 12 && !titled && w.rumble < 512 && day <= w.rumble_day + kRumbleShotDays) {
+      more = 1;
+    }
+    // (singles matches without a title, from the 3rd of a minor or Divas title's ranking on, all replaced after)
+    const u32 divas = kind_title(10) < 23 ? kind_title(10) : kind_title(13);
+    const u32 minor = kind_title(9) < 23 ? kind_title(9) : kind_title(12);
+    int made = 0;
+    for (; made < more && made < 8 && n + ours.extra.size() < 8; ++made) {
+      const bool of_women = divas < 23 && made < 2;
+      const u32 title = of_women ? divas : minor, t = ContenderTemplate(x, base, 23 + made, of_women, 3 + 2 * (made % 3));
+      if (title >= 23 || !t)
+        break;
+      ours.extra.push_back({title, t});
+    }
+    static u32 s_said = ~0u;  // (asked many times a card)
+    if (const u32 now = day * 64 + n * 8 + u32(made); more > 0 && std::exchange(s_said, now) != now)
+      BD_INFO("[univers] special matches: {} more match(es) on the PPV {} card ({} wanted, {} already)", made, ppv, more, n);
+  }
+  if (two && of_raw == of_sd && card.count(15) && n + ours.extra.size() < 8)
     ours.extra.push_back({kOtherTag, card[15]});
   if (VacantTitlesOn()) {
     std::set<u32> there;  // the titles on the card
@@ -10512,33 +10583,6 @@ extern "C" REX_FUNC(sub_826F1EF8) {
       if (const u32 t = PlainTitleTemplate(x, base, m.kind))
         ours.extra.push_back({m.title, t});
     }
-  // (2.0: more matches for the special ones asked, made of them by MakeSpecialMatches; one less for each title match of
-  // the women that a women's Chamber or the Rumble winner's match takes the place of)
-  if (SpecialMatchesOn() || WomenEvents()) {
-    const WomenLines &w = WomenToday(day);
-    const int titled = int(card.count(10)) + int(card.count(13));
-    const u32 e = ppv == 16 ? 1 : ppv == 11 ? 2 : ppv == 10 ? 3 : 0;
-    int more = 0;
-    if (e) {
-      const int men = SpecialCount(e, false), women = SpecialCount(e, true);
-      more = (men < 0 ? 0 : men - 1) + (e == 2 ? std::max(0, women - titled) : women);
-    } else if (ppv == 12 && !titled && w.rumble < 512 && day <= w.rumble_day + kRumbleShotDays) {
-      more = 1;
-    }
-    // (singles matches without a title, from the 3rd of a minor or Divas title's ranking on, all replaced after)
-    const u32 divas = kind_title(10) < 23 ? kind_title(10) : kind_title(13);
-    const u32 minor = kind_title(9) < 23 ? kind_title(9) : kind_title(12);
-    int made = 0;
-    for (; made < more && made < 8 && n + ours.extra.size() < 8; ++made) {
-      const bool of_women = divas < 23 && made < 2;
-      const u32 title = of_women ? divas : minor, t = ContenderTemplate(x, base, 23 + made, of_women, 3 + 2 * (made % 3));
-      if (title >= 23 || !t)
-        break;
-      ours.extra.push_back({title, t});
-    }
-    if (more > 0)
-      BD_INFO("[univers] special matches: {} more match(es) on the PPV {} card ({} wanted, {} already)", made, ppv, more, n);
-  }
   t_ppv_booker = in.r3.u32;
   ctx.r3.u64 = n + ours.extra.size();
   t_ppv_titles = std::move(ours);
@@ -12925,6 +12969,83 @@ extern "C" REX_FUNC(sub_826EAEB0) {
             title, champ);
     return;
   }
+}
+
+// The special matches' own names on MATCH CARDS and before the match (2.0, asked by the user 2026-12-25: they were all
+// "INTERPROMOTIONAL MATCH", the card entry's header 13): sub_825569B8(screen, elements, entry, row) writes a row's header
+// into screen + 1024 + row * 181 (181 bytes, which its element shows). A title match keeps its title's name.
+std::string SpecialMatchName(const PPCContext &in, u8 *base, u32 entry) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  if (!Enabled() || !entry || bd::mem::load<u32>(kInUniverseFlag) != 1 || Call(x, base, __imp__sub_826D4DC8, entry))
+    return {};
+  const u32 type = bd::mem::load<u8>(entry);
+  const u32 e = Call(x, base, __imp__sub_82A2F998, type)      ? 0
+                : Call(x, base, __imp__sub_82A2FA98, type)      ? 1
+                : Call(x, base, __imp__sub_82A2FA18, type) == 1 ? 2
+                                                                : 3;
+  if (e == 3)
+    return {};
+  static const char *const kNames[3] = {"MONEY IN THE BANK", "ELIMINATION CHAMBER", "ROYAL RUMBLE"};
+  static const char *const kWomen[5][2] = {
+      {"WOMEN'S ", ""}, {"", " F\xC3\x89MININ"}, {"", " DER DAMEN"}, {"", " FEMENINO"}, {"", " FEMMINILE"}};
+  const u32 first = bd::mem::load<u16>(entry + 16);
+  static const char *const kMen[5][2] = {
+      {"MEN'S ", ""}, {"", " MASCULIN"}, {"", " DER HERREN"}, {"", " MASCULINO"}, {"", " MASCHILE"}};
+  if (first < 512 && Call(x, base, __imp__sub_82A32DB8, first))
+    return std::string(kWomen[CurrentLang()][0]) + kNames[e] + kWomen[CurrentLang()][1];
+  // (the briefcases' two men's matches: whose it is)
+  if (e == 0 && TwoBriefcases() && first < 512) {
+    const u32 brand = Call(x, base, __imp__sub_826D2B50, first), n = std::min<u32>(bd::mem::load<u8>(entry + 2), 7);
+    bool one = brand < 2;
+    for (u32 p = 1; p < n && one; ++p)
+      if (const u32 id = bd::mem::load<u16>(entry + 16 + p * 12); id < 512)
+        one = Call(x, base, __imp__sub_826D2B50, id) == brand;
+    if (one)
+      return std::string(brand ? "SMACKDOWN " : "RAW ") + kNames[0];
+  }
+  // (the men's alone: "MEN'S" only when the women have theirs too, the user 2026-12-25)
+  if (first < 512 && SpecialCount(e + 1, true) > 0)
+    return std::string(kMen[CurrentLang()][0]) + kNames[e] + kMen[CurrentLang()][1];
+  return kNames[e];
+}
+REX_EXTERN(__imp__sub_825569B8);
+extern "C" REX_FUNC(sub_825569B8) {
+  const PPCContext in = ctx;
+  __imp__sub_825569B8(ctx, base);
+  if (in.r6.u32 >= 8)
+    return;
+  const std::string name = SpecialMatchName(in, base, in.r5.u32);
+  if (name.empty())
+    return;
+  const u32 text = in.r3.u32 + 1024 + in.r6.u32 * 181;
+  std::memset(bd::mem::at<char>(text), 0, 181);
+  std::memcpy(bd::mem::at<char>(text), name.data(), std::min<size_t>(name.size(), 180));
+}
+
+// The same before the match (sub_824FF9A0: + 1820 the header's text number, 0 none, + 1828 its text, 181 bytes; the
+// entry is the one whose header it asks at 0x824FFAFC).
+REX_EXTERN(__imp__sub_826D4CB8);  // a card entry's header (+6)
+REX_EXTERN(__imp__sub_824FF9A0);
+thread_local u32 t_header_entry = 0;
+extern "C" REX_FUNC(sub_826D4CB8) {
+  if (u32(ctx.lr) == 0x824FFB00)
+    t_header_entry = ctx.r3.u32;
+  __imp__sub_826D4CB8(ctx, base);
+}
+extern "C" REX_FUNC(sub_824FF9A0) {
+  const PPCContext in = ctx;
+  t_header_entry = 0;
+  __imp__sub_824FF9A0(ctx, base);
+  const u32 at = ctx.r3.u32, entry = std::exchange(t_header_entry, 0);
+  if (!entry || !at || !bd::mem::load<u32>(at + 1820))
+    return;
+  const std::string name = SpecialMatchName(in, base, entry);
+  if (name.empty())
+    return;
+  std::memset(bd::mem::at<char>(at + 1828), 0, 181);
+  std::memcpy(bd::mem::at<char>(at + 1828), name.data(), std::min<size_t>(name.size(), 180));
+  BD_INFO("[univers] special matches: before the match, \"{}\"", name);
 }
 
 // MATCH CARDS shows a title match only by the show's match-up picture behind the portraits (element

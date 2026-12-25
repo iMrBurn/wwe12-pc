@@ -1883,3 +1883,10 @@ Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les v
 - **Piège** : après le OUI, `sub_826C9128` recherche le champion parmi les seuls titres 0, 1, 5 et 4 pour créer le match. Pour un autre
   titre, sa première recherche (`sub_82A39FC8`, retour 0x826C9220) et `sub_826EB3B0` reçoivent le titre proposé.
 - Pas de scène de victoire du King of the Ring (choix de l'utilisateur).
+- **Noms** : « INTERPROMOTIONAL MATCH » (en-tête 13 de la fiche) devient « MONEY IN THE BANK », « WOMEN'S MONEY IN THE BANK », « RAW /
+  SMACKDOWN MONEY IN THE BANK »... sur MATCH CARDS (`sub_825569B8`) et avant le match (`sub_824FF9A0`). Un match de titre garde le nom du titre.
+- **Premier essai (test_titres19, 2026-12-25)** : carte avec les 2 matchs masculins et 1 féminin. Le 2e féminin manquait parce que les titres
+  d'ECW avaient pris les 2 dernières places : les matchs spéciaux passent maintenant avant eux. Les trois mallettes ont été attribuées.
+- Un seul match masculin : « MEN'S MONEY IN THE BANK » si les femmes ont aussi le leur, sinon le nom seul (idem Chamber, Rumble).
+- **News** : celles du jeu pour un Royal Rumble / Money in the Bank gagné (types 11 / 12, textes 27083-27086) sont écrites pour un homme :
+  `WomanNewsText` les met au féminin pendant le dessin. Encaissement féminin vu en jeu (mallette blanche, titre 11, test_titres19).
