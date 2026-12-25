@@ -12812,8 +12812,15 @@ void MakeSpecialMatches(const PPCContext &in, u8 *base, u32 booker) {
     const u32 id = lines.rumble;
     const Side &s = side[1];
     u32 title = 23, c = 8;
+    const auto in_match = [&](u32 k, u32 who_id) {
+      for (u32 q = 0; q < places(k); ++q)
+        if (who(k, q) == who_id)
+          return true;
+      return false;
+    };
+    // (the card's own title match, of 2 or more: a Triple Threat at the user's first test, 2026-12-25)
     for (const auto &[t, champ] : s.champion)
-      if (const u32 k = title_match(t); champ != id && k < 8 && places(k) == 2 && (c == 8 || who(k, 0) == id || who(k, 1) == id))
+      if (const u32 k = title_match(t); champ != id && k < 8 && places(k) >= 2 && (c == 8 || in_match(k, id)))
         title = t, c = k;
     if (c == 8)
       for (const auto &[t, champ] : s.champion)
@@ -12831,9 +12838,17 @@ void MakeSpecialMatches(const PPCContext &in, u8 *base, u32 booker) {
     if (bd::mem::load<u8>(record(c) + 36) == kContenderHeader)
       bd::mem::store<u8>(record(c) + 36, 0);
     const u32 champ = s.champion.at(title);
-    write(c, {champ, id}, true);
-    BD_INFO("[univers] special matches: WrestleMania match {}: the women's Rumble winner {} against champion {} (title {})",
-            c, id, champ, title);
+    std::vector<u32> ids = {champ, id};
+    for (u32 q = 0; q < places(c) && ids.size() < places(c); ++q)  // (its other challengers stay)
+      if (const u32 other = who(c, q); woman(other) && std::find(ids.begin(), ids.end(), other) == ids.end())
+        ids.push_back(other);
+    if (ids.size() != places(c)) {
+      BD_INFO("[univers] special matches: WrestleMania match {} kept ({} places, {} women)", c, places(c), ids.size());
+      return;
+    }
+    const std::string names = write(c, ids, true);
+    BD_INFO("[univers] special matches: WrestleMania match {}: the women's Rumble winner {} against champion {} (title {}):{}",
+            c, id, champ, title, names);
   }
   show_card("card after");
 }

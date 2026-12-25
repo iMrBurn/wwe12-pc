@@ -1890,3 +1890,6 @@ Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les v
 - Un seul match masculin : « MEN'S MONEY IN THE BANK » si les femmes ont aussi le leur, sinon le nom seul (idem Chamber, Rumble).
 - **News** : celles du jeu pour un Royal Rumble / Money in the Bank gagné (types 11 / 12, textes 27083-27086) sont écrites pour un homme :
   `WomanNewsText` les met au féminin pendant le dessin. Encaissement féminin vu en jeu (mallette blanche, titre 11, test_titres19).
+- **2e essai (test_titres20)** : Royal Rumble de 10 femmes (13 disponibles) et Chamber féminine pour le titre 11 faits en jeu, les masculins aussi.
+  La gagnante du Rumble n'avait pas son match à WrestleMania : le titre féminin y était à trois, seul un match à deux était accepté. Corrigé
+  (elle prend la place d'une aspirante) ; pas encore revu en jeu.
