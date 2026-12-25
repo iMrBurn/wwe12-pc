@@ -201,6 +201,11 @@ REXCVAR_DEFINE_INT32(wwe12_universe_women_matches, 0, "WWE12",
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 2 = a match "
                      "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
+// (2.0: its code is after MakeSecondMitb; the white briefcase in wwe12_arena_pages.cpp)
+REXCVAR_DEFINE_BOOL(wwe12_universe_women_events, false, "WWE12",
+                    "Universe: the women's Money in the Bank match (a white briefcase, cashed in on a women's champion), "
+                    "Elimination Chamber match and Royal Rumble (10, 20 or 30 women, as many as the roster has; its "
+                    "winner gets a women's title match at WrestleMania), at the PPVs of the men's.");
 REXCVAR_DEFINE_INT32(wwe12_universe_title_defenses, 0, "WWE12",
                      "Universe: chance (percent) that a weekly match with a champion in it becomes his "
                      "title's defense (0 = the game's own cards).");
@@ -687,6 +692,52 @@ const std::vector<u32> &BriefcaseHolders(u32 today) {
       g_mitb_holders.push_back(i);
   }
   return g_mitb_holders;
+}
+
+// ---- the women's events (2.0, wwe12_universe_women_events; see MakeWomenEvents below) --------------
+//
+// Their lines of universe_stats.txt: "wmitb <id> <day>" the women's briefcase won, "wmitbclear <id> <day>" cashed in,
+// "wrumble <id> <day>" the women's Royal Rumble won. (A later day's lines: a future an older save left.)
+struct WomenLines {
+  u32 won = 512, won_day = 0;    // the last briefcase's winner
+  bool cashed = false;           // ... cashed in since
+  u32 rumble = 512, rumble_day = 0;  // the last women's Rumble's winner
+};
+bool g_women_dirty = true;
+bool WomenEvents() { return Enabled() && REXCVAR_GET(wwe12_universe_women_events); }
+const WomenLines &WomenToday(u32 today) {
+  static WomenLines s_lines;
+  static u32 s_day = ~0u;
+  if (!g_women_dirty && s_day == today)
+    return s_lines;
+  g_women_dirty = false;
+  s_day = today;
+  s_lines = {};
+  std::ifstream f(StatsFile());
+  std::string line;
+  u32 id = 0, day = 0;
+  while (std::getline(f, line)) {
+    if (line.empty() || line[0] != 'w')
+      continue;
+    if (std::sscanf(line.c_str(), "wmitbclear %u %u", &id, &day) == 2) {
+      if (day <= today && id == s_lines.won && day >= s_lines.won_day)
+        s_lines.cashed = true;
+    } else if (std::sscanf(line.c_str(), "wmitb %u %u", &id, &day) == 2) {
+      if (day <= today && id < 512)
+        s_lines.won = id, s_lines.won_day = day, s_lines.cashed = false;
+    } else if (std::sscanf(line.c_str(), "wrumble %u %u", &id, &day) == 2) {
+      if (day <= today && id < 512)
+        s_lines.rumble = id, s_lines.rumble_day = day;
+    }
+  }
+  return s_lines;
+}
+// who holds the women's briefcase (512: nobody)
+u32 WomenHolder(u32 today) {
+  if (!WomenEvents())
+    return 512;
+  const WomenLines &w = WomenToday(today);
+  return w.cashed ? 512 : w.won;
 }
 
 struct Reign {
@@ -4849,8 +4900,8 @@ std::vector<Event> LoadEvents() {
       events.push_back({k, v[0], v[1], 0, v[2]});
     else if (k == "mania" && n >= 5)
       events.push_back({k, v[0], v[1], v[2], v[3]});
-    else if (k == "mitb")
-      events.push_back({k, v[0], 0, 0, v[1]});
+    else if (k == "mitb" || k == "wmitb")  // (the women's briefcase, 2.0)
+      events.push_back({"mitb", v[0], 0, 0, v[1]});
     else if (k == "cashin" && n >= 4)
       events.push_back({k, v[0], v[1], 0, v[2]});
   }
@@ -5120,6 +5171,8 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       for (const u32 other : BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay)))
         if (other != holder)
           t.push_back({std::string(g.holder) + ":  " + NameOf(in, base, other), ""});
+    if (const u32 woman = u ? WomenHolder(bd::mem::load<u32>(u + kUniverseDay)) : 512; woman < 512 && woman != holder)
+      t.push_back({std::string(g.holder) + " (DIVAS):  " + NameOf(in, base, woman), ""});
     u32 cash_ins = 0, cash_wins = 0;
     for (const Event &e : events)
       if (e.kind == "cashin") {
@@ -6408,8 +6461,35 @@ void SetGameHolder(u32 u, u32 id) {
   bd::mem::store<u8>(u + kBriefcaseHolder + 2, it != g_mitb_flag.end() ? it->second : 0);
 }
 
+// 2.0, the women's briefcase: its holder is never the game's (U + 51004 stays the men's), but for her own cash-in: she is
+// put there for the game's box and match, then the men's holder is put back (her NO, her cash-in's end, or the next
+// Universe menu when a save was loaded in between).
+u32 g_men_holder = 512;      // the men's holder while she is in U + 51004
+u8 g_men_flag = 0;
+bool g_men_known = false;    // (kept this session; else read from the lines)
+bool g_woman_asked = false;  // the cash-in box is hers
+bool g_woman_cashing = false;  // her cash-in match is going on
+void PutMenHolderBack(u32 u) {
+  if (g_men_known) {
+    bd::mem::store<u16>(u + kBriefcaseHolder, u16(g_men_holder));
+    bd::mem::store<u8>(u + kBriefcaseHolder + 2, g_men_flag);
+  } else {
+    const auto &h = BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay));
+    SetGameHolder(u, h.empty() ? 512 : h.front());
+  }
+  BD_INFO("[univers] women's briefcase: the men's holder is {} again", bd::mem::load<u16>(u + kBriefcaseHolder));
+  g_men_known = g_woman_asked = g_woman_cashing = false;
+}
+// is the Superstar in U + 51004 the women's briefcase's winner?
+bool WomanInGameHolder(u32 u) {
+  const u32 now = bd::mem::load<u16>(u + kBriefcaseHolder);
+  return WomenEvents() && now < 512 && now == WomenToday(bd::mem::load<u32>(u + kUniverseDay)).won;
+}
+
 // The game's holder made one of the holders when it has none (a cash-in cleared it).
 void FillGameHolder(u32 u) {
+  if (u && WomanInGameHolder(u))
+    PutMenHolderBack(u);
   if (!u || !TwoBriefcases())
     return;
   const u32 now = bd::mem::load<u16>(u + kBriefcaseHolder);
@@ -6439,9 +6519,39 @@ bool Wwe12MitbBlue() {
   return brand == 1;
 }
 
+// Is the match's first Superstar a woman? Her briefcase is the white one: the women's Money in the Bank match, their
+// holder's cash-in, the scene of the win. (The places' table, as wwe12_arena_pages.cpp's WearsLook: a place's +16 is
+// the Superstar x 100 + attire x 10 + kind.)
+bool Wwe12MitbWhite(const PPCContext &in, uint8_t *base) {
+  if (!WomenEvents())
+    return false;
+  const u32 manager = bd::mem::try_load<u32>(0x8317C84C);
+  for (u32 place = 0; manager && place < 16; ++place)
+    if (const u32 id = bd::mem::load<u32>(manager + 132 + place * 48 + 16) / 100; id && id < 512) {
+      PPCContext x = in;
+      x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+      const bool woman = Call(x, base, __imp__sub_82A32DB8, id) != 0;
+      BD_INFO("[univers] Money in the Bank briefcase read: first Superstar {} ({})", id, woman ? "a woman: white" : "a man");
+      return woman;
+    }
+  return false;
+}
+
 extern "C" REX_FUNC(sub_826CCA90) {
   const u32 id = ctx.r4.u32;
   const u32 u = bd::mem::load<u32>(ctx.r3.u32 + 4);
+  if (WomenEvents() && u && id < 512) {
+    PPCContext x = ctx;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    if (Call(x, base, __imp__sub_82A32DB8, id)) {  // (the women's briefcase: the men's holder stays the game's)
+      const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+      AppendStats({fmt::format("wmitb {} {}", id, day)});
+      g_women_dirty = true;
+      g_mitb_flag[id] = ctx.r5.u8;
+      BD_INFO("[univers] women's Money in the Bank: {} holds the white briefcase", id);
+      return;
+    }
+  }
   if (Enabled() && id < 512) {
     const u32 day = u ? bd::mem::load<u32>(u + kUniverseDay) : 0;
     const u32 now = u ? bd::mem::load<u16>(u + kBriefcaseHolder) : 512;
@@ -6515,7 +6625,7 @@ extern "C" REX_FUNC(sub_82A31FD0) {
 extern "C" REX_FUNC(sub_826CC718) {
   const u32 from = u32(ctx.lr);
   u32 asked = 512;
-  if (TwoBriefcases()) {
+  if (TwoBriefcases() || WomenEvents()) {
     static std::atomic<bool> s_seen[5];
     switch (from) {
     case 0x826C0BE8:  // sub_826C0910 (entrance)
@@ -6548,14 +6658,79 @@ extern "C" REX_FUNC(sub_826CC718) {
   const u32 u = bd::mem::load<u32>(view + 4);
   if (!u)
     return;
+  // (the women's holder: at her entrance and in the match; not for the stories, whose cash-in is on a man's title)
+  if ((from == 0x826C0BE8 || from == 0x82DEA6B4) && asked == WomenHolder(bd::mem::load<u32>(u + kUniverseDay))) {
+    ctx.r3.u64 = asked;
+    return;
+  }
+  if (!TwoBriefcases())
+    return;
   const auto &h = BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay));
   if (std::find(h.begin(), h.end(), asked) != h.end())
     ctx.r3.u64 = asked;
 }
 
+// The women's holder, after the match just shown (the game's own test refuses any match with a woman and looks at the
+// men's titles only): a match of two at most, played, with the champion of a women's title other than herself.
+REX_EXTERN(__imp__sub_826D21D8);  // Universe view: a match's state (view, match), 1 = its result is shown
+REX_EXTERN(__imp__sub_826D09C8);  // Universe view: a match's card entry (view, out, match)
+constexpr u32 kWomenTitles[] = {7, 11};  // (sub_82A39EF8: the titles women may contend for)
+// (a title no show uses keeps its last champion forever: not one of those)
+bool WomenTitleUsed(u32 u, u32 title) {
+  for (const u32 k : WeeklyShowList(u))
+    if (bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + title))
+      return true;
+  return false;
+}
+bool WomanMayCashIn(const PPCContext &in, u8 *base, u32 card, u32 id, u32 &title) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x600) & ~0xFu;
+  const u32 out = x.r1.u32 + 0x200, u = Call(x, base, __imp__sub_82683A30, 0);
+  Call(x, base, __imp__sub_826D09C8, card + 4172, out, bd::mem::load<u32>(card + 56));
+  if (Call(x, base, __imp__sub_826D21D8, card + 4172, bd::mem::load<u32>(card + 552)) != 1)
+    return false;
+  const u32 places = bd::mem::load<u8>(out + 2);
+  if (!places || places > 2)
+    return false;
+  for (u32 p = 0; p < places; ++p) {
+    const u32 who = bd::mem::load<u16>(out + 16 + p * 12);
+    for (const u32 t : kWomenTitles)
+      if (who < 512 && who != id && u && WomenTitleUsed(u, t) && (Call(x, base, __imp__sub_82A39FC8, t, 0, 1) & 0xFFFF) == who) {
+        title = t;
+        return true;
+      }
+  }
+  return false;
+}
+
 // sub_82554460(menu): after a match, may the holder cash in (a champion of title 0, 1, 4 or 5 was in it)? Asked for
 // the game's holder, then for the other one (put in U + 51004 if he may).
 extern "C" REX_FUNC(sub_82554460) {
+  if (WomenEvents()) {
+    if (const u32 u = Call(ctx, base, __imp__sub_82683A30, 0)) {
+      if (WomanInGameHolder(u)) {
+        if (g_woman_cashing) {  // (her cash-in match is on: nobody else's meanwhile)
+          ctx.r3.u64 = 0;
+          return;
+        }
+        PutMenHolderBack(u);
+      }
+      const u32 card = ctx.r3.u32, woman = WomenHolder(bd::mem::load<u32>(u + kUniverseDay));
+      u32 title = 23;
+      if (woman < 512 && WomanMayCashIn(ctx, base, card, woman, title)) {
+        g_men_holder = bd::mem::load<u16>(u + kBriefcaseHolder);
+        g_men_flag = bd::mem::load<u8>(u + kBriefcaseHolder + 2);
+        g_men_known = g_woman_asked = true;
+        g_second_offer = 512;
+        SetGameHolder(u, woman);
+        bd::mem::store<u32>(card + 4096, title);
+        BD_INFO("[univers] women's briefcase: {} may cash in on the title {} (men's holder {} kept)", woman, title,
+                g_men_holder);
+        ctx.r3.u64 = 1;
+        return;
+      }
+    }
+  }
   const u32 u = TwoBriefcases() ? Call(ctx, base, __imp__sub_82683A30, 0) : 0;
   if (!u) {
     __imp__sub_82554460(ctx, base);
@@ -6637,6 +6812,22 @@ extern "C" REX_FUNC(sub_825572C8) {
   const u32 card = ctx.r3.u32;
   if (InterferenceChoice(ctx, base, card))
     return;  // (our question asked again in the interference box)
+  if (g_woman_asked) {  // (the women's holder's box: her YES, or the men's holder is the game's again)
+    const u32 box = bd::mem::load<u32>(0x8324DEF0);
+    int32_t answer = -3;
+    if (bd::mem::load<u32>(card + 4164) == 2 && box && bd::mem::load<u32>(box + 1820) == 0)
+      answer = int32_t(Call(ctx, base, __imp__sub_8288EEF8, box));
+    const u32 u = answer == 0 || answer == 1 || answer == -2 ? Call(ctx, base, __imp__sub_82683A30, 0) : 0;
+    __imp__sub_825572C8(ctx, base);
+    if (!u)
+      return;
+    g_woman_asked = false;
+    g_woman_cashing = answer == 1;
+    BD_INFO("[univers] women's briefcase: cash-in box answered {}", answer);
+    if (answer != 1)
+      PutMenHolderBack(u);
+    return;
+  }
   // (the second holder's box: a NO puts the first one back as the game's holder, so the next offer asks him first again)
   static u32 s_first = 512;
   if ((g_second_offer >= 512 && s_first >= 512) || !TwoBriefcases()) {
@@ -6683,9 +6874,10 @@ extern "C" REX_FUNC(sub_825572C8) {
 extern "C" REX_FUNC(sub_826CCAB8) {
   const u32 u = bd::mem::load<u32>(ctx.r3.u32 + 4);
   const u32 holder = u ? bd::mem::load<u16>(u + kBriefcaseHolder) : 512;
+  const bool woman = u && WomanInGameHolder(u);
   if (Enabled() && holder < 512) {
-    AppendStats({fmt::format("mitbclear {} {}", holder, UniverseDay(ctx, base))});
-    g_mitb_dirty = true;
+    AppendStats({fmt::format("{} {} {}", woman ? "wmitbclear" : "mitbclear", holder, UniverseDay(ctx, base))});
+    g_mitb_dirty = g_women_dirty = true;
     const auto it = std::find_if(g_last_result.begin(), g_last_result.end(),
                                  [&](const auto &r) { return r.first == holder; });
     if (it != g_last_result.end()) {
@@ -6699,6 +6891,28 @@ extern "C" REX_FUNC(sub_826CCAB8) {
     }
   }
   __imp__sub_826CCAB8(ctx, base);
+  if (woman)
+    PutMenHolderBack(u);
+}
+
+// The Royal Rumble's winner (U + 51000, set by sub_826CEF28 at its result): the women's is ours only, WrestleMania's
+// main event keeps the men's.
+REX_EXTERN(__imp__sub_826CCA20);
+void WomenRumbleNews(u32 id);
+extern "C" REX_FUNC(sub_826CCA20) {
+  const u32 id = ctx.r4.u32, u = bd::mem::load<u32>(ctx.r3.u32 + 4);
+  if (WomenEvents() && u && id < 512) {
+    PPCContext x = ctx;
+    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+    if (Call(x, base, __imp__sub_82A32DB8, id)) {
+      AppendStats({fmt::format("wrumble {} {}", id, bd::mem::load<u32>(u + kUniverseDay))});
+      g_women_dirty = true;
+      WomenRumbleNews(id);
+      BD_INFO("[univers] women's Royal Rumble: {} wins it (a women's title match at WrestleMania)", id);
+      return;
+    }
+  }
+  __imp__sub_826CCA20(ctx, base);
 }
 
 // ---- qualifying matches for Money in the Bank and the Elimination Chamber (as WWE '13 mods) ----------
@@ -6804,6 +7018,7 @@ enum MoreKind : u32 {
   kRivalFeud, kRivalDominant, kRivalPayback, kRematch, kSurpriseReturn,  // ("ultimate" Universe, 2026-11-13)
   kTourneyStart, kTourneyFinal,
   kTourneyStart8, kKotrStart, kKotrFinal, kKotrWinner, kKotrCrowned,  // (2.0 tournaments: 8 / 16, King of the Ring)
+  kWomenRumble,  // (2.0: the women's Royal Rumble won)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -6920,6 +7135,11 @@ void QueueNews(u32 event, u32 type, u32 id, u32 arg) {
   g_pending_news.push_back({event, arg, type, id});  // (year = the more news' argument)
 }
 }  // namespace
+
+void WomenRumbleNews(u32 id) {
+  if (REXCVAR_GET(wwe12_universe_more_news))
+    QueueNews(kMoreEvent + kWomenRumble, kNewsQualified, id);
+}
 
 void CashInNews(u32 id, bool won) {
   if (!REXCVAR_GET(wwe12_universe_more_news) || id >= 512)
@@ -7448,7 +7668,7 @@ extern "C" REX_FUNC(sub_82558FC8) {
   if (more) {
     switch (more - 1) {
     case kCashInWon: case kStreak5: case kStreak10: case kStreak15: case kDoubleGold: case kReignWeeks:
-    case kFightingChamp: case kContenderWon:
+    case kFightingChamp: case kContenderWon: case kWomenRumble:
       more_bg = "newsBG_04";
       break;
     case kMedical:
@@ -7767,7 +7987,14 @@ u32 MoreNewsText(u32 id) {
         "%s \xC3\xA8 il nuovo King of the Ring! Il suo premio: un incontro per il {T}."}},
       {{"LONG LIVE THE KING", "VIVE LE ROI", "LANG LEBE DER K\xC3\x96NIG", "LARGA VIDA AL REY", "LUNGA VITA AL RE"},
        {"%s is the new King of the Ring!", "%s est le nouveau King of the Ring !", "%s ist der neue King of the Ring!",
-        "\xC2\xA1%s es el nuevo King of the Ring!", "%s \xC3\xA8 il nuovo King of the Ring!"}}};
+        "\xC2\xA1%s es el nuevo King of the Ring!", "%s \xC3\xA8 il nuovo King of the Ring!"}},
+      {{"WOMEN'S ROYAL RUMBLE", "ROYAL RUMBLE F\xC3\x89MININ", "ROYAL RUMBLE DER DAMEN", "ROYAL RUMBLE FEMENINO",
+        "ROYAL RUMBLE FEMMINILE"},
+       {"%s wins the Women's Royal Rumble and earns a title match at WrestleMania!",
+        "%s remporte le Royal Rumble f\xC3\xA9minin et gagne un match de titre \xC3\xA0 WrestleMania !",
+        "%s gewinnt den Royal Rumble der Damen und bekommt ein Titelmatch bei WrestleMania!",
+        "\xC2\xA1%s gana el Royal Rumble femenino y tendr\xC3\xA1 un combate por el t\xC3\xADtulo en WrestleMania!",
+        "%s vince il Royal Rumble femminile e ottiene un incontro per il titolo a WrestleMania!"}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
@@ -9986,6 +10213,7 @@ static void PpvTemplate(PPCContext &ctx, u8 *base) {
 // match too, while there is room (8): first against second of its ranking, whose winner the game makes the champion
 // (sub_826D4030: the holders are only compared with him). On the card already, with more than two Superstars: the
 // same plain match instead (not the Elimination Chambers, category 15).
+constexpr u32 kRumbleShotDays = 250;  // (the women's Rumble winner's title match: at the next WrestleMania)
 constexpr u32 kOtherTag = 99;  // (the tag title the layout's own match has not)
 struct PpvExtra {
   u32 title = 23, tpl = 0;
@@ -10175,6 +10403,21 @@ extern "C" REX_FUNC(sub_826F1EF8) {
       if (const u32 t = PlainTitleTemplate(x, base, m.kind))
         ours.extra.push_back({m.title, t});
     }
+  // (2.0, the women's events: one more match for theirs, made of it by MakeWomenEvents; not when a women's title match
+  // is on the card: a Chamber or the Rumble winner's match takes its place)
+  if (WomenEvents() && n + ours.extra.size() < 8) {
+    const WomenLines &w = WomenToday(day);
+    const bool titled = card.count(10) || card.count(13);
+    const bool due = ppv == 10 || ppv == 16 || (ppv == 11 && !titled) ||
+                     (ppv == 12 && !titled && w.rumble < 512 && day <= w.rumble_day + kRumbleShotDays);
+    // (a women's singles match without a title: the 3rd and 4th of a Divas title's ranking, both replaced after)
+    const u32 divas = kind_title(10) < 23 ? kind_title(10) : kind_title(13);
+    if (due && divas < 23)
+      if (const u32 t = ContenderTemplate(x, base, 22, true, 3)) {
+        ours.extra.push_back({divas, t});
+        BD_INFO("[univers] women's events: one more match on the PPV {} card ({} already)", ppv, n);
+      }
+  }
   t_ppv_booker = in.r3.u32;
   ctx.r3.u64 = n + ours.extra.size();
   t_ppv_titles = std::move(ours);
@@ -11899,6 +12142,8 @@ void PlaceQualified(const PPCContext &in, u8 *base, u32 booker, u32 record) {
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   if (!event || !u)
     return;
+  if (const u32 first = bd::mem::load<u32>(record + 40); first < 512 && Call(x, base, __imp__sub_82A32DB8, first))
+    return;  // (the women's: no men qualified in it)
   g_qual_today = bd::mem::load<u32>(u + kUniverseDay);
   const u32 year = g_qual_today / 336;
   const auto qualified = QualLines("qualified", event, year);
@@ -12146,6 +12391,237 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
   return true;
 }
 
+// ---- the women's Money in the Bank, Elimination Chamber and Royal Rumble (2.0) --------------------
+//
+// (asked by the user, 2026-12-24.) A PPV card with the men's match of one of these gets the women's: a copy of the
+// men's record (the booker's records, before the first is written, as MakeSecondMitb) with women, in the place of a
+// match of the card: the women's singles match added for it (sub_826F1EF8 above, when the card has room), else an
+// ordinary one, never a men's title match.
+// - Money in the Bank: 6 women, no champion if possible. The winner holds the white briefcase (sub_826CCA90 above).
+// - Elimination Chamber: a women's title at stake, its champion and the 5 first free women of its ranking (it replaces
+//   that title's match when the card has one); without a women's champion, no title.
+// - Royal Rumble: 30, 20 or 10 women (types 22 / 21 / 20), as many as there are (the user, 2026-12-24).
+// - WrestleMania: the women's Rumble winner is the challenger of a women's title's match (made if there is none).
+namespace {
+std::vector<u32> TourneySeeds(const PPCContext &x, u8 *base, u32 u, u32 title);
+}
+void MakeWomenEvents(const PPCContext &in, u8 *base, u32 booker) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), ppv = bd::mem::load<u32>(booker + 11136);
+  const auto record = [&](u32 k) { return booker + 20 + k * 1320; };
+  const auto used = [&](u32 k) { return bd::mem::load<u32>(record(k) + 8) == 1; };
+  const auto places = [&](u32 k) { return std::min<u32>(bd::mem::load<u32>(record(k) + 16), 40); };
+  const auto who = [&](u32 k, u32 q) { return bd::mem::load<u32>(record(k) + 40 + q * 32); };
+  const auto woman = [&](u32 id) { return id < 512 && Call(x, base, __imp__sub_82A32DB8, id) != 0; };
+  const auto event = [&](u32 k) -> u32 {  // 1 Money in the Bank, 2 Elimination Chamber, 3 Royal Rumble
+    const u32 type = bd::mem::load<u32>(record(k));
+    return Call(x, base, __imp__sub_82A2F998, type)      ? 1
+           : Call(x, base, __imp__sub_82A2FA98, type)      ? 2
+           : Call(x, base, __imp__sub_82A2FA18, type) == 1 ? 3
+                                                           : 0;
+  };
+  u32 men[4] = {8, 8, 8, 8};
+  bool theirs[4] = {};
+  std::string card;
+  for (u32 k = 0; k < 8; ++k) {
+    if (!used(k))
+      continue;
+    const bool w = places(k) && woman(who(k, 0));
+    const u32 e = event(k);
+    if (e && w)
+      theirs[e] = true;
+    else if (e && men[e] == 8)
+      men[e] = k;
+    card += fmt::format(" [{}: type {} title {} flag {} story {}{} places {}{}]", k, bd::mem::load<u32>(record(k)),
+                        bd::mem::load<u32>(record(k) + 4), bd::mem::load<u32>(record(k) + 12),
+                        bd::mem::load<u32>(record(k) + 24), bd::mem::load<u32>(record(k) + 28), places(k), w ? " women" : "");
+  }
+  const WomenLines &lines = WomenToday(day);
+  const bool shot = ppv == 12 && lines.rumble < 512 && day > lines.rumble_day && day <= lines.rumble_day + kRumbleShotDays;
+  if (men[1] == 8 && men[2] == 8 && men[3] == 8 && !shot)
+    return;
+  BD_INFO("[univers] women's events: PPV {} card{}", ppv, card);
+  // the women who can be on it: in use, not injured, of a brand taking part
+  std::vector<u32> all;
+  for (u32 id = 0; id < 373; ++id) {
+    if (!Call(x, base, __imp__sub_826D3218, id, 1) || !woman(id))
+      continue;
+    const int32_t index = int32_t(Call(x, base, __imp__sub_826D3320, id));
+    if (index < 0 || (bd::mem::load<u32>(u + u32(index) * 112 + 92) & 0x80000000u))
+      continue;
+    const u32 brand = Call(x, base, __imp__sub_826D2B50, id);
+    if (ppv >= 10 && ppv <= 22 && brand < 13 && !PpvHas(u, ppv, brand))
+      continue;
+    all.push_back(id);
+  }
+  static std::mt19937 s_random{std::random_device{}()};
+  std::shuffle(all.begin(), all.end(), s_random);
+  const auto fit = [&](u32 id) { return std::find(all.begin(), all.end(), id) != all.end(); };
+  std::map<u32, u32> champion;  // the women's titles with a champion who can be here
+  std::set<u32> champions;
+  for (const u32 t : kWomenTitles)
+    if (const u32 id = Call(x, base, __imp__sub_82A39FC8, t, 0, 1) & 0xFFFF; id < 512 && WomenTitleUsed(u, t)) {
+      champions.insert(id);
+      if (fit(id))
+        champion[t] = id;
+    }
+  const auto elsewhere = [&](u32 c) {  // the women of the card's other matches
+    std::set<u32> out;
+    for (u32 k = 0; k < 8; ++k)
+      for (u32 q = 0; k != c && used(k) && q < places(k); ++q)
+        out.insert(who(k, q));
+    return out;
+  };
+  // the match a women's one takes the place of (8: none)
+  const auto place = [&](bool pair) {
+    u32 best = 5, c = 8;
+    for (u32 k = 0; k < 8; ++k) {
+      if (!used(k) || !places(k) || event(k) || (pair && places(k) != 2))
+        continue;
+      const bool w = woman(who(k, 0)), titled = bd::mem::load<u32>(record(k) + 12) != 0;
+      const bool story = bd::mem::load<u32>(record(k) + 24) || bd::mem::load<u32>(record(k) + 28);
+      const u32 kind = titled ? (w ? 2 : 5) : story ? 4 : w ? 0 : bd::mem::load<u8>(record(k) + 36) == kContenderHeader ? 3 : 1;
+      if (kind < best)
+        best = kind, c = k;
+    }
+    return c;
+  };
+  // the card's match for a women's title (8: none)
+  const auto title_match = [&](u32 t) {
+    for (u32 k = 0; k < 8; ++k)
+      if (used(k) && !event(k) && bd::mem::load<u32>(record(k) + 12) && bd::mem::load<u32>(record(k) + 4) == t && places(k) &&
+          woman(who(k, 0)))
+        return k;
+    return 8u;
+  };
+  // a match's women, each once on the card: one also elsewhere gives that place to a free one
+  const auto write = [&](u32 c, const std::vector<u32> &ids) {
+    std::string names;
+    for (u32 q = 0; q < ids.size(); ++q) {
+      const u32 at = record(c) + 40 + q * 32;
+      bd::mem::store<u32>(at, ids[q]);
+      bd::mem::store<u32>(at + 4, q);
+      bd::mem::store<u32>(at + 24, 0);
+      bd::mem::store<u32>(at + 28, 0);
+      names += fmt::format(" {}", ids[q]);
+    }
+    const std::set<u32> here(ids.begin(), ids.end());
+    for (u32 k = 0; k < 8; ++k)
+      for (u32 q = 0; k != c && used(k) && q < places(k); ++q) {
+        if (!here.count(who(k, q)))
+          continue;
+        const auto others = elsewhere(8);
+        const auto it = std::find_if(all.begin(), all.end(), [&](u32 id) { return !others.count(id) && !champions.count(id); });
+        BD_INFO("[univers] women's events: {} is in match {} too{}", who(k, q), k,
+                it == all.end() ? ", nobody free for it" : fmt::format(", {} takes that place", *it));
+        if (it != all.end() && !bd::mem::load<u32>(record(k) + 12))
+          bd::mem::store<u32>(record(k) + 40 + q * 32, *it);
+      }
+    return names;
+  };
+  for (const u32 e : {1u, 2u, 3u}) {
+    const u32 m = men[e];
+    static const char *const kName[] = {"", "Money in the Bank", "Elimination Chamber", "Royal Rumble"};
+    if (m == 8 || theirs[e])
+      continue;
+    // the Chamber's title: one with its match on the card first, else one a year out of two
+    u32 title = 23, c = 8;
+    if (e == 2 && !champion.empty()) {
+      for (const auto &[t, id] : champion)
+        if (c == 8 && title_match(t) < 8)
+          title = t, c = title_match(t);
+      if (title >= 23) {
+        auto it = champion.begin();
+        std::advance(it, (day / 336) % champion.size());
+        title = it->first;
+      }
+    }
+    if (c == 8)
+      c = place(false);
+    if (c == 8) {
+      BD_INFO("[univers] women's events: {}: no match of the card can give its place", kName[e]);
+      continue;
+    }
+    const auto taken = elsewhere(c);
+    std::vector<u32> ids;
+    const auto add = [&](u32 id) {
+      if (std::find(ids.begin(), ids.end(), id) == ids.end())
+        ids.push_back(id);
+    };
+    if (title < 23) {
+      add(champion[title]);
+      for (const u32 id : TourneySeeds(x, base, u, title))
+        if (fit(id) && !taken.count(id) && !champions.count(id))
+          add(id);
+    }
+    for (const bool champs : {false, true})  // the free ones, the champions last
+      for (const u32 id : all)
+        if (!taken.count(id) && (champions.count(id) != 0) == champs)
+          add(id);
+    if (e == 3)
+      for (const u32 id : all)  // (few women: some of the card's other matches too)
+        if (!champions.count(id))
+          add(id);
+    const size_t want = e == 3 ? (ids.size() >= 30 ? 30 : ids.size() >= 20 ? 20 : 10) : 6;
+    if (ids.size() < want) {
+      BD_INFO("[univers] women's events: {}: too few women ({} of {})", kName[e], ids.size(), want);
+      continue;
+    }
+    ids.resize(want);
+    std::shuffle(ids.begin() + (title < 23 ? 1 : 0), ids.end(), s_random);
+    const u32 had = places(m);
+    for (u32 o = 0; o < 1320; o += 4)
+      bd::mem::store<u32>(record(c) + o, bd::mem::load<u32>(record(m) + o));
+    for (u32 q = had; q < want; ++q)
+      for (u32 o = 0; o < 32; o += 4)
+        bd::mem::store<u32>(record(c) + 40 + q * 32 + o, bd::mem::load<u32>(record(m) + 40 + o));
+    if (e == 2) {
+      bd::mem::store<u32>(record(c), 39);
+      bd::mem::store<u32>(record(c) + 12, title < 23 ? 1 : 0);
+    } else if (e == 3) {
+      bd::mem::store<u32>(record(c), want == 30 ? 22 : want == 20 ? 21 : 20);
+    }
+    if (title < 23)
+      bd::mem::store<u32>(record(c) + 4, title);
+    bd::mem::store<u32>(record(c) + 16, u32(want));
+    bd::mem::store<u32>(record(c) + 24, 0);
+    bd::mem::store<u32>(record(c) + 28, 0);
+    const std::string names = write(c, ids);
+    BD_INFO("[univers] women's events: match {} is the women's {} (type {}, title {}, {} women available):{}", c, kName[e],
+            bd::mem::load<u32>(record(c)), title, all.size(), names);
+  }
+  // WrestleMania: the women's Rumble winner's title match
+  if (!shot)
+    return;
+  const u32 id = lines.rumble;
+  u32 title = 23, c = 8;
+  for (const auto &[t, champ] : champion)
+    if (const u32 k = title_match(t); champ != id && k < 8 && places(k) == 2 && (c == 8 || who(k, 0) == id || who(k, 1) == id))
+      title = t, c = k;
+  if (c == 8)
+    for (const auto &[t, champ] : champion)
+      if (champ != id && title_match(t) == 8)
+        title = t, c = place(true);
+  if (!fit(id) || c == 8) {
+    BD_INFO("[univers] women's events: no WrestleMania title match for the Rumble winner {} ({})", id,
+            !fit(id) ? "injured or gone" : "no women's champion to face, or no place");
+    return;
+  }
+  bd::mem::store<u32>(record(c) + 4, title);
+  bd::mem::store<u32>(record(c) + 12, 1);
+  bd::mem::store<u32>(record(c) + 24, 0);
+  bd::mem::store<u32>(record(c) + 28, 0);
+  if (bd::mem::load<u8>(record(c) + 36) == kContenderHeader)
+    bd::mem::store<u8>(record(c) + 36, 0);
+  write(c, {champion[title], id});
+  BD_INFO("[univers] women's events: WrestleMania match {}: the Rumble winner {} against champion {} (title {})", c, id,
+          champion[title], title);
+}
+
 extern "C" REX_FUNC(sub_826EAEB0) {
   const PPCContext in = ctx;
   const u32 booker = ctx.r3.u32, entry = ctx.r4.u32, i = ctx.r5.u32 & 0xFFFF;
@@ -12172,6 +12648,9 @@ extern "C" REX_FUNC(sub_826EAEB0) {
   if (i == 0 && entry && TwoBriefcases() && bd::mem::load<u32>(kInUniverseFlag) == 1 &&
       bd::mem::try_load<u32>(booker) == kBookerPpv && MakeSecondMitb(in, base, booker))
     g_placed_events |= 1u << 1;  // (the qualified are placed already)
+  if (i == 0 && entry && WomenEvents() && bd::mem::load<u32>(kInUniverseFlag) == 1 &&
+      bd::mem::try_load<u32>(booker) == kBookerPpv)
+    MakeWomenEvents(in, base, booker);
   if (qualifiers && bd::mem::try_load<u32>(booker) == kBookerPpv)
     PlaceQualified(in, base, booker, booker + 20 + i * 1320);
   {

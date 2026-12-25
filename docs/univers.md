@@ -1855,3 +1855,24 @@ Option `wwe12_universe_ppv_saturday`, **activée** par défaut depuis la validat
 - La case du samedi n'a que des éléments vides dans SCHEDULE : elle reçoit de vraies images, comme pour une émission.
 - Vu au journal (test_titres17) : WrestleMania joué au jour 82 (un samedi), 8 matchs avec leurs titres, puis le RAW du lundi avec sa
   carte et la revanche. Matchs simulés : pas encore vu en le jouant. Le retour au dimanche et l'ACCEPT de SHOW EDIT un samedi non plus.
+
+## 52. Matchs féminins : Money in the Bank, Elimination Chamber, Royal Rumble (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Option `wwe12_universe_women_events`, **désactivée** par défaut (demande de l'utilisateur du 2026-12-24). Un PPV qui a le match des hommes
+reçoit aussi celui des femmes : une copie de la fiche du match des hommes, avec des femmes, écrite avant la première entrée de la carte
+(`MakeWomenEvents`, appelé au match 0 par le hook de `sub_826EAEB0`, comme la deuxième mallette).
+- **Place sur la carte** : un match de plus quand la carte en a moins de 8 (`sub_826F1EF8`). Sinon il remplace un match ordinaire, jamais un
+  match de titre masculin.
+- **Money in the Bank** : 6 femmes. La gagnante tient une mallette **blanche**, logo vert gardé. Lignes `wmitb <id> <jour>` et
+  `wmitbclear` de `universe_stats.txt` ; `U + 51004` reste au porteur masculin.
+- **Encaissement** : `sub_82554460` refuse tout match avec une femme et ne regarde que les titres masculins. Notre test
+  (`WomanMayCashIn`) propose la mallette après un match de la championne d'un titre féminin utilisé par un show. La porteuse est mise dans
+  `U + 51004` le temps de la boîte et du match du jeu, puis le porteur masculin est remis. Comme pour les hommes, c'est le joueur qui répond.
+- **Elimination Chamber** (type 39) : le titre féminin est en jeu, la championne contre les 5 premières libres du classement. Remplace
+  le match de ce titre s'il est sur la carte. Sans championne : sans titre.
+- **Royal Rumble** : 30, 20 ou 10 femmes (types 22 / 21 / 20) selon le nombre de femmes de l'effectif ; moins de 10 : pas de Rumble féminin.
+  La gagnante ne va pas dans `U + 51000` (hook de `sub_826CCA20`) : ligne `wrumble`, une nouvelle, et un match pour un titre féminin
+  au WrestleMania suivant (dans les 250 jours).
+- **Mallette blanche** (`wwe12_arena_pages.cpp`) : copies des objets SOBJ 2557 / 2560 et des quatre scènes de la mallette, comme la
+  bleue. Servies quand le premier catcheur du match est une femme (`Wwe12MitbWhite`).
+- Pas de scène de victoire du King of the Ring (choix de l'utilisateur).
