@@ -1997,3 +1997,38 @@ jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `G
   refait, ces chiffres sont dans la fiche du catcheur.
 - **Vérifié hors du jeu** avec `tools/dev/universe_history_test.cpp` sur la partie d'essai (1169 matchs, 66 règnes) : 5 langues, 6 dates, fichier
   vide, aucune ligne trop longue ; duels, rivalités et main events recomptés à part, mêmes chiffres.
+
+## 56. Plus de façons de jouer (2.0, image « 06 MORE WAYS TO PLAY » du 2026-12-25)
+
+Code : `port/src/native/wwe12_universe_extras.h` (inclus à la fin de `wwe12_universe.cpp`). Option `wwe12_universe_extras`, désactivée tant
+qu'elle n'est pas validée, et `wwe12_universe_fatigue` (0 par défaut), réglable dans UNIVERSE OPTIONS > SUPERSTARS.
+
+**Déjà faits avant** : blessures du jeu (ON / OFF), mois de départ (RESET UNIVERSE). **Pas faits** : « Own launcher » (refusé par
+l'utilisateur, le Mod Maker a déjà ces réglages), entrées enregistrées des annonceurs (il faudrait des voix, que l'on ne peut pas livrer ;
+plutôt le sujet du Mod Maker), matchs à 8 et 10 (en pause, branche `huit-catcheurs`).
+
+- **Enjeux** (MATCH CARDS > LB > STAKES), pour deux camps face à face seulement, choix du joueur (l'IA n'en met jamais) :
+  - le perdant change de marque (`sub_826CEC60`, comme le Draft) ; le perdant s'en va ou titre contre carrière (marque 6 = FREE AGENT, là où
+    EDIT BRAND met un catcheur retiré, `sub_826D3DC0` ; EDIT BRAND peut le faire revenir) ;
+  - le gagnant prend tout (deux champions : les titres du perdant vont au gagnant) ; dernière chance (le challenger battu n'est plus classé pour
+    ce titre tant que ce champion le tient, crochet de `sub_82A39EF8`) ; l'équipe perdante se sépare (`sub_826E7B88`).
+  - Un champion d'un autre titre que celui du match, ou un détenteur de mallette, ne peut pas partir : l'enjeu n'est pas proposé.
+  - Ligne « stake <jour> <genre> <catcheurs> » : liée aux catcheurs du match et au jour. Changer les catcheurs annule l'enjeu.
+  - Les effets passent après `sub_826C8690`. **Ordre du jeu pour un match simulé** (`sub_826C9050`) : résultat (`sub_826CEF28`), puis
+    `sub_826C8690`, puis seulement le changement de champion (`sub_826C44E0` -> `sub_826D4030`). À ce moment l'ancien champion a donc encore son
+    titre.
+  - L'enjeu remplace l'en-tête du match (liste de MATCH CARDS, carte, écran d'avant match).
+- **Défi ouvert** (LB > OPEN CHALLENGE, match à deux) : le champion choisi prend la première place, la seconde va à un catcheur libre au hasard de
+  la même marque, affiché ??? ; match pour le titre. L'ancienne scène et la rivalité du match sont enlevées (+8, +12, bits 1, 4, 5, 8 de +4).
+- **Trois Univers** (EDIT UNIVERSE > UNIVERSE SLOTS) : `Documents\wwe12\universe_slots\slot<n>\` = `universe.bin` (bloc U de 0x100FC octets,
+  table des champions, 70 équipes = bloc 1 + 0x168DC, octets +24 à +27 de chaque catcheur), nos fichiers texte et `info.txt`. L'Univers en cours
+  reste dans la sauvegarde ; son dossier est écrit au moment de changer (l'ancien devient `slot<n>_before`, comme un Univers supprimé). Copie
+  de la sauvegarde avant chaque changement (page SAVES du launcher). Les catcheurs créés sont communs. `ExtrasUniverseChanged` vide tout ce que
+  nous gardons en mémoire : **y ajouter toute nouvelle valeur gardée par Univers**. Restaurer une vieille copie depuis le launcher ne change
+  pas le numéro d'Univers en cours (`current.txt`).
+- **Année de départ** : demandée après le mois (RESET UNIVERSE ou nouvel Univers), ANNÉE 1 ou une vraie année (« startyear 2012 »). Une
+  étiquette seulement : SCHEDULE (`sub_8255B4C8`, `sub_8255B5E8`, table des mois 0x82023954) et nos pages (`hist::YearNum`).
+- **Fatigue** : matchs des quatre dernières semaines (lignes « match »). À partir de 10 / 8 / 6 (RARE / NORMAL / OFTEN), 10 % de risque par match,
+  +10 % par match de plus, 40 % au plus ; 2 à 4 semaines d'absence. Une blessure de n semaines = une blessure du jeu commencée il y a
+  168 - 7 n jours : le jeu fait revenir le catcheur lui-même (`sub_826C3388`, 168 jours). Jamais un champion, un détenteur de mallette, un
+  catcheur en tournoi, dans un match de rivalité ou encore au programme du soir, ni quand sa marque manque de monde.

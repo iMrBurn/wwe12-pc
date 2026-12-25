@@ -109,6 +109,32 @@ bool BigCardToday();
 uint32_t BigNumberText(uint32_t id, uint32_t game);
 bool BigCardFlip(const PPCContext &in, uint8_t *base, uint32_t card);
 void BigCardLeft(const PPCContext &in, uint8_t *base, uint32_t card);
+// (2.0) "More ways to play" (wwe12_universe_extras.h, included at the end of the file)
+REXCVAR_DEFINE_BOOL(wwe12_universe_extras, false, "WWE12",
+                    "Universe: stakes and open challenges in MATCH OPTIONS, UNIVERSE SLOTS (three Universes) in EDIT "
+                    "UNIVERSE, and the first year asked by RESET UNIVERSE (2.0, test).");
+REXCVAR_DEFINE_INT32(wwe12_universe_fatigue, 0, "WWE12",
+                     "Universe: Superstars who wrestle too often may get injured and miss 2 to 4 weeks (0 off, 1 rare, 2 "
+                     "normal, 3 often).");
+bool ExtrasOn() { return REXCVAR_GET(wwe12_universe_extras); }
+std::string StakeHeader(const PPCContext &in, uint8_t *base, uint32_t entry);
+std::string StakeMenuLine(const PPCContext &in, uint8_t *base, uint32_t match);
+void StakesMenu(const PPCContext &in, uint8_t *base, uint32_t match, uint32_t row);
+bool OpenChallengeFits(const PPCContext &in, uint8_t *base, uint32_t match);
+const char *OpenChallengeWord();
+void OpenChallengeMenu(const PPCContext &in, uint8_t *base, uint32_t match);
+void ExtrasCardFrame(const PPCContext &in, uint8_t *base, uint32_t card);
+void ExtrasResult(const PPCContext &in, uint8_t *base, uint32_t record, uint32_t winner_side, uint32_t day);
+void ExtrasAfterMatch(const PPCContext &in, uint8_t *base);
+bool LastChanceOut(const PPCContext &in, uint8_t *base, uint32_t id, uint32_t title);
+void ExtrasTitleChanged(uint32_t title, uint32_t day);
+std::string SlotsMenuName();
+void SlotsMenu(const PPCContext &in, uint8_t *base);
+bool LeaveSlotFor(const PPCContext &in, uint8_t *base);
+std::string SlotEntered(uint32_t slot);
+void ExtrasUniverseChanged(bool fresh);
+uint32_t FirstYear();
+void AskStartYear(const PPCContext &in, uint8_t *base, std::function<void(const PPCContext &, uint8_t *, uint32_t)> done);
 // ("ultimate" Universe, tournaments for a vacant title, at the end of the file)
 // (2.0) the shows' titles: first champion, one tag title per brand (code at the end of the file)
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
@@ -1084,6 +1110,7 @@ bool ResetUniverse(const PPCContext &in, u8 *base) {
   RestoreBrands(in, base);
   StatsReset();
   ClearSaturdayPpvs();
+  ExtrasUniverseChanged(true);
   BD_INFO("[univers] reset: done (block 0x{:08X} cleared, start data applied, default champions)",
           universe);
   return true;
@@ -1095,6 +1122,7 @@ enum class Step {
   kIdle, kMenu, kConfirm, kDone, kHint, kVacateAsk, kVacateDone, kTitles, kAttire, kSaving, kChoose
 };
 Step g_step = Step::kIdle;
+std::string g_saved_text;  // said after a save of ours ("": the reset's own text)
 u32 g_screen = 0;  // the Universe menu screen the dialogue belongs to
 u32 g_answer = 0;  // guest word for the message box's answer
 u32 g_vacate_title = 0;  // the title the VACANT question is about
@@ -3518,6 +3546,30 @@ const LegendWords &WomenWords() {
   return kWords[CurrentLang()];
 }
 
+// UNIVERSE OPTIONS' fatigue line (2.0): INJURIES OF OVERWORKED SUPERSTARS
+const LegendWords &FatigueWords() {
+  static const LegendWords kWords[5] = {
+      {"FATIGUE INJURIES", "Fatigue injuries: %s.\nA Superstar who wrestles too often may get injured and miss 2 to 4 "
+                           "weeks (RARE from 10 matches in 4 weeks, NORMAL 8, OFTEN 6)."},
+      {"BLESSURES DE FATIGUE", "Blessures de fatigue : %s.\nUne Superstar qui catche trop souvent peut se blesser et "
+                               "manquer 2 à 4 semaines (RARES dès 10 matchs en 4 semaines, NORMALES 8, SOUVENT 6)."},
+      {"ÜBERLASTUNG", "Verletzungen durch Überlastung: %s.\nWer zu oft antritt, kann sich verletzen und 2 bis 4 Wochen "
+                      "fehlen (SELTEN ab 10 Matches in 4 Wochen, NORMAL 8, OFT 6)."},
+      {"LESIONES POR FATIGA", "Lesiones por fatiga: %s.\nQuien lucha demasiado puede lesionarse y perderse de 2 a 4 "
+                              "semanas (RARAS desde 10 combates en 4 semanas, NORMAL 8, A MENUDO 6)."},
+      {"INFORTUNI DA FATICA", "Infortuni da fatica: %s.\nChi lotta troppo spesso può infortunarsi e saltare da 2 a 4 "
+                              "settimane (RARI da 10 incontri in 4 settimane, NORMALE 8, SPESSO 6)."}};
+  return kWords[CurrentLang()];
+}
+const char *FatigueLevel(int k) {
+  static const char *const kWords[5][4] = {{"OFF", "RARE", "NORMAL", "OFTEN"},
+                                           {"OFF", "RARES", "NORMALES", "SOUVENT"},
+                                           {"OFF", "SELTEN", "NORMAL", "OFT"},
+                                           {"OFF", "RARAS", "NORMAL", "A MENUDO"},
+                                           {"OFF", "RARI", "NORMALE", "SPESSO"}};
+  return kWords[CurrentLang()][std::clamp(k, 0, 3)];
+}
+
 void SaveUniverseOption(const char *key, const std::string &value) {
   rex::cvar::SetFlagByName(key, value);
   const std::filesystem::path toml = rex::filesystem::GetExecutableFolder() / "wwe12.toml";
@@ -3582,14 +3634,15 @@ std::vector<std::string> OptionLines() {
                    : std::string(o.levels[0])),
           std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits)),
           std::string(RivalriesWords().label) + ":  " + (REXCVAR_GET(wwe12_universe_rivalries) ? o.on : o.off),
-          SpecialLine(2), SpecialLine(3), SpecialLine(4), SpecialLine(5), SpecialLine(6), SpecialLine(7)};
+          SpecialLine(2), SpecialLine(3), SpecialLine(4), SpecialLine(5), SpecialLine(6), SpecialLine(7),
+          std::string(FatigueWords().label) + ":  " + FatigueLevel(REXCVAR_GET(wwe12_universe_fatigue))};
 }
 // the groups (2026-12-20, one per kind, so the options to come have their place): matches and titles (defenses,
 // qualifiers, briefcases, women's matches), Superstars (injuries, Rumble legends), tag teams (formation, splits),
 // stories (rivalries, unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
 constexpr size_t kGroupCount = 5;
 const std::vector<size_t> kOptionGroups[kGroupCount] = {
-    {0, 1, 8}, {2, 11, 12, 13, 14, 15, 16}, {3, 6}, {7, 9}, {10, 4, 5}};
+    {0, 1, 8}, {2, 11, 12, 13, 14, 15, 16}, {3, 17, 6}, {7, 9}, {10, 4, 5}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
@@ -3645,6 +3698,19 @@ void UniverseOptions(const PPCContext &in, u8 *base) {
 
 void ChooseSpecial(const PPCContext &in, u8 *base, size_t i);  // (below: the panel's values, in a box)
 void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
+           if (i == 17) {  // FATIGUE INJURIES: 4 levels and BACK
+             Choose(in, base, FatigueWords().label,
+                    {FatigueLevel(0), FatigueLevel(1), FatigueLevel(2), FatigueLevel(3), BackWord()},
+                    [](const PPCContext &in, u8 *base, size_t k) {
+                      if (k > 3)
+                        return;
+                      SaveUniverseOption("wwe12_universe_fatigue", std::to_string(k));
+                      char text[512];
+                      std::snprintf(text, sizeof(text), FatigueWords().done, FatigueLevel(int(k)));
+                      Inform(in, base, text);
+                    });
+             return;
+           }
            if (i == 2 || i > 10) {
              ChooseSpecial(in, base, i);
              return;
@@ -3753,11 +3819,18 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
 
 void OpenUniverseMenu(const PPCContext &in, u8 *base) {
   const CalendarWords &w = CWords();
-  Choose(in, base, Text(kAskText),
-         {Text(kChoiceText + kEditSuperstars), Text(kChoiceText + kEditTitles), w.calendar,
-          w.matches, OWords().options, TourneyMenuName(), Text(kChoiceText + kResetUniverse)},
-         [](const PPCContext &in, u8 *base, size_t i) {
+  std::vector<std::string> lines = {Text(kChoiceText + kEditSuperstars), Text(kChoiceText + kEditTitles), w.calendar,
+                                    w.matches, OWords().options, TourneyMenuName(), Text(kChoiceText + kResetUniverse)};
+  const size_t slots = ExtrasOn() ? lines.size() - 1 : lines.size();  // (UNIVERSE SLOTS, above RESET UNIVERSE)
+  if (ExtrasOn())
+    lines.insert(lines.end() - 1, SlotsMenuName());
+  Choose(in, base, Text(kAskText), lines,
+         [slots](const PPCContext &in, u8 *base, size_t i) {
            BD_INFO("[univers] EDIT UNIVERSE: choice {}", i);
+           if (ExtrasOn() && i == slots) {
+             SlotsMenu(in, base);
+             return;
+           }
            if (i == 0) {
              Call(in, base, __imp__sub_825453D8, g_screen);  // the Superstar editor, as before
            } else if (i == 1) {
@@ -4014,6 +4087,10 @@ extern "C" REX_FUNC(sub_82A39EF8) {
       std::find(std::begin(kContenderReturns), std::end(kContenderReturns), from) ==
           std::end(kContenderReturns))
     return;
+  if (LastChanceOut(in, base, id, title)) {  // (2.0: he lost his "Last Chance" match for it)
+    ctx.r3.u64 = 0;
+    return;
+  }
   LoadContenders();
   const auto it = g_contenders.find(id);
   if (it == g_contenders.end())
@@ -5244,7 +5321,7 @@ std::string MatchDate(const PPCContext &in, u8 *base, u32 u, u32 day, u32 show, 
   std::string s = ShowName(u, show) + "  -  " + MonthName(in, base, day / 28 % 12) + " " + CWords().week + " " +
                   std::to_string(day / 7 % 4 + 1);
   if (day / 336 != now / 336)
-    s += "  -  " + Format(HWords().year, std::to_string(day / 336 + 1));
+    s += "  -  " + Format(HWords().year, hist::YearNum(day / 336));
   return s;
 }
 
@@ -5276,7 +5353,7 @@ void LoadHistory(const PPCContext &in, u8 *base, HistoryView &h) {
   w.date = [&in, base, now](u32 day) {
     std::string s = MonthName(in, base, day / 28 % 12) + " " + CWords().week + " " + std::to_string(day / 7 % 4 + 1);
     if (day / 336 != now / 336)
-      s += "  -  " + Format(HWords().year, std::to_string(day / 336 + 1));
+      s += "  -  " + Format(HWords().year, hist::YearNum(day / 336));
     return s;
   };
   w.woman = [&in, base](u32 id) { return Call(in, base, __imp__sub_82A32DB8, id) != 0; };
@@ -5652,7 +5729,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
           t.push_back({"", ""});
         const u32 first = y * 336, last = std::min(now, first + 335);
         if (art) {  // the year's main champion (the shows' first title that had one at its end)
-          hist::Item item{Format(h.year, std::to_string(y + 1)) + (y + 1 == years ? std::string("  -  ") + h.so_far : ""), "--"};
+          hist::Item item{Format(h.year, hist::YearNum(y)) + (y + 1 == years ? std::string("  -  ") + h.so_far : ""), "--"};
           for (const u32 title : titles) {
             if (!majors.count(title) || item.title < 23)
               continue;
@@ -5666,7 +5743,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
           }
           g_pages.art[t.size() / kTableRows] = {false, {item}};
         } else {
-          t.push_back({Format(h.year, std::to_string(y + 1)), y + 1 == years ? h.so_far : "", true});
+          t.push_back({Format(h.year, hist::YearNum(y)), y + 1 == years ? h.so_far : "", true});
         }
         u32 shown = 0;
         for (const u32 title : titles) {
@@ -5998,13 +6075,13 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       if (!kings.empty() && art) {
         hist::Items items;
         for (auto k = kings.rbegin(); k != kings.rend(); ++k)
-          items.push_back(person("KING OF THE RING", k->first, Format(HWords().year, num(k->second / 336 + 1))));
+          items.push_back(person("KING OF THE RING", k->first, Format(HWords().year, hist::YearNum(k->second / 336))));
         items[0].top = w10.kings;
         AddCards(items);
       } else if (!kings.empty()) {
         t.push_back({w10.kings, "", true});
         for (auto k = kings.rbegin(); k != kings.rend(); ++k)
-          t.push_back({Format(HWords().year, num(k->second / 336 + 1)) + ":  " + NameOf(in, base, k->first), ""});
+          t.push_back({Format(HWords().year, hist::YearNum(k->second / 336)) + ":  " + NameOf(in, base, k->first), ""});
       }
     }
     const std::vector<Bracket> brackets = LoadBrackets();
@@ -6020,7 +6097,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         t.push_back({"", ""});
       const u32 winner = b->Winner();
       if (art) {
-        hist::Item item = person(b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, num(b->day / 336 + 1))
+        hist::Item item = person(b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
                                               : std::string(w10.tourney) + "  -  " + w10.winner, winner);
         if (winner >= 512)
           item.name = b->ended ? w10.cancelled : w10.under_way;
@@ -6044,7 +6121,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
           g_pages.art[p] = {false, {item}};
         continue;
       }
-      t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, num(b->day / 336 + 1))
+      t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
                                 : std::string(w10.tourney) + ":  " + (b->title < 23 ? TitleName(in, base, b->title) : "?"),
                    "", true});
       std::string where = b->host < 3 ? ShowName(u, b->host) : std::string();
@@ -6085,7 +6162,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
             match = &m;
         at_mania += match != nullptr;
         won += match && match->b;
-        items.push_back(person(Format(HWords().year, num(e->day / 336 + 1)) +
+        items.push_back(person(Format(HWords().year, hist::YearNum(e->day / 336)) +
                                    (e->kind == hist::Event::kWomenRumble ? std::string("  -  DIVAS") : std::string()),
                                e->id, std::string(w.mania) + ":  " + (!match ? "--" : match->b ? g.won : g.lost), "", kRumblePpv));
       }
@@ -6822,7 +6899,7 @@ void AskSlammy(const PPCContext &ctx, u8 *base) {
   for (u32 y = h.w.now / hist::kYearDays; y-- > 0;)
     if (hist::Slammys(h.w, h.t, y).any()) {
       years.push_back(y);
-      lines.push_back(Format(HWords().year, std::to_string(y + 1)));
+      lines.push_back(Format(HWords().year, hist::YearNum(y)));
     }
   if (years.empty()) {
     Inform(in, base, hist::T(h.w, hist::kNotYet));
@@ -6836,7 +6913,7 @@ void AskSlammy(const PPCContext &ctx, u8 *base) {
     HistoryView h;
     LoadHistory(in, base, h);
     const u32 year = years[k];
-    const std::string ask = HistoryAsk(hist::Say(hist::T(h.w, hist::kAskAward), std::to_string(year + 1)));
+    const std::string ask = HistoryAsk(hist::Say(hist::T(h.w, hist::kAskAward), hist::YearNum(year)));
     std::vector<std::string> lines;
     for (u32 a = 0; a < hist::kAwards; ++a)
       lines.push_back(hist::T(h.w, hist::AwardWord(hist::Award(a))));
@@ -7451,6 +7528,8 @@ extern "C" REX_FUNC(sub_82A3A060) {
   BD_INFO("[univers] stats: title {} place {}: {} -> {} (day {}, from 0x{:08X})", title, place,
           old_holder, holder, day, u32(in.lr));
   TitleChangeNews(in, base, title, holder);
+  if (place == 0)
+    ExtrasTitleChanged(title, day);
   if (place == 0 && holder < 512 && u32(in.lr) == 0x826D4208)  // (a match's result)
     g_title_match_change[title] = {holder, old_holder == kNobody, GetTickCount64()};
   else if (place == 0)
@@ -8108,6 +8187,7 @@ enum MoreKind : u32 {
   kTourneyStart8, kKotrStart, kKotrFinal, kKotrWinner, kKotrCrowned,  // (2.0 tournaments: 8 / 16, King of the Ring)
   kWomenRumble,  // (2.0: the women's Royal Rumble won)
   kSlammyStar, kSlammyDiva, kSlammyRivalry,  // (2.0: the year's Slammy Awards; {N} the year)
+  kStakeBrand, kStakeTown, kStakeCareer, kStakeAll, kStakeLast, kStakeSplit, kOpenCall, kFatigue,  // (2.0: extras)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -8765,11 +8845,15 @@ void MoreNewsNames(const PPCContext &in, u8 *base, u32 rec) {
   if (!g_news_more)
     return;
   const u32 kind = g_news_more - 1, a = g_news_more_arg & 0xFF, b = g_news_more_arg >> 8;
-  const bool momentum = kind == kMomentumHigh || kind == kMomentumLow || kind == kWrestleManiaRep;  // (a brand)
+  const bool momentum = kind == kMomentumHigh || kind == kMomentumLow || kind == kWrestleManiaRep ||
+                        kind == kStakeBrand;  // (a brand)
   g_more_title1 = a < 23 && !momentum ? TitleName(in, base, a) : std::string();
   g_more_brand = !momentum ? std::string() : a == 0 ? "RAW" : a == 1 ? "SmackDown" : "WWE";
   g_more_title2 = kind == kDoubleGold && b < 23 ? TitleName(in, base, b) : std::string();
   g_more_number = kind == kDoubleGold ? 0 : b;
+  if (kind == kSlammyStar || kind == kSlammyDiva || kind == kSlammyRivalry)  // (a calendar year when one was chosen)
+    if (const u32 first = FirstYear())
+      g_more_number = first + b - 1;
   g_more_name2 = rec ? NameOf(in, base, bd::mem::load<u16>(rec + 2)) : std::string();
   g_more_name3 = rec ? NameOf(in, base, bd::mem::load<u16>(rec + 4)) : std::string();
 }
@@ -8829,10 +8913,10 @@ extern "C" REX_FUNC(sub_82558FC8) {
     switch (more - 1) {
     case kCashInWon: case kStreak5: case kStreak10: case kStreak15: case kDoubleGold: case kReignWeeks:
     case kFightingChamp: case kContenderWon: case kWomenRumble: case kSlammyStar:
-    case kSlammyDiva: case kSlammyRivalry:
+    case kSlammyDiva: case kSlammyRivalry: case kStakeAll:
       more_bg = "newsBG_04";
       break;
-    case kMedical:
+    case kMedical: case kFatigue:
       more_bg = "newsBG_01";
       break;
     default:
@@ -9185,7 +9269,54 @@ u32 MoreNewsText(u32 id) {
         "%s contre {B} : le Slammy Award de la rivalit\xC3\xA9 de l'ann\xC3\xA9" "e est pour eux !",
         "%s gegen {B}: Der Slammy Award f\xC3\xBCr die Rivalit\xC3\xA4t des Jahres geht an sie!",
         "%s contra {B}: \xC2\xA1" "el Slammy Award a la rivalidad del a\xC3\xB1o es para ellos!",
-        "%s contro {B}: lo Slammy Award per la rivalit\xC3\xA0 dell'anno va a loro!"}}};
+        "%s contro {B}: lo Slammy Award per la rivalit\xC3\xA0 dell'anno va a loro!"}},
+      // (2.0, stakes: what a match cost its loser, or gave its winner; an open challenge; an injury of fatigue)
+      {{"NEW BRAND!", "NOUVELLE MARQUE !", "NEUE BRAND!", "¡NUEVA MARCA!", "NUOVO ROSTER!"},
+       {"%s lost to {B} and has to leave the brand: next stop, {R}!",
+        "%s s'incline contre {B} et doit quitter la marque : direction {R} !",
+        "%s verliert gegen {B} und muss die Brand verlassen: Weiter geht es bei {R}!",
+        "¡%s pierde contra {B} y debe dejar la marca: siguiente parada, {R}!",
+        "%s perde contro {B} e deve lasciare il roster: prossima tappa, {R}!"}},
+      {{"GOODBYE!", "AU REVOIR !", "LEB WOHL!", "¡ADIÓS!", "ADDIO!"},
+       {"%s lost to {B} in a Loser Leaves Town match and is gone!",
+        "%s perd contre {B} : le perdant s'en va, et c'est la fin de l'aventure !",
+        "%s verliert gegen {B} und muss gehen: Der Vertrag ist weg!",
+        "¡%s pierde contra {B} y tiene que marcharse!",
+        "%s perde contro {B} e deve andarsene!"}},
+      {{"CAREER OVER?", "FIN DE CARRIÈRE ?", "KARRIEREENDE?", "¿FIN DE CARRERA?", "FINE CARRIERA?"},
+       {"%s put everything on the line for the {T}... and lost it all.",
+        "%s a tout misé pour le titre {T}... et a tout perdu.",
+        "%s hat für den Titel {T} alles riskiert... und alles verloren.",
+        "%s lo arriesgó todo por el {T}... y lo perdió todo.",
+        "%s ha rischiato tutto per il {T}... e ha perso tutto."}},
+      {{"WINNER TAKES ALL!", "LE GAGNANT PREND TOUT !", "DER SIEGER NIMMT ALLES!", "¡SE LO LLEVA TODO!",
+        "PRENDE TUTTO!"},
+       {"%s beats {B} and leaves with the {T} too!", "%s bat {B} et repart aussi avec le titre {T} !",
+        "%s besiegt {B} und nimmt auch den Titel {T} mit!", "¡%s vence a {B} y se lleva también el {T}!",
+        "%s batte {B} e si porta via anche il {T}!"}},
+      {{"LAST CHANCE LOST", "DERNIÈRE CHANCE PERDUE", "LETZTE CHANCE VERTAN", "ÚLTIMA OPORTUNIDAD PERDIDA",
+        "ULTIMA OCCASIONE PERSA"},
+       {"%s will not get another shot at the {T} while {B} is the champion.",
+        "%s n'aura plus de match pour le titre {T} tant que {B} est champion.",
+        "%s bekommt keine Chance mehr auf den Titel {T}, solange {B} Champion ist.",
+        "%s no tendrá otra oportunidad por el {T} mientras {B} sea campeón.",
+        "%s non avrà altre occasioni per il {T} finché {B} sarà campione."}},
+      {{"THE END OF A TEAM", "FIN D'UNE ÉQUIPE", "ENDE EINES TEAMS", "FIN DE UNA PAREJA", "FINE DI UN TEAM"},
+       {"%s and {B} lost, and are not a team any more!", "%s et {B} ont perdu et ne font plus équipe !",
+        "%s und {B} haben verloren und sind kein Team mehr!", "¡%s y {B} han perdido y ya no son pareja!",
+        "%s e {B} hanno perso e non sono più un team!"}},
+      {{"OPEN CHALLENGE!", "DÉFI OUVERT !", "OFFENE HERAUSFORDERUNG!", "¡DESAFÍO ABIERTO!", "SFIDA APERTA!"},
+       {"%s puts the {T} on the line in an open challenge. Who will answer the call?",
+        "%s met le titre {T} en jeu dans un défi ouvert. Qui va répondre à l'appel ?",
+        "%s setzt den Titel {T} in einer offenen Herausforderung aufs Spiel. Wer nimmt an?",
+        "%s pone el {T} en juego en un desafío abierto. ¿Quién responderá?",
+        "%s mette in palio il {T} in una sfida aperta. Chi risponderà?"}},
+      {{"WORN OUT", "À BOUT DE FORCES", "ÜBERLASTET", "AGOTAMIENTO", "SFINIMENTO"},
+       {"%s has wrestled too often and is injured: expected back in {N} weeks.",
+        "%s a trop catché et se blesse : retour prévu dans {N} semaines.",
+        "%s stand zu oft im Ring und ist verletzt: Rückkehr in etwa {N} Wochen.",
+        "%s ha luchado demasiado y se ha lesionado: volverá en unas {N} semanas.",
+        "%s ha lottato troppo e si è infortunato: ritorno previsto tra {N} settimane."}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
@@ -9344,6 +9475,8 @@ extern "C" REX_FUNC(sub_826CEF28) {
         TeamSplitAfterMatch(x, base, record, places, winner_side);
       if (winner < 6)
         ContenderWonNews(record, winner_id);
+      if (!rumble)
+        ExtrasResult(x, base, record, winner < 6 ? winner_side : 255, day);  // (2.0: stakes, fatigue)
       if (REXCVAR_GET(wwe12_universe_card_probe)) {
         std::string e;
         for (u32 k = 0; k < 104; ++k)
@@ -9399,6 +9532,7 @@ REX_EXTERN(__imp__sub_826C8690);
 extern "C" REX_FUNC(sub_826C8690) {
   const PPCContext in = ctx;
   __imp__sub_826C8690(ctx, base);
+  ExtrasAfterMatch(in, base);  // (2.0: the stakes' effects, an injury of fatigue; before the draft's check)
   DraftCheck(in, base);
   AnnounceChampions(in, base, false);
   WeeklyNews(in, base);  // (also here: shows simulated from MATCH CARDS never pass by the Universe menu, test of 2026-11-13)
@@ -9609,32 +9743,58 @@ void EndSave(const PPCContext &in, u8 *base) {
 // January) becomes month * 28: the first Monday of that month (sub_826D2890: month = day / 28 % 12).
 // Only a reset Universe; the year stays 0 (day / 336). The first cards of the start data stay as they
 // are (they were made for week 1; the next ones are booked for the new date).
-void AskStartMonth(const PPCContext &in, u8 *base) {
+// (2.0, "Choose your start") Then the year (wwe12_universe_extras): YEAR 1 as the game's, or a calendar year ("startyear
+// <year>" in universe_stats.txt: a label only, SCHEDULE's months and our pages show it). `slot`: a new Universe for that
+// slot (UNIVERSE SLOTS), the one being played kept in its own; 0 = RESET UNIVERSE.
+void StartOver(const PPCContext &in, u8 *base, u32 month, u32 first_year, u32 slot) {
+  if (slot && !LeaveSlotFor(in, base))
+    return;
+  if ((!slot && !BackupSave()) || !ResetUniverse(in, base))
+    return;
+  const u32 u = UniverseBlock(in, base);
+  if (u && month > 0 && month < 12) {
+    bd::mem::store<u32>(u + kUniverseDay, month * 28);
+    g_mitb_dirty = true;
+    BD_INFO("[univers] reset: starts in month {} (day {}, month read back {})", month, month * 28,
+            Call(in, base, __imp__sub_826D2890, month * 28) % 12);
+  }
+  if (first_year) {
+    AppendStats({fmt::format("startyear {}", first_year)});
+    ExtrasUniverseChanged(true);
+    BD_INFO("[univers] reset: starts in year {}", first_year);
+  }
+  const std::string text = slot ? SlotEntered(slot) : std::string();
+  // Saved to disk at once when the game can save; otherwise at its next save, as before.
+  g_saver = StartSave(in, base);
+  if (g_saver) {
+    g_saved_text = text;
+    g_step = Step::kSaving;
+  } else if (slot) {
+    Inform(in, base, text);
+  } else {
+    g_step = Step::kDone;
+    Call(in, base, __imp__sub_8254E680, kDoneText);
+  }
+}
+void AskStartMonth(const PPCContext &in, u8 *base, u32 slot = 0) {
   static const char *const kQuestion[5] = {
       "RESET UNIVERSE\nStart in which month?", "R\xC3\x89INITIALISER L'UNIVERS\nCommencer en quel mois ?",
       "WELT ZUR\xC3\x9C" "CKSETZEN\nIn welchem Monat beginnen?",
       "REINICIAR UNIVERSO\n\xC2\xBF" "En qu\xC3\xA9 mes empezar?", "AZZERA UNIVERSE\nIn quale mese iniziare?"};
+  std::string question = kQuestion[CurrentLang()];
+  if (slot)  // (a new Universe, not a reset: the box's usual title)
+    question = question.substr(question.find('\n') + 1);
   std::vector<std::string> months;
   for (u32 m = 0; m < 12; ++m)
     months.push_back(MonthName(in, base, m));
-  Choose(in, base, kQuestion[CurrentLang()], months, [](const PPCContext &in, u8 *base, size_t month) {
-    if (!BackupSave() || !ResetUniverse(in, base))
+  Choose(in, base, question, months, [slot](const PPCContext &in, u8 *base, size_t month) {
+    if (!ExtrasOn()) {
+      StartOver(in, base, u32(month), 0, slot);
       return;
-    const u32 u = UniverseBlock(in, base);
-    if (u && month > 0 && month < 12) {
-      bd::mem::store<u32>(u + kUniverseDay, u32(month) * 28);
-      g_mitb_dirty = true;
-      BD_INFO("[univers] reset: starts in month {} (day {}, month read back {})", month, month * 28,
-              Call(in, base, __imp__sub_826D2890, u32(month) * 28) % 12);
     }
-    // Saved to disk at once when the game can save; otherwise at its next save, as before.
-    g_saver = StartSave(in, base);
-    if (g_saver) {
-      g_step = Step::kSaving;
-    } else {
-      g_step = Step::kDone;
-      Call(in, base, __imp__sub_8254E680, kDoneText);
-    }
+    AskStartYear(in, base, [month, slot](const PPCContext &in, u8 *base, u32 year) {
+      StartOver(in, base, u32(month), year, slot);
+    });
   });
 }
 
@@ -9996,6 +10156,10 @@ OptionModel ModelOf(size_t i) {
   case 8:
     levels("wwe12_universe_women_matches", REXCVAR_GET(wwe12_universe_women_matches),
            [](int k) { static const char *const kN[4] = {"", "1", "2", "3"}; return kN[k]; });
+    break;
+  case 17:
+    levels("wwe12_universe_fatigue", REXCVAR_GET(wwe12_universe_fatigue), FatigueLevel);
+    m.shown[0] = o.off;
     break;
   case 9: levels("wwe12_universe_team_splits", REXCVAR_GET(wwe12_universe_team_splits), SplitsLevel); break;
   default: onoff("wwe12_universe_rivalries", REXCVAR_GET(wwe12_universe_rivalries)); break;
@@ -10479,12 +10643,20 @@ void ShortEditUniverse(const PPCContext &in, u8 *base, u32 screen) {
   g_menu_frames = 0;
   g_saved_ok = false;
   const CalendarWords &w = CWords();
-  Choose(in, base, Text(kAskText),
-         {g_line.team_word.empty() ? "EDIT TEAM" : g_line.team_word,
-          g_line.brand_word.empty() ? "EDIT BRAND" : g_line.brand_word, Text(kChoiceText + kEditTitles), w.calendar,
-          w.matches, OWords().options, TourneyMenuName(), Text(kChoiceText + kResetUniverse)},
-         [](const PPCContext &in, u8 *base, size_t i) {
+  std::vector<std::string> lines = {g_line.team_word.empty() ? "EDIT TEAM" : g_line.team_word,
+                                    g_line.brand_word.empty() ? "EDIT BRAND" : g_line.brand_word,
+                                    Text(kChoiceText + kEditTitles), w.calendar, w.matches, OWords().options,
+                                    TourneyMenuName(), Text(kChoiceText + kResetUniverse)};
+  const size_t slots = ExtrasOn() ? lines.size() - 1 : lines.size();  // (UNIVERSE SLOTS, above RESET UNIVERSE)
+  if (ExtrasOn())
+    lines.insert(lines.end() - 1, SlotsMenuName());
+  Choose(in, base, Text(kAskText), lines,
+         [slots](const PPCContext &in, u8 *base, size_t i) {
            BD_INFO("[univers] short menu: EDIT UNIVERSE choice {}", i);
+           if (ExtrasOn() && i == slots) {
+             SlotsMenu(in, base);
+             return;
+           }
            if (i == 0 || i == 1) {
              ShortMenuEntry(in, base, i == 0 ? 5 : 6);
            } else if (i == 2) {
@@ -10867,6 +11039,8 @@ extern "C" REX_FUNC(sub_824D3458) {
     else
       g_pages.page = 0;
   }
+  if (bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl)
+    FirstYear();  // (read once: the pages' year labels)
   // The one-time hint, 120 frames (2 s) after the Universe menu shows.
   if (Enabled() && g_step == Step::kIdle && HintPending() &&
       bd::mem::try_load<u32>(ctx.r3.u32) == kUniverseMenuVtbl) {
@@ -10899,8 +11073,12 @@ extern "C" REX_FUNC(sub_824D3458) {
     if (ctx.r3.u32 == g_screen && (!g_saver || SaveFinished())) {
       if (g_saver)
         EndSave(ctx, base);
-      g_step = Step::kDone;
-      Call(ctx, base, __imp__sub_8254E680, kResetSavedText);
+      if (g_saved_text.empty()) {
+        g_step = Step::kDone;
+        Call(ctx, base, __imp__sub_8254E680, kResetSavedText);
+      } else {
+        Inform(ctx, base, std::exchange(g_saved_text, {}));
+      }
     }
   } else if (g_step == Step::kTitles) {
     if (ctx.r3.u32 == g_screen)
@@ -12401,7 +12579,7 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   bd::mem::store<u32>(screen + 64, 0);
   g_screen = screen;
   BD_INFO("[univers] match options: row {} = card match {}", row, match);
-  enum Line { kTitleLine, kContenderLine, kMysteryLine, kBackLine };
+  enum Line { kTitleLine, kContenderLine, kMysteryLine, kStakesLine, kOpenLine, kBackLine };
   std::vector<std::string> lines;
   std::vector<Line> what;
   if (title)
@@ -12410,6 +12588,11 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
     lines.push_back(std::string(MatchOptionsWord(3)) + ": " + (now < 23 ? TitleName(in, base, now) : MatchOptionsWord(4))),
         what.push_back(kContenderLine);
   lines.push_back(MatchOptionsWord(2)), what.push_back(kMysteryLine);
+  if (ExtrasOn()) {
+    lines.push_back(StakeMenuLine(in, base, match)), what.push_back(kStakesLine);
+    if (OpenChallengeFits(in, base, match))
+      lines.push_back(OpenChallengeWord()), what.push_back(kOpenLine);
+  }
   lines.push_back(BackWord()), what.push_back(kBackLine);
   Choose(in, base, MatchOptionsWord(0), lines, [screen, card, row, match, what](const PPCContext &in, u8 *base, size_t k) {
     const Line line = k < what.size() ? what[k] : kBackLine;
@@ -12419,6 +12602,10 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
       TitleBox(in, base, screen, true);
     else if (line == kMysteryLine)
       MatchMysteryOpen(in, base, match, card + 3248 + row * 104);
+    else if (line == kStakesLine)
+      StakesMenu(in, base, match, row);
+    else if (line == kOpenLine)
+      OpenChallengeMenu(in, base, match);
   });
   return true;
 }
@@ -12597,6 +12784,7 @@ bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
     MatchOptionsBar();
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kCardScreenVtbl &&
       bd::mem::load<u32>(kInUniverseFlag) == 1) {
+    ExtrasCardFrame(in, base, screen - 28);
     if (TitleButton(in, base, screen))
       return true;
     if (bd::mem::load<u32>(screen - 28 + 4164) == 0) {  // (no box of the card's own on)
@@ -14461,6 +14649,9 @@ extern "C" REX_FUNC(sub_826EAEB0) {
 // "INTERPROMOTIONAL MATCH", the card entry's header 13): sub_825569B8(screen, elements, entry, row) writes a row's header
 // into screen + 1024 + row * 181 (181 bytes, which its element shows). A title match keeps its title's name.
 std::string SpecialMatchName(const PPCContext &in, u8 *base, u32 entry) {
+  if (Enabled())  // (2.0: what is at stake, "LOSER LEAVES TOWN"...)
+    if (const std::string stake = StakeHeader(in, base, entry); !stake.empty())
+      return stake;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
   if (!Enabled() || !entry || bd::mem::load<u32>(kInUniverseFlag) != 1 || Call(x, base, __imp__sub_826D4DC8, entry))
@@ -14495,18 +14686,29 @@ std::string SpecialMatchName(const PPCContext &in, u8 *base, u32 entry) {
     return std::string(kMen[CurrentLang()][0]) + kNames[e] + kMen[CurrentLang()][1];
   return kNames[e];
 }
+struct RowText {
+  u32 at = 0;        // the row's header text (181 bytes)
+  std::string game;  // what the game wrote there
+} g_row_text[8];
+void RowHeader(u32 row, const std::string &name) {  // ("": the game's own)
+  if (row >= 8 || !g_row_text[row].at)
+    return;
+  const std::string &text = name.empty() ? g_row_text[row].game : name;
+  std::memset(bd::mem::at<char>(g_row_text[row].at), 0, 181);
+  std::memcpy(bd::mem::at<char>(g_row_text[row].at), text.data(), std::min<size_t>(text.size(), 180));
+}
 REX_EXTERN(__imp__sub_825569B8);
 extern "C" REX_FUNC(sub_825569B8) {
   const PPCContext in = ctx;
   __imp__sub_825569B8(ctx, base);
   if (in.r6.u32 >= 8)
     return;
-  const std::string name = SpecialMatchName(in, base, in.r5.u32);
-  if (name.empty())
-    return;
-  const u32 text = in.r3.u32 + 1024 + in.r6.u32 * 181;
-  std::memset(bd::mem::at<char>(text), 0, 181);
-  std::memcpy(bd::mem::at<char>(text), name.data(), std::min<size_t>(name.size(), 180));
+  RowText &row = g_row_text[in.r6.u32];
+  row.at = in.r3.u32 + 1024 + in.r6.u32 * 181;
+  const char *game = bd::mem::at<char>(row.at);
+  row.game.assign(game, strnlen(game, 180));
+  if (const std::string name = SpecialMatchName(in, base, in.r5.u32); !name.empty())
+    RowHeader(in.r6.u32, name);
 }
 
 // The same before the match (sub_824FF9A0: + 1820 the header's text number, 0 none, + 1828 its text, 181 bytes; the
@@ -14554,7 +14756,8 @@ extern "C" REX_FUNC(sub_82554B68) {
   const u32 copy = c + 3248 + row * 104;
   // a header text of ours left from another row (the game writes it only when the cursor moves):
   // the game's own back (the match type's name, 27400 + type)
-  static u32 s_ours[2 + kEvents + 3] = {};  // (the last two: a tournament's header, a women's Royal Rumble's)
+  // (the last three: a tournament's header, a women's Royal Rumble's, a match's stakes)
+  static u32 s_ours[2 + kEvents + 4] = {};
   if (const u32 layout0 = bd::mem::load<u32>(c + 292)) {
     const u32 header0 = Call(x, base, __imp__sub_824C5458, layout0, 30);
     const u32 shown = header0 ? bd::mem::load<u32>(header0 + 200) : 0;
@@ -14562,6 +14765,22 @@ extern "C" REX_FUNC(sub_82554B68) {
       if (const u32 game = GameText(x, base, 27400 + bd::mem::load<u8>(copy)))
         bd::mem::store<u32>(header0 + 200, game);
   }
+  // (2.0) what is at stake: "LOSER LEAVES TOWN"... (in place of a title's name too)
+  if (const std::string stake = StakeHeader(x, base, copy); !stake.empty())
+    if (const u32 layout = bd::mem::load<u32>(c + 292))
+      if (const u32 header = Call(x, base, __imp__sub_824C5458, layout, 30)) {
+        static u32 s_text = 0;
+        if (!s_text)
+          s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(96, 0x10);
+        if (s_text) {
+          std::memset(bd::mem::at<char>(s_text), 0, 96);
+          std::memcpy(bd::mem::at<char>(s_text), stake.data(), std::min<size_t>(stake.size(), 95));
+          bd::mem::store<u32>(header + 200, s_text);
+          s_ours[2 + kEvents + 3] = s_text;
+          bd::mem::store<u32>(header + 228, bd::mem::load<u32>(header + 228) & ~0x10u);
+          return;
+        }
+      }
   // (2.0) a women's Royal Rumble: "10-WOMAN ROYAL RUMBLE" (the game's "10-MAN...", the same in every language)
   if (const u32 type = bd::mem::load<u8>(copy); type >= 20 && type <= 22) {
     const u32 first = bd::mem::load<u16>(copy + 16), layout = bd::mem::load<u32>(c + 292);
@@ -17892,7 +18111,7 @@ std::string Printf(const char *format, const std::string &a) {
 std::string BracketName(const PPCContext &in, u8 *base, const Bracket &b) {
   static const char *const kTourney[5] = {"TOURNAMENT", "TOURNOI", "TURNIER", "TORNEO", "TORNEO"};
   if (b.kind == kBracketKotr)
-    return "KING OF THE RING  -  " + Format(HWords().year, std::to_string(b.day / 336 + 1));
+    return "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
   return std::string(kTourney[CurrentLang()]) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
 }
 
@@ -20582,3 +20801,9 @@ extern "C" REX_FUNC(sub_826D1078) {
   t_big_rest = nullptr;
   t_skip_sunday = false;
 }
+
+REX_EXTERN(__imp__sub_826CE440);  // a Superstar: injured?
+REX_EXTERN(__imp__sub_826CEC60);  // a Superstar's brand, as the draft changes it (-, id, brand)
+REX_EXTERN(__imp__sub_826D3D48);  // bits: set (at, bytes, bit, on)
+REX_EXTERN(__imp__sub_826D5088);  // #1 contenders: read (table, title, place)
+#include "wwe12_universe_extras.h"

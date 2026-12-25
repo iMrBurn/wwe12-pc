@@ -324,6 +324,9 @@ inline std::string Say(std::string text, const std::string &a, const std::string
   return text;
 }
 inline std::string Num(u32 v) { return std::to_string(v); }
+// a year's number: 1, 2, 3... or the calendar years from the one the player chose for the Universe's start
+inline u32 g_first_year = 0;
+inline std::string YearNum(u32 year) { return Num(g_first_year ? g_first_year + year : year + 1); }
 
 struct Timeline {
   std::vector<Match> matches;  // in the order they were
@@ -1211,7 +1214,7 @@ inline Items SlammyItems(const World &w, const Timeline &t) {  // 8 a year: two 
     const Slammys s(w, t, y);
     if (!s.any())
       continue;
-    const std::string year = Say(T(w, y < w.now / kYearDays ? kSlammyYear : kSlammySoFar), Num(y + 1));
+    const std::string year = Say(T(w, y < w.now / kYearDays ? kSlammyYear : kSlammySoFar), YearNum(y));
     for (u32 k = 0; k < 10; ++k) {
       Item item;
       if (k < kAwards) {
@@ -1254,7 +1257,7 @@ inline Rows SlammyPages(const World &w, const Timeline &t) {  // two pages a yea
       const Award award = Award(k);
       if (k == 0 || k == 5) {
         PageEnd(rows);
-        rows.push_back({Say(T(w, over ? kSlammyYear : kSlammySoFar), Num(y + 1)), "", true});
+        rows.push_back({Say(T(w, over ? kSlammyYear : kSlammySoFar), YearNum(y)), "", true});
       }
       const Pick p = s.Winner(award);
       rows.push_back({T(w, AwardWord(award)), "", true});
@@ -1335,7 +1338,7 @@ inline std::vector<Story> AllStories(const World &w, const Timeline &t) {  // th
   for (u32 y = 0; y < w.now / kYearDays; ++y) {
     const Slammys s(w, t, y);
     if (const Pick p = s.Winner(kSuperstar); s.any() && p.there())
-      all.push_back({y * kYearDays + kYearDays - 1, Say(T(w, kStorySlammy), w.name(p.a)), Say(T(w, kSlammyYear), Num(y + 1)),
+      all.push_back({y * kYearDays + kYearDays - 1, Say(T(w, kStorySlammy), w.name(p.a)), Say(T(w, kSlammyYear), YearNum(y)),
                      {p.a, kNoOne}});
   }
   std::stable_sort(all.begin(), all.end(), [](const Story &a, const Story &b) { return a.day > b.day; });
