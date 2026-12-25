@@ -1870,8 +1870,8 @@ n'entre dans `wwe12.toml` que lorsqu'on change la valeur.
 
 Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les valeurs permises par l'autre ligne (`ModelOf`).
 - **Carte** (`MakeSpecialMatches`, au match 0 du hook de `sub_826EAEB0`) : chaque match en plus copie la fiche de celui du jeu. Il prend un
-  match ajouté pour lui (`sub_826F1EF8`) tant que la carte en a moins de 8. Sinon il remplace un match ordinaire, jamais un match de
-  titre masculin. Moins de matchs masculins que le jeu : la place va aux femmes, sinon elle devient un match simple.
+  match ajouté pour lui (`sub_826F1EF8`) tant que la carte en a moins de 8. Sinon il remplace un match ordinaire, jamais ceux des titres WWE et World
+  Heavyweight. Moins de matchs masculins que le jeu : la place va aux femmes, sinon elle devient un match simple.
 - **Money in the Bank** : 6 participants. La gagnante tient une mallette **blanche** (lignes `wmitb` / `wmitbclear`). `U + 51004` reste au
   porteur masculin. Les copies blanches (`wwe12_arena_pages.cpp`) sont faites au démarrage : relancer le jeu après avoir réglé les femmes.
 - **Elimination Chamber** (type 39) : un titre en jeu, sa championne ou son champion contre les 5 premiers libres du classement. Remplace le
@@ -1900,4 +1900,23 @@ Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les v
 - Lire une mise en page hors du jeu : bloc zlib « YXMLBIN VER0003 », +16 groupes, éléments, images (petit-boutiste) ; images de 76 octets dès +48 ;
   puis éléments de 132 octets (type, x, y, échelle x / y, largeur, hauteur ; +76 image, +92 nom), 4 octets devant chaque groupe ; l'élément 0 est « Zero ».
 - **3e essai (test_titres21, 2026-12-25)** : la gagnante du Rumble (62) est dans le match à trois du titre 11 à WrestleMania ; 3e barre posée dans
-  RANKINGS sur les 3 pages (d'après le journal ; à confirmer à l'écran).
+  RANKINGS sur les 3 pages. Les deux confirmés à l'écran par l'utilisateur (photos).
+- **Défauts (décision de l'utilisateur, 2026-12-25)** : tout reste comme le jeu d'origine ; chacun active ce qu'il veut dans SPECIAL MATCHES.
+
+## 53. Booking des PPV : fini les 4-way ladder à répétition (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Remarque de l'utilisateur : deux 4-WAY LADDER au même Elimination Chamber.
+- **Cause (sûre, lue dans le code)** : aucun modèle de PPV du jeu n'a de 4-way ladder. Quand un match du modèle n'a plus ses catcheurs (les deux
+  Chambers prennent les meilleurs de chaque marque), il est invalide et la règle 22 (`sub_826F09D0`) le refait. En PPV (`sub_826D2830`), elle tire
+  le type au hasard, à chances égales, parmi 7 : 0 simple, 43 Falls Count Anywhere, 59 Last Man Standing, 13 Triple Threat, 62 triple Steel Cage,
+  58 4-WAY LADDER, 34 battle royal. Ni le thème du PPV ni le reste de la carte ne comptent. En semaine : toujours un simple.
+- **`wwe12_universe_smart_booking`** (false = le jeu) : `SmartRepair` refait ce match à la place. Rivaux libres d'abord (niveau 2 ou plus, le plus
+  fort), avec une stipulation du thème du PPV ; sinon simple normal 45 %, une stipulation 20 %, match à trois ou quatre 15 %, par équipes 20 %.
+  Jamais deux fois le même genre de stipulation sur une carte, un seul match à trois ou quatre, une seule stipulation sans titre (hors rivaux),
+  plutôt pas celles du dernier PPV, plutôt pas un simple déjà vu en 4 semaines, gentil contre méchant si possible, la marque qui a le moins de
+  matchs d'abord. Rien de possible : la réparation du jeu. Les échelles ne restent qu'aux thèmes Extreme Rules et TLC (`ThemeFamilies`).
+- En semaine, les stipulations de l'Univers imprévisible ne donnent plus deux fois le même genre sur une carte (même réglage).
+- Fiche d'un match par équipes : +4 de chaque place = équipe (0, 1, 0, 1), +8 = rang dans l'équipe (0, 0, 1, 1) ; table 0x8203DC98 (96 octets
+  par format, 16 par place).
+- Modèles MTDT hors du jeu : dans `wuniData.pac` non compressé, « WMT », nombre de groupes, puis groupes de 508 octets (+2 nombre, fiches dès +4).
+- Journal : « smart booking: ».

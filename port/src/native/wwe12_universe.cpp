@@ -219,6 +219,10 @@ REXCVAR_DEFINE_INT32(wwe12_universe_rumble_women, 0, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_universe_cash_in_all, false, "WWE12",
                     "Universe: the Money in the Bank briefcase can be cashed in on every singles title a show uses "
                     "(false = the game's: the world titles; the women's holder: the women's titles).");
+REXCVAR_DEFINE_BOOL(wwe12_universe_smart_booking, false, "WWE12",
+                    "Universe: a PPV match the game could not fill is booked with sense: rivals first, a stipulation "
+                    "of the PPV's theme, no kind of match twice on a card (false = the game's: one of 7 match types "
+                    "at random, 4-Way Ladder included).");
 REXCVAR_DEFINE_INT32(wwe12_universe_title_defenses, 0, "WWE12",
                      "Universe: chance (percent) that a weekly match with a champion in it becomes his "
                      "title's defense (0 = the game's own cards).");
@@ -13232,8 +13236,11 @@ extern "C" REX_FUNC(sub_826E2340) {
 
 REX_EXTERN(__imp__sub_826EAAF8);  // a booked match record: valid (1)
 REX_EXTERN(__imp__sub_826F09D0);  // card rule 22: repair an invalid match (entry, record)
+static bool SmartRepair(const PPCContext &in, u8 *base);  // (below, with the rivalries)
 extern "C" REX_FUNC(sub_826F09D0) {
   const PPCContext in = ctx;
+  if (SmartRepair(in, base))
+    return;
   __imp__sub_826F09D0(ctx, base);
   const u32 entry = in.r4.u32 ? in.r3.u32 : 0, record = in.r4.u32;
   if (!t_weekly_card || t_rested.empty() || !entry || !record)
@@ -13641,6 +13648,7 @@ void RecastBrandNight(const PPCContext &in, u8 *base, BrandNight &night) {
 REX_EXTERN(__imp__sub_826EB510);
 static void CardMade(const PPCContext &in, u8 *base);
 static thread_local u32 t_card_job = 0;  // the booker whose card this thread makes
+static thread_local std::set<u32> t_card_families;  // the kinds of stipulations its weekly matches were given
 extern "C" REX_FUNC(sub_826EB510) {
   const PPCContext in = ctx;
   t_rested.clear();
@@ -13650,6 +13658,7 @@ extern "C" REX_FUNC(sub_826EB510) {
       t_weekly_matches = t_weekly_card = t_weekly_women = 0;
   }
   t_card_job = in.r3.u32;
+  t_card_families.clear();
   __imp__sub_826EB510(ctx, base);
   t_card_job = 0;
 }
@@ -14454,6 +14463,7 @@ extern "C" REX_FUNC(sub_826CC020) {
 // stipulations: sub_826DC758(category, format) -> the match type; only from the card call sub_826F15E8, not for a
 // story's match (t_chaos_story, set by sub_826F15E8's hook: booker + 11100 + 4 i != -1)
 thread_local bool t_chaos_story = false;
+static u32 FamilyOf(u32 type);  // (a match type's kind, below)
 extern "C" REX_FUNC(sub_826DC758) {
   const u32 cat = ctx.r3.u32, fmt = ctx.r4.u32, from = u32(ctx.lr);
   __imp__sub_826DC758(ctx, base);
@@ -14474,10 +14484,14 @@ extern "C" REX_FUNC(sub_826DC758) {
     return;
   const u32 normal = ctx.r3.u32;
   u32 type = normal;
-  for (int tries = 0; tries < 8 && type == normal; ++tries)
+  for (int tries = 0; tries < 8 && type == normal; ++tries) {
     type = bd::mem::load<u32>(list + 4 * ChaosRand(n));
+    if (REXCVAR_GET(wwe12_universe_smart_booking) && t_card_families.count(FamilyOf(type)))
+      type = normal;  // (that kind is on the card already)
+  }
   if (type == normal)
     return;
+  t_card_families.insert(FamilyOf(type));
   ctx.r3.u64 = type;
   BD_INFO("[univers] chaos: a match of format {} made type {} (was {})", fmt, type, normal);
 }
@@ -15118,6 +15132,261 @@ bool UltimateRivalryHeader(const PPCContext &x0, u8 *base, u32 a, u32 b) {
 
 bool UltimateWantsVs() { return UltimateOn(REXCVAR_GET(wwe12_universe_rivalry_news)); }
 bool UltimateHeaderOn() { return UltimateOn(REXCVAR_GET(wwe12_universe_rivalry_header)); }
+
+// ---- PPV cards booked with sense (wwe12_universe_smart_booking, the user's wish, 2026-12-25) -------------------------
+//
+// A PPV match whose Superstars are already on the card (both Elimination Chambers take the best of each brand) is
+// invalid, and the game's repair (sub_826F09D0, PPV branch) makes another one of any of 7 types with the same chance:
+// 0 one on one, 43 Falls Count Anywhere, 59 Last Man Standing, 13 Triple Threat, 62 triple Steel Cage, 58 4-Way
+// Ladder, 34 Battle Royal; whatever the PPV and the rest of the card (two 4-Way Ladders at an Elimination Chamber).
+// Here instead, for that match: free rivals first, with a stipulation of the PPV's theme; else a plain one on one, a
+// tag match, a Triple Threat / Fatal 4-Way or one stipulation, never a kind already on the card nor a pair of the
+// last four weeks, the brand with fewer matches first. Nothing possible: the game's repair.
+REX_EXTERN(__imp__sub_826E1E60);  // the free Superstar at a rank of a title's ranking (set, title, rank, 0, tag)
+REX_EXTERN(__imp__sub_826D26D8);  // a brand's title (brand, 0 major / 1 minor / 2 tag / 3 Divas)
+REX_EXTERN(__imp__sub_826EA5E8);  // a booked match record emptied
+REX_EXTERN(__imp__sub_826D2B50);  // a Superstar's brand
+REX_EXTERN(__imp__sub_82A32DB8);  // a woman?
+REX_EXTERN(__imp__sub_82A32DB0);  // the character record (+29: face / heel)
+
+enum MatchFamily : u32 {
+  kFamPlain, kFamBlood, kFamFalls, kFamCell, kFamIronMan, kFamLadder, kFamLastMan, kFamCage, kFamSubmission, kFamTable,
+  kFamTlc, kFamExtreme, kFamInferno, kFamRoyal, kFamChamber
+};
+static u32 FamilyOf(u32 type) {
+  static constexpr struct { u8 from, to, family; } kFamilies[] = {
+      {34, 38, kFamRoyal},  {39, 40, kFamChamber},   {41, 42, kFamBlood},  {43, 48, kFamFalls}, {49, 53, kFamCell},
+      {54, 54, kFamIronMan}, {55, 58, kFamLadder},   {59, 59, kFamLastMan}, {60, 66, kFamCage}, {67, 67, kFamSubmission},
+      {68, 71, kFamTable},  {72, 75, kFamTlc},       {76, 76, kFamLadder}, {77, 80, kFamExtreme}, {81, 81, kFamInferno}};
+  for (const auto &f : kFamilies)
+    if (type >= f.from && type <= f.to)
+      return f.family;
+  return kFamPlain;
+}
+// a family's match type for 2 / 3 / 4 Superstars each for himself (0: none)
+static u32 TypeOf(u32 family, u32 n) {
+  static constexpr struct { u8 family, two, three, four; } kTypes[] = {
+      {kFamFalls, 43, 47, 48},  {kFamCell, 49, 51, 52},      {kFamIronMan, 54, 0, 0}, {kFamLadder, 55, 57, 58},
+      {kFamLastMan, 59, 0, 0},  {kFamCage, 60, 62, 63},      {kFamSubmission, 67, 0, 0}, {kFamTable, 68, 70, 71},
+      {kFamTlc, 72, 74, 75},    {kFamExtreme, 77, 79, 80}};
+  for (const auto &t : kTypes)
+    if (t.family == family)
+      return n == 2 ? t.two : n == 3 ? t.three : n == 4 ? t.four : 0;
+  return 0;
+}
+// the stipulations of a PPV's theme (its match table, 0-12), the ones that make sense beside its own big matches
+static std::vector<u32> ThemeFamilies(u32 theme) {
+  switch (theme) {
+    case 1: return {kFamLastMan, kFamFalls, kFamSubmission};                       // Elimination Chamber
+    case 2: return {kFamLastMan, kFamFalls, kFamCell, kFamTable};                  // WrestleMania
+    case 3: return {kFamExtreme, kFamTable, kFamLadder, kFamLastMan, kFamFalls};   // Extreme Rules
+    case 4: return {kFamIronMan, kFamSubmission, kFamTable, kFamLastMan};          // Over the Limit
+    case 5: return {kFamSubmission, kFamFalls};                                    // Capitol Punishment
+    case 6: return {kFamLastMan, kFamCage, kFamFalls};                             // Money in the Bank
+    case 7: return {kFamLastMan, kFamCage, kFamFalls, kFamTable};                  // SummerSlam
+    case 9: return {kFamLastMan, kFamFalls, kFamSubmission};                       // Hell in a Cell
+    case 10: return {kFamLastMan, kFamTable, kFamFalls, kFamCage};                 // Vengeance
+    case 11: return {kFamSubmission, kFamFalls};                                   // Survivor Series
+    case 12: return {kFamTable, kFamLadder, kFamTlc};                              // TLC
+    default: return {kFamLastMan, kFamFalls};                                      // Royal Rumble, Night of Champions
+  }
+}
+
+static bool SmartRepair(const PPCContext &in, u8 *base) {
+  const u32 entry = in.r3.u32, rec = in.r4.u32;
+  if (!Enabled() || !REXCVAR_GET(wwe12_universe_smart_booking) || !entry || !rec)
+    return false;
+  const u32 ppv = bd::mem::load<u32>(entry + 4), index = bd::mem::load<u32>(entry + 8), set = bd::mem::load<u32>(entry + 40);
+  if (ppv < 10 || ppv > 22 || index >= 8 || !set)
+    return false;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
+  if (Call(x, base, __imp__sub_826EAAF8, rec) == 1)
+    return false;  // (nothing to repair)
+  const u32 u = UniverseBlock(x, base);
+  if (!u)
+    return false;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  const u32 theme = bd::mem::load<u16>(u + kShowRecords + ppv * kShowRecordSize + 900);
+
+  // the rest of the card
+  const u32 booker = rec - 20 - index * 1320;
+  std::set<u32> families, on_card;
+  bool stipulation = false, tag = false;  // (matches without a title only)
+  bool several = false;                   // a match of three or four each for himself
+  u32 of_brand[2] = {};
+  for (u32 j = 0; j < 8; ++j) {
+    const u32 r = booker + 20 + j * 1320;
+    if (j == index || bd::mem::load<u32>(r) >= 119 || Call(x, base, __imp__sub_826EAAF8, r) != 1)
+      continue;
+    const u32 type = bd::mem::load<u32>(r), places = std::min<u32>(bd::mem::load<u32>(r + 16), 40);
+    families.insert(FamilyOf(type));
+    for (u32 p = 0; p < places; ++p)
+      on_card.insert(bd::mem::load<u32>(r + 40 + 32 * p));
+    several |= type == 13 || type == 14 || places == 3 || type == 48 || type == 52 || type == 58 || type == 63 ||
+               type == 71 || type == 75 || type == 80;
+    if (bd::mem::load<u32>(r + 12))
+      continue;
+    stipulation |= FamilyOf(type) != kFamPlain && FamilyOf(type) != kFamChamber && type != 76;
+    tag |= type >= 3 && type <= 12;
+    if (const u32 b = Call(x, base, __imp__sub_826D2B50, bd::mem::load<u32>(r + 40)); b < 2)
+      ++of_brand[b];
+  }
+
+  // the last four weeks: who met whom one on one, and the last PPV's stipulations without a title
+  std::set<std::pair<u32, u32>> met;
+  std::map<u32, std::set<u32>> before;  // PPV day -> families
+  {
+    std::ifstream f(StatsFile());
+    std::string line;
+    while (std::getline(f, line)) {
+      u32 d = 0, show = 0, n = 0, type = 0, title = 0, won = 0, a = 0, sa = 0, b = 0, sb = 0;
+      const int got = std::sscanf(line.c_str(), "match %u %u %u %u %u %u %u:%u %u:%u", &d, &show, &n, &type, &title, &won,
+                                  &a, &sa, &b, &sb);
+      if (got < 5 || d >= day || d + 42 < day)
+        continue;
+      if (show >= 10 && title == 255)
+        before[d].insert(FamilyOf(type));
+      if (got == 10 && d + 28 >= day && std::count(line.begin(), line.end(), ':') == 2)
+        met.insert({std::min(a, b), std::max(a, b)});
+    }
+  }
+  const std::set<u32> last = before.empty() ? std::set<u32>{} : before.rbegin()->second;
+
+  // the free men of each brand of this PPV, by rank: its minor title's ranking (as the game's repair), then its major's
+  std::array<std::vector<u32>, 2> pool;
+  const bool one = PpvHas(u, ppv, 0) != PpvHas(u, ppv, 1);
+  for (u32 brand = 0; brand < 2; ++brand) {
+    if (one && !PpvHas(u, ppv, brand))
+      continue;
+    for (const u32 sort : {1u, 0u}) {
+      const u32 title = Call(x, base, __imp__sub_826D26D8, brand, sort) & 0xFFFF;
+      for (u32 rank = 0; title < 23 && rank < 30; ++rank) {
+        const u32 id = Call(x, base, __imp__sub_826E1E60, set, title, rank, 0, 0);
+        if (id < 373 && !on_card.count(id) && !Call(x, base, __imp__sub_82A32DB8, id) &&
+            std::find(pool[0].begin(), pool[0].end(), id) == pool[0].end() &&
+            std::find(pool[1].begin(), pool[1].end(), id) == pool[1].end())
+          pool[brand].push_back(id);
+      }
+    }
+  }
+
+  const auto side = [&](u32 id) {
+    const u32 c = Call(x, base, __imp__sub_82A32DB0, id);
+    return c ? u32(bd::mem::load<u8>(c + 29)) : 0u;
+  };
+  const auto met_lately = [&](u32 a, u32 b) { return met.count({std::min(a, b), std::max(a, b)}) != 0; };
+  // a stipulation of the theme for n Superstars: none of the card's kinds, rather not one of the last PPV
+  const auto stipulated = [&](u32 n) -> u32 {
+    std::vector<u32> fresh, any;
+    for (const u32 f : ThemeFamilies(theme))
+      if (const u32 t = TypeOf(f, n); t && !families.count(f)) {
+        any.push_back(t);
+        if (!last.count(f))
+          fresh.push_back(t);
+      }
+    const std::vector<u32> &from = fresh.empty() ? any : fresh;
+    return from.empty() ? 0 : from[ChaosRand(u32(from.size()))];
+  };
+
+  u32 type = 0;
+  std::vector<u32> who;
+  const char *why = "";
+  {  // rivals (level 2 or more), the strongest first
+    const u32 view = x.r1.u32 + 0x400;
+    Call(x, base, __imp__sub_826CDC48, view);
+    const u32 table = bd::mem::load<u32>(view + 12);
+    std::vector<u32> all = pool[0];
+    all.insert(all.end(), pool[1].begin(), pool[1].end());
+    u32 best = 1;
+    for (size_t a = 0; a < all.size(); ++a)
+      for (size_t b = a + 1; b < all.size(); ++b)
+        if (const u32 level = std::max(RivalLevel(x, base, table, all[a], all[b]), RivalLevel(x, base, table, all[b], all[a]));
+            level > best) {
+          best = level;
+          who = {all[a], all[b]};
+        }
+    Call(x, base, __imp__sub_826CE098, view);
+  }
+  if (!who.empty()) {
+    type = stipulated(2);
+    why = "rivals";
+  } else {
+    u32 brand = of_brand[0] != of_brand[1] ? (of_brand[0] > of_brand[1] ? 1 : 0) : ChaosRand(2);
+    if (pool[brand].size() < 2)
+      brand ^= 1;
+    const std::vector<u32> &free = pool[brand];
+    if (free.size() < 2)
+      return false;
+    // the kind of match: plain one on one 45, a stipulation 20, a tag match 20, three or four 15
+    const u32 dice = ChaosRand(100);
+    if (dice >= 80 && dice < 100 && !tag && free.size() >= 4) {
+      std::vector<u32> a, b;  // (faces against heels when there are two of each)
+      for (const u32 id : free)
+        (side(id) ? b : a).push_back(id);
+      if (a.size() >= 2 && b.size() >= 2)
+        who = {a[0], b[0], a[1], b[1]};
+      else
+        who = {free[0], free[1], free[3], free[2]};
+      type = 3;
+      why = "tag";
+    } else if (dice >= 65 && dice < 80 && !several && free.size() >= 3) {
+      const u32 n = free.size() >= 4 && ChaosRand(2) ? 4 : 3;
+      who.assign(free.begin(), free.begin() + n);
+      type = n == 4 ? 14 : 13;
+      if (!stipulation && ChaosRand(4) == 0)
+        if (const u32 t = stipulated(n))
+          type = t;
+      why = "three or four";
+    } else {
+      const u32 a = free[ChaosRand(std::min<u32>(u32(free.size()), 3))];
+      u32 b = 512;
+      for (u32 pass = 0; pass < 4 && b == 512; ++pass)  // (face against heel, and not met lately, when possible)
+        for (const u32 id : free)
+          if (id != a && ((pass & 1) || side(id) != side(a)) && ((pass & 2) || !met_lately(a, id))) {
+            b = id;
+            break;
+          }
+      who = side(a) && b < 512 && !side(b) ? std::vector<u32>{b, a} : std::vector<u32>{a, b};
+      if (dice >= 45 && dice < 65 && !stipulation)
+        type = stipulated(2);
+      why = "one on one";
+    }
+  }
+
+  // written as the game's repair does; not valid: all back, the game's own
+  std::vector<u8> was(1320);
+  for (u32 k = 0; k < 1320; ++k)
+    was[k] = bd::mem::load<u8>(rec + k);
+  static constexpr u8 kTagSide[4] = {0, 1, 0, 1}, kTagPlace[4] = {0, 0, 1, 1};
+  Call(x, base, __imp__sub_826EA5E8, rec);
+  bd::mem::store<u32>(rec, type);
+  bd::mem::store<u32>(rec + 16, u32(who.size()));
+  bd::mem::store<u32>(rec + 20, 1);
+  bd::mem::store<u8>(rec + 36, u8(index + 1));
+  for (u32 p = 0; p < who.size(); ++p) {
+    const u32 at = rec + 40 + 32 * p;
+    bd::mem::store<u32>(at, who[p]);
+    bd::mem::store<u32>(at + 4, type == 3 ? kTagSide[p] : p);
+    bd::mem::store<u32>(at + 8, type == 3 ? kTagPlace[p] : 0);
+    bd::mem::store<u32>(at + 12, 0);
+  }
+  if (Call(x, base, __imp__sub_826EAAF8, rec) != 1) {
+    for (u32 k = 0; k < 1320; ++k)
+      bd::mem::store<u8>(rec + k, was[k]);
+    BD_INFO("[univers] smart booking: PPV {} match {} (type {}, {} places) not valid: the game's repair", ppv, index, type,
+            who.size());
+    return false;
+  }
+  std::string names;
+  for (const u32 id : who) {
+    Call(x, base, __imp__sub_826E2340, set, id);  // (taken)
+    names += fmt::format(" {}", id);
+  }
+  BD_INFO("[univers] smart booking: PPV {} (theme {}) match {}: {} type {}:{} (free: RAW {}, SmackDown {})", ppv, theme,
+          index, why, type, names, pool[0].size(), pool[1].size());
+  return true;
+}
 
 void UltimateReturnPlayed(u32 id) {
   std::lock_guard<std::mutex> lock(g_ultimate_lock);
