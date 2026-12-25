@@ -105,6 +105,7 @@ bool BigCardOpening();
 bool BigCardToday();
 uint32_t BigNumberText(uint32_t id, uint32_t game);
 bool BigCardFlip(const PPCContext &in, uint8_t *base, uint32_t card);
+void BigCardLeft(const PPCContext &in, uint8_t *base, uint32_t card);
 // ("ultimate" Universe, tournaments for a vacant title, at the end of the file)
 // (2.0) the shows' titles: first champion, one tag title per brand (code at the end of the file)
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
@@ -11362,10 +11363,14 @@ bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
       bd::mem::load<u32>(kInUniverseFlag) == 1) {
     if (TitleButton(in, base, screen))
       return true;
-    const u32 state = bd::mem::load<u32>(screen - 28 + 4164);  // (no box of the card's own on)
-    if ((bd::mem::load<u32>(screen + 64) & 12) && (state == 0 || state == 7) && BigCardFlip(in, base, screen - 28)) {
-      bd::mem::store<u32>(screen + 64, 0);
-      return true;
+    if (bd::mem::load<u32>(screen - 28 + 4164) == 0) {  // (no box of the card's own on)
+      const u32 pressed = bd::mem::load<u32>(screen + 64);
+      if ((pressed & 12) && BigCardFlip(in, base, screen - 28)) {
+        bd::mem::store<u32>(screen + 64, 0);
+        return true;
+      }
+      if (pressed & 32)  // B
+        BigCardLeft(in, base, screen - 28);
     }
   }
   if (!Enabled() || g_step != Step::kIdle || bd::mem::try_load<u32>(screen) != kCardScreenVtbl ||
@@ -18694,6 +18699,8 @@ REX_EXTERN(__imp__sub_826CD4C0);  // the card's entry to write for a booked matc
 REX_EXTERN(__imp__sub_826C4778);  // no other match of the show played yet? (-, match): the news list is cleared
 REX_EXTERN(__imp__sub_826E3160);  // a Superstar who loses momentum when not on the card (id)
 REX_EXTERN(__imp__sub_82555190);  // MATCH CARDS: the list made again (card)
+REX_EXTERN(__imp__sub_82556138);  // MATCH CARDS: its button bar (card, 1 now)
+REX_EXTERN(__imp__sub_825566A8);  // MATCH CARDS entered (card)
 REX_EXTERN(__imp__sub_826D4888);  // card entry emptied (entry, type)
 REX_EXTERN(__imp__sub_826D4E00);  // card entry: its flag of a booked match (entry, on)
 REX_EXTERN(__imp__sub_826D47F8);  // a place emptied (place)
@@ -18716,6 +18723,7 @@ struct BigCard {
 std::mutex g_big_lock;
 BigCard g_big;
 bool g_big_loaded = false;
+std::atomic<bool> g_big_redraw{false};  // (the halves changed places away from MATCH CARDS)
 std::atomic<bool> g_big_any{true};  // (a card of that sort may be known: the hooks below look further)
 thread_local u32 t_job_mode = 0;
 thread_local bool t_big_written = false;
@@ -19203,6 +19211,12 @@ u32 BigNumberText(u32 id, u32 game) {  // "MATCH #n" (texts 27140-27147) with it
   }
   return s_at + (from - 1) * 64;
 }
+static void BigRedraw(const PPCContext &in, u8 *base, u32 card) {
+  bd::mem::store<u32>(card + 552, 0);
+  Call(in, base, __imp__sub_82555190, card);
+  // (sub_82554740 leaves the panel's state at 7: sub_825572C8 then closes it, back to the menu's left list)
+  bd::mem::store<u32>(card + 4164, 0);
+}
 // LEFT / RIGHT on MATCH CARDS (card = its panel): the other half
 bool BigCardFlip(const PPCContext &in, u8 *base, u32 card) {
   if (!g_big_any)
@@ -19216,9 +19230,29 @@ bool BigCardFlip(const PPCContext &in, u8 *base, u32 card) {
     BigSwap(u, *c);
     BD_INFO("[univers] big PPV: the {} half shown", c->main_shown ? "main" : "opening");
   }
-  bd::mem::store<u32>(card + 552, 0);
-  Call(in, base, __imp__sub_82555190, card);
+  BigRedraw(in, base, card);
+  Call(in, base, __imp__sub_82556138, card, 1);
   return true;
+}
+// B on MATCH CARDS: the opening half first again, while it has matches to play and none of the main one is played
+void BigCardLeft(const PPCContext &in, u8 *base, u32 card) {
+  if (!g_big_any)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    const u32 u = BigUniverse();
+    BigCard *c = BigToday(u);
+    if (!c || !c->main_shown || !HalfCount(c->other, 1) || HalfCount(ReadHalf(BigList(u, c->ppv)), 2))
+      return;
+    BigSwap(u, *c);
+    BD_INFO("[univers] big PPV: MATCH CARDS left, the opening half first");
+  }
+  BigRedraw(in, base, card);
+}
+extern "C" REX_FUNC(sub_825566A8) {
+  if (g_big_redraw.exchange(false) && Enabled())
+    BigRedraw(ctx, base, ctx.r3.u32);
+  __imp__sub_825566A8(ctx, base);
 }
 
 extern "C" REX_FUNC(sub_826C8120) {
@@ -19282,6 +19316,7 @@ extern "C" REX_FUNC(sub_826D1078) {
           bd::mem::store<u32>(u + kUniverseDay, day + 1);
         }
         BigSwap(u, *c);
+        g_big_redraw = true;
         BD_INFO("[univers] big PPV: PPV {} goes on with its {} half (day {}, {} matches to play)", c->ppv,
                 c->main_shown ? "main" : "opening", bd::mem::load<u32>(u + kUniverseDay), HalfCount(c->shown, 1));
         return;
