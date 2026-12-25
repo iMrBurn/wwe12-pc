@@ -1034,7 +1034,7 @@ inline std::vector<Key> PosKeys16(const std::vector<PosKey> &pts, bool clamp) {
 // ---------------------------------------------------------------------------------------------------- events
 // SvR 2011 event (op + operands) -> WWE '12 commands (svr11_to_wwe12_events.inverse; types / sizes as the Rock's WWE '12
 // record). Not converted: op 64 (face layers: WWE '12's commands carry asset ids), 43-45, 62, 81, 96-99, 108...
-enum ObjKind { kChar, kCamera, kProp, kRope, kTurnbuckle, kGlobal };
+enum ObjKind { kChar, kCamera, kProp, kRope, kTurnbuckle, kGlobal, kHeldProp };
 inline Bytes U32s(std::initializer_list<uint32_t> v) {
   Bytes b;
   for (uint32_t x : v)
@@ -1046,6 +1046,15 @@ inline bool Inverse(Span ev, ObjKind kind, std::vector<Cmd> &out) {
   const Span a = ev.Sub(1);
   auto has = [&](size_t n) { return a.n >= n; };
   auto add = [&](int id, int type, Bytes d) { return out.push_back({id, type, std::move(d)}), true; };
+  // (ours) a prop moved by its own track (PropBlock): the hand that holds it and its holder, as Kaiko's wwe13_entrance.py
+  // has them the other way (166 / 167, 180 v; credit); then as any prop
+  if (kind == kHeldProp) {
+    if (op == 187 || op == 188)
+      return add(op == 187 ? 166 : 167, 0, {});
+    if (op == 114 && has(1))
+      return add(180, 1, U32s({a[0]}));
+    kind = kProp;
+  }
   if (kind == kChar || kind == kCamera || kind == kProp || kind == kRope || kind == kTurnbuckle) {
     if (op >= 100 && op <= 103)
       return add(1, 1, U32s({uint32_t(op - 100)}));
@@ -1962,6 +1971,11 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
     return false;
   // channels: 0 the root (position), 100 + k bone k's rotation, 200 + k bone k's offset
   std::map<int, std::vector<PosKey>> ch;
+  // Held in a hand (events 188 / 187: which one; the pose is then in the hand's own axes, which WWE '12 has turned:
+  // position (x, -z, y) or (x, z, -y), rotation C x R, C = HandA). Measured on the 139 blocks of held props
+  // both games ship (entrances and victories, the briefcase 2053 of 8102 among them): 1 mm and 0.6 degree (median).
+  int hand = -1;  // (0 left / 187, 1 right / 188: HandA's sides; -1: not held, as read)
+  std::map<int, int> hands;  // (from the frame, 60 Hz)
   auto put = [&](int c, int f, int count, const V3 &v) {
     auto &ks = ch[c];
     const int t_hold = std::max(0, 2 * (f - 1)), t_tgt = 2 * (f + count);
@@ -1974,6 +1988,17 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
     Span ev, pose;
     SplitRecord(r, ev, pose);
     FrameEvents(f, ev, T, fe);
+    if (const auto it = fe.find(f); it != fe.end())
+      for (auto &e : it->second)
+        if (e[0] == 187 || e[0] == 188)
+          if (const int h = e[0] == 188; h != hand) {
+            // (from hand to hand: the old pose held until this frame, no slide between the two)
+            if (hand >= 0)
+              for (auto &[c, ks] : ch)
+                if (!ks.empty() && ks.back().t < 2 * f - 1)
+                  ks.push_back({2 * f - 1, ks.back().v});
+            hand = h, hands[2 * f] = h;
+          }
     size_t p = 0;
     auto s16 = [&](size_t o) { return o + 2 <= pose.n ? double(Le16s(pose, o)) : 0.0; };
     while (p + 1 < pose.n) {
@@ -2053,6 +2078,12 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   };
   Comp scale;
   scale.on = true, scale.keys = {{{256, 256, 256}, 0}, {{256, 256, 256}, last}};
+  auto side_at = [&](int t) {
+    if (hands.empty())
+      return -1;
+    auto it = hands.upper_bound(t);
+    return it == hands.begin() ? it->second : std::prev(it)->second;
+  };
   auto track = [&](uint32_t hash, int rc, std::vector<PosKey> pos) {
     RawTrack t;
     t.hash = hash, t.flags = 0x2300;
@@ -2065,13 +2096,34 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   std::vector<PosKey> root;
   for (auto &k : ch[0])
     root.push_back({k.t, {k.v[0] / 10.0, k.v[1] / 10.0, k.v[2] / 10.0}});
+  if (!hands.empty()) {
+    for (auto &k : root)
+      k.v = side_at(k.t) == 1 ? V3{k.v[0], -k.v[2], k.v[1]} : V3{k.v[0], k.v[2], -k.v[1]};
+    if (!ch.count(100))
+      ch[100].push_back({0, {0.0, 0.0, 0.0}});
+    if (hands.size() > 1 || ch[100].size() == 1)
+      for (const auto &[t, h] : hands)  // (a rotation held through a change of hand is written again for the new one)
+        if (t > 0) {
+          auto &ks = ch[100];
+          auto at = std::find_if(ks.begin(), ks.end(), [t = t](const PosKey &k) { return k.t >= t; });
+          if (at != ks.begin() && (at == ks.end() || at->t > t))
+            ks.insert(at, {t, std::prev(at)->v});
+        }
+    for (auto &k : ch[100]) {
+      const V3 e = EulerZyx(Mul3(HandA(side_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
+      k.v = {e[0] / kAng, e[1] / kAng, e[2] / kAng};
+    }
+  }
   out.tracks.push_back(track(0x0c5879e5, 100, root));
   for (const auto &n : nodes) {
     const int b = n.name.size() == 6 && !n.name.rfind("bone", 0) ? atoi(n.name.c_str() + 4) : 0;
     if (b <= 0 || b >= 24)
       continue;
     std::vector<PosKey> pos;
-    pos.push_back({0, {n.t[0], n.t[1], n.t[2]}});  // (its place; its 0x7b keys are its rotation, above)
+    if (!hands.empty())
+      pos.push_back({0, {0.0, 0.0, 0.0}});  // (held: as WWE '12's own briefcases, 2053 and 2557: from its place)
+    else
+      pos.push_back({0, {n.t[0], n.t[1], n.t[2]}});  // (its place; its 0x7b keys are its rotation, above)
     out.tracks.push_back(track(yanm::NameHash(n.name), 100 + b, pos));
   }
   return ctx.ok;
@@ -2326,7 +2378,7 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
                    Ctx c2;
                    if (!PropBlock(m->data, T, 2 * int(m->frames) + 1, prop_nodes->at(o.model), b.raw, fe, c2))
                      return false;
-                   b.events = ConvertEvents(fe, kProp);
+                   b.events = ConvertEvents(fe, kHeldProp);
                    if (!b.events.empty() && b.events.front().frame == 0) {  // (179 + 180, as below)
                      auto &c0 = b.events.front().cmds;
                      if (std::any_of(c0.begin(), c0.end(), [](const Cmd &c) { return c.id == 179; }) &&

@@ -732,3 +732,15 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   Pas repris : son aperçu des scènes dans le Mod Maker, et le refus de partager une histoire qui utilise ces scènes.
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
   est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
+
+## Objets tenus en main des entrées SvR 2011 (2026-12-25)
+
+- Commandes : 187 → 166, 188 → 167 (la main), 114 v → 180 v (d'après `wwe13_entrance.py` de Kaiko, dans l'autre sens).
+- Pose, dans le repère de la main : position (cm) (x, -z, y) pour 188, (x, z, -y) pour 187 ; rotation C × R, C = `HandA`
+  (pas sa transposée). Mesuré sur 139 cas communs aux deux jeux (1 mm, 0,6°) et contrôlé avec le convertisseur sur la
+  scène 8102 (`Winning2.pac`, vainqueur qui tient la valise 2053). Couvercle (`bone01`) à 0, comme WWE '12.
+- Fait dans `svr11_entrance.h` (`PropBlock`, `kHeldProp`) : seulement les objets sans entrée de WWE '12 qui les tienne
+  (`PropDonors12` inchangé).
+- `tools/dev/svr_pack_entrance.cpp` : une entrée au format SvR 2011 donnée en deux fichiers → un mod d'entrée privé.
+  Essai : entrée avec mallette du paquet de BryanCisf (2053 remplacé par 2557), pas encore vue en jeu ; données de
+  WWE 2K25, jamais dans le dépôt.
