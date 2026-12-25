@@ -4995,9 +4995,9 @@ const StatWords &Words() {
 void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now);  // (defined after the match history's loader)
 std::string TitleName(const PPCContext &in, u8 *base, u32 title);
 
-REXCVAR_DEFINE_BOOL(wwe12_universe_encyclopedia, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_encyclopedia, true, "WWE12",
                     "Universe: an ENCYCLOPEDIA line in the short Universe menu (past shows, title history, head to head, "
-                    "Slammy Awards...) (2.0, test).");
+                    "Slammy Awards...) (2.0).");
 bool ArtOn() { return REXCVAR_GET(wwe12_universe_encyclopedia); }  // the pages' pictures
 
 // (2.0, the encyclopedia) what the player chose to see

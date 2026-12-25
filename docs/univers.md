@@ -1955,7 +1955,7 @@ Demande de l'utilisateur (image « UNIVERSE ENCYCLOPEDIA »). Tout est dans les 
 CLASSEMENTS > Y, et la fiche d'un catcheur > STATISTIQUES. Le calcul est dans `port/src/native/wwe12_universe_history.h` (aucun appel au
 jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `GlobalStatsButtons`, `AppendLastMatches`, `HistoryWeek`).
 
-- **Ligne ENCYCLOPÉDIE du menu Univers** (`wwe12_universe_encyclopedia`, désactivée tant qu'elle n'est pas validée ; demandée par
+- **Ligne ENCYCLOPÉDIE du menu Univers** (`wwe12_universe_encyclopedia`, activée depuis sa validation du 2026-12-25 ; demandée par
   l'utilisateur le 2026-12-25) : c'est la 7e ligne du jeu (EDIT BRAND), cachée par le menu court ; le jeu y gère lui-même son curseur et sa barre
   rouge. Panneau de droite = notre tableau (`OptionsPanel`), boutons lus sur le menu Univers (`EncyclopediaButtons`). Trois catégories avec
   LB / RB : SHOWS, TITRES, CATCHEURS (dont FICHE D'UN CATCHEUR, au choix). A entre dans la liste puis ouvre la page, B revient d'un niveau.
