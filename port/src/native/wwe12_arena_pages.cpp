@@ -157,6 +157,7 @@ bool Wwe12MenuPictureEntry(const std::string &name, bool sd, uint32_t &sector, u
 // (wwe12_universe.cpp, 1.4: two Money in the Bank briefcases; whether the scene being read shows SmackDown's, blue)
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_briefcases);
 bool Wwe12MitbBlue();
+bool Wwe12MitbPurple();  // (2.0: with three, the third brand's)
 // (2.0: the women's events of the Universe; whether the match's Superstars are women: their briefcase is white)
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_women);
 bool Wwe12MitbWhite(const PPCContext &in, uint8_t *base);
@@ -254,6 +255,7 @@ std::map<std::string, AddedEntrance> g_replaced;
 // their own name ("/EVP7/1360") -> the place of their copy whose briefcase objects are the blue copies (BlueBriefcases)
 std::map<std::string, AddedEntrance> g_mitb_blue;
 std::map<std::string, AddedEntrance> g_mitb_white;  // (2.0: the same with the white one, the women's)
+std::map<std::string, AddedEntrance> g_mitb_purple;  // (2.0: ... the purple one, a third brand's)
 // The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
 // ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
 std::map<std::string, AddedEntrance> g_look_scripts;
@@ -634,6 +636,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
+                                        (REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
@@ -691,6 +694,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
       case 'L':
       case 'T':
       case 'U':
+      case 'P':
       case 'W': {
         if (v.size() != 4) {
           ok = false;
@@ -700,7 +704,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
         e.sector = u32(strtoul(v[1].c_str(), nullptr, 10));
         e.units = u32(strtoul(v[2].c_str(), nullptr, 10));
         e.like = v[3];
-        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : l[0] == 'W' ? g_mitb_white : g_mitb_blue)[v[0]] = e;
+        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : l[0] == 'W' ? g_mitb_white : l[0] == 'P' ? g_mitb_purple : g_mitb_blue)[v[0]] = e;
         break;
       }
       case 'S':
@@ -740,6 +744,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     g_replaced.clear();
     g_mitb_blue.clear();
     g_mitb_white.clear();
+    g_mitb_purple.clear();
     g_look_scripts.clear();
     g_staff.clear();
     g_mod_screens.clear();
@@ -752,9 +757,9 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
 void SaveEntrancesCache(const fs::path &out, const std::string &key,
                         const std::vector<std::pair<std::string, uint64_t>> &written) {
   std::string t = "key=" + key + "\n";
-  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_mitb_white, &g_look_scripts, &g_staff})
+  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_mitb_white, &g_mitb_purple, &g_look_scripts, &g_staff})
     for (const auto &[name, e] : *table)
-      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : table == &g_mitb_white ? "W " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
+      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : table == &g_mitb_white ? "W " : table == &g_mitb_purple ? "P " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
            std::to_string(e.units) + "\t" + e.like + "\n";
   for (const auto &[kind, n] : g_mod_screens)
     t += "S " + std::to_string(kind) + "\t" + std::to_string(n) + "\n";
@@ -775,7 +780,7 @@ void SaveEntrancesCache(const fs::path &out, const std::string &key,
 void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &out) {
   // (every table whose places are in those copies: the scripts of a look, alone, were answered at the end of the disc's
   // Nyujyo1.pac, the copy not served, and the loading before John Cena's entrance waited forever, 2026-12-22)
-  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_mitb_white.empty() && g_look_scripts.empty() && g_staff.empty())
+  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_mitb_white.empty() && g_mitb_purple.empty() && g_look_scripts.empty() && g_staff.empty())
     return;
   auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, out, true);
   if (!overlay->Initialize() || !vfs->RegisterOverlay(game_device, std::move(overlay))) {
@@ -784,6 +789,7 @@ void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     g_replaced.clear();
     g_mitb_blue.clear();
     g_mitb_white.clear();
+    g_mitb_purple.clear();
     g_look_scripts.clear();
     g_staff.clear();
     g_mod_screens.clear();
@@ -802,13 +808,19 @@ void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 // hasn't; and a copy of each scene whose briefcase objects (props, +4 the model) are those, served in its place when
 // Wwe12MitbBlue says (sub_827F29F0, g_mitb_blue).
 // 2.0 (the user, 2026-12-24: "the same briefcase, white, with the MITB logo", for the women's Money in the Bank): white
-// copies too, made the same way (g_mitb_white, Wwe12MitbWhite).
+// copies too, made the same way (g_mitb_white, Wwe12MitbWhite). And purple ones, a third brand's (g_mitb_purple,
+// Wwe12MitbPurple; 2026-12-25).
+enum MitbColour { kMitbBlue, kMitbWhite, kMitbPurple, kMitbColours };
+static const char *const kMitbNames[kMitbColours] = {"blue", "white", "purple"};
+static std::map<std::string, AddedEntrance> &MitbTable(int colour) {
+  return colour == kMitbWhite ? g_mitb_white : colour == kMitbPurple ? g_mitb_purple : g_mitb_blue;
+}
 struct BlueEntry {
   std::string rel, group, name;
   std::vector<uint8_t> data;
   bool blue = false;  // (a scene's copy; else an added object)
   int of = 0;         // (an added object: the game's briefcase it is the blue copy of, 2557 / 2560)
-  bool white = false;
+  int colour = kMitbBlue;
 };
 // A DDS (DXT5) with red and blue swapped in its colours.
 static void SwapRedBlueDxt5(std::vector<uint8_t> &dds) {
@@ -821,8 +833,8 @@ static void SwapRedBlueDxt5(std::vector<uint8_t> &dds) {
       dds[c] = uint8_t(w), dds[c + 1] = uint8_t(w >> 8);
     }
 }
-// A DDS (DXT5) whose red becomes white; its logo (green, gold, black) stays.
-static void WhiteDxt5(std::vector<uint8_t> &dds) {
+// A DDS (DXT5) whose red becomes white (or purple); its logo (green, gold, black) stays.
+static void WhiteDxt5(std::vector<uint8_t> &dds, bool purple) {
   svrfmt::Image img;
   if (dds.size() < 128 || memcmp(&dds[84], "DXT5", 4) || !svrfmt::DdsDecode(dds, img))
     return;
@@ -833,7 +845,7 @@ static void WhiteDxt5(std::vector<uint8_t> &dds) {
     const float red = (r - std::max(g, b)) / std::max(r, 1.0f);
     const float k = std::clamp((red - (pure ? 0.22f : 0.55f)) / (pure ? 0.2f : 0.25f), 0.0f, 1.0f);
     const float light = std::min(r / 165.0f, 1.05f) * 222.0f;
-    const float to[3] = {light, light, light * 1.01f};
+    const float to[3] = {purple ? light * 0.56f : light, purple ? light * 0.16f : light, purple ? light * 0.86f : light * 1.01f};
     for (size_t c = 0; c < 3; ++c)
       img.rgba[i + c] = uint8_t(std::clamp(float(img.rgba[i + c]) * (1.0f - k) + to[c] * k, 0.0f, 255.0f));
   }
@@ -865,7 +877,7 @@ static void WhiteDxt5(std::vector<uint8_t> &dds) {
   }
 }
 // A texture bundle (u32 count, 12 bytes, count x {name[16], ext[4], u32 size, u32 offset}) with each DDS made blue.
-static void BlueBundle(std::vector<uint8_t> &t, bool white) {
+static void BlueBundle(std::vector<uint8_t> &t, int colour) {
   const auto le = [&](size_t o) {
     return o + 4 <= t.size() ? uint32_t(t[o] | t[o + 1] << 8 | t[o + 2] << 16 | uint32_t(t[o + 3]) << 24) : 0u;
   };
@@ -875,13 +887,13 @@ static void BlueBundle(std::vector<uint8_t> &t, bool white) {
     if (off + size > t.size())
       continue;
     std::vector<uint8_t> dds(t.begin() + long(off), t.begin() + long(off + size));
-    white ? WhiteDxt5(dds) : SwapRedBlueDxt5(dds);
+    colour == kMitbBlue ? SwapRedBlueDxt5(dds) : WhiteDxt5(dds, colour == kMitbPurple);
     std::copy(dds.begin(), dds.end(), t.begin() + long(off));
   }
 }
 static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem *vfs, const fs::path &mods,
-                                             bool white) {
-  const char *const colour = white ? "white" : "blue";
+                                             int which) {
+  const char *const colour = kMitbNames[which];
   std::vector<BlueEntry> out;
   std::vector<uint8_t> pac;
   svrfmt::Archive a;
@@ -899,7 +911,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
         src[n] = &k;
     }
   std::map<uint32_t, uint32_t> to;  // (2557 / 2560 -> their blue copies' numbers)
-  int next = white ? 2949 : 2999;  // (the two colours' numbers never the same)
+  int next = 2999 - 50 * which;  // (the colours' numbers never the same)
   for (const auto &[n, k] : src) {
     while (next >= 2000 && have.count(next))
       --next;
@@ -911,7 +923,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
     for (auto &e : kids)
       if (e.id == 10) {
         std::vector<uint8_t> t = svrfmt::Unpack(e.data);
-        BlueBundle(t, white);
+        BlueBundle(t, which);
         e.data = svrfmt::BpeEncode(t);
       }
     BlueEntry b;
@@ -920,7 +932,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
     b.name = std::to_string(next);
     b.data = svrfmt::PachWrite(kids);
     b.of = n;
-    b.white = white;
+    b.colour = which;
     out.push_back(std::move(b));
     to[uint32_t(n)] = uint32_t(next);
     REXLOG_INFO("[mitb] briefcase {} made {} as SOBJ {}", n, colour, next);
@@ -977,7 +989,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
         b.name = sc.name;
         b.data = std::move(d);
         b.blue = true;
-        b.white = white;
+        b.colour = which;
         out.push_back(std::move(b));
         REXLOG_INFO("[mitb] {} /{}/{}: {} briefcase object(s) made {}", sc.rel, sc.group, sc.name, changed, colour);
       }
@@ -1070,6 +1082,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   g_replaced.clear();
   g_mitb_blue.clear();
   g_mitb_white.clear();
+  g_mitb_purple.clear();
   g_look_scripts.clear();
   g_staff.clear();
   g_mod_screens.clear();
@@ -1102,7 +1115,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::string look;      // (a script without its hat, for these attires of its superstar: LookScripts)
     std::vector<std::string> staff;  // (a staff mod's model, for these added arenas)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
-    bool white = false;    // (... the white one, the women's)
+    int colour = 0;        // (... which one: MitbColour)
   };
   std::map<std::string, std::vector<Part>> parts;
   // The added superstars' slots (wwe12_superstar_mods.cpp, which runs before: "<mod>=<number>"): a victory scene of
@@ -1553,19 +1566,20 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       parts["pac/wuniData.pac"].push_back(std::move(part));
     }
   }
-  std::vector<std::pair<int, std::string>> blue_objects[2];  // (the game's briefcase, its blue / white copy's number)
-  for (const bool white : {false, true}) {
-    if (white ? REXCVAR_GET(wwe12_universe_mitb_women) < 1 : REXCVAR_GET(wwe12_universe_mitb_briefcases) < 2)
+  std::vector<std::pair<int, std::string>> blue_objects[kMitbColours];  // (the game's briefcase, its copy's number)
+  for (int colour = 0; colour < kMitbColours; ++colour) {
+    if (colour == kMitbWhite ? REXCVAR_GET(wwe12_universe_mitb_women) < 1
+                             : REXCVAR_GET(wwe12_universe_mitb_briefcases) < (colour == kMitbPurple ? 3 : 2))
       continue;
-    for (auto &b : BlueBriefcases(vfs, mods, white)) {
+    for (auto &b : BlueBriefcases(vfs, mods, colour)) {
       if (b.of)
-        blue_objects[white].push_back({b.of, b.name});
+        blue_objects[colour].push_back({b.of, b.name});
       Part part;
       part.group = b.group;
       part.name = b.name;
       part.data = std::move(b.data);
       part.blue = b.blue;
-      part.white = b.white;
+      part.colour = b.colour;
       parts[b.rel].push_back(std::move(part));
     }
   }
@@ -1713,9 +1727,9 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
           AddedEntrance e;
           Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
           part.data = {};
-          (part.white ? g_mitb_white : g_mitb_blue)[lead + group + "/" + name] = e;
+          MitbTable(part.colour)[lead + group + "/" + name] = e;
           REXLOG_INFO("[entrances] {}{}/{}: its copy with the {} briefcase added", lead, group, name,
-                      part.white ? "white" : "blue");
+                      kMitbNames[part.colour]);
           continue;
         }
         if (part.replace) {  // (in its place: the directory's answer gets this one's place and size)
@@ -1771,12 +1785,12 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   }
   // (the briefcase itself as the match asks it, "/SOBJ/2557" - the cash-in match loads it with /MOT/WEAP and the
   // scene /EVPD/9000, none of the Season scenes, Univers' log 2026-11-12: its blue copy's place when Wwe12MitbBlue says)
-  for (const bool white : {false, true})
-    for (const auto &[of, copy] : blue_objects[white])
+  for (int colour = 0; colour < kMitbColours; ++colour)
+    for (const auto &[of, copy] : blue_objects[colour])
       if (const auto e = g_entrances.find("/SOBJ/" + copy); e != g_entrances.end()) {
         AddedEntrance b = e->second;
         b.like.clear();
-        auto &table = white ? g_mitb_white : g_mitb_blue;
+        auto &table = MitbTable(colour);
         table["/SOBJ/" + std::to_string(of)] = b;
         table["SOBJ/" + std::to_string(of)] = b;
       }
@@ -2836,17 +2850,22 @@ extern "C" REX_FUNC(sub_827F29F0) {
     }
   // A Money in the Bank scene with the blue briefcase (SmackDown's, 1.4): the answer gets its copy's place and size
   // (g_mitb_blue) when the Universe says the briefcase of this scene is SmackDown's.
-  // 2.0: the white one's when the match is of women (their Money in the Bank, their holder's cash-in).
-  if (name && out && ctx.r3.u32 && (!g_mitb_blue.empty() || !g_mitb_white.empty()) &&
+  // 2.0: the white one's when the match is of women (their Money in the Bank, their holder's cash-in); the purple one's
+  // for a third brand's.
+  if (name && out && ctx.r3.u32 && (!g_mitb_blue.empty() || !g_mitb_white.empty() || !g_mitb_purple.empty()) &&
       (name < 0x82000000 || name >= 0x84000000)) {
     const std::string asked = bd::mem::str(name);
-    const auto w = g_mitb_white.find(asked), b = g_mitb_blue.find(asked);
-    const bool white = w != g_mitb_white.end() && Wwe12MitbWhite(ctx, base);
-    if (white || (b != g_mitb_blue.end() && Wwe12MitbBlue())) {
-      const AddedEntrance &e = white ? w->second : b->second;
+    const bool known = g_mitb_white.count(asked) || g_mitb_blue.count(asked) || g_mitb_purple.count(asked);
+    const int colour = !known                                                    ? kMitbColours
+                       : g_mitb_white.count(asked) && Wwe12MitbWhite(ctx, base)  ? kMitbWhite
+                       : g_mitb_blue.count(asked) && Wwe12MitbBlue()             ? kMitbBlue
+                       : g_mitb_purple.count(asked) && Wwe12MitbPurple()         ? kMitbPurple
+                                                                                 : kMitbColours;
+    if (colour < kMitbColours) {
+      const AddedEntrance &e = MitbTable(colour).at(asked);
       bd::mem::store<u32>(out, e.sector);
       bd::mem::store<u32>(out + 8, e.units);
-      REXLOG_INFO("[mitb] {}: the {} briefcase's copy", asked, white ? "white" : "blue");
+      REXLOG_INFO("[mitb] {}: the {} briefcase's copy", asked, kMitbNames[colour]);
     }
   }
   // The entrance of a superstar who wears a look: his script without its own hat (g_look_scripts), when he is in the match

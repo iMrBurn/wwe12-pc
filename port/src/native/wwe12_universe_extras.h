@@ -776,10 +776,10 @@ void SlotChosen(const PPCContext &in, u8 *base, u32 n) {
 
 // a match's header when something is at stake ("" otherwise)
 std::string StakeHeader(const PPCContext &in, u8 *base, u32 entry) {
-  if (!ExtrasOn() || !entry || bd::mem::load<u32>(kInUniverseFlag) != 1)
+  if (!entry || bd::mem::load<u32>(kInUniverseFlag) != 1)
     return {};
-  const u32 kind = StakeOf(ReadCardMatch(in, base, entry).who, UniverseDay(in, base));
-  return kind ? StakeName(kind) : "";
+  const u32 kind = ExtrasOn() ? StakeOf(ReadCardMatch(in, base, entry).who, UniverseDay(in, base)) : 0;
+  return kind ? StakeName(kind) : EventHeader(in, base, entry);  // (a cash-in, a qualifying match, the Chamber's)
 }
 std::string StakeMenuLine(const PPCContext &in, u8 *base, u32 match) {  // MATCH OPTIONS > STAKES
   static const Words5 kStakes = {{"STAKES", "ENJEU", "EINSATZ", "EN JUEGO", "POSTA"}};

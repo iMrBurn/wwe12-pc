@@ -2037,3 +2037,43 @@ Vu en jeu le 2026-12-25 (essai 27) : LOSER LEAVES TOWN (match simulé, news, cat
 nouvel Univers en 2 puis retour à l'Univers 1 (même jour, mêmes champions, mêmes effectifs ; les deux dossiers sont bien séparés). Pas encore vus :
 les autres enjeux, un défi ouvert joué, une vraie année de départ (l'essai a pris ANNÉE 1), une blessure de fatigue.
 Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve était Divas Champion et le message ne le disait pas).
+
+## 57. Money in the Bank, Elimination Chamber et tournois au choix (2.0, liste du 2026-12-25)
+
+Code : `port/src/native/wwe12_universe_mitb.h` (inclus à la fin de `wwe12_universe.cpp`, après les extras) ; mallette violette dans
+`wwe12_arena_pages.cpp`. Idées du mod Univers de BryanCisf pour SvR 2011, avec son accord ; code écrit pour WWE '12, rien repris de ses fichiers.
+**Compilé, pas encore vu en jeu.** Options, toutes comme le jeu d'origine par défaut :
+
+| Option | Effet | Où |
+|---|---|---|
+| `wwe12_universe_events` (false) | lignes de MATCH OPTIONS et tournois en plus | pas de ligne de menu |
+| `wwe12_universe_cash_in_ai` (false) | l'IA encaisse seule | UNIVERSE OPTIONS > SPECIAL MATCHES |
+| `wwe12_universe_chamber_shot` (false) | enjeu de la Chamber : un match de titre à WrestleMania | UNIVERSE OPTIONS > SPECIAL MATCHES |
+| `wwe12_universe_mitb_briefcases` = 3 | une mallette par marque, la 3e marque comprise | UNIVERSE OPTIONS > SPECIAL MATCHES |
+
+**Déjà là avant** : une ou deux mallettes, mallette sur tous les titres ou seulement les titres mondiaux, encaissement après un match, nombre de
+Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu, deux ceintures en jeu (WINNER TAKES ALL).
+
+- **Matchs de qualification choisis** (MATCH CARDS > LB > QUALIFYING MATCH, match simple sans titre, tant que le PPV de l'année est à venir) :
+  pour quel événement, puis les deux catcheurs du match ou deux autres au choix. Mêmes lignes que les qualifications automatiques
+  (« qualifier », « qualdone », « qualified »), plus « qualcancel » quand le joueur change d'avis ou modifie le match (EDIT > SAVE : la
+  qualification suit les nouveaux catcheurs). Hommes et femmes. `PlaceQualified` place les qualifiés du sexe du match ; une seule Chamber sur
+  la carte prend les qualifiés de toutes les marques.
+- **Page QUALIFYING MATCHES** (encyclopédie, page 14) : par événement, qualifiés, matchs à venir, éliminés.
+- **Encaisser avant un match** (LB > CASH IN, quand un champion du match peut être visé par un détenteur) : un match de titre est ajouté juste avant
+  (copie de ce que fait `sub_826EB3B0` ; il faut la 8e place libre), ou le détenteur entre dans le match de titre (type 13, Triple Threat). Ligne
+  « cashplan ». Le résultat vide la mallette (`UseBriefcase`) et, si le titre change, le match de titre suivant de la carte prend le nouveau champion.
+- **L'IA encaisse** : après un match de MATCH CARDS, 20 % de chance quand quelqu'un le peut (`sub_82554460`) ; la boîte devient une annonce
+  (`sub_82554670`), et sa fermeture vaut OUI (type de boîte 2, +72 = 0). Émissions simulées depuis le calendrier : 6 % par match, 80 % de réussite.
+- **Chamber pour WrestleMania** : l'en-tête 10 (#1 CONTENDER) sur une Chamber à 84 jours au plus de WrestleMania ; le champion en sort et défend son
+  titre dans un match simple. Lignes « chambershot » / « chambershotdone ». À WrestleMania, le vainqueur prend la place du challenger ; si c'est celle
+  du vainqueur du Royal Rumble, le match devient un Triple Threat. Un vainqueur de tournoi ne prend pas ces places-là (`ManiaChallenger`).
+- **Tournois** (EDIT UNIVERSE > TOURNAMENTS) : TITLE SHOT (genre 2, le vainqueur a un match pour le titre choisi, ligne « kotrshot »), titre vacant
+  (genre 0), PRESTIGE CUP (genre 3, ligne « cup », page TOURNOIS). 4, 8 ou 16, hommes ou femmes, les mieux classés, au hasard ou au choix ; tours sur
+  une émission au choix. **Une émission créée est faite par le « booker » de sa base** : `CardShow` / `CardHasTitle` retrouvent la vraie émission,
+  et `BrandNightBracket` place ces matchs sur la soirée d'une marque.
+- **Limite connue** : l'arbre d'un tournoi est reconnu par son jour et son genre, donc jamais deux du même genre créés le même jour.
+
+**Pas fait** : l'encaissement en plein match avec sa scène, les entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
+BryanCisf, la scène (UNVS 1097, 1098) et les 17 entrées (26000 à 26016) viennent de WWE 2K25 : elles ne vont ni dans le dépôt ni dans le zip sans
+un accord explicite de l'utilisateur, noté dans `docs/donnees_autorisees.md`.

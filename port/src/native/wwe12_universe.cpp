@@ -135,6 +135,51 @@ std::string SlotEntered(uint32_t slot);
 void ExtrasUniverseChanged(bool fresh);
 uint32_t FirstYear();
 void AskStartYear(const PPCContext &in, uint8_t *base, std::function<void(const PPCContext &, uint8_t *, uint32_t)> done);
+// (2.0) Money in the Bank, the Elimination Chamber, tournaments (wwe12_universe_mitb.h, included at the end of the file)
+REXCVAR_DEFINE_BOOL(wwe12_universe_events, false, "WWE12",
+                    "Universe: in MATCH OPTIONS, qualifying matches for Money in the Bank and the Elimination Chamber "
+                    "with the Superstars you choose, and a cash-in before a match or in it (Triple Threat); in "
+                    "TOURNAMENTS, a title shot, a vacant title or the Prestige Cup (2.0).");
+REXCVAR_DEFINE_BOOL(wwe12_universe_cash_in_ai, false, "WWE12",
+                    "Universe: the AI decides when a Money in the Bank briefcase is cashed in, after a champion's match "
+                    "or in the simulated shows (false = the game's: it asks you).");
+REXCVAR_DEFINE_BOOL(wwe12_universe_chamber_shot, false, "WWE12",
+                    "Universe: the Elimination Chamber's winner gets a title match at WrestleMania (false = the game's: "
+                    "the title is at stake in it).");
+bool EventsOn();
+bool QualifiersOn();
+bool AiCash();
+bool AiCashesIn();
+void AiCashAnswer(uint32_t box);
+void SimulatedCash(const PPCContext &in, uint8_t *base, uint32_t match, uint32_t from);
+std::string EventHeader(const PPCContext &in, uint8_t *base, uint32_t entry);
+uint32_t QualifierOf(uint32_t a, uint32_t b, uint32_t year, uint32_t today);
+struct EditedQualifier {
+  uint32_t event = 0, a = 512, b = 512;
+};
+EditedQualifier QualifierBefore(const PPCContext &in, uint8_t *base, uint32_t match);
+void QualifierEdited(const PPCContext &in, uint8_t *base, uint32_t match, const EditedQualifier &was);
+bool QualifierFits(const PPCContext &in, uint8_t *base, uint32_t match);
+std::string QualifierMenuLine(const PPCContext &in, uint8_t *base, uint32_t match);
+void QualifierMenu(const PPCContext &in, uint8_t *base, uint32_t match);
+bool CashFits(const PPCContext &in, uint8_t *base, uint32_t match);
+const char *CashMenuLine();
+void CashMenu(const PPCContext &in, uint8_t *base, uint32_t match);
+std::string QualifiersPageName();
+void BuildQualifiers(const PPCContext &in, uint8_t *base);
+void EventsResult(const PPCContext &in, uint8_t *base, uint32_t record, uint32_t match, uint32_t winner_id,
+                  uint32_t winner_side, uint32_t day);
+void ChamberShots(const PPCContext &in, uint8_t *base, uint32_t booker);
+void ChamberShotsAtMania(const PPCContext &in, uint8_t *base, uint32_t booker);
+bool ManiaChallenger(const PPCContext &in, uint8_t *base, uint32_t id);
+bool BrandNightBracket(const PPCContext &in, uint8_t *base, uint32_t booker, uint32_t i);
+std::string TourneyKindName(uint32_t kind);
+std::vector<std::pair<uint32_t, uint32_t>> CupWinners(uint32_t today);
+void EventBracketWon(const PPCContext &in, uint8_t *base, uint32_t kind, uint32_t title, uint32_t winner, uint32_t day);
+void EventTourneyMenu(const PPCContext &in, uint8_t *base);
+void TourneyPicked(const PPCContext &in, uint8_t *base, size_t pick);
+const char *EventOptionLabel(size_t k);
+const char *EventOptionValue(size_t k, bool on);
 // ("ultimate" Universe, tournaments for a vacant title, at the end of the file)
 // (2.0) the shows' titles: first champion, one tag title per brand (code at the end of the file)
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
@@ -237,7 +282,8 @@ REXCVAR_DEFINE_INT32(wwe12_universe_women_matches, 0, "WWE12",
                      "#1 contender's matches stay. PPVs: 1 = a Divas title match on each, 2-3 = both Divas titles.");
 REXCVAR_DEFINE_INT32(wwe12_universe_mitb_briefcases, 1, "WWE12",
                      "Universe: Money in the Bank briefcases (1 = the game's: one match, one holder; 0 = none, for a women's one; 2 = a match "
-                     "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's).");
+                     "for RAW and one for SmackDown at the PPV, two holders, each cashing in as the game's; 3 = one more for "
+                     "the third brand).");
 // (2.0, the user's 2026-12-25 limits: Money in the Bank 1-4 matches, 2 of men and 2 of women at most; Royal Rumble 1 or 2,
 // one of each at most; Elimination Chamber 1-4 of any mix. Code: MakeSpecialMatches; the men's Money in the Bank number
 // is wwe12_universe_mitb_briefcases, 0-2; the white briefcase in wwe12_arena_pages.cpp.)
@@ -765,7 +811,7 @@ int SpecialCount(u32 event, bool women) {
     return event == 1   ? at(REXCVAR_GET(wwe12_universe_mitb_women), 0, 2)
            : event == 2 ? at(REXCVAR_GET(wwe12_universe_chamber_women), 0, 4)
                         : at(REXCVAR_GET(wwe12_universe_rumble_women), 0, 1);
-  const int men = event == 1   ? at(REXCVAR_GET(wwe12_universe_mitb_briefcases), 0, 2)
+  const int men = event == 1   ? at(REXCVAR_GET(wwe12_universe_mitb_briefcases), 0, 3)
                   : event == 2 ? at(REXCVAR_GET(wwe12_universe_chamber_men), -1, 4)
                                : at(REXCVAR_GET(wwe12_universe_rumble_men), 0, 1);
   if ((event != 2 && men == 1) || (men == 0 && !SpecialCount(event, true)))
@@ -3635,14 +3681,16 @@ std::vector<std::string> OptionLines() {
           std::string(SplitsWords().label) + ":  " + SplitsLevel(REXCVAR_GET(wwe12_universe_team_splits)),
           std::string(RivalriesWords().label) + ":  " + (REXCVAR_GET(wwe12_universe_rivalries) ? o.on : o.off),
           SpecialLine(2), SpecialLine(3), SpecialLine(4), SpecialLine(5), SpecialLine(6), SpecialLine(7),
-          std::string(FatigueWords().label) + ":  " + FatigueLevel(REXCVAR_GET(wwe12_universe_fatigue))};
+          std::string(FatigueWords().label) + ":  " + FatigueLevel(REXCVAR_GET(wwe12_universe_fatigue)),
+          std::string(EventOptionLabel(0)) + ":  " + EventOptionValue(0, REXCVAR_GET(wwe12_universe_chamber_shot)),
+          std::string(EventOptionLabel(1)) + ":  " + EventOptionValue(1, REXCVAR_GET(wwe12_universe_cash_in_ai))};
 }
 // the groups (2026-12-20, one per kind, so the options to come have their place): matches and titles (defenses,
 // qualifiers, briefcases, women's matches), Superstars (injuries, Rumble legends), tag teams (formation, splits),
 // stories (rivalries, unpredictable Universe, one brand); option numbers of OptionLines / OptionChosen
 constexpr size_t kGroupCount = 5;
 const std::vector<size_t> kOptionGroups[kGroupCount] = {
-    {0, 1, 8}, {2, 11, 12, 13, 14, 15, 16}, {3, 17, 6}, {7, 9}, {10, 4, 5}};
+    {0, 1, 8}, {2, 11, 12, 13, 14, 15, 18, 16, 19}, {3, 17, 6}, {7, 9}, {10, 4, 5}};
 const char *BackWord() {
   static const char *const kBack[5] = {"BACK", "RETOUR", "ZUR\xC3\x9C" "CK", "VOLVER", "INDIETRO"};
   return kBack[CurrentLang()];
@@ -3708,6 +3756,17 @@ void OptionChosen(const PPCContext &in, u8 *base, size_t i) {
                       char text[512];
                       std::snprintf(text, sizeof(text), FatigueWords().done, FatigueLevel(int(k)));
                       Inform(in, base, text);
+                    });
+             return;
+           }
+           if (i == 18 || i == 19) {  // (2.0: the Chamber's stakes, who decides a cash-in)
+             const size_t e = i - 18;
+             Choose(in, base, EventOptionLabel(e), {EventOptionValue(e, false), EventOptionValue(e, true)},
+                    [e](const PPCContext &in, u8 *base, size_t k) {
+                      if (k > 1)
+                        return;
+                      SaveUniverseOption(e ? "wwe12_universe_cash_in_ai" : "wwe12_universe_chamber_shot", k ? "true" : "false");
+                      Inform(in, base, std::string(EventOptionLabel(e)) + " : " + EventOptionValue(e, k == 1));
                     });
              return;
            }
@@ -5003,8 +5062,8 @@ struct HistoryWords {
 // (2.0) and 10 TOURNAMENTS (the brackets, the Kings of the Ring) after it
 // (2.0, UNIVERSE ENCYCLOPEDIA) 9 is PAST SHOWS now, 1 the titles' whole history; 12 TOP STORIES, 11 HEAD TO HEAD,
 // 13 SLAMMY AWARDS (wwe12_universe_history.h)
-constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 12, 10, 1, 8, 2, 3, 4, 5, 11, 13};
-constexpr u32 kGlobalPages = 14;
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 12, 10, 14, 1, 8, 2, 3, 4, 5, 11, 13};
+constexpr u32 kGlobalPages = 15;
 struct History13Words {
   const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
 };
@@ -5466,6 +5525,7 @@ std::string SectionName(u32 kind) {
   case 10: return hist::T(w, hist::kTourneys);
   case 11: return hist::T(w, hist::kHeadToHead);
   case 12: return hist::T(w, hist::kStoriesTitle);
+  case 14: return QualifiersPageName();
   default: return "SLAMMY AWARDS";
   }
 }
@@ -6040,6 +6100,9 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
             h.t.reigns.size(), h.t.rewinds, t.size());
     break;
   }
+  case 14:  // (2.0) QUALIFYING MATCHES: Money in the Bank, the Elimination Chamber
+    BuildQualifiers(in, base);
+    break;
   case 10: {  // (2.0) TOURNAMENTS: the Kings of the Ring, then each bracket (newest first) as text, round by round
     struct Words10 {
       const char *section, *kings, *winner, *cancelled, *under_way, *final, *none, *tourney;
@@ -6084,6 +6147,21 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
           t.push_back({Format(HWords().year, hist::YearNum(k->second / 336)) + ":  " + NameOf(in, base, k->first), ""});
       }
     }
+    if (const auto cups = CupWinners(now); !cups.empty()) {  // (the Prestige Cups)
+      if (art) {
+        hist::Items items;
+        for (auto k = cups.rbegin(); k != cups.rend(); ++k)
+          items.push_back(person("PRESTIGE CUP", k->first, Format(HWords().year, hist::YearNum(k->second / 336))));
+        items[0].top = "PRESTIGE CUP";
+        AddCards(items);
+      } else {
+        while (t.size() % kTableRows)
+          t.push_back({"", ""});
+        t.push_back({"PRESTIGE CUP", "", true});
+        for (auto k = cups.rbegin(); k != cups.rend(); ++k)
+          t.push_back({Format(HWords().year, hist::YearNum(k->second / 336)) + ":  " + NameOf(in, base, k->first), ""});
+      }
+    }
     const std::vector<Bracket> brackets = LoadBrackets();
     if (brackets.empty() && t.empty() && art)
       AddCards({hist::Item{w10.section, w10.none}});
@@ -6098,12 +6176,13 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       const u32 winner = b->Winner();
       if (art) {
         hist::Item item = person(b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
+                              : b->kind > 1 ? TourneyKindName(b->kind) + "  -  " + w10.winner
                                               : std::string(w10.tourney) + "  -  " + w10.winner, winner);
         if (winner >= 512)
           item.name = b->ended ? w10.cancelled : w10.under_way;
         if (b->title < 23)
           item.title = b->title;
-        item.detail = b->host < 3 ? ShowName(u, b->host) : std::string();
+        item.detail = b->host < 10 ? ShowName(u, b->host) : std::string();
         if (b->final_ppv >= 10 && b->final_ppv <= 22)
           item.detail += (item.detail.empty() ? "" : "  -  ") + std::string(w10.final) + ":  " + ShowName(u, b->final_ppv);
         const size_t page = t.size() / kTableRows;
@@ -6122,9 +6201,11 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         continue;
       }
       t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
-                                : std::string(w10.tourney) + ":  " + (b->title < 23 ? TitleName(in, base, b->title) : "?"),
+                : b->kind == 3 ? "PRESTIGE CUP  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
+                : (b->kind == 2 ? TourneyKindName(2) : std::string(w10.tourney)) + ":  " +
+                      (b->title < 23 ? TitleName(in, base, b->title) : "?"),
                    "", true});
-      std::string where = b->host < 3 ? ShowName(u, b->host) : std::string();
+      std::string where = b->host < 10 ? ShowName(u, b->host) : std::string();
       if (b->final_ppv >= 10 && b->final_ppv <= 22)
         where += (where.empty() ? "" : "  -  ") + std::string(w10.final) + ":  " + ShowName(u, b->final_ppv);
       if (!where.empty())
@@ -7673,20 +7754,26 @@ void FillGameHolder(u32 u) {
 // For the Mod Maker's served scenes (wwe12_arena_pages.cpp): should the Money in the Bank scene that is being read
 // show the blue (SmackDown) briefcase? Yes with two briefcases when the game's holder (the one cashing in: he is put
 // in U + 51004 for it) won SmackDown's match; with no holder (the scene of the win itself), the last briefcase won.
-bool Wwe12MitbBlue() {
+// (2.0: with three, the third brand's: purple)
+u32 MitbSceneBrand() {
   if (!TwoBriefcases())
-    return false;
+    return 0;
   const u32 rec = bd::mem::try_load<u32>(0x8317FA08);
   if (!rec)
-    return false;
+    return 0;
   const u32 u = rec + 0x3F394;  // (the Universe block, sub_82683A30)
   const u32 holder = bd::mem::load<u16>(u + kBriefcaseHolder);
   BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay));  // (reads the brands)
   const auto it = g_mitb_brand.find(holder);
   const u32 brand = holder < 512 && it != g_mitb_brand.end() ? it->second : g_mitb_last_brand;
   BD_INFO("[univers] Money in the Bank scene: holder {}, briefcase of brand {} ({})", holder, brand,
-          brand == 1 ? "blue" : "red");
-  return brand == 1;
+          brand == 1 ? "blue" : "red or purple");
+  return brand;
+}
+bool Wwe12MitbBlue() { return MitbSceneBrand() == 1; }
+bool Wwe12MitbPurple() {
+  const u32 brand = REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 ? MitbSceneBrand() : 0;
+  return brand > 1 && brand != 6 && brand != kNoBrand;
 }
 
 // Is the match's first Superstar a woman? Her briefcase is the white one: the women's Money in the Bank match, their
@@ -7890,7 +7977,7 @@ bool HolderMayCashIn(const PPCContext &in, u8 *base, u32 card, u32 id, u32 &titl
 // the game's holder, then for the other ones (each put in U + 51004 for the game's test), then our own test. The first
 // who may stays there, his title in card + 4096; the others wait for his NO (sub_825572C8 below).
 extern "C" REX_FUNC(sub_82554460) {
-  const u32 u = TwoBriefcases() || WomenEvents() || CashInAll() ? Call(ctx, base, __imp__sub_82683A30, 0) : 0;
+  const u32 u = TwoBriefcases() || WomenEvents() || CashInAll() || AiCash() ? Call(ctx, base, __imp__sub_82683A30, 0) : 0;
   if (!u) {
     __imp__sub_82554460(ctx, base);
     return;
@@ -7933,7 +8020,8 @@ extern "C" REX_FUNC(sub_82554460) {
   }
   bd::mem::store<u16>(u + kBriefcaseHolder, u16(first));
   bd::mem::store<u8>(u + kBriefcaseHolder + 2, first_flag);
-  if (g_offers.empty()) {
+  if (g_offers.empty() || (AiCash() && !AiCashesIn())) {  // (2.0: the AI decides, and waits)
+    g_offers.clear();
     bd::mem::store<u32>(card + 4096, old_title);
     ctx.r3.u64 = 0;
     return;
@@ -8007,6 +8095,8 @@ extern "C" REX_FUNC(sub_825572C8) {
     return;  // (our question asked again in the interference box)
   const u32 box = bd::mem::load<u32>(0x8324DEF0);
   int32_t answer = -3;
+  if (!g_offers.empty() && bd::mem::load<u32>(card + 4164) == 2 && box && bd::mem::load<u32>(box + 1820) == 0)
+    AiCashAnswer(box);
   if (!g_offers.empty() && bd::mem::load<u32>(card + 4164) == 2 && box && bd::mem::load<u32>(box + 1820) == 0)
     answer = int32_t(Call(ctx, base, __imp__sub_8288EEF8, box));
   const u32 u = answer == 0 || answer == 1 || answer == -2 ? Call(ctx, base, __imp__sub_82683A30, 0) : 0;
@@ -8188,6 +8278,7 @@ enum MoreKind : u32 {
   kWomenRumble,  // (2.0: the women's Royal Rumble won)
   kSlammyStar, kSlammyDiva, kSlammyRivalry,  // (2.0: the year's Slammy Awards; {N} the year)
   kStakeBrand, kStakeTown, kStakeCareer, kStakeAll, kStakeLast, kStakeSplit, kOpenCall, kFatigue,  // (2.0: extras)
+  kChamberShot, kShotStart, kCupStart, kEventFinal, kShotWon, kCupWon,  // (2.0: the Chamber, tournaments)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -8274,21 +8365,7 @@ u32 QualEventOn(u32 u, u32 day, u32 month) {
 }
 
 // A qualifying match still to be played between these two: its event (0: none).
-u32 PendingQualifier(u32 a, u32 b, u32 year) {
-  for (u32 e = 1; e <= kEvents; ++e) {
-    const auto quals = QualLines("qualifier", e, year);
-    const auto done = QualLines("qualdone", e, year);
-    for (const auto &q : quals)
-      if ((q[0] == a && q[1] == b) || (q[0] == b && q[1] == a)) {
-        const bool played = std::any_of(done.begin(), done.end(), [&](const auto &d) {
-          return (d[0] == q[0] && d[1] == q[1]);
-        });
-        if (!played)
-          return e;
-      }
-  }
-  return 0;
-}
+u32 PendingQualifier(u32 a, u32 b, u32 year) { return QualifierOf(a, b, year, g_qual_today); }
 
 void QueueNews(u32 event, u32 type, u32 id) {
   std::lock_guard<std::mutex> lock(g_qual_mutex);
@@ -9316,7 +9393,37 @@ u32 MoreNewsText(u32 id) {
         "%s a trop catché et se blesse : retour prévu dans {N} semaines.",
         "%s stand zu oft im Ring und ist verletzt: Rückkehr in etwa {N} Wochen.",
         "%s ha luchado demasiado y se ha lesionado: volverá en unas {N} semanas.",
-        "%s ha lottato troppo e si è infortunato: ritorno previsto tra {N} settimane."}}};
+        "%s ha lottato troppo e si è infortunato: ritorno previsto tra {N} settimane."}},
+      {{"ROAD TO WRESTLEMANIA", "EN ROUTE POUR WRESTLEMANIA", "AUF DEM WEG ZU WRESTLEMANIA", "RUMBO A WRESTLEMANIA",
+        "VERSO WRESTLEMANIA"},
+       {"%s survives the Elimination Chamber and will fight for the {T} at WrestleMania!",
+        "%s survit à l'Elimination Chamber et aura son match pour le titre {T} à WrestleMania !",
+        "%s übersteht die Elimination Chamber und kämpft bei WrestleMania um den Titel {T}!",
+        "¡%s sobrevive a la Elimination Chamber y luchará por el {T} en WrestleMania!",
+        "%s sopravvive all'Elimination Chamber e lotterà per il {T} a WrestleMania!"}},
+      {{"TITLE SHOT TOURNAMENT", "TOURNOI TITLE SHOT", "TITLE-SHOT-TURNIER", "TORNEO TITLE SHOT", "TORNEO TITLE SHOT"},
+       {"%s, {B} and {N} more Superstars enter a tournament: the winner gets a match for the {T}.",
+        "%s, {B} et {N} autres Superstars entrent dans un tournoi : le vainqueur aura un match pour le titre {T}.",
+        "%s, {B} und {N} weitere Superstars starten ins Turnier: Der Sieger bekommt ein Match um den Titel {T}.",
+        "%s, {B} y {N} Superstars más disputan un torneo: el ganador tendrá un combate por el {T}.",
+        "%s, {B} e altre {N} Superstar in un torneo: il vincitore avrà un incontro per il {T}."}},
+      {{"PRESTIGE CUP", "PRESTIGE CUP", "PRESTIGE CUP", "PRESTIGE CUP", "PRESTIGE CUP"},
+       {"The Prestige Cup begins! %s, {B} and {N} more Superstars want their name on it.",
+        "La Prestige Cup commence ! %s, {B} et {N} autres Superstars veulent y inscrire leur nom.",
+        "Der Prestige Cup beginnt! %s, {B} und {N} weitere Superstars wollen ihn gewinnen.",
+        "¡Comienza la Prestige Cup! %s, {B} y {N} Superstars más quieren ganarla.",
+        "Inizia la Prestige Cup! %s, {B} e altre {N} Superstar vogliono vincerla."}},
+      {{"TOURNAMENT FINAL", "FINALE DU TOURNOI", "TURNIERFINALE", "FINAL DEL TORNEO", "FINALE DEL TORNEO"},
+       {"%s and {B} have reached the tournament's final!", "%s et {B} sont en finale du tournoi !",
+        "%s und {B} stehen im Finale des Turniers!", "¡%s y {B} llegan a la final del torneo!",
+        "%s e {B} sono in finale nel torneo!"}},
+      {{"TITLE SHOT WON", "MATCH POUR LE TITRE GAGNÉ", "TITELMATCH GEWONNEN", "OPORTUNIDAD GANADA", "CHANCE CONQUISTATA"},
+       {"%s wins the tournament and earns a match for the {T}!", "%s gagne le tournoi et obtient un match pour le titre {T} !",
+        "%s gewinnt das Turnier und bekommt ein Match um den Titel {T}!", "¡%s gana el torneo y tendrá un combate por el {T}!",
+        "%s vince il torneo e avrà un incontro per il {T}!"}},
+      {{"PRESTIGE CUP WON", "PRESTIGE CUP GAGNÉE", "PRESTIGE CUP GEWONNEN", "PRESTIGE CUP GANADA", "PRESTIGE CUP VINTA"},
+       {"%s wins the Prestige Cup!", "%s remporte la Prestige Cup !", "%s gewinnt den Prestige Cup!",
+        "¡%s gana la Prestige Cup!", "%s vince la Prestige Cup!"}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
@@ -9477,6 +9584,8 @@ extern "C" REX_FUNC(sub_826CEF28) {
         ContenderWonNews(record, winner_id);
       if (!rumble)
         ExtrasResult(x, base, record, winner < 6 ? winner_side : 255, day);  // (2.0: stakes, fatigue)
+      if (!rumble)
+        EventsResult(x, base, record, match, winner < 6 ? winner_id : 512, winner < 6 ? winner_side : 255, day);  // (2.0)
       if (REXCVAR_GET(wwe12_universe_card_probe)) {
         std::string e;
         for (u32 k = 0; k < 104; ++k)
@@ -9505,7 +9614,7 @@ extern "C" REX_FUNC(sub_826CEF28) {
         for (const auto &[id, won] : g_last_result)
           UltimateReturnPlayed(id);
       // a qualifying match of ours: its winner qualifies
-      if (REXCVAR_GET(wwe12_universe_qualifiers) && places == 2 && winner < 2 && g_last_result.size() == 2) {
+      if (QualifiersOn() && places == 2 && winner < 2 && g_last_result.size() == 2) {
         const u32 a = g_last_result[0].first, b = g_last_result[1].first, year = day / 336;
         if (const u32 event = PendingQualifier(a, b, year)) {
           const u32 won = g_last_result[0].second ? a : b;
@@ -9650,6 +9759,7 @@ extern "C" REX_FUNC(sub_82548F80) {
       if (const u32 e = MysteryEntry(ctx, base, match))
         if (bd::mem::load<u8>(e + 6) == kContenderHeader && bd::mem::load<u8>(e + 1) < 23)
           contender_title = bd::mem::load<u8>(e + 1);
+      const EditedQualifier qualifier = QualifierBefore(ctx, base, match);  // (2.0: follows the match's Superstars)
       Call(ctx, base, __imp__sub_826C63D8, bd::mem::load<u32>(kCardOwner), match, m);
       BD_INFO("[univers] match edit: SAVE, card match {} written", match);
       if (const u32 e = contender_title < 23 ? MysteryEntry(ctx, base, match) : 0)
@@ -9664,6 +9774,7 @@ extern "C" REX_FUNC(sub_82548F80) {
             bd::mem::store<u8>(e + 16 + 12 * p + 6, 1);
             BD_INFO("[univers] mystery mark: place {} of card match {} kept after SAVE", p, match);
           }
+      QualifierEdited(ctx, base, match, qualifier);
     }
     bd::mem::store<u32>(screen + 20, 0);  // back to the card, as with B
   }
@@ -10127,7 +10238,7 @@ OptionModel ModelOf(size_t i) {
   }
   case 1: onoff("wwe12_universe_qualifiers", REXCVAR_GET(wwe12_universe_qualifiers)); break;
   // the number of special matches: 1 to 4 in all (the Royal Rumble: 1 or 2), so the values the other sex's leave
-  case 2: numbers("wwe12_universe_mitb_briefcases", REXCVAR_GET(wwe12_universe_mitb_briefcases), 0, 2, REXCVAR_GET(wwe12_universe_mitb_women)); break;
+  case 2: numbers("wwe12_universe_mitb_briefcases", REXCVAR_GET(wwe12_universe_mitb_briefcases), 0, 3, REXCVAR_GET(wwe12_universe_mitb_women)); break;
   case 11: numbers("wwe12_universe_mitb_women", REXCVAR_GET(wwe12_universe_mitb_women), 0, 2, REXCVAR_GET(wwe12_universe_mitb_briefcases)); break;
   case 12: numbers("wwe12_universe_chamber_men", REXCVAR_GET(wwe12_universe_chamber_men), -1, 4, REXCVAR_GET(wwe12_universe_chamber_women)); break;
   case 13: numbers("wwe12_universe_chamber_women", REXCVAR_GET(wwe12_universe_chamber_women), 0, 4, REXCVAR_GET(wwe12_universe_chamber_men)); break;
@@ -10160,6 +10271,14 @@ OptionModel ModelOf(size_t i) {
   case 17:
     levels("wwe12_universe_fatigue", REXCVAR_GET(wwe12_universe_fatigue), FatigueLevel);
     m.shown[0] = o.off;
+    break;
+  case 18:
+    onoff("wwe12_universe_chamber_shot", REXCVAR_GET(wwe12_universe_chamber_shot));
+    m.shown = {EventOptionValue(0, false), EventOptionValue(0, true)};
+    break;
+  case 19:
+    onoff("wwe12_universe_cash_in_ai", REXCVAR_GET(wwe12_universe_cash_in_ai));
+    m.shown = {EventOptionValue(1, false), EventOptionValue(1, true)};
     break;
   case 9: levels("wwe12_universe_team_splits", REXCVAR_GET(wwe12_universe_team_splits), SplitsLevel); break;
   default: onoff("wwe12_universe_rivalries", REXCVAR_GET(wwe12_universe_rivalries)); break;
@@ -10264,7 +10383,7 @@ struct Encyclopedia {
   std::map<u32, hist::Item> teasers;  // a page's first banner, over the list while the cursor is on it
 } g_enc;
 const std::vector<u32> &EncyclopediaPages(u32 category) {
-  static const std::vector<u32> kPages[3] = {{12, 9, 7, 10, 2, 3}, {1, 0, 6}, {kProfile, 11, 5, 8, 4, 13}};
+  static const std::vector<u32> kPages[3] = {{12, 9, 7, 10, 14, 2, 3}, {1, 0, 6}, {kProfile, 11, 5, 8, 4, 13}};
   return kPages[category % 3];
 }
 std::string EncyclopediaWord(hist::Word word) {
@@ -12579,7 +12698,7 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
   bd::mem::store<u32>(screen + 64, 0);
   g_screen = screen;
   BD_INFO("[univers] match options: row {} = card match {}", row, match);
-  enum Line { kTitleLine, kContenderLine, kMysteryLine, kStakesLine, kOpenLine, kBackLine };
+  enum Line { kTitleLine, kContenderLine, kMysteryLine, kStakesLine, kOpenLine, kQualifierLine, kCashLine, kBackLine };
   std::vector<std::string> lines;
   std::vector<Line> what;
   if (title)
@@ -12593,6 +12712,10 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
     if (OpenChallengeFits(in, base, match))
       lines.push_back(OpenChallengeWord()), what.push_back(kOpenLine);
   }
+  if (QualifierFits(in, base, match))
+    lines.push_back(QualifierMenuLine(in, base, match)), what.push_back(kQualifierLine);
+  if (CashFits(in, base, match))
+    lines.push_back(CashMenuLine()), what.push_back(kCashLine);
   lines.push_back(BackWord()), what.push_back(kBackLine);
   Choose(in, base, MatchOptionsWord(0), lines, [screen, card, row, match, what](const PPCContext &in, u8 *base, size_t k) {
     const Line line = k < what.size() ? what[k] : kBackLine;
@@ -12606,6 +12729,10 @@ bool TitleButton(const PPCContext &in, u8 *base, u32 screen) {
       StakesMenu(in, base, match, row);
     else if (line == kOpenLine)
       OpenChallengeMenu(in, base, match);
+    else if (line == kQualifierLine)
+      QualifierMenu(in, base, match);
+    else if (line == kCashLine)
+      CashMenu(in, base, match);
   });
   return true;
 }
@@ -12858,7 +12985,9 @@ extern "C" REX_FUNC(sub_826C9050) {
     BD_INFO("[univers] choose winner: match {} simulated with place {} winning", ctx.r4.u32,
             g_forced.place);
   }
+  const PPCContext in = ctx;
   __imp__sub_826C9050(ctx, base);
+  SimulatedCash(in, base, in.r4.u32, u32(in.lr));  // (2.0)
 }
 
 // Our two-column choice boxes (more than 3 lines): left / right move the cursor (box +56) to the
@@ -13948,9 +14077,11 @@ namespace {
 const void *g_defense_card = nullptr;  // the booker whose card already has a defense of ours
 }
 
+REX_EXTERN(__imp__sub_826CE440);  // a Superstar: injured?
 namespace {
 constexpr u32 kBookerPpv = 0x8203EB44;
 u32 g_placed_events = 0;  // the events whose match on the card being written got its qualified
+std::set<u32> g_placed_ids;  // (the qualified placed on it)
 
 // A PPV card's Money in the Bank / Elimination Chamber match: its places become the qualified
 // Superstars (the booker's record, before it is written).
@@ -13964,11 +14095,14 @@ void PlaceQualified(const PPCContext &in, u8 *base, u32 booker, u32 record) {
   const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   if (!event || !u)
     return;
-  if (const u32 first = bd::mem::load<u32>(record + 40); first < 512 && Call(x, base, __imp__sub_82A32DB8, first))
-    return;  // (the women's: no men qualified in it)
+  const u32 first = bd::mem::load<u32>(record + 40);
+  const bool women = first < 512 && Call(x, base, __imp__sub_82A32DB8, first) != 0;
   g_qual_today = bd::mem::load<u32>(u + kUniverseDay);
   const u32 year = g_qual_today / 336;
-  const auto qualified = QualLines("qualified", event, year);
+  auto qualified = QualLines("qualified", event, year);  // (of the match's sex, not injured)
+  std::erase_if(qualified, [&](const auto &q) {
+    return q[0] >= 512 || (Call(x, base, __imp__sub_82A32DB8, q[0]) != 0) != women || Call(x, base, __imp__sub_826CE440, q[0]) != 0;
+  });
   if (qualified.empty())
     return;
   // Money in the Bank: one match of the card gets them. The Elimination Chamber: one per title
@@ -13978,9 +14112,16 @@ void PlaceQualified(const PPCContext &in, u8 *base, u32 booker, u32 record) {
     const u32 title = bd::mem::load<u32>(record + 4);
     const u32 champ = title < 23 ? Call(x, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF : 512;
     brand = champ < 512 ? Call(x, base, __imp__sub_826D2B50, champ) : ~0u;
+    u32 chambers = 0;  // (2.0: the only one of the card: those of every brand)
+    for (u32 k = 0; k < 8; ++k)
+      if (const u32 r = booker + 20 + k * 1320; bd::mem::load<u32>(r + 8) == 1 && Call(x, base, __imp__sub_82A2FA98, bd::mem::load<u32>(r)))
+        if (const u32 id = bd::mem::load<u32>(r + 40); id < 512 && (Call(x, base, __imp__sub_82A32DB8, id) != 0) == women)
+          ++chambers;
+    if (EventsOn() && chambers < 2)
+      brand = ~0u;
   }
-  const u32 bit = event == 2 && brand < 8 ? 1u << (8 + brand) : 1u << event;
-  if (g_placed_events & bit)
+  const u32 bit = (event == 2 && brand < 8 ? 1u << (8 + brand) : 1u << event) << (women ? 16 : 0);
+  if ((g_placed_events & bit) && !women)
     return;
   g_placed_events |= bit;
   const u32 places = std::min<u32>(bd::mem::load<u32>(record + 16), 8);
@@ -14017,8 +14158,10 @@ void PlaceQualified(const PPCContext &in, u8 *base, u32 booker, u32 record) {
     bool in_match = false;
     for (u32 k = 0; k < places; ++k)
       in_match = in_match || bd::mem::load<u32>(record + 40 + k * 32) == id;
-    if (in_match || booked.count(id) || id >= 512)
-      continue;  // already in it
+    if (in_match)
+      g_placed_ids.insert(id);
+    if (in_match || booked.count(id) || id >= 512 || g_placed_ids.count(id))
+      continue;  // already in it, or in another one of the card
     // a place not held by another qualified Superstar
     while (place < places &&
            (keeps(place) || std::any_of(qualified.begin(), qualified.end(), [&](const auto &o) {
@@ -14034,6 +14177,7 @@ void PlaceQualified(const PPCContext &in, u8 *base, u32 booker, u32 record) {
             replaced);
     bd::mem::store<u32>(record + 40 + place * 32, id);
     booked.insert(id);
+    g_placed_ids.insert(id);
     ++place;
   }
 }
@@ -14118,13 +14262,14 @@ bool MarkQualifier(const PPCContext &in, u8 *base, u32 booker, u32 entry, u32 re
 // it. The game's match takes RAW's men (brand 0), the copy SmackDown's (brand 1): first the qualified ones (qualifying
 // matches on), then those the game had put in it, then other men of the brand who are on no other match of the card,
 // at random. Nothing changes when a brand has too few.
+// Three (2.0): one more, for the first created brand with enough men (its brand takes part in the PPV); else two.
 bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
   const auto record = [&](u32 k) { return booker + 20 + k * 1320; };
   const auto used = [&](u32 k) { return bd::mem::load<u32>(record(k) + 8) == 1; };
   const auto is_mitb = [&](u32 k) { return Call(x, base, __imp__sub_82A2F998, bd::mem::load<u32>(record(k))) != 0; };
-  u32 m = 8, c = 8, mitbs = 0;
+  u32 m = 8, c = 8, third = 8, mitbs = 0;
   for (u32 k = 0; k < 8; ++k)
     if (used(k) && is_mitb(k)) {
       ++mitbs;
@@ -14154,7 +14299,10 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
                             : (bd::mem::load<u32>(r + 24) || bd::mem::load<u32>(r + 28) ? 1 : 0);
     if (kind < best) {
       best = kind;
+      third = c;
       c = k;
+    } else if (kind < 3 && third == 8) {
+      third = k;
     }
   }
   BD_INFO("[univers] Money in the Bank: PPV card{}", card);
@@ -14163,17 +14311,32 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
     return false;
   }
   const u32 places = std::min<u32>(bd::mem::load<u32>(record(m) + 16), 8);
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
+  u32 created = kNoBrand;  // the third one's brand
+  if (REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 && u && third < 8)
+    for (const u32 k : OwnBrandShows(u))
+      if (const u32 b = OwnBrand(u, k); created == kNoBrand && b != kNoBrand && PpvHas(u, 16, b)) {
+        u32 men = 0;
+        for (u32 id = 0; id < 373; ++id)
+          men += Call(x, base, __imp__sub_826D3218, id, 1) && Call(x, base, __imp__sub_826D2B50, id) == b &&
+                 !Call(x, base, __imp__sub_82A32DB8, id);
+        if (men >= places)
+          created = b;
+      }
+  const bool three = created != kNoBrand;
+  if (REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 && !three)
+    BD_INFO("[univers] Money in the Bank: no third match ({})", third == 8 ? "no place on the card" : "no created brand with enough men");
   std::set<u32> elsewhere;  // on the card's other matches
   for (u32 k = 0; k < 8; ++k)
-    if (k != m && k != c && used(k))
+    if (k != m && k != c && used(k) && !(three && k == third))
       for (u32 q = 0; q < std::min<u32>(bd::mem::load<u32>(record(k) + 16), 8); ++q)
         elsewhere.insert(bd::mem::load<u32>(record(k) + 40 + q * 32));
-  const u32 u = Call(x, base, __imp__sub_82683A30, 0);
   std::vector<u32> qualified;
-  if (u && REXCVAR_GET(wwe12_universe_qualifiers)) {
+  if (u && QualifiersOn()) {
     g_qual_today = bd::mem::load<u32>(u + kUniverseDay);
     for (const auto &q : QualLines("qualified", 1, g_qual_today / 336))
-      qualified.push_back(q[0]);
+      if (q[0] < 512 && !Call(x, base, __imp__sub_82A32DB8, q[0]) && !Call(x, base, __imp__sub_826CE440, q[0]))
+        qualified.push_back(q[0]);
   }
   std::vector<u32> in_game;
   for (u32 q = 0; q < places; ++q)
@@ -14184,15 +14347,15 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
     if (Call(x, base, __imp__sub_826D3218, id, 1) && !Call(x, base, __imp__sub_82A32DB8, id) && !elsewhere.count(id))
       others.push_back(id);
   std::shuffle(others.begin(), others.end(), s_random);
-  std::vector<u32> picked[2];
+  std::vector<u32> picked[3];
   std::set<u32> taken;
-  for (u32 brand = 0; brand < 2; ++brand)
+  for (u32 n = 0; n < (three ? 3u : 2u); ++n)
     for (const auto *list : {&qualified, &in_game, &others})
       for (const u32 id : *list) {
-        if (picked[brand].size() >= places || id >= 512 || taken.count(id) || elsewhere.count(id) ||
-            Call(x, base, __imp__sub_826D2B50, id) != brand)
+        if (picked[n].size() >= places || id >= 512 || taken.count(id) || elsewhere.count(id) ||
+            Call(x, base, __imp__sub_826D2B50, id) != (n == 2 ? created : n))
           continue;
-        picked[brand].push_back(id);
+        picked[n].push_back(id);
         taken.insert(id);
       }
   if (picked[0].size() < places || picked[1].size() < places) {
@@ -14210,6 +14373,16 @@ bool MakeSecondMitb(const PPCContext &in, u8 *base, u32 booker) {
     sd += fmt::format(" {}", picked[1][q]);
   }
   BD_INFO("[univers] Money in the Bank: two matches on the PPV card, {} (RAW:{}) and {} (SmackDown:{})", m, raw, c, sd);
+  if (three && picked[2].size() >= places) {
+    std::string theirs;
+    for (u32 o = 0; o < 1320; o += 4)
+      bd::mem::store<u32>(record(third) + o, bd::mem::load<u32>(record(m) + o));
+    for (u32 q = 0; q < places; ++q) {
+      bd::mem::store<u32>(record(third) + 40 + q * 32, picked[2][q]);
+      theirs += fmt::format(" {}", picked[2][q]);
+    }
+    BD_INFO("[univers] Money in the Bank: a third match, {} (brand {}:{})", third, created, theirs);
+  }
   return true;
 }
 
@@ -14376,7 +14549,7 @@ void MakeSpecialMatches(const PPCContext &in, u8 *base, u32 booker) {
       continue;
     Side &s = side[w];
     std::set<u32> qualified;  // (the qualified men have their place in the game's match, PlaceQualified after)
-    if (!w && REXCVAR_GET(wwe12_universe_qualifiers) && e < 3) {
+    if (!w && QualifiersOn() && e < 3) {
       g_qual_today = day;
       for (const auto &q : QualLines("qualified", e, day / 336))
         qualified.insert(q[0]);
@@ -14518,7 +14691,12 @@ extern "C" REX_FUNC(sub_826EAEB0) {
   if (g_brand_night.recast && booker == g_brand_night.booker) {
     // (2.0, a brand's night: the re-cast card as it is - none of our own bookings, titles or qualifiers on it - and
     // no scene of the game's templates on the re-cast matches: entry +8 / +12, sub_826D4CC0)
+    // (but a tournament's match, or a title shot won in one)
+    const bool bracket = entry && i < 8 && (g_brand_night.recast >> i & 1) && !g_brand_night.defenses.count(i) &&
+                         BrandNightBracket(in, base, booker, i);
     __imp__sub_826EAEB0(ctx, base);
+    if (bracket)
+      UltimateBookingAfter(in, base, booker, entry, i);
     if (entry && i < 8 && (g_brand_night.recast >> i & 1)) {
       bd::mem::store<u32>(entry + 8, 0);
       bd::mem::store<u32>(entry + 12, 0);
@@ -14531,16 +14709,19 @@ extern "C" REX_FUNC(sub_826EAEB0) {
     }
     return;
   }
-  const bool qualifiers = Enabled() && REXCVAR_GET(wwe12_universe_qualifiers) && entry && i < 8 &&
-                          bd::mem::load<u32>(kInUniverseFlag) == 1;
+  const bool qualifiers = QualifiersOn() && entry && i < 8 && bd::mem::load<u32>(kInUniverseFlag) == 1;
   if (qualifiers && i == 0)
-    g_placed_events = 0;  // a new card
+    g_placed_events = 0, g_placed_ids.clear();  // a new card
   if (i == 0 && entry && TwoBriefcases() && bd::mem::load<u32>(kInUniverseFlag) == 1 &&
       bd::mem::try_load<u32>(booker) == kBookerPpv && MakeSecondMitb(in, base, booker))
     g_placed_events |= 1u << 1;  // (the qualified are placed already)
   if (i == 0 && entry && (SpecialMatchesOn() || WomenEvents()) && bd::mem::load<u32>(kInUniverseFlag) == 1 &&
       bd::mem::try_load<u32>(booker) == kBookerPpv)
     MakeSpecialMatches(in, base, booker);
+  if (i == 0 && entry && bd::mem::load<u32>(kInUniverseFlag) == 1 && bd::mem::try_load<u32>(booker) == kBookerPpv) {
+    ChamberShots(in, base, booker);  // (2.0: the Chamber's stakes)
+    ChamberShotsAtMania(in, base, booker);
+  }
   if (qualifiers && bd::mem::try_load<u32>(booker) == kBookerPpv)
     PlaceQualified(in, base, booker, booker + 20 + i * 1320);
   {
@@ -14578,7 +14759,7 @@ extern "C" REX_FUNC(sub_826EAEB0) {
     CardNews(in, base, booker, entry, i);
   if (qualifiers) {
     const u32 v = bd::mem::try_load<u32>(booker);
-    if ((v == kBookerRaw || v == kBookerSmackDown || v == kBookerSuperstars) &&
+    if (REXCVAR_GET(wwe12_universe_qualifiers) && (v == kBookerRaw || v == kBookerSmackDown || v == kBookerSuperstars) &&
         MarkQualifier(in, base, booker, entry, booker + 20 + i * 1320, i))
       return;  // no title defense on a qualifier
   }
@@ -14674,12 +14855,13 @@ std::string SpecialMatchName(const PPCContext &in, u8 *base, u32 entry) {
   // (the briefcases' two men's matches: whose it is)
   if (e == 0 && TwoBriefcases() && first < 512) {
     const u32 brand = Call(x, base, __imp__sub_826D2B50, first), n = std::min<u32>(bd::mem::load<u8>(entry + 2), 7);
-    bool one = brand < 2;
+    const u32 u = Call(x, base, __imp__sub_82683A30, 0), own = brand < 2 || !u ? 0xFF : OwnBrandShow(u, brand);
+    bool one = brand < 2 || own < 10;
     for (u32 p = 1; p < n && one; ++p)
       if (const u32 id = bd::mem::load<u16>(entry + 16 + p * 12); id < 512)
         one = Call(x, base, __imp__sub_826D2B50, id) == brand;
     if (one)
-      return std::string(brand ? "SMACKDOWN " : "RAW ") + kNames[0];
+      return (brand > 1 ? ShowName(u, own) + " " : std::string(brand ? "SMACKDOWN " : "RAW ")) + kNames[0];
   }
   // (the men's alone: "MEN'S" only when the women have theirs too, the user 2026-12-25)
   if (first < 512 && SpecialCount(e + 1, true) > 0)
@@ -14841,7 +15023,7 @@ extern "C" REX_FUNC(sub_82554B68) {
     Call(x, base, __imp__sub_826D4958, copy, out, 1);
     const u32 b = bd::mem::load<u16>(out);
     const u32 u = Call(x, base, __imp__sub_82683A30, 0);
-    const bool qualifier = REXCVAR_GET(wwe12_universe_qualifiers) && u &&
+    const bool qualifier = QualifiersOn() && u &&
                            PendingQualifier(a, b, bd::mem::load<u32>(u + kUniverseDay) / 336);
     const u32 layout = bd::mem::load<u32>(c + 292);
     const bool semi = !qualifier && u && a < 512 && b < 512 &&
@@ -14868,8 +15050,7 @@ extern "C" REX_FUNC(sub_82554B68) {
         }
       }
   }
-  if (REXCVAR_GET(wwe12_universe_qualifiers) && !Call(x, base, __imp__sub_826D4DC8, copy) &&
-      Call(x, base, __imp__sub_826D4F90, copy) == 2) {
+  if (QualifiersOn() && !Call(x, base, __imp__sub_826D4DC8, copy) && Call(x, base, __imp__sub_826D4F90, copy) == 2) {
     const u32 out = x.r1.u32 + 0x100;
     Call(x, base, __imp__sub_826D4958, copy, out, 0);
     const u32 a = bd::mem::load<u16>(out);
@@ -17711,7 +17892,7 @@ bool UltimateVacantTitle(const PPCContext &x, u8 *base, u32 title) {
 // match he takes the challenger's place, else (or after 5 weeks, on a weekly card of a show that has the title) a
 // singles match against the champion made the title's match; then "kotrshotdone <id> <title> <day of the shot>".
 namespace {
-constexpr u32 kBracketVacant = 0, kBracketKotr = 1;
+constexpr u32 kBracketVacant = 0, kBracketKotr = 1, kBracketShot = 2, kBracketCup = 3;  // (2, 3: wwe12_universe_mitb.h)
 constexpr u32 kBracketGrace = 21;  // days a due match may wait before its winner is declared
 void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day);
 
@@ -17784,12 +17965,25 @@ bool TourneyWork(u32 today) {
   return !PendingShots(today).empty();
 }
 
+// the weekly show whose card is being made: a created one (4-9) is booked by its base's booker (show)
+u32 CardShow(u32 u, int show) {
+  const u32 today = u ? TodayShow(u) : u32(show);
+  return CreatedShow(u, today) ? today : u32(show);
+}
+
 // a show (0-2) that has this title
 bool BookerHasTitle(u32 booker, u32 title) {
   for (u32 t = 0; t < 4; ++t)
     if (bd::mem::load<u32>(booker + 4 + 4 * t) == title)
       return true;
   return false;
+}
+
+// (a created show's: its own titles)
+bool CardHasTitle(u32 u, u32 booker, int show, u32 title) {
+  const u32 k = CardShow(u, show);
+  return CreatedShow(u, k) ? title < 23 && bd::mem::load<u8>(u + kShowRecords + k * kShowRecordSize + 904 + title) != 0
+                           : BookerHasTitle(booker, title);
 }
 
 // Before a card's record i is written: a bracket's due match (show: 0-2 a weekly show's booker, -1 the PPV booker).
@@ -17818,7 +18012,7 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
       if (!final || b.final_ppv < 10 || b.final_ppv > 22 || BookedPpv(u, day) != b.final_ppv)
         continue;
     } else {
-      if (b.host < 3 ? u32(show) != b.host : !BookerHasTitle(booker, b.title))
+      if (b.host < 10 ? CardShow(u, show) != b.host : !CardHasTitle(u, booker, show, b.title))
         continue;
       if (final && b.final_ppv >= 10 && b.final_ppv <= 22) {
         const u32 d = PpvDayFrom(u, b.final_ppv, b.day);
@@ -17844,6 +18038,8 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
                 b.day, b.kind, w, m[2] + 1, w == m[0] ? m[1] : m[0], since);
         if (b.kind == kBracketKotr && b.Winner() < 512)
           KotrCrowned(x, base, b.Winner(), day);
+        else if (b.kind >= kBracketShot && b.Winner() < 512)
+          EventBracketWon(x, base, b.kind, b.title, b.Winner(), day);
       }
     }
     if (declared) {
@@ -17894,6 +18090,8 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
           AppendStats({key});
           if (b.kind == kBracketKotr)
             QueueNews3(kMoreEvent + kKotrFinal, a, c, 512, 0xFF);
+          else if (b.kind >= kBracketShot)
+            QueueNews3(kMoreEvent + kEventFinal, a, c, 512, 0xFF);
           else
             QueueNews3(kMoreEvent + kTourneyFinal, a, c, 512, b.title);
         }
@@ -17930,6 +18128,8 @@ bool KotrShotBooking(const PPCContext &x, u8 *base, u32 booker, int show, u32 re
         const u32 at = r + (p0 == champ ? 72 : 40), old = bd::mem::load<u32>(at);
         if (old == s.id)
           break;  // (already his)
+        if (ManiaChallenger(x, base, old))  // (WrestleMania's: the Royal Rumble's or a Chamber's winner stays)
+          break;
         for (u32 k = 0; k < 8; ++k) {  // his place elsewhere: the old challenger takes it
           const u32 o = booker + 20 + k * 1320;
           for (u32 q = 0; o != r && q < std::min<u32>(bd::mem::load<u32>(o + 16), 8); ++q)
@@ -17947,7 +18147,7 @@ bool KotrShotBooking(const PPCContext &x, u8 *base, u32 booker, int show, u32 re
     if (bd::mem::load<u32>(rec + 16) != 2 || bd::mem::load<u32>(rec + 12) || bd::mem::load<u32>(rec + 28) ||
         bd::mem::load<u32>(rec + 24) || on_card(s.id) || on_card(champ))
       continue;
-    if (show >= 0 && (day < s.day + 35 || !BookerHasTitle(booker, s.title)))
+    if (show >= 0 && (day < s.day + 35 || !CardHasTitle(Call(x, base, __imp__sub_82683A30, 0), booker, show, s.title)))
       continue;
     bd::mem::store<u32>(rec + 40, champ);
     bd::mem::store<u32>(rec + 72, s.id);
@@ -18015,6 +18215,8 @@ void BracketResult(const PPCContext &in, u8 *base, u32 a, u32 b, u32 winner, u32
         BD_INFO("[univers] tournament {}/{}: {} wins his round {} match", n.day, n.kind, winner, m[2] + 1);
         if (n.kind == kBracketKotr && n.Winner() < 512)
           KotrCrowned(x, base, n.Winner(), day);
+        else if (n.kind >= kBracketShot && n.Winner() < 512)
+          EventBracketWon(x, base, n.kind, n.title, n.Winner(), day);
         break;
       }
 }
@@ -18033,7 +18235,7 @@ std::string BracketHeader(const PPCContext &in, u8 *base, u32 a, u32 b, u32 day)
     for (const auto &m : n.Pending())
       if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
         const u32 left = std::min<u32>(n.Rounds() - 1 - m[2], 3);
-        return std::string(n.kind == kBracketKotr ? "KING OF THE RING" : kTourney[CurrentLang()]) + ": " +
+        return (n.kind == kBracketVacant ? std::string(kTourney[CurrentLang()]) : TourneyKindName(n.kind)) + ": " +
                kRound[left][CurrentLang()];
       }
   return {};
@@ -18112,6 +18314,10 @@ std::string BracketName(const PPCContext &in, u8 *base, const Bracket &b) {
   static const char *const kTourney[5] = {"TOURNAMENT", "TOURNOI", "TURNIER", "TORNEO", "TORNEO"};
   if (b.kind == kBracketKotr)
     return "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
+  if (b.kind == kBracketCup)
+    return "PRESTIGE CUP  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
+  if (b.kind == kBracketShot)
+    return TourneyKindName(b.kind) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
   return std::string(kTourney[CurrentLang()]) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
 }
 
@@ -18263,90 +18469,96 @@ void PickKotr(const PPCContext &in, u8 *base, u32 n, u32 host, u32 final_ppv, st
 const char *TourneyMenuName() { return TWords().menu; }
 
 void TourneyMenu(const PPCContext &in, u8 *base) {
+  if (EventsOn()) {
+    EventTourneyMenu(in, base);  // (2.0: the title shot, the vacant title, the Prestige Cup too)
+    return;
+  }
   const TourneyWords &w = TWords();
-  Choose(in, base, w.menu, {w.create, w.cancel}, [](const PPCContext &in, u8 *base, size_t pick) {
-    const TourneyWords &w = TWords();
-    const u32 u = Call(in, base, __imp__sub_82683A30, 0);
-    if (!u)
-      return;
-    const u32 day = bd::mem::load<u32>(u + kUniverseDay);
-    PPCContext x = in;
-    x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
-    const std::vector<Bracket> open = OpenBrackets(x, base, day);
-    if (pick == 1) {  // cancel one
-      if (open.empty()) {
-        Inform(in, base, w.none);
-        return;
-      }
-      std::vector<std::string> names;
-      for (const Bracket &b : open)
-        names.push_back(BracketName(in, base, b));
-      Choose(in, base, w.cancel, names, [open, names](const PPCContext &in, u8 *base, size_t k) {
-        AppendStats({fmt::format("bend {} {}", open[k].day, open[k].kind)});
-        BD_INFO("[univers] tournament {}/{} cancelled", open[k].day, open[k].kind);
-        Inform(in, base, Printf(TWords().cancelled, names[k]));
-      });
+  Choose(in, base, w.menu, {w.create, w.cancel}, TourneyPicked);
+}
+// (0 create a King of the Ring, 1 cancel a tournament)
+void TourneyPicked(const PPCContext &in, u8 *base, size_t pick) {
+  const TourneyWords &w = TWords();
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const std::vector<Bracket> open = OpenBrackets(x, base, day);
+  if (pick == 1) {  // cancel one
+    if (open.empty()) {
+      Inform(in, base, w.none);
       return;
     }
+    std::vector<std::string> names;
     for (const Bracket &b : open)
-      if (b.kind == kBracketKotr) {
-        Inform(in, base, w.already);
-        return;
-      }
-    Choose(in, base, w.size, {std::string("8 ") + w.superstars, std::string("16 ") + w.superstars},
-           [](const PPCContext &in, u8 *base, size_t s) {
-             const u32 n = s ? 16 : 8;
+      names.push_back(BracketName(in, base, b));
+    Choose(in, base, w.cancel, names, [open, names](const PPCContext &in, u8 *base, size_t k) {
+      AppendStats({fmt::format("bend {} {}", open[k].day, open[k].kind)});
+      BD_INFO("[univers] tournament {}/{} cancelled", open[k].day, open[k].kind);
+      Inform(in, base, Printf(TWords().cancelled, names[k]));
+    });
+    return;
+  }
+  for (const Bracket &b : open)
+    if (b.kind == kBracketKotr) {
+      Inform(in, base, w.already);
+      return;
+    }
+  Choose(in, base, w.size, {std::string("8 ") + w.superstars, std::string("16 ") + w.superstars},
+         [](const PPCContext &in, u8 *base, size_t s) {
+           const u32 n = s ? 16 : 8;
+           const TourneyWords &w = TWords();
+           Choose(in, base, w.who, {w.best, w.random, w.mine}, [n](const PPCContext &in, u8 *base, size_t who) {
              const TourneyWords &w = TWords();
-             Choose(in, base, w.who, {w.best, w.random, w.mine}, [n](const PPCContext &in, u8 *base, size_t who) {
+             const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+             if (!u)
+               return;
+             std::vector<u32> shows;  // the weekly shows on the calendar
+             for (const u32 k : WeeklyShowList(u))
+               for (u32 d = 0; d < 6; ++d)
+                 if (bd::mem::load<u8>(u + kWeekTable + d) == k) {
+                   shows.push_back(k);
+                   break;
+                 }
+             if (shows.empty()) {
+               Inform(in, base, w.no_show);
+               return;
+             }
+             std::vector<std::string> names;
+             for (const u32 k : shows)
+               names.push_back(ShowName(u, k));
+             Choose(in, base, w.host, names, [n, who, shows](const PPCContext &in, u8 *base, size_t h) {
                const TourneyWords &w = TWords();
                const u32 u = Call(in, base, __imp__sub_82683A30, 0);
                if (!u)
                  return;
-               std::vector<u32> shows;  // the weekly shows 0-2 on the calendar
-               for (u32 k = 0; k < 3; ++k)
-                 for (u32 d = 0; d < 6; ++d)
-                   if (bd::mem::load<u8>(u + kWeekTable + d) == k) {
-                     shows.push_back(k);
-                     break;
-                   }
-               if (shows.empty()) {
-                 Inform(in, base, w.no_show);
-                 return;
+               const u32 host = shows[h], day = bd::mem::load<u32>(u + kUniverseDay);
+               const u32 rounds = n == 16 ? 4 : 3;
+               // the final: on the host, or a PPV of the calendar late enough for the rounds before it (one
+               // week each, and one more)
+               std::vector<u32> finals{255};
+               std::vector<std::string> labels{Printf(w.on_host, ShowName(u, host))};
+               const u32 now = (day / 28) % 12 * 4 + (day / 7) % 4;
+               for (u32 step = 0; step < 48 && finals.size() < 7; ++step) {
+                 const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (now + step) % 48);
+                 const u32 d = ppv >= 10 && ppv <= 22 ? PpvDayFrom(u, ppv, day) : ~0u;
+                 if (d == ~0u || d < day + 7 * (rounds + 1) ||
+                     std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
+                   continue;
+                 finals.push_back(ppv);
+                 labels.push_back(Printf(w.at_ppv, ShowName(u, ppv) + "  (" + PpvWhen(in, base, u, ppv) + ")"));
                }
-               std::vector<std::string> names;
-               for (const u32 k : shows)
-                 names.push_back(ShowName(u, k));
-               Choose(in, base, w.host, names, [n, who, shows](const PPCContext &in, u8 *base, size_t h) {
-                 const TourneyWords &w = TWords();
-                 const u32 u = Call(in, base, __imp__sub_82683A30, 0);
-                 if (!u)
-                   return;
-                 const u32 host = shows[h], day = bd::mem::load<u32>(u + kUniverseDay);
-                 const u32 rounds = n == 16 ? 4 : 3;
-                 // the final: on the host, or a PPV of the calendar late enough for the rounds before it (one
-                 // week each, and one more)
-                 std::vector<u32> finals{255};
-                 std::vector<std::string> labels{Printf(w.on_host, ShowName(u, host))};
-                 const u32 now = (day / 28) % 12 * 4 + (day / 7) % 4;
-                 for (u32 step = 0; step < 48 && finals.size() < 7; ++step) {
-                   const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (now + step) % 48);
-                   const u32 d = ppv >= 10 && ppv <= 22 ? PpvDayFrom(u, ppv, day) : ~0u;
-                   if (d == ~0u || d < day + 7 * (rounds + 1) ||
-                       std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
-                     continue;
-                   finals.push_back(ppv);
-                   labels.push_back(Printf(w.at_ppv, ShowName(u, ppv) + "  (" + PpvWhen(in, base, u, ppv) + ")"));
-                 }
-                 Choose(in, base, w.final, labels, [n, who, host, finals](const PPCContext &in, u8 *base, size_t f) {
-                   if (who == 2)
-                     PickKotr(in, base, n, host, finals[f], {}, 0);
-                   else
-                     CreateKotr(in, base, n, who == 0, host, finals[f]);
-                 });
+               Choose(in, base, w.final, labels, [n, who, host, finals](const PPCContext &in, u8 *base, size_t f) {
+                 if (who == 2)
+                   PickKotr(in, base, n, host, finals[f], {}, 0);
+                 else
+                   CreateKotr(in, base, n, who == 0, host, finals[f]);
                });
              });
            });
-  });
+         });
 }
 
 namespace {
@@ -18545,10 +18757,32 @@ bool UltimateBooking(const PPCContext &in, u8 *base, u32 booker, u32 i) {
   return BookingTweaks(x, base, u, u32(show), rec, i, on_card, injured);
 }
 
+// (2.0) A brand's own show (its card re-cast, without our other bookings): a tournament's due match, a title shot
+bool BrandNightBracket(const PPCContext &in, u8 *base, u32 booker, u32 i) {
+  t_rematch_title = 0xFF;
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x800) & ~0xFu;
+  const u32 u = Call(x, base, __imp__sub_82683A30, 0), rec = booker + 20 + i * 1320;
+  const u32 day = u ? bd::mem::load<u32>(u + kUniverseDay) : 0;
+  if (!u || !CreatedShow(u, TodayShow(u)) || !TourneyWork(day) || bd::mem::load<u32>(rec + 16) != 2 ||
+      bd::mem::load<u32>(rec + 12) || bd::mem::load<u32>(rec + 28) || bd::mem::load<u32>(rec + 24))
+    return false;
+  const auto on_card = [&](u32 id) {
+    for (u32 j = 0; j < 8; ++j)
+      for (u32 r = booker + 20 + j * 1320, k = 0; k < std::min<u32>(bd::mem::load<u32>(r + 16), 8); ++k)
+        if (bd::mem::load<u32>(r + 40 + 32 * k) == id)
+          return true;
+    return false;
+  };
+  const auto injured = [&](u32 id) { return Call(x, base, __imp__sub_826CE440, id) != 0; };
+  return BracketBooking(x, base, u, booker, 0, rec, day, on_card, injured) ||
+         KotrShotBooking(x, base, booker, 0, rec, i, day, on_card, injured);
+}
+
 // After the entry is written: the rematch is the title's match (as our title defenses do)
 void UltimateBookingAfter(const PPCContext &in, u8 *base, u32 booker, u32 entry, u32 i) {
   // a title match of the game's for a title a tournament decides (vacant): not a title match (the final crowns)
-  if (t_rematch_title >= 23 && UltimateTournamentsOn()) {
+  if (t_rematch_title >= 23 && (UltimateTournamentsOn() || EventsOn())) {
     PPCContext y = in;
     y.r1.u32 = (y.r1.u32 - 0x400) & ~0xFu;
     const u32 tt = bd::mem::load<u8>(entry + 1);
@@ -20802,8 +21036,8 @@ extern "C" REX_FUNC(sub_826D1078) {
   t_skip_sunday = false;
 }
 
-REX_EXTERN(__imp__sub_826CE440);  // a Superstar: injured?
 REX_EXTERN(__imp__sub_826CEC60);  // a Superstar's brand, as the draft changes it (-, id, brand)
 REX_EXTERN(__imp__sub_826D3D48);  // bits: set (at, bytes, bit, on)
 REX_EXTERN(__imp__sub_826D5088);  // #1 contenders: read (table, title, place)
 #include "wwe12_universe_extras.h"
+#include "wwe12_universe_mitb.h"
