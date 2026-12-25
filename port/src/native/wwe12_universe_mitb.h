@@ -538,6 +538,10 @@ int64_t LateNow() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 u32 LateActor(u32 i) { return bd::mem::try_load<u32>(0x8317B770 + i * 4); }
+u32 LatePart(const PPCContext &in, u8 *base, u32 actor) {  // his participant's record
+  const u32 slot = actor ? bd::mem::try_load<u32>(actor + 3464) : 43;
+  return slot < 43 ? Call(in, base, __imp__sub_8267CD30, slot) : 0;
+}
 bool LateDown(u32 actor) {  // on the mat (the motions' numbers: wwe12_iquit.cpp's Down)
   const u32 st = actor ? bd::mem::try_load<u32>(actor + 680) : 0;
   const u32 a = st ? bd::mem::try_load<u16>(st) : 0xFFFF;
@@ -620,7 +624,17 @@ void Wwe12UniverseCashTick(const PPCContext &ctx, uint8_t *base) {
     g_late.started = true;
     g_late.called = g_late.in = g_late.told = false;
     g_late_asked = false;
-    BD_INFO("[univers] cash-in during the match: rule {}, start:{}", bd::mem::try_load<u8>(0x8317C850), LateActors());
+    // (he must not come by himself: outside a gauntlet the task only looks at his role and his entry time; and out of
+    // the match, the judge counts those whose +998 is 0)
+    const u32 part = LatePart(in, base, a);
+    BD_INFO("[univers] cash-in during the match: rule {}, entry time {}, start:{}", bd::mem::try_load<u8>(0x8317C850),
+            part ? int(int16_t(bd::mem::try_load<u16>(part + 36))) : -999, LateActors());
+    if (part && bd::mem::try_load<u32>(a + 3428) == 3 && bd::mem::try_load<u32>(a + 3140) == 0) {
+      g_late.team = bd::mem::try_load<u32>(a + 2508);
+      bd::mem::store<u16>(part + 36, 0);
+      if (bd::mem::try_load<u8>(a + 998) == 0)
+        bd::mem::store<u8>(a + 998, 1);
+    }
   }
   g_late.clock = clock;
   if (!a)
@@ -637,20 +651,24 @@ void Wwe12UniverseCashTick(const PPCContext &ctx, uint8_t *base) {
     if (const u32 o = LateActor(i); !g_late.called && (!o || bd::mem::try_load<u8>(o + 999) != 0))
       return;
   if (!g_late.called) {
-    if (bd::mem::try_load<u32>(a + 3428) != 3 || bd::mem::try_load<u32>(a + 3140) != 0)
+    if (bd::mem::try_load<u32>(a + 3428) != 3)
       return;  // (not a waiting entrant)
+    if (bd::mem::try_load<u32>(a + 3140) != 0) {  // (in by himself all the same: made a fighter at the next frame)
+      g_late.called = true;
+      g_late.called_at = secs;
+      return;
+    }
     g_late_waits_ms = LateNow();
     const bool now = g_late.how ? secs >= g_late.at && (LateDown(LateActor(g_late.champion_place)) || secs >= g_late.at + 90)
                                 : g_late_asked.exchange(false) && secs >= 3;
     if (!now)
       return;
-    const u32 slot = bd::mem::try_load<u32>(a + 3464), part = slot < 43 ? Call(in, base, __imp__sub_8267CD30, slot) : 0;
+    const u32 part = LatePart(in, base, a);
     if (!part)
       return;
     BD_INFO("[univers] cash-in during the match: {} s, {} is called (entry time {} -> 1):{}", secs, g_late.holder,
             int16_t(bd::mem::try_load<u16>(part + 36)), LateActors());
     bd::mem::store<u16>(part + 36, 1);
-    g_late.team = bd::mem::try_load<u32>(a + 2508);
     g_late.called = true;
     g_late.called_at = secs;
     return;
