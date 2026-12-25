@@ -1964,8 +1964,18 @@ struct PropNode {
   V3 t{};            // its place in its parent, cm
 };
 using PropNodes = std::map<uint32_t, std::vector<PropNode>>;  // by model
+// The middle of a carried prop's handle (its bar along x), in the model's axes, cm. The Money in the Bank briefcase 2557
+// has it 3 cm off, in depth, from the 2053 the entrances are made for: the handle went behind the back of the hand (the
+// user's test, 2026-12-25: "set it better in the hands").
+inline const V3 *GripOf(uint32_t model) {
+  static const V3 k2557{0.0, -2.6, -1.87};
+  return model == 2557 ? &k2557 : nullptr;
+}
+// The hollow of a closed fist in the hand's axes, cm, either hand (between WWE '12's knuckles, z -1, and finger tips,
+// z 3.7; ch139's finger bones in these entrances' poses); y 0: the middle of the four fingers.
+inline constexpr double kFistX = 8.8, kFistZ = 1.6;
 inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNode> &nodes, Raw &out,
-                      std::map<int, std::vector<Span>> &fe, Ctx &ctx) {
+                      std::map<int, std::vector<Span>> &fe, Ctx &ctx, const V3 *grip = nullptr) {
   std::vector<std::pair<int, Span>> recs;
   if (!Records(data, recs, ctx))
     return false;
@@ -2112,6 +2122,25 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
     for (auto &k : ch[100]) {
       const V3 e = EulerZyx(Mul3(HandA(side_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
       k.v = {e[0] / kAng, e[1] / kAng, e[2] / kAng};
+    }
+    // its handle brought to the hollow of the fist while it is in the hand (within 8 cm; from 8 to 16 cm less and less;
+    // farther - thrown, laid down, in the other hand - left as it is). Not a fixed shift: the entrances take the handle
+    // from either side.
+    if (grip) {
+      const auto turns = ByTime(ch[100]);
+      for (auto &k : root) {
+        auto at = std::upper_bound(turns.begin(), turns.end(), k.t, [](int t, const PosKey &r) { return t < r.t; });
+        const PosKey &r = at == turns.begin() ? *at : *std::prev(at);
+        const M3 m = Rotm(r.v[0] * kAng, r.v[1] * kAng, r.v[2] * kAng);
+        V3 d;
+        for (size_t i = 0; i < 3; ++i)
+          d[i] = (i == 0 ? kFistX : i == 2 ? kFistZ : 0.0) -
+                 (k.v[i] + m[3 * i] * (*grip)[0] + m[3 * i + 1] * (*grip)[1] + m[3 * i + 2] * (*grip)[2]);
+        const double dist = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        const double u = std::clamp((16.0 - dist) / 8.0, 0.0, 1.0), w = u * u * (3.0 - 2.0 * u);
+        for (size_t i = 0; i < 3; ++i)
+          k.v[i] += w * d[i];
+      }
     }
   }
   out.tracks.push_back(track(0x0c5879e5, 100, root));
@@ -2376,7 +2405,8 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
                    b.name = name_of(xy.first, xy.second);
                    std::map<int, std::vector<Span>> fe;
                    Ctx c2;
-                   if (!PropBlock(m->data, T, 2 * int(m->frames) + 1, prop_nodes->at(o.model), b.raw, fe, c2))
+                   if (!PropBlock(m->data, T, 2 * int(m->frames) + 1, prop_nodes->at(o.model), b.raw, fe, c2,
+                                  GripOf(o.model)))
                      return false;
                    b.events = ConvertEvents(fe, kHeldProp);
                    if (!b.events.empty() && b.events.front().frame == 0) {  // (179 + 180, as below)

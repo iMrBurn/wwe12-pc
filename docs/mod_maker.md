@@ -742,5 +742,9 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - Fait dans `svr11_entrance.h` (`PropBlock`, `kHeldProp`) : seulement les objets sans entrée de WWE '12 qui les tienne
   (`PropDonors12` inchangé).
 - `tools/dev/svr_pack_entrance.cpp` : une entrée au format SvR 2011 donnée en deux fichiers → un mod d'entrée privé.
-  Essai : entrée avec mallette du paquet de BryanCisf (2053 remplacé par 2557), pas encore vue en jeu ; données de
+  Essai : entrée avec mallette du paquet de BryanCisf (2053 remplacé par 2557), vue en jeu le 2026-12-25 (« elle est
+  bien », mallette à mieux caler dans la main). Cause : la poignée de 2557 est 3 cm plus loin en épaisseur que celle de
+  2053, donc derrière le dos de la main. `GripOf` / `kFistX`, `kFistZ` : la poignée est ramenée au creux du poing tant
+  qu'elle est à moins de 8 cm (de moins en moins jusqu'à 16 cm) ; pas de décalage fixe, les entrées prennent la poignée
+  d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
   WWE 2K25, jamais dans le dépôt.
