@@ -1948,3 +1948,28 @@ Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6
     momentum pour ceux de l'ouverture (`sub_826E3160`).
   - Night of Champions au-delà de 8 : l'ouverture est faite de matchs sans titre.
 - Fiche du booker, match par équipes : places 0 et 1 = équipe 0, places 2 et 3 = équipe 1 (+4), puis l'entrée de carte les alterne.
+
+## 55. Encyclopédie de l'Univers (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Demande de l'utilisateur (image « UNIVERSE ENCYCLOPEDIA »). Tout est dans les tableaux de statistiques existants, sans nouvel écran :
+CLASSEMENTS > Y, et la fiche d'un catcheur > STATISTIQUES. Le calcul est dans `port/src/native/wwe12_universe_history.h` (aucun appel au
+jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `GlobalStatsButtons`, `AppendLastMatches`, `HistoryWeek`).
+
+- **CLASSEMENTS > Y, 14 pages** (LB / RB ; X = aller à une page) :
+  - ANCIENS SHOWS (remplace DERNIERS MATCHS) : une carte complète par page, 40 shows à la fois. A : tous / PPV / un show, puis jusqu'à quel mois.
+  - LES GRANDES NEWS : les 60 derniers événements (titres, cash-in, Rumble, MITB, roi, fin de série de 8 ou plus, règne record, titre vacant).
+  - HISTORIQUE DES TITRES (remplace ANCIENS CHAMPIONS) : tous les règnes, avec le show, la date, les jours et les défenses.
+  - RECORDS : neuf top 10 après les records d'avant.
+  - FACE À FACE : les duels les plus fréquents ; A : choisir deux catcheurs (B : retour).
+  - SLAMMY AWARDS : 8 prix par année, l'année en cours « en tête pour l'instant ». A sur une année finie : le joueur choisit le gagnant.
+- **Fiche du catcheur > STATISTIQUES** : séries, carrière, place dans les classements et historique, règnes, tous ses matchs, tous ses
+  adversaires. A : un adversaire, leurs matchs (B : retour).
+- **Lignes ajoutées à `universe_stats.txt`** : « rank <titre> <jour> <ids> » (10 premiers, au plus une fois par semaine et si le classement a
+  changé : l'historique commence avec cette version) et « slammy <année> <prix> <a> <b> <jour> » (choix du joueur). News des Slammy dans les
+  quatre premières semaines de l'année suivante (« news slammy... »).
+- **Sauvegarde rechargée** : le fichier garde les lignes du futur abandonné. Une ligne « match » d'un jour plus ancien efface ce qui vient après
+  (10 retours en arrière dans la partie d'essai). `LoadReigns`, utilisé pour les cartes, n'a pas changé.
+- **Limites** : seul le vainqueur d'un Royal Rumble est connu ; rien avant le début des statistiques ; l'écran « My WWE » du jeu n'est pas
+  refait, ces chiffres sont dans la fiche du catcheur.
+- **Vérifié hors du jeu** avec `tools/dev/universe_history_test.cpp` sur la partie d'essai (1169 matchs, 66 règnes) : 5 langues, 6 dates, fichier
+  vide, aucune ligne trop longue ; duels, rivalités et main events recomptés à part, mêmes chiffres.

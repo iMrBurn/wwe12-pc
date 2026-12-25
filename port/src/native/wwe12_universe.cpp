@@ -75,8 +75,11 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
+
+#include "wwe12_universe_history.h"
 
 #include <fmt/format.h>
 #include <vector>
@@ -4604,6 +4607,7 @@ bool UltimateWantsVs();      // the rivalry news are on (the "vs" lines are writ
 bool UltimateHeaderOn();     // the RIVALRY MATCH header is on
 void Show3Experiment(u32 u);  // (dev, at the end of the file)
 void WeeklyNews(const PPCContext &in, u8 *base);  // (more news, below)
+void AppendStats(const std::vector<std::string> &lines);
 
 extern "C" REX_FUNC(sub_82545A70) {
   Wwe12DiscordUniverseMenu();
@@ -4905,8 +4909,10 @@ struct HistoryWords {
 // (2.0, as WWE '13) the pages' order: logical kinds 0 TITLES, 6 RANKINGS, 7 SHOWS, 1 FORMER CHAMPIONS, 8 HISTORIC
 // STATS, 2 MONEY IN THE BANK, 3 ROYAL RUMBLE, 4 SEASONS, 5 RECORDS; 9 LAST MATCHES (match history) after SHOWS
 // (2.0) and 10 TOURNAMENTS (the brackets, the Kings of the Ring) after it
-constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 10, 1, 8, 2, 3, 4, 5};
-constexpr u32 kGlobalPages = 11;
+// (2.0, UNIVERSE ENCYCLOPEDIA) 9 is PAST SHOWS now, 1 the titles' whole history; 12 TOP STORIES, 11 HEAD TO HEAD,
+// 13 SLAMMY AWARDS (wwe12_universe_history.h)
+constexpr u32 kGlobalOrder[] = {0, 6, 7, 9, 12, 10, 1, 8, 2, 3, 4, 5, 11, 13};
+constexpr u32 kGlobalPages = 14;
 struct History13Words {
   const char *rankings, *times_ranking, *weeks_ranking, *shows, *ppvs, *historic, *career, *years_months;
 };
@@ -4972,6 +4978,14 @@ const StatWords &Words() {
 }
 
 void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now);  // (defined after the match history's loader)
+
+// (2.0, the encyclopedia) what the player chose to see
+namespace hist = wwe12::history;
+struct HistoryChoice {
+  hist::ShowFilter filter;       // PAST SHOWS
+  u32 a = kNobody, b = kNobody;  // HEAD TO HEAD: the two chosen (none: the most frequent pairs)
+  u32 duel = kNobody;            // a Superstar's STATISTICS: his opponent (none: his own pages)
+} g_hist;
 
 // The Superstar's lines, from universe_stats.txt.
 void BuildTable(const PPCContext &in, u8 *base) {
@@ -5063,7 +5077,10 @@ void BuildTable(const PPCContext &in, u8 *base) {
   }
   AppendLastMatches(in, base, now);  // (2.0) on their own pages: LAST MATCHES, HEAD TO HEAD
   g_pages.top = g_pages.name;
-  g_pages.subtitle = w.page;
+  g_hist.duel = kNobody;
+  hist::World keys;
+  keys.lang = int(CurrentLang());
+  g_pages.subtitle = std::string(w.page) + "   \xEE\x80\x89 " + hist::T(keys, hist::kHeadToHead);
 }
 
 // ---- the Universe's statistics, as WWE 2K14's WWE.com > STATISTICS (RANKINGS, then Y) ------------
@@ -5202,69 +5219,117 @@ std::string MatchDate(const PPCContext &in, u8 *base, u32 u, u32 day, u32 show, 
   return s;
 }
 
-// The Superstar's card, STATISTICS: a new page with his last 12 matches (his opponents and the show on the left;
-// W / L / DRAW and TITLE on the right), then HEAD TO HEAD: the 5 opponents he met most, wins - losses (- draws).
-void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now) {
+
+// ---- the Universe's encyclopedia (2.0; wwe12_universe_history.h works the pages out of universe_stats.txt) ----------
+std::string MatchTypeName(const PPCContext &in, u8 *base, u32 type);
+
+struct HistoryView {
+  hist::World w;
+  hist::Timeline t;
+  u32 u = 0;
+};
+
+// (in, base: used while the view lives)
+void LoadHistory(const PPCContext &in, u8 *base, HistoryView &h) {
+  h.u = Call(in, base, __imp__sub_82683A30, 0);
+  hist::World &w = h.w;
+  w.now = h.u ? bd::mem::load<u32>(h.u + kUniverseDay) : 0;
+  w.lang = int(CurrentLang());
+  const u32 u = h.u, now = w.now;
+  const auto names = std::make_shared<std::map<u32, std::string>>();
+  w.name = [&in, base, names](u32 id) {
+    const auto it = names->find(id);
+    return it != names->end() ? it->second : names->emplace(id, NameOf(in, base, id)).first->second;
+  };
+  w.title = [&in, base](u32 t) { return TitleName(in, base, t); };
+  w.show = [u](u32 show) { return u && show <= 22 ? ShowName(u, show) : std::string("?"); };
+  w.type = [&in, base](u32 t) { return MatchTypeName(in, base, t); };
+  w.date = [&in, base, now](u32 day) {
+    std::string s = MonthName(in, base, day / 28 % 12) + " " + CWords().week + " " + std::to_string(day / 7 % 4 + 1);
+    if (day / 336 != now / 336)
+      s += "  -  " + Format(HWords().year, std::to_string(day / 336 + 1));
+    return s;
+  };
+  w.woman = [&in, base](u32 id) { return Call(in, base, __imp__sub_82A32DB8, id) != 0; };
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 view = x.r1.u32 + 0x800, out = view + 0x200;
+  Call(x, base, __imp__sub_826CDC48, view);
+  for (u32 k = 0; k < 2; ++k) {
+    const u32 show = Call(x, base, __imp__sub_826CCB88, view, k);
+    if (!show || !bd::mem::load<u32>(show))
+      continue;
+    for (u32 i = 0; i < 4; ++i)
+      bd::mem::store<u32>(out + i * 4, 23);
+    Call(x, base, __imp__sub_826CC180, show, out);
+    for (u32 i = 0; i < 4; ++i)
+      if (const u32 t = bd::mem::load<u32>(out + i * 4); t < 23) {
+        if (std::find(w.titles.begin(), w.titles.end(), t) == w.titles.end())
+          w.titles.push_back(t);
+        if (i == 0)
+          w.majors.insert(t);
+      }
+  }
+  Call(x, base, __imp__sub_826CE098, view);
+  std::ifstream f(StatsFile());
+  h.t.Load(f, now);
+  for (const hist::Event &e : h.t.events)
+    if (e.kind == hist::Event::kTitle && e.a < 23 && std::find(w.titles.begin(), w.titles.end(), e.a) == w.titles.end())
+      w.titles.push_back(e.a);
+  for (const u32 t : w.titles) {
+    std::array<u32, 2> who{hist::kNoOne, hist::kNoOne};
+    for (u32 place = 0; place < 2; ++place)
+      if (const u32 id = Call(x, base, __imp__sub_82A39FC8, t, place, 1) & 0xFFFF; id < 512)
+        who[place] = id;
+    w.champions[t] = who;
+  }
+  h.t.MakeReigns(w);
+}
+
+void AddRows(const hist::Rows &rows) {
+  for (const hist::Row &r : rows) {
+    std::string label = r.label;
+    if (label.size() > 63) {  // (a row's text, TableText: 63 bytes; no half letter)
+      size_t n = 63;
+      while (n && (u8(label[n]) & 0xC0) == 0x80)
+        --n;
+      label.resize(n);
+    }
+    g_pages.table.push_back({label, r.value, r.section});
+  }
+}
+
+// The Superstar's card, STATISTICS, after his titles, Royal Rumble...: his streaks and career, his places in the
+// rankings, his reigns, every match of his and all his opponents (A: one of them, their matches).
+void AppendLastMatches(const PPCContext &ctx, u8 *base, u32) {
   PPCContext in = ctx;
   in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
-  const MatchWords &mw = MWords();
-  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
-  const u32 me = g_pages.id;
+  HistoryView h;
+  LoadHistory(in, base, h);
   auto &t = g_pages.table;
-  const auto new_page = [&] {
-    while (t.size() % kTableRows)
-      t.push_back({"", ""});
-  };
-  struct Versus {
-    u32 met = 0, won = 0, lost = 0, drawn = 0, last = 0;
-  };
-  std::map<u32, Versus> versus;
-  std::vector<SuperstarPages::Row> rows;
-  const std::vector<MatchRecord> matches = LoadMatches(now);
-  for (auto m = matches.rbegin(); m != matches.rend(); ++m) {
-    const auto mine = std::find_if(m->who.begin(), m->who.end(), [&](const auto &p) { return p.first == me; });
-    if (mine == m->who.end())
-      continue;
-    const bool draw = m->winner == 255 && !m->rumble(), won = !draw && mine->second == m->winner;
-    std::vector<u32> opponents;
-    for (const auto &[id, side] : m->who)
-      if (side != mine->second) {
-        opponents.push_back(id);
-        Versus &v = versus[id];
-        ++v.met;
-        (draw ? v.drawn : won ? v.won : v.lost) += 1;
-        v.last = std::max(v.last, m->day);
-      }
-    if (rows.size() >= kTableRows - 1)
-      continue;
-    const std::string show = ShowName(u, m->show);
-    std::string label = m->rumble() ? std::string(Words().rumble) : SideNames(in, base, opponents, false);
-    if (label.size() + show.size() > 40)
-      label = SideNames(in, base, opponents, true);
-    label = (label.empty() ? std::string("--") : label) + "  (" + show + ")";
-    std::string value = draw ? mw.draw : won ? mw.won : mw.lost;
-    if (m->title < 23 && !draw)  // (the right column stays short: no "DRAW TITLE")
-      value += std::string(" ") + mw.title;
-    rows.push_back({label, value});
-  }
-  new_page();
-  t.push_back({mw.last_matches, "", true});
-  if (rows.empty())
-    t.push_back({mw.none, ""});
-  t.insert(t.end(), rows.begin(), rows.end());
-  new_page();
-  t.push_back({mw.head_to_head, std::string(mw.won) + "-" + mw.lost, true});
-  std::vector<std::pair<u32, Versus>> top(versus.begin(), versus.end());
-  std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) {
-    return a.second.met != b.second.met ? a.second.met > b.second.met : a.second.last > b.second.last;
-  });
-  if (top.empty())
-    t.push_back({mw.none, ""});
-  for (size_t i = 0; i < top.size() && i < 5; ++i) {
-    const Versus &v = top[i].second;
-    t.push_back({NameOf(in, base, top[i].first),
-                 std::to_string(v.won) + "-" + std::to_string(v.lost) +
-                     (v.drawn ? "-" + std::to_string(v.drawn) : std::string())});
+  while (t.size() % kTableRows)
+    t.push_back({"", ""});
+  AddRows(hist::Profile(h.w, h.t, g_pages.id));
+}
+
+std::string SectionName(u32 kind) {
+  hist::World w;
+  w.lang = int(CurrentLang());
+  switch (kind) {
+  case 0: return Words().titles;
+  case 1: return hist::T(w, hist::kReignsTitle);
+  case 2: return Words().mitb;
+  case 3: return Words().rumble;
+  case 4: return HWords().seasons;
+  case 5: return HWords().records;
+  case 6: return H13Words().rankings;
+  case 7: return H13Words().shows;
+  case 8: return H13Words().historic;
+  case 9: return hist::T(w, hist::kPastTitle);
+  case 10: return hist::T(w, hist::kTourneys);
+  case 11: return hist::T(w, hist::kHeadToHead);
+  case 12: return hist::T(w, hist::kStoriesTitle);
+  default: return "SLAMMY AWARDS";
   }
 }
 
@@ -5371,28 +5436,22 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       t.push_back({g.total_reigns, num(all)});
     }
     break;
-  case 1:  // CHAMPIONS: the champion, then the former ones (latest first), weeks held
-    g_pages.subtitle = g.champions;
-    for (u32 title : titles) {
-      new_page(title);
-      t.push_back({g.champions, g.weeks, true});
-      const std::string champ = champion_of(title);
-      u32 champ_weeks = 0;
-      for (const Reign &r : reigns)
-        if (r.title == title && r.to_day == ~0u && r.place == 0)
-          champ_weeks = weeks_of(r);
-      t.push_back({std::string(g.champion) + ":  " + (champ.empty() ? "--" : champ),
-                   champ.empty() ? "--" : num(champ_weeks)});
-      u32 shown = 0;
-      for (auto r = reigns.rbegin(); r != reigns.rend() && shown < kTableRows - 2; ++r)
-        if (r->title == title && r->to_day != ~0u) {
-          t.push_back({std::string(shown ? "" : g.former) + (shown ? "      " : ":  ") +
-                           NameOf(in, base, r->holder),
-                       num(weeks_of(*r))});
-          ++shown;
-        }
+  case 1: {  // (2.0) TITLE HISTORY: every reign of each title, the latest first, on as many pages as it takes
+    HistoryView h;
+    LoadHistory(in, base, h);
+    g_pages.subtitle = SectionName(1);
+    for (const u32 title : titles) {
+      hist::Rows rows = hist::TitleReigns(h.w, h.t, title);
+      if (rows.empty())
+        rows.push_back({g.nobody, ""});
+      const size_t most = Call(in, base, __imp__sub_82A39CE8, title) ? kTableRows - 2 : kTableRows;  // (new_page)
+      for (size_t at = 0; at < rows.size(); at += most) {
+        new_page(title);
+        AddRows({rows.begin() + at, rows.begin() + std::min(rows.size(), at + most)});
+      }
     }
     break;
+  }
   case 2: {  // MONEY IN THE BANK
     g_pages.subtitle = w.mitb;
     const u32 holder = u ? bd::mem::load<u16>(u + 51004) : 512;
@@ -5565,6 +5624,11 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         t.push_back({n, ""});
       if (slam.empty())
         t.push_back({g.nobody, ""});
+      while (t.size() % kTableRows)
+        t.push_back({"", ""});
+      HistoryView v;
+      LoadHistory(in, base, v);
+      AddRows(hist::Records(v.w, v.t));
     }
     break;
   }
@@ -5660,42 +5724,17 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     row("CASH-IN", cash_wins);
     break;
   }
-  case 9: {  // (2.0) LAST MATCHES: newest first, the show and its date in red above its matches; one row a match
-    const MatchWords &mw = MWords();
-    g_pages.subtitle = mw.last_matches;
-    const std::vector<MatchRecord> matches = LoadMatches(now);
-    if (matches.empty())
-      t.push_back({mw.none, ""});
-    u32 shown = 0, last_day = ~0u, last_show = ~0u;
-    for (auto m = matches.rbegin(); m != matches.rend() && shown < 100; ++m, ++shown) {
-      if (m->day != last_day || m->show != last_show) {
-        if (t.size() % kTableRows == kTableRows - 1)  // (no show's name alone at a page's foot)
-          t.push_back({"", ""});
-        t.push_back({MatchDate(in, base, u, m->day, m->show, now), "", true});
-        last_day = m->day;
-        last_show = m->show;
-      }
-      std::string label;
-      if (m->rumble()) {
-        label = std::string(w.rumble) + ":  " + NameOf(in, base, m->who[0].first);
-      } else {
-        // the winners, then the others by side (a draw: every side, " - " between them)
-        std::map<u32, std::vector<u32>> by_side;
-        for (const auto &[id, side] : m->who)
-          by_side[side].push_back(id);
-        for (bool short_form : {false, true}) {
-          std::string winners, others;
-          for (const auto &[side, ids] : by_side) {
-            std::string &into = side == m->winner ? winners : others;
-            into += (into.empty() ? "" : m->winner == 255 ? " - " : ", ") + SideNames(in, base, ids, short_form);
-          }
-          label = m->winner == 255 ? others : winners + "  " + mw.def + "  " + others;
-          if (label.size() <= 44)
-            break;
-        }
-      }
-      t.push_back({label, m->winner == 255 && !m->rumble() ? mw.draw : m->title < 23 ? mw.title : ""});
-    }
+  case 9: case 11: case 12: case 13: {  // (2.0) PAST SHOWS, HEAD TO HEAD, TOP STORIES, SLAMMY AWARDS
+    HistoryView h;
+    LoadHistory(in, base, h);
+    g_pages.subtitle = SectionName(kind);
+    AddRows(kind == 9    ? hist::PastShows(h.w, h.t, g_hist.filter)
+            : kind == 12 ? hist::Stories(h.w, h.t)
+            : kind == 13 ? hist::SlammyPages(h.w, h.t)
+            : g_hist.a < kNobody && g_hist.b < kNobody ? hist::Duel(h.w, h.t, g_hist.a, g_hist.b)
+                                                       : hist::Rivalries(h.w, h.t));
+    BD_INFO("[univers] history: section {}: {} matches, {} reigns, {} rewinds, {} rows", kind, h.t.matches.size(),
+            h.t.reigns.size(), h.t.rewinds, t.size());
     break;
   }
   case 10: {  // (2.0) TOURNAMENTS: the Kings of the Ring, then each bracket (newest first) as text, round by round
@@ -5800,6 +5839,11 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   }
   // (2.0, as WWE '13's page marks) the page's place among the sections
   g_pages.subtitle += "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " + std::to_string(kGlobalPages) + ")";
+  hist::World keys;  // (2.0) A chooses what is shown, X goes to a page
+  keys.lang = int(CurrentLang());
+  if (kind == 9 || kind == 11 || kind == 13)
+    g_pages.subtitle += std::string("   \xEE\x80\x89 ") + hist::T(keys, hist::kChooseKey);
+  g_pages.subtitle += std::string("   \xEE\x80\x8A ") + hist::T(keys, hist::kPagesKey);
 }
 
 u32 TableText(u32 slot, const std::string &text) {  // guest strings of ours, 64 bytes each
@@ -5908,8 +5952,9 @@ void ApplyTable(u32 r) {
     for (u32 k = 0; k < kTableRows; ++k) {
       const size_t i = title_page * kTableRows + k;
       const bool shown = i < g_pages.table.size() && !g_pages.table[i].label.empty();
-      Place(array, kRowLabel + k, -1, -1, -1, !shown);
-      Place(array, kRowHeld + k, 392, -1, -1, !shown);
+      const bool second = shown && g_pages.table[i].label[0] == ' ';  // (2.0: a reign's show and date, smaller)
+      Place(array, kRowLabel + k, -1, -1, second ? 0.75f : -1, !shown);
+      Place(array, kRowHeld + k, 392, -1, second ? 0.75f : -1, !shown);
       Place(array, kRowTotal + k, -1, -1, -1, true);
       if (!shown)
         continue;
@@ -6100,6 +6145,215 @@ void ClosePages(const PPCContext &in, u8 *base) {
   g_pages.page = 0;
 }
 
+// (2.0, the encyclopedia) A Superstar to choose among many: the names in order, by groups of a box's 7 lines.
+void AskSuperstar(const PPCContext &in, u8 *base, const std::string &question, std::vector<std::pair<std::string, u32>> who,
+                  std::function<void(const PPCContext &, u8 *, u32)> done) {
+  if (who.empty())
+    return;
+  std::sort(who.begin(), who.end());
+  const size_t n = who.size(), groups = n <= kMaxLines ? n : std::min<size_t>(kMaxLines, (n + kMaxLines - 1) / kMaxLines);
+  std::vector<std::string> lines;
+  std::vector<size_t> starts;
+  for (size_t g = 0; g < groups; ++g) {
+    const size_t from = n * g / groups, to = n * (g + 1) / groups - 1;
+    starts.push_back(from);
+    lines.push_back(from == to ? who[from].first : who[from].first + "  -  " + who[to].first);
+  }
+  starts.push_back(n);
+  Choose(in, base, question, lines, [question, who, starts, done](const PPCContext &in, u8 *base, size_t k) {
+    if (k + 1 >= starts.size())
+      return;
+    if (starts[k + 1] - starts[k] == 1)
+      done(in, base, who[starts[k]].second);
+    else
+      AskSuperstar(in, base, question, {who.begin() + starts[k], who.begin() + starts[k + 1]}, done);
+  });
+}
+
+std::string HistoryAsk(const std::string &question) { return std::string(Words().page) + "\n" + question; }
+
+void GlobalAgain(const PPCContext &in, u8 *base) {  // the page's rows again, after a choice
+  if (!g_pages.global || g_pages.options || !g_universe_menu)
+    return;
+  BuildGlobal(in, base);
+  ShowTablePage(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel), 1);
+}
+
+void AskPastShows(const PPCContext &ctx, u8 *base) {
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+  HistoryView h;
+  LoadHistory(in, base, h);
+  std::set<u32> there;
+  for (const hist::Match &m : h.t.matches)
+    there.insert(m.show);
+  std::vector<int> shows{-1, -2};
+  std::vector<std::string> lines{hist::T(h.w, hist::kAllShows), hist::T(h.w, hist::kPpvsOnly)};
+  for (const u32 show : there) {
+    shows.push_back(int(show));
+    lines.push_back(h.w.show(show));
+  }
+  Choose(in, base, HistoryAsk(hist::T(h.w, hist::kAskShows)), lines, [shows](const PPCContext &ctx, u8 *base, size_t k) {
+    if (k >= shows.size())
+      return;
+    PPCContext in = ctx;
+    in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+    HistoryView h;
+    LoadHistory(in, base, h);
+    hist::ShowFilter filter;
+    filter.show = shows[k];
+    std::set<u32> months;
+    for (const hist::Match &m : h.t.matches)
+      if (hist::Shown(filter, m.show, m.day))
+        months.insert(m.day / 28);
+    std::vector<u32> until{hist::kOpen};
+    std::vector<std::string> lines{hist::T(h.w, hist::kLatest)};
+    for (auto m = months.rbegin(); m != months.rend(); ++m) {
+      until.push_back(*m * 28 + 27);
+      lines.push_back(MonthName(in, base, *m % 12) + "  -  " + Format(HWords().year, std::to_string(*m / 12 + 1)));
+    }
+    const auto show_it = [filter, until](const PPCContext &in, u8 *base, size_t k) {
+      if (k >= until.size())
+        return;
+      g_hist.filter = filter;
+      g_hist.filter.up_to = until[k];
+      GlobalAgain(in, base);
+    };
+    if (until.size() <= 2)
+      show_it(in, base, 0);
+    else
+      Choose(in, base, HistoryAsk(hist::T(h.w, hist::kFromWhen)), lines, show_it);
+  });
+}
+
+std::vector<std::pair<std::string, u32>> HistoryPeople(const HistoryView &h, u32 but = kNobody) {  // who had a match
+  std::set<u32> ids;
+  for (const hist::Match &m : h.t.matches)
+    for (const auto &p : m.who)
+      ids.insert(p.first);
+  ids.erase(but);
+  std::vector<std::pair<std::string, u32>> who;
+  for (const u32 id : ids)
+    who.push_back({h.w.name(id), id});
+  return who;
+}
+void AskHeadToHead(const PPCContext &ctx, u8 *base) {
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+  HistoryView h;
+  LoadHistory(in, base, h);
+  AskSuperstar(in, base, HistoryAsk(hist::T(h.w, hist::kAskFirst)), HistoryPeople(h), [](const PPCContext &ctx, u8 *base, u32 a) {
+    PPCContext in = ctx;
+    in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+    HistoryView h;
+    LoadHistory(in, base, h);
+    AskSuperstar(in, base, HistoryAsk(hist::Say(hist::T(h.w, hist::kAskSecond), h.w.name(a))), HistoryPeople(h, a),
+                 [a](const PPCContext &in, u8 *base, u32 b) {
+                   g_hist.a = a, g_hist.b = b;
+                   GlobalAgain(in, base);
+                 });
+  });
+}
+
+// SLAMMY AWARDS: a finished year's winners can be the player's own ("slammy <year> <award> <a> <b> <day>").
+void AskSlammy(const PPCContext &ctx, u8 *base) {
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+  HistoryView h;
+  LoadHistory(in, base, h);
+  std::vector<u32> years;
+  std::vector<std::string> lines;
+  for (u32 y = h.w.now / hist::kYearDays; y-- > 0;)
+    if (hist::Slammys(h.w, h.t, y).any()) {
+      years.push_back(y);
+      lines.push_back(Format(HWords().year, std::to_string(y + 1)));
+    }
+  if (years.empty()) {
+    Inform(in, base, hist::T(h.w, hist::kNotYet));
+    return;
+  }
+  Choose(in, base, HistoryAsk(hist::T(h.w, hist::kAskYear)), lines, [years](const PPCContext &ctx, u8 *base, size_t k) {
+    if (k >= years.size())
+      return;
+    PPCContext in = ctx;
+    in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+    HistoryView h;
+    LoadHistory(in, base, h);
+    const u32 year = years[k];
+    const std::string ask = HistoryAsk(hist::Say(hist::T(h.w, hist::kAskAward), std::to_string(year + 1)));
+    std::vector<std::string> lines;
+    for (u32 a = 0; a < hist::kAwards; ++a)
+      lines.push_back(hist::T(h.w, hist::AwardWord(hist::Award(a))));
+    Choose(in, base, ask, lines, [year](const PPCContext &ctx, u8 *base, size_t k) {
+      if (k >= hist::kAwards)
+        return;
+      PPCContext in = ctx;
+      in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+      HistoryView h;
+      LoadHistory(in, base, h);
+      const hist::Slammys s(h.w, h.t, year);
+      const hist::Award award = hist::Award(k);
+      std::vector<std::pair<u32, u32>> picks;
+      std::vector<std::string> lines;
+      for (const hist::Pick &p : s.Nominees(award)) {
+        picks.push_back({p.a, p.b});
+        lines.push_back(s.Text(award, p));
+      }
+      if (picks.empty()) {
+        Inform(in, base, hist::T(h.w, hist::kNothing));
+        return;
+      }
+      const u32 day = h.w.now;
+      Choose(in, base, HistoryAsk(hist::T(h.w, hist::AwardWord(award))), lines,
+             [year, award, picks, day](const PPCContext &in, u8 *base, size_t k) {
+               if (k >= picks.size())
+                 return;
+               AppendStats({fmt::format("slammy {} {} {} {} {}", year, u32(award), picks[k].first, picks[k].second, day)});
+               GlobalAgain(in, base);
+             });
+    });
+  });
+}
+
+void AskSection(const PPCContext &in, u8 *base) {  // X: straight to a page
+  hist::World w;
+  w.lang = int(CurrentLang());
+  std::vector<std::string> lines;
+  for (const u32 kind : kGlobalOrder)
+    lines.push_back(SectionName(kind));
+  Choose(in, base, HistoryAsk(hist::T(w, hist::kAskPage)), lines, [](const PPCContext &in, u8 *base, size_t k) {
+    if (k >= kGlobalPages)
+      return;
+    g_pages.section = u32(k);
+    GlobalAgain(in, base);
+  });
+}
+
+// A Superstar's STATISTICS, A: one of his opponents, their matches (B: his pages again).
+void AskOpponent(const PPCContext &ctx, u8 *base) {
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+  HistoryView h;
+  LoadHistory(in, base, h);
+  std::vector<std::pair<std::string, u32>> who;
+  for (const auto &[id, v] : hist::Opponents(h.t, g_pages.id))
+    who.push_back({h.w.name(id), id});
+  AskSuperstar(in, base, HistoryAsk(hist::Say(hist::T(h.w, hist::kAskSecond), h.w.name(g_pages.id))), who,
+               [](const PPCContext &ctx, u8 *base, u32 id) {
+                 if (g_pages.page != 2 || !g_universe_menu)
+                   return;
+                 PPCContext in = ctx;
+                 in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+                 HistoryView h;
+                 LoadHistory(in, base, h);
+                 g_hist.duel = id;
+                 g_pages.table.clear();
+                 AddRows(hist::Duel(h.w, h.t, g_pages.id, id));
+                 g_pages.subtitle = hist::T(h.w, hist::kHeadToHead);
+                 ShowTablePage(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel), 1);
+               });
+}
+
 // The Superstar's page buttons while our pages show (all of them ours). False: not ours.
 bool SuperstarPageButtons(const PPCContext &in, u8 *base, u32 screen) {
   if (!Enabled() || !g_universe_menu || bd::mem::load<u32>(kInUniverseFlag) != 1)
@@ -6135,6 +6389,9 @@ bool SuperstarPageButtons(const PPCContext &in, u8 *base, u32 screen) {
       return false;
     g_pages.screen = screen;
     OpenPage(in, base, step(0, (pressed & kRB) != 0));
+  } else if ((pressed & kB) && g_pages.page == 2 && g_hist.duel < kNobody) {  // (from a duel: his pages again)
+    BuildTable(in, base);
+    ShowTablePage(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel), 1);
   } else if (pressed & kB) {
     ClosePages(in, base);
   } else if (pressed & (kRB | kLB)) {
@@ -6153,6 +6410,10 @@ bool SuperstarPageButtons(const PPCContext &in, u8 *base, u32 screen) {
       ShowTablePage(in, base, r, g_pages.table_page - 1);
     else if ((pressed & down) && g_pages.table_page < pages)
       ShowTablePage(in, base, r, g_pages.table_page + 1);
+    else if (pressed & kA) {
+      g_screen = screen;
+      AskOpponent(in, base);
+    }
   } else if (g_pages.page == 1) {
     const u32 dir = std::min<u32>(bd::mem::load<u32>(screen + 20), 3);
     const u32 up = bd::mem::load<u32>(kListMasks + dir * 16) | kUp;
@@ -6188,11 +6449,21 @@ bool SuperstarPageButtons(const PPCContext &in, u8 *base, u32 screen) {
 bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
   const u32 r = RankObject(screen), pressed = bd::mem::load<u32>(screen + 64);
   const bool detail = bd::mem::load<u32>(screen + 2332) == 1;
+  // (2.0: a box of ours over the table, and a few frames after: its buttons are not the table's)
+  static u32 s_quiet = 0;
+  if (g_pages.global && !g_pages.options && detail && (g_step != Step::kIdle || s_quiet)) {
+    s_quiet = g_step != Step::kIdle ? 10 : s_quiet - 1;
+    bd::mem::store<u32>(screen + 64, 0);
+    ApplyTable(r);
+    return true;
+  }
+  const u32 kind = kGlobalOrder[g_pages.section % kGlobalPages];
   if (!g_pages.global) {
     if (!(pressed & kY) || detail || g_pages.page)
       return false;
     g_pages.global = true;
     g_pages.section = 0;
+    g_hist = {};
     g_pages.global_place = bd::mem::load<u32>(r + 56);
     g_pages.global_title = bd::mem::load<u32>(r + 8848);
     g_pages.global_champ = bd::mem::load<u32>(r + 8900);
@@ -6205,6 +6476,20 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
     bd::mem::store<u32>(r + 8900, g_pages.global_champ);
     g_pages.global = false;
     return false;
+  } else if ((pressed & kB) && !g_pages.options && kind == 11 && g_hist.a < kNobody) {  // (a duel: the pairs again)
+    g_hist.a = g_hist.b = kNobody;
+    BuildGlobal(in, base);
+    ShowTablePage(in, base, r, 1);
+  } else if ((pressed & (kA | kX)) && !g_pages.options && g_universe_menu) {
+    g_screen = screen;  // (the box is followed from this screen's update, sub_824D3458)
+    if (pressed & kX)
+      AskSection(in, base);
+    else if (kind == 9)
+      AskPastShows(in, base);
+    else if (kind == 11)
+      AskHeadToHead(in, base);
+    else if (kind == 13)
+      AskSlammy(in, base);
   } else if (pressed & kB) {
     bd::mem::store<u32>(r + 56, g_pages.global_place);
     bd::mem::store<u32>(r + 8848, g_pages.global_title);
@@ -6213,7 +6498,6 @@ bool GlobalStatsButtons(const PPCContext &in, u8 *base, u32 screen) {
     g_pages.global = false;
     BD_INFO("[univers] statistics: closed");
   } else if (pressed & (kLB | kRB)) {
-    // (2.0: 6 sections - TITLES, CHAMPIONS, MONEY IN THE BANK, ROYAL RUMBLE, SEASONS, RECORDS)
     g_pages.section = (g_pages.section + (pressed & kRB ? 1 : kGlobalPages - 1)) % kGlobalPages;
     BuildGlobal(in, base);
     ShowTablePage(in, base, r, 1);
@@ -7258,6 +7542,7 @@ enum MoreKind : u32 {
   kTourneyStart, kTourneyFinal,
   kTourneyStart8, kKotrStart, kKotrFinal, kKotrWinner, kKotrCrowned,  // (2.0 tournaments: 8 / 16, King of the Ring)
   kWomenRumble,  // (2.0: the women's Royal Rumble won)
+  kSlammyStar, kSlammyDiva, kSlammyRivalry,  // (2.0: the year's Slammy Awards; {N} the year)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -7501,7 +7786,69 @@ void DefenseNews(const PPCContext &in, u8 *base, u32 record, u32 day) {
 
 // Once a day, at the Universe menu: a briefcase held for over 3 months (84 days), reigns of 10, 25 and 52 weeks, and
 // now and then a medical update for an injured Superstar (his Universe record's +92 bit 31, as sub_826CEA88 sets it).
+// (2.0, the encyclopedia) once a week: each singles title's ranking, when it changed ("rank <title> <day> <ids...>", its
+// first 10; a Superstar's STATISTICS show his places); in a year's first weeks the Slammy Awards' news of the last one.
+void HistoryWeek(const PPCContext &ctx, u8 *base) {
+  if (!Enabled() || bd::mem::load<u32>(kInUniverseFlag) != 1)
+    return;
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;  // (a Universe view at in.r1 + 0x800)
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  if (!u)
+    return;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  static u32 s_week = ~0u;
+  if (s_week == day / 7)
+    return;
+  s_week = day / 7;
+  HistoryView h;
+  LoadHistory(in, base, h);
+  static u32 s_out = 0;
+  if (!s_out)
+    s_out = REX_KERNEL_MEMORY()->SystemHeapAlloc(180 * 32, 0x10);
+  std::vector<std::string> lines;
+  for (const u32 title : h.w.titles) {
+    if (!s_out || Call(in, base, __imp__sub_82A39CE8, title))
+      continue;
+    const u32 view = in.r1.u32 + 0x800;
+    Call(in, base, __imp__sub_826CDC48, view);
+    const u32 n = std::min<u32>(Call(in, base, __imp__sub_826D2508, view, title, s_out, 180), 180);
+    Call(in, base, __imp__sub_826CE098, view);
+    std::vector<u32> ids;
+    for (u32 k = 0; k < n && ids.size() < 10; ++k)
+      if (const u32 id = bd::mem::load<u32>(s_out + k * 32); id < 512 && id != h.w.champions[title][0])
+        ids.push_back(id);
+    const hist::Rank *last = nullptr;
+    for (const hist::Rank &r : h.t.ranks)
+      if (r.title == title)
+        last = &r;
+    if (ids.empty() || (last && last->ids == ids))
+      continue;
+    std::string line = fmt::format("rank {} {}", title, day);
+    for (const u32 id : ids)
+      line += fmt::format(" {}", id);
+    lines.push_back(line);
+  }
+  AppendStats(lines);
+  BD_INFO("[univers] history: day {}, {} rankings kept", day, lines.size());
+  if (day < hist::kYearDays || day % hist::kYearDays >= 28 || !REXCVAR_GET(wwe12_universe_more_news))
+    return;
+  const u32 year = day / hist::kYearDays - 1;
+  const hist::Slammys s(h.w, h.t, year);
+  const u32 arg = 23 | (year + 1) << 8;
+  if (const hist::Pick p = s.Winner(hist::kSuperstar); p.there())
+    NewsOnce(fmt::format("news slammy {}", year), kSlammyStar, p.a, arg);
+  if (const hist::Pick p = s.Winner(hist::kDiva); p.there())
+    NewsOnce(fmt::format("news slammydiva {}", year), kSlammyDiva, p.a, arg);
+  const std::string key = fmt::format("news slammyrivalry {}", year);
+  if (const hist::Pick p = s.Winner(hist::kRivalry); p.there() && !NewsDone(key)) {
+    AppendStats({key});
+    QueueNews3(kMoreEvent + kSlammyRivalry, p.a, p.b, kNobody, arg);
+  }
+}
+
 void WeeklyNews(const PPCContext &in, u8 *base) {
+  HistoryWeek(in, base);
   if (!Enabled() || !REXCVAR_GET(wwe12_universe_more_news) || bd::mem::load<u32>(kInUniverseFlag) != 1)
     return;
   PPCContext x = in;
@@ -7916,7 +8263,8 @@ extern "C" REX_FUNC(sub_82558FC8) {
   if (more) {
     switch (more - 1) {
     case kCashInWon: case kStreak5: case kStreak10: case kStreak15: case kDoubleGold: case kReignWeeks:
-    case kFightingChamp: case kContenderWon: case kWomenRumble:
+    case kFightingChamp: case kContenderWon: case kWomenRumble: case kSlammyStar:
+    case kSlammyDiva: case kSlammyRivalry:
       more_bg = "newsBG_04";
       break;
     case kMedical:
@@ -8242,7 +8590,37 @@ u32 MoreNewsText(u32 id) {
         "%s remporte le Royal Rumble f\xC3\xA9minin et gagne un match de titre \xC3\xA0 WrestleMania !",
         "%s gewinnt den Royal Rumble der Damen und bekommt ein Titelmatch bei WrestleMania!",
         "\xC2\xA1%s gana el Royal Rumble femenino y tendr\xC3\xA1 un combate por el t\xC3\xADtulo en WrestleMania!",
-        "%s vince il Royal Rumble femminile e ottiene un incontro per il titolo a WrestleMania!"}}};
+        "%s vince il Royal Rumble femminile e ottiene un incontro per il titolo a WrestleMania!"}},
+      {{"SUPERSTAR OF THE YEAR",
+        "SUPERSTAR DE L'ANN\xC3\x89" "E",
+        "SUPERSTAR DES JAHRES",
+        "SUPERSTAR DEL A\xC3\x91O",
+        "SUPERSTAR DELL'ANNO"},
+       {"%s wins the Slammy Award for Superstar of the Year! Every winner of year {N} is in RANKINGS > STATISTICS.",
+        "%s remporte le Slammy Award de la Superstar de l'ann\xC3\xA9" "e ! Tous les gagnants de l'ann\xC3\xA9" "e {N} sont dans CLASSEMENTS > STATISTIQUES.",
+        "%s gewinnt den Slammy Award als Superstar des Jahres! Alle Sieger von Jahr {N} stehen in den STATISTIKEN der Ranglisten.",
+        "\xC2\xA1%s gana el Slammy Award a la Superstar del a\xC3\xB1o! Todos los ganadores del a\xC3\xB1o {N} est\xC3\xA1n en las ESTAD\xC3\x8DSTICAS de los rankings.",
+        "%s vince lo Slammy Award come Superstar dell'anno! Tutti i vincitori dell'anno {N} sono nelle STATISTICHE delle classifiche."}},
+      {{"DIVA OF THE YEAR",
+        "DIVA DE L'ANN\xC3\x89" "E",
+        "DIVA DES JAHRES",
+        "DIVA DEL A\xC3\x91O",
+        "DIVA DELL'ANNO"},
+       {"%s wins the Slammy Award for Diva of the Year!",
+        "%s remporte le Slammy Award de la Diva de l'ann\xC3\xA9" "e !",
+        "%s gewinnt den Slammy Award als Diva des Jahres!",
+        "\xC2\xA1%s gana el Slammy Award a la Diva del a\xC3\xB1o!",
+        "%s vince lo Slammy Award come Diva dell'anno!"}},
+      {{"RIVALRY OF THE YEAR",
+        "RIVALIT\xC3\x89 DE L'ANN\xC3\x89" "E",
+        "RIVALIT\xC3\x84T DES JAHRES",
+        "RIVALIDAD DEL A\xC3\x91O",
+        "RIVALIT\xC3\x80 DELL'ANNO"},
+       {"%s against {B}: the Slammy Award for Rivalry of the Year goes to them!",
+        "%s contre {B} : le Slammy Award de la rivalit\xC3\xA9 de l'ann\xC3\xA9" "e est pour eux !",
+        "%s gegen {B}: Der Slammy Award f\xC3\xBCr die Rivalit\xC3\xA4t des Jahres geht an sie!",
+        "%s contra {B}: \xC2\xA1" "el Slammy Award a la rivalidad del a\xC3\xB1o es para ellos!",
+        "%s contro {B}: lo Slammy Award per la rivalit\xC3\xA0 dell'anno va a loro!"}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
