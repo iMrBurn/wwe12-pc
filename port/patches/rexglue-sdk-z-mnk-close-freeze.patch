@@ -1,0 +1,33 @@
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index 1be2b83..6cc39b7 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -459,13 +459,24 @@ void MnkInputDriver::QueueMouseCaptureUpdate(bool should_capture) {
+   if (!mouse_capture_update_queued_.compare_exchange_strong(already_queued, true)) {
+     return;
+   }
+-  std::lock_guard lock(state_mutex_);
+-  if (!attached_window_) {
++  // WWE '12 port: state_mutex_ is released before the post. The post ends in SDL_PushEvent, which
++  // waits for SDL's event watch lock; the UI thread holds that one while it handles a quit, where
++  // OnLostFocus waits for state_mutex_ (window frozen on close, 2026-12-25). The context outlives
++  // the window and the guest threads. A detach in between is harmless: the update then finds no
++  // window and does nothing.
++  rex::ui::WindowedAppContext* app_context = nullptr;
++  {
++    std::lock_guard lock(state_mutex_);
++    if (attached_window_) {
++      app_context = &attached_window_->app_context();
++    }
++  }
++  if (!app_context) {
+     mouse_capture_update_queued_.store(false, std::memory_order_relaxed);
+     return;
+   }
+-  // Deferred, not CallInUIThread: running inline would re-enter state_mutex_.
+-  attached_window_->app_context().CallInUIThreadDeferred([this] {
++  // Deferred, not CallInUIThread, to stay off the caller's stack.
++  app_context->CallInUIThreadDeferred([this] {
+     mouse_capture_update_queued_.store(false, std::memory_order_relaxed);
+     ApplyMouseCaptureFromUIThread();
+   });
