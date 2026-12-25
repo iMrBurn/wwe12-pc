@@ -1916,7 +1916,23 @@ Remarque de l'utilisateur : deux 4-WAY LADDER au même Elimination Chamber.
   plutôt pas celles du dernier PPV, plutôt pas un simple déjà vu en 4 semaines, gentil contre méchant si possible, la marque qui a le moins de
   matchs d'abord. Rien de possible : la réparation du jeu. Les échelles ne restent qu'aux thèmes Extreme Rules et TLC (`ThemeFamilies`).
 - En semaine, les stipulations de l'Univers imprévisible ne donnent plus deux fois le même genre sur une carte (même réglage).
-- Fiche d'un match par équipes : +4 de chaque place = équipe (0, 1, 0, 1), +8 = rang dans l'équipe (0, 0, 1, 1) ; table 0x8203DC98 (96 octets
-  par format, 16 par place).
+- Fiche d'un match par équipes : +4 de chaque place = équipe (0, 0, 1, 1) ; table 0x8203DC98 (96 octets par format, 16 par place).
 - Modèles MTDT hors du jeu : dans `wuniData.pac` non compressé, « WMT », nombre de groupes, puis groupes de 508 octets (+2 nombre, fiches dès +4).
 - Journal : « smart booking: ».
+
+## 54. Nombre de matchs PPV par PPV (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6 et 14 comme sur les nouveaux 2K ».
+- **Fait, 1 à 8** : EDIT CALENDAR > PPV > un PPV (ou Y sur un PPV dans SCHEDULE) > NOMBRE DE MATCHS ; MATCHES PER SHOW > UN SEUL PPV ; Y dans SHOW EDIT
+  sur un PPV. Gardé dans `universe_shows.txt` (« ppvmatches <ppv> <n> »). Sans choix : le nombre de TOUS LES PPV, sinon celui du jeu (6, plus nos titres).
+- Le nombre choisi est celui de **toute la carte** (avant, nos matchs de titre s'ajoutaient en plus). Moins que le modèle (`PpvCount`) : restent le main
+  event, les matchs spéciaux du PPV, les titres majeurs, puis les autres titres (avant, les derniers modèles sautaient, donc le main event). Plus :
+  nos titres et matchs spéciaux, puis des simples sans titre (`PlainMatchTemplate`, rangs 3 et suivants des titres mineurs, RAW et SmackDown en alternance).
+  Night of Champions : que des titres, donc moins de matchs s'il n'y a pas assez de titres.
+- **Limite de 8 (sûre, lue dans le code)** : la fiche d'un show (984 octets, dans la sauvegarde) contient 8 entrées de carte de 104 octets, puis le nom à
+  +832. Le booker a aussi 8 fiches de 1320 octets, et `sub_826CB8B0` refuse le n° 8 et plus. Agrandir la carte n'est donc pas possible sans changer
+  la sauvegarde et des dizaines de fonctions.
+- **Piste pour 9 à 14 (pas codée)** : jouer la carte en deux parties, la fiche du show étant refaite pour la seconde. Soit le même soir (refaire la carte
+  avant le passage au jour suivant), soit sur deux soirs (`sub_826CCCD8(vue, jour)` répond déjà le PPV le samedi, §51). À prévoir : aucun titre ni
+  catcheur deux fois, la photo de la 1re partie gardée pour l'affichage, histoires et mallettes dans la bonne partie.
+- Fiche du booker, match par équipes : places 0 et 1 = équipe 0, places 2 et 3 = équipe 1 (+4), puis l'entrée de carte les alterne.

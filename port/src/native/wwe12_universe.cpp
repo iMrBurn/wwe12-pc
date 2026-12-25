@@ -2223,6 +2223,9 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_ppv_saturday, true, "WWE12",
                     "Universe: a PPV can be moved to the Saturday of its week (SCHEDULE > Y EDIT DAY, EDIT CALENDAR > "
                     "PPVs). false = every PPV on a Sunday, as the game.");
 std::filesystem::path ShowsFile();         // (below: universe_shows.txt)
+const char *PpvCountWord(bool one_ppv);
+u32 PpvMatches(u32 ppv);  // (below: the number of matches the player gave a PPV, 0: none)
+void ChoosePpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &name);
 std::atomic<u32> g_saturday_ppvs{0};       // bit k: PPV k is on a Saturday
 std::atomic<bool> g_saturday_loaded{false};
 u32 SaturdayMask() {
@@ -2535,8 +2538,16 @@ void EditPpv(const PPCContext &in, u8 *base, u32 ppv, u32 screen = 0) {
     what_lines.push_back(ThemeWord(false));
   if (SaturdayPpvsOn() && PpvSlot(u, ppv) < 48)
     what_lines.push_back(MoveDayWord(!OnSaturday(ppv)));
+  const size_t count_line = what_lines.size();
+  what_lines.push_back(std::string(PpvCountWord(false)) +
+                       (PpvMatches(ppv) ? ":  " + std::to_string(PpvMatches(ppv)) : std::string()));
   Choose(in, base, Format(w.what, ShowName(u, ppv), PpvWhen(in, base, u, ppv)),
-         what_lines, [ppv, screen](const PPCContext &in, u8 *base, size_t what) {
+         what_lines, [ppv, screen, count_line](const PPCContext &in, u8 *base, size_t what) {
+           if (what == count_line) {
+             if (const u32 u = UniverseBlock(in, base))
+               ChoosePpvCount(in, base, ppv, ShowName(u, ppv));
+             return;
+           }
            if (what == (kPpvThemes ? 4 : 3)) {  // the other day of its week
              SetPpvDay(in, base, ppv, !OnSaturday(ppv), screen);
              return;
@@ -2932,6 +2943,7 @@ void EditCalendar(const PPCContext &in, u8 *base) {
 
 constexpr u32 kBookerRaw = 0x8203EB08, kBookerSmackDown = 0x8203EB1C, kBookerSuperstars = 0x8203EB30;
 std::atomic<u32> g_matches[5] = {0, 0, 0, 0, 0};  // RAW, SmackDown, Superstars, PPVs, NXT (0: the game's)
+std::atomic<u32> g_ppv_matches[13] = {};  // a PPV's own number, 10-22 ("ppvmatches <ppv> <n>"; 0: ALL PPVs')
 constexpr u32 kNxtSlot = 4;
 u32 MatchSlot(u32 key) { return key >= 10 ? 3 : key == 3 ? kNxtSlot : std::min<u32>(key, 2); }
 std::atomic<bool> g_matches_loaded{false};
@@ -2952,6 +2964,8 @@ void LoadMatchCounts() {
     u32 key = 0, n = 0;
     if (std::sscanf(line.c_str(), "matches %u %u", &key, &n) == 2 && n <= 8)
       g_matches[MatchSlot(key)] = n;
+    else if (std::sscanf(line.c_str(), "ppvmatches %u %u", &key, &n) == 2 && key >= 10 && key <= 22 && n <= 8)
+      g_ppv_matches[key - 10] = n;
   }
 }
 
@@ -2964,7 +2978,7 @@ void SaveMatchCounts() {
     std::ifstream in(file);
     std::string line;
     while (std::getline(in, line))
-      if (line.rfind("matches ", 0) != 0 && !line.empty())
+      if (line.rfind("matches ", 0) != 0 && line.rfind("ppvmatches ", 0) != 0 && !line.empty())
         others.push_back(line);
   }
   std::ofstream f(file);
@@ -2974,6 +2988,43 @@ void SaveMatchCounts() {
   for (u32 i = 0; i < 5; ++i)
     if (g_matches[i])
       f << "matches " << keys[i] << ' ' << g_matches[i] << '\n';
+  for (u32 i = 0; i < 13; ++i)
+    if (g_ppv_matches[i])
+      f << "ppvmatches " << 10 + i << ' ' << g_ppv_matches[i] << '\n';
+}
+
+u32 PpvMatches(u32 ppv) {
+  LoadMatchCounts();
+  return ppv >= 10 && ppv <= 22 ? g_ppv_matches[ppv - 10].load() : 0;
+}
+const char *PpvCountWord(bool one_ppv) {
+  static const char *const kNumber[5] = {"NUMBER OF MATCHES", "NOMBRE DE MATCHS", "ANZAHL DER MATCHES",
+                                         "N\xC3\x9AMERO DE COMBATES", "NUMERO DI INCONTRI"};
+  static const char *const kOne[5] = {"ONE PPV...", "UN SEUL PPV...", "EIN EINZELNER PPV...", "UN SOLO PPV...",
+                                      "UN SOLO PPV..."};
+  return (one_ppv ? kOne : kNumber)[CurrentLang()];
+}
+// One PPV's number of matches (1-8, the whole card; the first line: as ALL PPVs, else the game's).
+void ChoosePpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &name) {
+  if (ppv < 10 || ppv > 22)
+    return;
+  const CalendarWords &w = CWords();
+  const auto now = [](u32 n) {
+    return n              ? std::to_string(n)
+           : g_matches[3] ? std::string(CWords().all_ppvs) + " (" + std::to_string(g_matches[3]) + ")"
+                          : std::string(CWords().default_count);
+  };
+  std::vector<std::string> counts;
+  LoadMatchCounts();
+  for (u32 n = 0; n <= 8; ++n)
+    counts.push_back(now(n));
+  Choose(in, base, Format(w.pick_count, name, now(g_ppv_matches[ppv - 10])), counts,
+         [name, ppv, now](const PPCContext &in, u8 *base, size_t pick) {
+           g_ppv_matches[ppv - 10] = u32(pick);
+           SaveMatchCounts();
+           BD_INFO("[univers] matches per show: PPV {} -> {}", ppv, pick);
+           Inform(in, base, Format(CWords().done_matches, name, now(u32(pick))));
+         });
 }
 
 // The number of matches of one kind of show (0 RAW, 1 SmackDown, 2 Superstars, 3 the PPVs, 4 NXT).
@@ -2983,12 +3034,13 @@ void ChooseMatchCount(const PPCContext &in, u8 *base, u32 which, const std::stri
   LoadMatchCounts();
   static const u32 kDefault[5] = {4, 4, 3, 6, 4};
   const auto now = [which](u32 n) {
-    return n ? std::to_string(n)
-             : std::string(CWords().default_count) + " " + std::to_string(kDefault[which]);
+    return n            ? std::to_string(n)
+           : which == 3 ? std::string(CWords().default_count)  // (6, and the titles added to it)
+                        : std::string(CWords().default_count) + " " + std::to_string(kDefault[which]);
   };
-  std::vector<std::string> counts = {std::string(w.default_count) + " (" +
-                                     std::to_string(kDefault[which]) + ")"};
-  for (u32 n = 1; n <= 6; ++n)
+  std::vector<std::string> counts = {which == 3 ? std::string(w.default_count)
+                                                : std::string(w.default_count) + " (" + std::to_string(kDefault[which]) + ")"};
+  for (u32 n = 1; n <= (which == 3 ? 8u : 6u); ++n)  // (a PPV's: the whole card, 8 at most)
     counts.push_back(std::to_string(n));
   Choose(in, base, Format(w.pick_count, name, now(g_matches[which])), counts,
          [name, which, now, after](const PPCContext &in, u8 *base, size_t pick) {
@@ -3010,7 +3062,21 @@ void EditMatches(const PPCContext &in, u8 *base) {
   std::vector<std::string> shows = {ShowName(u, 0), ShowName(u, 1), ShowName(u, 2), w.all_ppvs};
   if (NxtOn())
     shows.push_back(ShowName(u, 3));
+  shows.push_back(PpvCountWord(true));
   Choose(in, base, w.matches, shows, [shows](const PPCContext &in, u8 *base, size_t which) {
+    if (which + 1 == shows.size()) {
+      const u32 u = UniverseBlock(in, base);
+      if (!u)
+        return;
+      std::vector<std::string> ppvs;
+      for (u32 k = 10; k < 23; ++k)
+        ppvs.push_back(ShowName(u, k) + (PpvMatches(k) ? ":  " + std::to_string(PpvMatches(k)) : std::string()));
+      Choose(in, base, CWords().pick_ppv, ppvs, [](const PPCContext &in, u8 *base, size_t k) {
+        if (const u32 u = UniverseBlock(in, base))
+          ChoosePpvCount(in, base, 10 + u32(k), ShowName(u, 10 + u32(k)));
+      });
+      return;
+    }
     ChooseMatchCount(in, base, u32(which), shows[which]);
   });
 }
@@ -9681,7 +9747,7 @@ namespace {
 u32 MatchCount(u32 slot, u32 game) {
   LoadMatchCounts();
   const u32 n = g_matches[slot];
-  return n ? std::min<u32>(n, slot == 3 ? 6 : 8) : game;
+  return n ? std::min<u32>(n, 8) : game;
 }
 }  // namespace
 
@@ -10152,15 +10218,18 @@ u32 SurvivorGroup(const PPCContext &in, u8 *base, u32 table, u32 group, bool log
   return g;
 }
 
+// The number of matches (2.0, the user's wish of 2026-12-25: a choice for each PPV): the PPV's own ("ppvmatches"), else
+// ALL PPVs', is the whole card, 1 to 8. Fewer than the layout's: the main event, the PPV's special matches, the major
+// titles, then the layout's first ones stay (before, the last templates fell, the main event with them). More: the
+// matches we add below (titles, special ones), then singles matches without a title. None asked: the game's 6, and ours.
+thread_local u32 t_ppv_asked = 0;  // the number asked for the card being made (0: none)
 static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
   const PPCContext in = ctx;
   __imp__sub_826F1EF8(ctx, base);
-  if (Enabled())
-    ctx.r3.u64 = MatchCount(3, ctx.r3.u32);
   t_ppv_total = ctx.r3.u32;
   t_ppv_cut = {};
-  if (!Enabled() || !REXCVAR_GET(wwe12_universe_ppv_one_brand) || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u ||
-      bd::mem::load<u32>(kInUniverseFlag) != 1)
+  t_ppv_asked = 0;
+  if (!Enabled() || bd::mem::try_load<u32>(in.r3.u32) != 0x8203EB44u || bd::mem::load<u32>(kInUniverseFlag) != 1)
     return;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
@@ -10174,34 +10243,54 @@ static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
     ppv = bd::mem::load<u8>(u + kPpvTable + (now + 1) % 48);
   if (ppv < 10 || ppv > 22)
     return;
+  const u32 own = PpvMatches(ppv);
+  t_ppv_asked = own ? own : MatchCount(3, 0);
   const u32 r = u + kShowRecords + ppv * kShowRecordSize;
   const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
-  if (raw == sd)
-    return;  // both (or neither): the game's
-  const u32 table = bd::mem::load<u16>(r + 900);
-  const u32 group = SurvivorGroup(x, base, table, bd::mem::load<u16>(r + 902) & 0xFF, false);
+  const bool one = REXCVAR_GET(wwe12_universe_ppv_one_brand) && raw != sd;  // (both or neither: the game's)
+  const u32 table = bd::mem::load<u16>(r + 900), layout = bd::mem::load<u16>(r + 902) & 0xFF;
+  const u32 group = SurvivorGroup(x, base, table, layout, false);
   const u32 tb = table < 13 ? Call(x, base, __imp__sub_826D6800, table) : 0;
-  if (!tb || group >= bd::mem::load<u32>(tb + 4))
+  if (!tb || group >= bd::mem::load<u32>(tb + 4) || (!one && (!t_ppv_asked || t_ppv_asked >= ctx.r3.u32))) {
+    if (t_ppv_asked && t_ppv_asked < ctx.r3.u32)
+      ctx.r3.u64 = t_ppv_total = t_ppv_asked;
     return;
-  const u32 g = tb + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 8);
+  }
+  const u32 g = tb + 8 + group * 508, count = std::min<u32>(bd::mem::load<u16>(g + 2), 6);
+  const auto kind_at = [&](u32 j) { return bd::mem::load<u32>(g + 4 + j * 84 + 4); };
   std::vector<u32> keep;
   std::string dropped;
   for (u32 j = 0; j < count; ++j) {
-    const u32 kind = bd::mem::load<u32>(g + 4 + j * 84 + 4);
-    const bool other = raw ? kind >= 12 && kind <= 14 : kind >= 9 && kind <= 11;
-    if (other || kind == 5)
+    const u32 kind = kind_at(j);
+    if (one && ((raw ? kind >= 12 && kind <= 14 : kind >= 9 && kind <= 11) || kind == 5))
       dropped += fmt::format(" {}", kind);
     else
       keep.push_back(j);
   }
-  if (keep.size() < 2 || dropped.empty())
+  if (keep.empty() || (one && keep.size() < 2))
     return;
-  const u32 n = std::min<u32>(ctx.r3.u32, u32(keep.size()));
-  if (n < keep.size()) {  // fewer matches asked (MATCHES PER SHOW): the first ones and the main event
-    const u32 last = keep.back();
-    keep.resize(n);
-    keep.back() = last;
+  if (!one && group != layout)  // (Survivor Series' 3 on 3, template 0, is the main event: PpvTemplate below)
+    std::rotate(keep.begin(), keep.begin() + 1, keep.end());
+  const u32 n = std::min<u32>(t_ppv_asked ? t_ppv_asked : ctx.r3.u32, u32(keep.size()));
+  while (keep.size() > n) {  // the least important of the others leaves, the last ones first
+    size_t out = 0;
+    int least = 9;
+    for (size_t k = 0; k + 1 < keep.size(); ++k) {
+      const u32 kind = kind_at(keep[k]), category = bd::mem::load<u32>(g + 4 + keep[k] * 84 + 8);
+      const int worth = kind == 30 || kind == 31 || category == 13 || category == 15 || category == 17 ? 4
+                        : kind == 11 || kind == 14                                                   ? 3
+                        : kind >= 9 && kind <= 15                                                    ? 2
+                                                                                                     : 1;
+      if (worth <= least)
+        least = worth, out = k;
+    }
+    if (keep.size() == 1)
+      break;
+    dropped += fmt::format(" {}", kind_at(keep[out]));
+    keep.erase(keep.begin() + std::ptrdiff_t(out));
   }
+  if (dropped.empty())
+    return;
   t_ppv_cut.table = table;
   t_ppv_cut.group = group;
   t_ppv_cut.keep = keep;
@@ -10209,9 +10298,8 @@ static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
   t_ppv_total = n;
   // (sub_826F1EF8 is asked often: logged once per card)
   static thread_local std::string s_last;
-  std::string line = fmt::format("PPV {} hosted by {} only: {} matches (table {} layout {}; other brand's kinds{} "
-                                 "dropped)",
-                                 ppv, raw ? "RAW" : "SmackDown", n, table, group, dropped);
+  std::string line = fmt::format("PPV {} hosted by {}: {} matches ({} asked; table {} layout {}; kinds{} dropped)", ppv,
+                                 !one ? "all" : raw ? "RAW only" : "SmackDown only", n, t_ppv_asked, table, group, dropped);
   if (line != s_last)
     BD_INFO("[univers] one brand: {}", line);
   s_last = std::move(line);
@@ -10373,6 +10461,7 @@ constexpr u32 kRumbleShotDays = 250;  // (the women's Rumble winner's title matc
 constexpr u32 kOtherTag = 99;  // (the tag title the layout's own match has not)
 struct PpvExtra {
   u32 title = 23, tpl = 0;
+  bool plain = false;  // (a singles match without a title, to reach the number asked)
 };
 struct PpvTitles {
   u32 matches = 0;              // the card's matches without ours
@@ -10431,6 +10520,17 @@ static u32 MadeTitleTemplate(u32 plain, u32 title, u32 format) {
   }
   return t;
 }
+// a singles match without a title for the card's place k: a title's ranks first and first + 1 (each place its own copy)
+static u32 PlainMatchTemplate(const PPCContext &x, u8 *base, u32 k, u32 first) {
+  static thread_local u32 s_made = 0;
+  if (!s_made)
+    s_made = REX_KERNEL_MEMORY()->SystemHeapAlloc(8 * 84, 0x10);
+  const u32 from = s_made && k < 8 ? ContenderTemplate(x, base, 31, false, first) : 0;
+  if (!from)
+    return 0;
+  std::memcpy(bd::mem::at<u8>(s_made + k * 84), bd::mem::at<u8>(from), 84);
+  return s_made + k * 84;
+}
 extern "C" REX_FUNC(sub_826F1EF8) {
   const PPCContext in = ctx;
   PpvCount(ctx, base);
@@ -10462,6 +10562,7 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   const bool cut = t_ppv_cut.table == table && t_ppv_cut.group == group;  // (one brand's)
   PpvTitles ours;
   ours.matches = n;
+  const u32 most = t_ppv_asked ? std::max(t_ppv_asked, n) : 8;  // (the number asked is the whole card's)
   const auto kind_title = [&](u32 kind) {  // 9 / 10 / 11 RAW's minor / Divas / major, 12 / 13 / 14 SmackDown's
     static constexpr u32 kSort[3] = {1, 3, 0};
     return Call(x, base, __imp__sub_826D26D8, kind < 12 ? 0 : 1, kSort[(kind - 9) % 3]) & 0xFFFF;
@@ -10504,7 +10605,9 @@ extern "C" REX_FUNC(sub_826F1EF8) {
     for (u32 b = 2; b < 13; ++b)
       if ((OwnBrandsMask(u) >> b & 1) && PpvHas(u, ppv, b))
         brands |= 1u << b;
-    if (const auto all = ChampionsCard(x, base, u, ppv, brands, layout, main_event); all.size() >= 2) {
+    if (auto all = ChampionsCard(x, base, u, ppv, brands, layout, main_event); all.size() >= 2) {
+      if (t_ppv_asked >= 2 && all.size() > t_ppv_asked)  // (the last ones are the most important)
+        all.erase(all.begin(), all.end() - std::ptrdiff_t(t_ppv_asked));
       for (const ChampionsMatch &m : all)
         ours.extra.push_back({m.title, m.tpl});
       ours.matches = u32(all.size()), ours.all = true;
@@ -10534,7 +10637,7 @@ extern "C" REX_FUNC(sub_826F1EF8) {
     const u32 divas = kind_title(10) < 23 ? kind_title(10) : kind_title(13);
     const u32 minor = kind_title(9) < 23 ? kind_title(9) : kind_title(12);
     int made = 0;
-    for (; made < more && made < 8 && n + ours.extra.size() < 8; ++made) {
+    for (; made < more && made < 8 && n + ours.extra.size() < most; ++made) {
       const bool of_women = divas < 23 && made < 2;
       const u32 title = of_women ? divas : minor, t = ContenderTemplate(x, base, 23 + made, of_women, 3 + 2 * (made % 3));
       if (title >= 23 || !t)
@@ -10545,7 +10648,7 @@ extern "C" REX_FUNC(sub_826F1EF8) {
     if (const u32 now = day * 64 + n * 8 + u32(made); more > 0 && std::exchange(s_said, now) != now)
       BD_INFO("[univers] special matches: {} more match(es) on the PPV {} card ({} wanted, {} already)", made, ppv, more, n);
   }
-  if (two && of_raw == of_sd && card.count(15) && n + ours.extra.size() < 8)
+  if (two && of_raw == of_sd && card.count(15) && n + ours.extra.size() < most)
     ours.extra.push_back({kOtherTag, card[15]});
   if (VacantTitlesOn()) {
     std::set<u32> there;  // the titles on the card
@@ -10572,7 +10675,7 @@ extern "C" REX_FUNC(sub_826F1EF8) {
       if (!plain)
         continue;
       if (!there.count(title)) {
-        if (n + ours.extra.size() < 8)
+        if (n + ours.extra.size() < most)
           ours.extra.push_back({title, plain});
       } else if (card.count(kind) && kind != 15 &&
                  (!made.empty() || (bd::mem::load<u32>(card[kind] + 8) != 15 &&
@@ -10583,11 +10686,23 @@ extern "C" REX_FUNC(sub_826F1EF8) {
   }
   if (BrandTitlesOn() && (of_raw || of_sd))  // (its other brands' titles, the oldest defenses first, while there is room)
     for (const BrandPpvMatch &m : BrandPpvTitles(x, base, u, ppv)) {
-      if (n + ours.extra.size() >= 8)
+      if (n + ours.extra.size() >= most)
         break;
       if (const u32 t = PlainTitleTemplate(x, base, m.kind))
         ours.extra.push_back({m.title, t});
     }
+  // still fewer than asked: singles matches without a title, RAW's and SmackDown's minor titles' rankings in turn (one
+  // whose Superstars are on the card already is made again by the game's repair, or ours: wwe12_universe_smart_booking)
+  for (u32 k = 0; t_ppv_asked && k < 8 && n + ours.extra.size() < t_ppv_asked; ++k) {
+    const bool of_smackdown = of_raw == of_sd ? k % 2 != 0 : of_sd;
+    u32 title = kind_title(of_smackdown ? 12 : 9);
+    if (title >= 23)
+      title = kind_title(of_smackdown ? 9 : 12);
+    const u32 t = title < 23 ? PlainMatchTemplate(x, base, k, 3 + 2 * (of_raw == of_sd ? k / 2 : k)) : 0;
+    if (!t)
+      break;
+    ours.extra.push_back({title, t, true});
+  }
   t_ppv_booker = in.r3.u32;
   ctx.r3.u64 = n + ours.extra.size();
   t_ppv_titles = std::move(ours);
@@ -10628,7 +10743,10 @@ extern "C" REX_FUNC(sub_826EA960) {
     const PpvExtra &e = t_ppv_titles.extra[before];
     t_ppv_titles.now = e.title;
     ctx.r3.u64 = e.tpl;
-    if (e.title == kOtherTag)
+    if (e.plain) {
+      bd::mem::store<u32>(e.tpl + 16, i + 1);  // (its header: MATCH #n)
+      BD_INFO("[univers] matches per show: PPV match {} of {}: one more without a title", i, total);
+    } else if (e.title == kOtherTag)
       BD_INFO("[univers] titles: PPV card: match {} of {} is the other brand's tag title match", i, total);
     else
       BD_INFO("[univers] titles: PPV card: match {} of {} is for the title {} (vacant, or another brand's)", i, total, e.title);
@@ -12262,11 +12380,13 @@ bool ShowEditButtons(const PPCContext &in, u8 *base, u32 screen) {
     return false;
   bd::mem::store<u32>(screen + 64, 0);
   const char *n = bd::mem::try_at<const char>(record + 832);
-  const std::string name = which == 3 ? std::string(CWords().all_ppvs)
-                                      : std::string(n ? n : "?", n ? strnlen(n, 63) : 1);
+  const std::string name(n ? n : "?", n ? strnlen(n, 63) : 1);
   g_screen = screen;
   BD_INFO("[univers] show edit: Y, show {} (matches of kind {})", show, which);
-  ChooseMatchCount(in, base, which, name);
+  if (which == 3)  // (a PPV: its own number)
+    ChoosePpvCount(in, base, show, name);
+  else
+    ChooseMatchCount(in, base, which, name);
   return true;
 }
 }  // namespace
@@ -15325,9 +15445,9 @@ static bool SmartRepair(const PPCContext &in, u8 *base) {
       for (const u32 id : free)
         (side(id) ? b : a).push_back(id);
       if (a.size() >= 2 && b.size() >= 2)
-        who = {a[0], b[0], a[1], b[1]};
+        who = {a[0], a[1], b[0], b[1]};
       else
-        who = {free[0], free[1], free[3], free[2]};
+        who = {free[0], free[3], free[1], free[2]};
       type = 3;
       why = "tag";
     } else if (dice >= 65 && dice < 80 && !several && free.size() >= 3) {
@@ -15358,7 +15478,6 @@ static bool SmartRepair(const PPCContext &in, u8 *base) {
   std::vector<u8> was(1320);
   for (u32 k = 0; k < 1320; ++k)
     was[k] = bd::mem::load<u8>(rec + k);
-  static constexpr u8 kTagSide[4] = {0, 1, 0, 1}, kTagPlace[4] = {0, 0, 1, 1};
   Call(x, base, __imp__sub_826EA5E8, rec);
   bd::mem::store<u32>(rec, type);
   bd::mem::store<u32>(rec + 16, u32(who.size()));
@@ -15367,8 +15486,9 @@ static bool SmartRepair(const PPCContext &in, u8 *base) {
   for (u32 p = 0; p < who.size(); ++p) {
     const u32 at = rec + 40 + 32 * p;
     bd::mem::store<u32>(at, who[p]);
-    bd::mem::store<u32>(at + 4, type == 3 ? kTagSide[p] : p);
-    bd::mem::store<u32>(at + 8, type == 3 ? kTagPlace[p] : 0);
+    bd::mem::store<u32>(at + 4, type == 3 ? p / 2 : p);  // (its team, as the table 0x8203DC98 of the game's rule 0)
+    if (type != 3)
+      bd::mem::store<u32>(at + 8, 0);
     bd::mem::store<u32>(at + 12, 0);
   }
   if (Call(x, base, __imp__sub_826EAAF8, rec) != 1) {
