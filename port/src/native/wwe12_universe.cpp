@@ -98,6 +98,13 @@
 REXCVAR_DECLARE(uint32_t, user_language);
 REXCVAR_DECLARE(bool, wwe12_universe_ecw_show);  // (defined with the show mods)
 
+// (2.0) PPVs of 9 to 14 matches, at the end of the file
+void BigCardWritten();
+uint32_t BigCardOffset();
+bool BigCardOpening();
+bool BigCardToday();
+uint32_t BigNumberText(uint32_t id, uint32_t game);
+bool BigCardFlip(const PPCContext &in, uint8_t *base, uint32_t card);
 // ("ultimate" Universe, tournaments for a vacant title, at the end of the file)
 // (2.0) the shows' titles: first champion, one tag title per brand (code at the end of the file)
 REXCVAR_DEFINE_BOOL(wwe12_universe_title_setup, true, "WWE12",
@@ -1471,6 +1478,11 @@ extern "C" REX_FUNC(sub_821A4400) {
   if (g_save_label && ctx.r4.u32 == g_save_label)
     ctx.r4.u64 = kGameSaveText;
   const u32 asked = ctx.r4.u32;
+  if (asked >= 27140 && asked <= 27147) {  // MATCH #1 - #8
+    __imp__sub_821A4400(ctx, base);
+    ctx.r3.u64 = BigNumberText(asked, ctx.r3.u32);
+    return;
+  }
   if (asked == kBackPlusStatsText) {
     ctx.r4.u64 = kGameBackText;
     __imp__sub_821A4400(ctx, base);
@@ -1506,7 +1518,11 @@ extern "C" REX_FUNC(sub_821A4400) {
       if (!at)
         at = REX_KERNEL_MEMORY()->SystemHeapAlloc(256, 0x10);
       if (at) {
-        const std::string text = std::string(game) + "   \xEE\x80\x8B " + MatchOptionsWord(0);  // (U+E00B: LB)
+        std::string text = std::string(game) + "   \xEE\x80\x8B " + MatchOptionsWord(0);  // (U+E00B: LB)
+        static const char *const kOther[5] = {"OTHER MATCHES", "AUTRES MATCHS", "WEITERE MATCHES", "OTROS COMBATES",
+                                              "ALTRI INCONTRI"};
+        if (BigCardToday())  // (a PPV of more than 8 matches: LEFT / RIGHT)
+          text += std::string("   < > ") + kOther[CurrentLang()];
         std::memset(bd::mem::at<char>(at), 0, 256);
         std::memcpy(bd::mem::at<char>(at), text.data(), std::min<size_t>(text.size(), 255));
         ctx.r3.u64 = at;
@@ -2226,6 +2242,10 @@ std::filesystem::path ShowsFile();         // (below: universe_shows.txt)
 const char *PpvCountWord(bool one_ppv);
 u32 PpvMatches(u32 ppv);  // (below: the number of matches the player gave a PPV, 0: none)
 void ChoosePpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &name);
+bool TwoNights(u32 ppv);  // (a PPV of more than 8 matches on its Saturday and its Sunday, the player's choice)
+void EndTwoNights(u32 ppv);
+void MakeOpening(const PPCContext &in, u8 *base);  // (a PPV of more than 8 matches: its opening half made)
+thread_local bool t_skip_sunday = false;  // (its Sunday is empty: the card was played whole)
 std::atomic<u32> g_saturday_ppvs{0};       // bit k: PPV k is on a Saturday
 std::atomic<bool> g_saturday_loaded{false};
 u32 SaturdayMask() {
@@ -2269,7 +2289,7 @@ void SetSaturdayMask(u32 mask) {
 }
 void ClearSaturdayPpvs() { SetSaturdayMask(0); }
 bool SaturdayPpvsOn() { return Enabled() && REXCVAR_GET(wwe12_universe_ppv_saturday); }
-bool OnSaturday(u32 ppv) { return ppv >= 10 && ppv <= 22 && SaturdayPpvsOn() && (SaturdayMask() >> ppv & 1); }
+bool OnSaturday(u32 ppv) { return ppv >= 10 && ppv <= 22 && SaturdayPpvsOn() && ((SaturdayMask() >> ppv & 1) || TwoNights(ppv)); }
 void SetOnSaturday(u32 ppv, bool saturday) {
   if (ppv >= 10 && ppv <= 22)
     SetSaturdayMask(saturday ? SaturdayMask() | 1u << ppv : SaturdayMask() & ~(1u << ppv));
@@ -2286,7 +2306,12 @@ const char *SundayWord() {
   static const char *const kText[5] = {"SUNDAY", "DIMANCHE", "SONNTAG", "DOMINGO", "DOMENICA"};
   return kText[CurrentLang()];
 }
-const char *PpvDayWord(u32 ppv) { return OnSaturday(ppv) ? CWords().days[5] : SundayWord(); }
+const char *PpvDayWord(u32 ppv) {
+  static std::string s_both;
+  if (TwoNights(ppv))
+    return (s_both = std::string(CWords().days[5]) + " + " + SundayWord()).c_str();
+  return OnSaturday(ppv) ? CWords().days[5] : SundayWord();
+}
 const char *MoveDayWord(bool saturday) {  // the choice that puts a PPV on the other day
   static const char *const kText[2][5] = {
       {"MOVE TO SUNDAY", "PASSER AU DIMANCHE", "AUF SONNTAG LEGEN", "PASAR AL DOMINGO", "SPOSTA A DOMENICA"},
@@ -2314,7 +2339,7 @@ CalendarCopy CopyCalendar(u32 u) {
 u32 TodayShow(u32 u) {  // as sub_826D0840: kNoShow if none
   const u32 day = bd::mem::load<u32>(u + kUniverseDay), weekday = day % 7;
   const u32 saturday = weekday >= 5 ? SaturdayPpv(u, day) : u32(kNoShow);
-  const u32 k = saturday != kNoShow ? (weekday == 5 ? saturday : u32(kNoShow))
+  const u32 k = saturday != kNoShow ? (weekday == 5 || TwoNights(saturday) ? saturday : u32(kNoShow))
                 : weekday < 6       ? bd::mem::load<u8>(u + kWeekTable + weekday)
                                     : bd::mem::load<u8>(u + kPpvTable + (day / 28) % 12 * 4 + (day / 7) % 4);
   const u32 r = u + kShowRecords + k * kShowRecordSize;
@@ -2425,6 +2450,14 @@ void SetPpvDay(const PPCContext &in, u8 *base, u32 ppv, bool saturday, u32 scree
   const u32 u = UniverseBlock(in, base);
   if (!u || PpvSlot(u, ppv) >= 48)
     return;
+  if (TwoNights(ppv)) {
+    const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+    if (day % 7 >= 5 && WeekPpv(u, day) == ppv) {
+      SayTodayKept(in, base, ShowName(u, ppv));
+      return;
+    }
+    EndTwoNights(ppv);
+  }
   const CalendarCopy before = CopyCalendar(u);
   SetOnSaturday(ppv, saturday);
   if (TodayEmptied(in, base, u, before))
@@ -2943,6 +2976,8 @@ void EditCalendar(const PPCContext &in, u8 *base) {
 
 constexpr u32 kBookerRaw = 0x8203EB08, kBookerSmackDown = 0x8203EB1C, kBookerSuperstars = 0x8203EB30;
 std::atomic<u32> g_matches[5] = {0, 0, 0, 0, 0};  // RAW, SmackDown, Superstars, PPVs, NXT (0: the game's)
+std::atomic<u32> g_ppv_nights{0};  // bit k: PPV k, bit 0: ALL PPVs, on two nights when it has more than 8 ("ppvnights <k> 2")
+constexpr u32 kMostPpvMatches = 14;
 std::atomic<u32> g_ppv_matches[13] = {};  // a PPV's own number, 10-22 ("ppvmatches <ppv> <n>"; 0: ALL PPVs')
 constexpr u32 kNxtSlot = 4;
 u32 MatchSlot(u32 key) { return key >= 10 ? 3 : key == 3 ? kNxtSlot : std::min<u32>(key, 2); }
@@ -2962,10 +2997,12 @@ void LoadMatchCounts() {
   std::string line;
   while (std::getline(f, line)) {
     u32 key = 0, n = 0;
-    if (std::sscanf(line.c_str(), "matches %u %u", &key, &n) == 2 && n <= 8)
+    if (std::sscanf(line.c_str(), "matches %u %u", &key, &n) == 2 && n <= (key >= 10 ? kMostPpvMatches : 8u))
       g_matches[MatchSlot(key)] = n;
-    else if (std::sscanf(line.c_str(), "ppvmatches %u %u", &key, &n) == 2 && key >= 10 && key <= 22 && n <= 8)
+    else if (std::sscanf(line.c_str(), "ppvmatches %u %u", &key, &n) == 2 && key >= 10 && key <= 22 && n <= kMostPpvMatches)
       g_ppv_matches[key - 10] = n;
+    else if (std::sscanf(line.c_str(), "ppvnights %u %u", &key, &n) == 2 && (key == 0 || (key >= 10 && key <= 22)) && n == 2)
+      g_ppv_nights |= 1u << key;
   }
 }
 
@@ -2978,7 +3015,8 @@ void SaveMatchCounts() {
     std::ifstream in(file);
     std::string line;
     while (std::getline(in, line))
-      if (line.rfind("matches ", 0) != 0 && line.rfind("ppvmatches ", 0) != 0 && !line.empty())
+      if (line.rfind("matches ", 0) != 0 && line.rfind("ppvmatches ", 0) != 0 && line.rfind("ppvnights ", 0) != 0 &&
+          !line.empty())
         others.push_back(line);
   }
   std::ofstream f(file);
@@ -2991,6 +3029,65 @@ void SaveMatchCounts() {
   for (u32 i = 0; i < 13; ++i)
     if (g_ppv_matches[i])
       f << "ppvmatches " << 10 + i << ' ' << g_ppv_matches[i] << '\n';
+  for (u32 k = 0; k <= 22; ++k)
+    if (g_ppv_nights >> k & 1)
+      f << "ppvnights " << k << " 2\n";
+}
+bool TwoNights(u32 ppv) {
+  if (ppv < 10 || ppv > 22 || !SaturdayPpvsOn())
+    return false;
+  LoadMatchCounts();
+  const u32 own = g_ppv_matches[ppv - 10];
+  return (own ? own : g_matches[3].load()) > 8 && (g_ppv_nights >> (own ? ppv : 0) & 1);
+}
+void EndTwoNights(u32 ppv) {  // (one evening again; with ALL PPVs' number, the PPV keeps it as its own)
+  if (!TwoNights(ppv))
+    return;
+  if (!g_ppv_matches[ppv - 10])
+    g_ppv_matches[ppv - 10] = g_matches[3].load();
+  g_ppv_nights &= ~(1u << ppv);
+  SaveMatchCounts();
+}
+// A PPV's number of matches chosen (ppv 0: ALL PPVs'). More than 8: on one evening, or on two?
+void SetPpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &name, u32 n, bool two) {
+  const u32 u = UniverseBlock(in, base), day = u ? bd::mem::load<u32>(u + kUniverseDay) : 0;
+  std::atomic<u32> &count = ppv ? g_ppv_matches[ppv - 10] : g_matches[3];
+  const u32 old_count = count, old_nights = g_ppv_nights, week = u ? WeekPpv(u, day) : u32(kNoShow);
+  const bool was_two = TwoNights(week);
+  count = n;
+  g_ppv_nights = two ? old_nights | 1u << ppv : old_nights & ~(1u << ppv);
+  if (u && day % 7 >= 5 && TwoNights(week) != was_two) {  // (its weekend is on: the calendar stays as it is)
+    count = old_count, g_ppv_nights = old_nights;
+    SayTodayKept(in, base, ShowName(u, week));
+    return;
+  }
+  SaveMatchCounts();
+  if (n > 8)
+    MakeOpening(in, base);  // (today's PPV, its card made and nothing played yet: longer at once)
+  BD_INFO("[univers] matches per show: PPV {} -> {}{}", ppv, n, two ? " on two nights" : "");
+  static const char *const kNights[5] = {"SATURDAY + SUNDAY", "SAMEDI + DIMANCHE", "SAMSTAG + SONNTAG",
+                                         "S\xC3\x81" "BADO + DOMINGO", "SABATO + DOMENICA"};
+  std::string now = n ? std::to_string(n) : std::string(CWords().default_count);
+  if (!n && ppv && g_matches[3])
+    now = std::string(CWords().all_ppvs) + " (" + std::to_string(g_matches[3]) + ")";
+  if (two)
+    now += std::string("  -  ") + kNights[CurrentLang()];
+  Inform(in, base, Format(CWords().done_matches, name, now));
+}
+void PpvCountChosen(const PPCContext &in, u8 *base, u32 ppv, const std::string &name, u32 n) {
+  if (n <= 8 || !SaturdayPpvsOn()) {
+    SetPpvCount(in, base, ppv, name, n, false);
+    return;
+  }
+  static const char *const kText[5][3] = {
+      {"%s: %s matches", "THE SAME EVENING, IN TWO PARTS", "TWO NIGHTS: SATURDAY + SUNDAY"},
+      {"%s : %s matchs", "LE M\xC3\x8AME SOIR, EN DEUX PARTIES", "DEUX SOIRS : SAMEDI + DIMANCHE"},
+      {"%s: %s Matches", "AM SELBEN ABEND, IN ZWEI TEILEN", "ZWEI ABENDE: SAMSTAG + SONNTAG"},
+      {"%s: %s combates", "LA MISMA NOCHE, EN DOS PARTES", "DOS NOCHES: S\xC3\x81" "BADO + DOMINGO"},
+      {"%s: %s incontri", "LA STESSA SERA, IN DUE PARTI", "DUE SERATE: SABATO + DOMENICA"}};
+  const char *const *t = kText[CurrentLang()];
+  Choose(in, base, Format(t[0], name, std::to_string(n)), {t[1], t[2]},
+         [ppv, name, n](const PPCContext &in, u8 *base, size_t two) { SetPpvCount(in, base, ppv, name, n, two == 1); });
 }
 
 u32 PpvMatches(u32 ppv) {
@@ -3004,7 +3101,7 @@ const char *PpvCountWord(bool one_ppv) {
                                       "UN SOLO PPV..."};
   return (one_ppv ? kOne : kNumber)[CurrentLang()];
 }
-// One PPV's number of matches (1-8, the whole card; the first line: as ALL PPVs, else the game's).
+// One PPV's number of matches (1-14, the whole card; the first line: as ALL PPVs, else the game's).
 void ChoosePpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &name) {
   if (ppv < 10 || ppv > 22)
     return;
@@ -3016,15 +3113,10 @@ void ChoosePpvCount(const PPCContext &in, u8 *base, u32 ppv, const std::string &
   };
   std::vector<std::string> counts;
   LoadMatchCounts();
-  for (u32 n = 0; n <= 8; ++n)
+  for (u32 n = 0; n <= kMostPpvMatches; ++n)
     counts.push_back(now(n));
   Choose(in, base, Format(w.pick_count, name, now(g_ppv_matches[ppv - 10])), counts,
-         [name, ppv, now](const PPCContext &in, u8 *base, size_t pick) {
-           g_ppv_matches[ppv - 10] = u32(pick);
-           SaveMatchCounts();
-           BD_INFO("[univers] matches per show: PPV {} -> {}", ppv, pick);
-           Inform(in, base, Format(CWords().done_matches, name, now(u32(pick))));
-         });
+         [name, ppv](const PPCContext &in, u8 *base, size_t pick) { PpvCountChosen(in, base, ppv, name, u32(pick)); });
 }
 
 // The number of matches of one kind of show (0 RAW, 1 SmackDown, 2 Superstars, 3 the PPVs, 4 NXT).
@@ -3040,10 +3132,14 @@ void ChooseMatchCount(const PPCContext &in, u8 *base, u32 which, const std::stri
   };
   std::vector<std::string> counts = {which == 3 ? std::string(w.default_count)
                                                 : std::string(w.default_count) + " (" + std::to_string(kDefault[which]) + ")"};
-  for (u32 n = 1; n <= (which == 3 ? 8u : 6u); ++n)  // (a PPV's: the whole card, 8 at most)
+  for (u32 n = 1; n <= (which == 3 ? kMostPpvMatches : 6u); ++n)  // (a PPV's: the whole card)
     counts.push_back(std::to_string(n));
   Choose(in, base, Format(w.pick_count, name, now(g_matches[which])), counts,
          [name, which, now, after](const PPCContext &in, u8 *base, size_t pick) {
+           if (which == 3) {
+             PpvCountChosen(in, base, 0, name, u32(pick));
+             return;
+           }
            g_matches[which] = u32(pick);  // 0: the game's
            SaveMatchCounts();
            BD_INFO("[univers] matches per show: {} -> {}", which, pick);
@@ -8284,7 +8380,7 @@ extern "C" REX_FUNC(sub_826CEF28) {
         if (rumble)
           lines.push_back(fmt::format("rumble {} {} {}", id, won ? 1 : 0, day));
         else
-          lines.push_back(fmt::format("mania {} {} {} {}", id, match + 1 == count ? 1 : 0,
+          lines.push_back(fmt::format("mania {} {} {} {}", id, match + 1 == count && !BigCardOpening() ? 1 : 0,
                                       won ? 1 : 0, day));
       }
       // (2.0, match history) "match <day> <show> <n> <type> <title> <winner's side> <id>:<side>...": the title
@@ -8294,7 +8390,7 @@ extern "C" REX_FUNC(sub_826CEF28) {
         if (rumble && winner < 40 && winner_id < 512)
           sides = fmt::format(" {}:0", winner_id);
         if (!sides.empty())
-          lines.push_back(fmt::format("match {} {} {} {} {} {}{}", day, show, match + 1, u32(bd::mem::load<u8>(record)),
+          lines.push_back(fmt::format("match {} {} {} {} {} {}{}", day, show, match + 1 + BigCardOffset(), u32(bd::mem::load<u8>(record)),
                                       title < 23 ? title : 255, rumble ? 0 : winner < 6 ? winner_side : 255, sides));
       }
       DefenseNews(x, base, record, day);  // (before the game's result: the champion is still the old one)
@@ -10244,7 +10340,7 @@ static void PpvCount(PPCContext &ctx, u8 *base) {  // PPVs: 6
   if (ppv < 10 || ppv > 22)
     return;
   const u32 own = PpvMatches(ppv);
-  t_ppv_asked = own ? own : MatchCount(3, 0);
+  t_ppv_asked = std::min<u32>(own ? own : MatchCount(3, 0), 8);  // (more: the opening half, at the end of the file)
   const u32 r = u + kShowRecords + ppv * kShowRecordSize;
   const bool raw = bd::mem::load<u8>(r + 929) != 0, sd = bd::mem::load<u8>(r + 930) != 0;
   const bool one = REXCVAR_GET(wwe12_universe_ppv_one_brand) && raw != sd;  // (both or neither: the game's)
@@ -10814,10 +10910,10 @@ REX_EXTERN(__imp__sub_826CCCD8);
 REX_EXTERN(sub_826CCB88);
 extern "C" REX_FUNC(sub_826CCCD8) {
   const u32 view = ctx.r3.u32, day = ctx.r4.u32, weekday = day % 7;
-  if (weekday >= 5 && SaturdayPpvsOn() && SaturdayMask()) {
+  if (weekday >= 5 && SaturdayPpvsOn()) {
     const u32 u = bd::mem::load<u32>(view + 4), ppv = u ? SaturdayPpv(u, day) : u32(kNoShow);
     if (ppv != kNoShow) {
-      if (weekday == 5)
+      if (weekday == 5 || (TwoNights(ppv) && !t_skip_sunday))
         ctx.r3.u64 = Call(ctx, base, sub_826CCB88, view, ppv);
       else
         ctx.r3.u64 = view + 292;  // the view's empty entry, as the game's own answer
@@ -11263,8 +11359,15 @@ bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
   if (Enabled() && bd::mem::try_load<u32>(screen) == kCardScreenVtbl && bd::mem::load<u32>(kInUniverseFlag) == 1)
     MatchOptionsBar();
   if (Enabled() && g_step == Step::kIdle && bd::mem::try_load<u32>(screen) == kCardScreenVtbl &&
-      bd::mem::load<u32>(kInUniverseFlag) == 1 && TitleButton(in, base, screen))
-    return true;
+      bd::mem::load<u32>(kInUniverseFlag) == 1) {
+    if (TitleButton(in, base, screen))
+      return true;
+    const u32 state = bd::mem::load<u32>(screen - 28 + 4164);  // (no box of the card's own on)
+    if ((bd::mem::load<u32>(screen + 64) & 12) && (state == 0 || state == 7) && BigCardFlip(in, base, screen - 28)) {
+      bd::mem::store<u32>(screen + 64, 0);
+      return true;
+    }
+  }
   if (!Enabled() || g_step != Step::kIdle || bd::mem::try_load<u32>(screen) != kCardScreenVtbl ||
       bd::mem::load<u32>(kInUniverseFlag) != 1 || !(bd::mem::load<u32>(screen + 64) & kX))
     return false;
@@ -12981,6 +13084,8 @@ void MakeSpecialMatches(const PPCContext &in, u8 *base, u32 booker) {
 extern "C" REX_FUNC(sub_826EAEB0) {
   const PPCContext in = ctx;
   const u32 booker = ctx.r3.u32, entry = ctx.r4.u32, i = ctx.r5.u32 & 0xFFFF;
+  if (entry && bd::mem::try_load<u32>(booker) == kBookerPpv)
+    BigCardWritten();
   if (g_brand_night.recast && booker == g_brand_night.booker) {
     // (2.0, a brand's night: the re-cast card as it is - none of our own bookings, titles or qualifiers on it - and
     // no scene of the game's templates on the re-cast matches: entry +8 / +12, sub_826D4CC0)
@@ -18572,4 +18677,623 @@ extern "C" REX_FUNC(sub_82553848) {
     g_rank_show = BrandTitlesOn() ? g_rank_show : -1;
   }
   __imp__sub_82553848(ctx, base);
+}
+
+// ---- PPVs of 9 to 14 matches (2.0, the user's wish of 2026-12-25: "entre 6 et 14 comme sur les nouveaux 2K") ---------
+//
+// A show's record (984 bytes, saved) holds 8 card entries of 104 bytes, and the booker, the result code and the screens
+// stop at 8 as well. So a longer card is two halves: the game's own booking is the main one (its main event, titles,
+// special matches: 8), and once it is written (sub_826C8120) an opening half of 1 to 6 matches without a title is made
+// here of the Superstars who are not on it. One half is in the game's record, the other is kept here (and in
+// universe_big_ppv.txt); LEFT / RIGHT on MATCH CARDS shows the other one. At the end of the show (sub_826D1078, the next
+// day), while the other half has matches to play, it takes the place of the first instead: the same evening, or - the
+// player's choice for that PPV ("ppvnights <ppv> 2") - on the Sunday, the first half being on the Saturday.
+REX_EXTERN(__imp__sub_826D1078);  // Universe: the next day (view, 0)
+REX_EXTERN(__imp__sub_826C8120);  // the booker's job looked at: its card written when done (job)
+REX_EXTERN(__imp__sub_826CD4C0);  // the card's entry to write for a booked match (list, match), 0 none
+REX_EXTERN(__imp__sub_826C4778);  // no other match of the show played yet? (-, match): the news list is cleared
+REX_EXTERN(__imp__sub_826E3160);  // a Superstar who loses momentum when not on the card (id)
+REX_EXTERN(__imp__sub_82555190);  // MATCH CARDS: the list made again (card)
+REX_EXTERN(__imp__sub_826D4888);  // card entry emptied (entry, type)
+REX_EXTERN(__imp__sub_826D4E00);  // card entry: its flag of a booked match (entry, on)
+REX_EXTERN(__imp__sub_826D47F8);  // a place emptied (place)
+REX_EXTERN(__imp__sub_826D4A90);  // card entry: a place written (entry, n, place)
+REX_EXTERN(__imp__sub_82A30590);  // a match type's definition (type): +3 + 3 p the side of place p
+REX_EXTERN(__imp__sub_826CE300);  // a Superstar's points in a title's ranking (id, title)
+
+namespace {
+constexpr u32 kHalf = 8 * 104;
+using Half = std::array<u8, kHalf>;
+struct BigCard {
+  u32 day = ~0u, ppv = 0;  // (the day its half on the game's card is for)
+  bool two = false;        // Saturday + Sunday
+  bool main_shown = false; // the half on the game's card
+  u32 opening = 0;         // the opening half's matches
+  u32 turns = 0;           // how many times the show went on with the other half
+  Half shown{}, other{};   // the half on the game's card when it was put there, and the other one
+  std::array<u16, 46> champions{};
+};
+std::mutex g_big_lock;
+BigCard g_big;
+bool g_big_loaded = false;
+std::atomic<bool> g_big_any{true};  // (a card of that sort may be known: the hooks below look further)
+thread_local u32 t_job_mode = 0;
+thread_local bool t_big_written = false;
+thread_local const std::set<u32> *t_big_rest = nullptr;
+
+u16 HalfU16(const Half &h, u32 at) { return u16(h[at] << 8 | h[at + 1]); }
+bool HalfRumble(u32 type) { return type >= 20 && type <= 22; }
+u32 HalfPlaces(const Half &h, u32 k) { return h[k * 104 + 3] && h[k * 104] < 119 ? std::min<u32>(h[k * 104 + 2], 40) : 0; }
+std::set<u32> HalfPeople(const Half &h) {
+  std::set<u32> people;
+  for (u32 k = 0; k < 8; ++k)
+    for (u32 p = 0, n = HalfPlaces(h, k), step = HalfRumble(h[k * 104]) ? 2 : 12; p < n && (step == 2 || p < 6); ++p)
+      if (const u32 id = HalfU16(h, k * 104 + 16 + step * p); id < 512)
+        people.insert(id);
+  return people;
+}
+u32 HalfCount(const Half &h, u32 state) {  // its matches: 1 to play, 2 played
+  u32 n = 0;
+  for (u32 k = 0; k < 8; ++k)
+    n += h[k * 104 + 3] == state;
+  return n;
+}
+u32 BigList(u32 u, u32 ppv) { return u + kShowRecords + ppv * kShowRecordSize; }
+Half ReadHalf(u32 list) {
+  Half h;
+  std::memcpy(h.data(), bd::mem::at<u8>(list), kHalf);
+  return h;
+}
+void WriteHalf(u32 list, const Half &h) { std::memcpy(bd::mem::at<u8>(list), h.data(), kHalf); }
+
+std::filesystem::path BigFile() {
+  const std::filesystem::path shows = ShowsFile();
+  return shows.empty() ? shows : shows.parent_path() / "universe_big_ppv.txt";
+}
+void SaveBig() {
+  const std::filesystem::path file = BigFile();
+  if (file.empty())
+    return;
+  std::ofstream f(file, std::ios::trunc);
+  if (g_big.day == ~0u)
+    return;
+  f << fmt::format("card {} {} {} {} {} {}\n", g_big.day, g_big.ppv, u32(g_big.two), u32(g_big.main_shown), g_big.opening,
+                   g_big.turns);
+  for (const Half *h : {&g_big.shown, &g_big.other}) {
+    f << (h == &g_big.shown ? "shown " : "other ");
+    for (const u8 b : *h)
+      f << fmt::format("{:02X}", b);
+    f << '\n';
+  }
+  f << "champions";
+  for (const u16 c : g_big.champions)
+    f << ' ' << c;
+  f << '\n';
+}
+void LoadBig() {
+  const std::filesystem::path file = BigFile();
+  if (g_big_loaded || file.empty())
+    return;
+  g_big_loaded = true;
+  g_big_any = false;
+  std::ifstream f(file);
+  std::string word;
+  BigCard c;
+  u32 parts = 0;
+  while (f >> word) {
+    if (word == "card") {
+      u32 two = 0, main_shown = 0;
+      if (f >> c.day >> c.ppv >> two >> main_shown >> c.opening >> c.turns)
+        ++parts;
+      c.two = two != 0, c.main_shown = main_shown != 0;
+    } else if (word == "shown" || word == "other") {
+      std::string hex;
+      f >> hex;
+      if (hex.size() != kHalf * 2 || hex.find_first_not_of("0123456789ABCDEF") != std::string::npos)
+        return;
+      Half &h = word == "shown" ? c.shown : c.other;
+      for (u32 k = 0; k < kHalf; ++k)
+        h[k] = u8(std::stoul(hex.substr(k * 2, 2), nullptr, 16));
+      ++parts;
+    } else if (word == "champions") {
+      for (u16 &id : c.champions)
+        f >> id;
+      ++parts;
+    }
+  }
+  if (parts == 4 && c.ppv >= 10 && c.ppv <= 22 && c.opening >= 1 && c.opening <= 8) {
+    g_big = c;
+    g_big_any = true;
+  }
+}
+// today's card of two halves, none otherwise (g_big_lock held). A save loaded again may be from before the halves
+// changed places: its card is compared with both.
+BigCard *BigToday(u32 u) {
+  LoadBig();
+  if (!u || g_big.day == ~0u || bd::mem::load<u32>(u + kUniverseDay) != g_big.day || WeekPpv(u, g_big.day) != g_big.ppv)
+    return nullptr;
+  const auto common = [](const std::set<u32> &a, const std::set<u32> &b) {
+    return std::count_if(a.begin(), a.end(), [&](u32 id) { return b.count(id) != 0; });
+  };
+  const std::set<u32> now = HalfPeople(ReadHalf(BigList(u, g_big.ppv)));
+  const auto with_shown = common(now, HalfPeople(g_big.shown)), with_other = common(now, HalfPeople(g_big.other));
+  if (!with_shown && !with_other)
+    return nullptr;
+  if (with_other > with_shown) {
+    std::swap(g_big.shown, g_big.other);
+    g_big.main_shown = !g_big.main_shown;
+    BD_INFO("[univers] big PPV: the save has the {} half on its card", g_big.main_shown ? "main" : "opening");
+    SaveBig();
+  }
+  return &g_big;
+}
+// a title that changed hands since the card was made (a briefcase cashed in): its match still to play gets the new
+// champion in the old one's place, unless he is on that half already
+void BigChampions(BigCard &c, Half &h) {
+  std::set<u32> people = HalfPeople(h);
+  for (u32 k = 0; k < 8; ++k) {
+    const u32 at = k * 104, title = h[at + 1];
+    if (h[at + 3] != 1 || title >= 23 || HalfRumble(h[at]))
+      continue;
+    for (u32 place = 0; place < 2; ++place) {
+      const u32 was = c.champions[title * 2 + place], now = TitleHolder(title, place);
+      if (was == now || was >= 512 || now >= 512 || people.count(now))
+        continue;
+      for (u32 p = 0; p < std::min<u32>(h[at + 2], 6); ++p)
+        if (HalfU16(h, at + 16 + 12 * p) == was) {
+          h[at + 16 + 12 * p] = u8(now >> 8), h[at + 17 + 12 * p] = u8(now);
+          people.insert(now);
+          BD_INFO("[univers] big PPV: title {} changed hands: {} defends it instead of {}", title, now, was);
+        }
+    }
+  }
+}
+void BigSwap(u32 u, BigCard &c) {
+  const u32 list = BigList(u, c.ppv);
+  const Half now = ReadHalf(list);
+  Half next = c.other;
+  BigChampions(c, next);
+  WriteHalf(list, next);
+  c.other = now;
+  c.shown = next;
+  c.main_shown = !c.main_shown;
+  SaveBig();
+}
+u32 BigWanted(u32 ppv) {  // the number of matches asked for a PPV (0: none)
+  const u32 own = PpvMatches(ppv);
+  return own ? own : g_matches[3].load();
+}
+
+// one match of the opening half
+struct OpeningMatch {
+  u32 type = 0;
+  std::vector<u32> who, side;
+  const char *what = "";
+};
+void WriteOpening(PPCContext &x, u8 *base, u32 e, const OpeningMatch &m, u32 header) {
+  const u32 place = x.r1.u32 + 0x100;
+  Call(x, base, __imp__sub_826D4888, e, m.type);
+  bd::mem::store<u8>(e, u8(m.type));
+  bd::mem::store<u8>(e + 1, 255);
+  bd::mem::store<u8>(e + 2, u8(m.who.size()));
+  bd::mem::store<u8>(e + 3, 1);
+  bd::mem::store<u8>(e + 6, u8(header));
+  bd::mem::store<u8>(e + 7, 0);
+  Call(x, base, __imp__sub_826D4DD8, e, 0);
+  Call(x, base, __imp__sub_826D4E00, e, 1);
+  // (the places in the order of the type's definition, as the game's writer sub_826EAEB0)
+  const u32 definition = Call(x, base, __imp__sub_82A30590, m.type);
+  std::vector<bool> used(m.who.size());
+  for (u32 p = 0; p < m.who.size(); ++p) {
+    const u32 side = definition ? bd::mem::load<u8>(definition + 3 + 3 * p) : m.side[p];
+    size_t k = 0;
+    while (k < used.size() && (used[k] || m.side[k] != side))
+      ++k;
+    if (k == used.size())
+      k = size_t(std::find(used.begin(), used.end(), false) - used.begin());
+    used[k] = true;
+    Call(x, base, __imp__sub_826D47F8, place);
+    bd::mem::store<u16>(place, u16(m.who[k]));
+    bd::mem::store<u8>(place + 2, 0);
+    bd::mem::store<u8>(place + 3, u8(m.side[k]));
+    bd::mem::store<u8>(place + 4, 0xFF);
+    bd::mem::store<u8>(place + 5, 0);
+    Call(x, base, __imp__sub_826D4A90, e, p, place);
+  }
+}
+
+// The opening half, once the game's card of a PPV with more than 8 matches asked is written.
+void MakeOpening(const PPCContext &in, u8 *base) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
+  const u32 u = UniverseBlock(x, base);
+  if (!u || bd::mem::load<u32>(kInUniverseFlag) != 1)
+    return;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay), ppv = TodayShow(u);
+  if (ppv < 10 || ppv > 22 || BigWanted(ppv) <= 8)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    if (BigToday(u))  // (made already)
+      return;
+  }
+  const u32 list = BigList(u, ppv);
+  Half main = ReadHalf(list);
+  const u32 count = HalfCount(main, 1);
+  if (!count || HalfCount(main, 2) || BigWanted(ppv) <= count)
+    return;
+  const u32 wanted = std::min<u32>(BigWanted(ppv) - count, 8);
+
+  std::set<u32> used = HalfPeople(main);
+  for (const u32 id : Champions())
+    used.insert(id);
+  // the brands taking part, their free Superstars, the best placed first (their titles' rankings)
+  const bool raw = PpvHas(u, ppv, 0), sd = PpvHas(u, ppv, 1);
+  std::vector<u32> brands;
+  if (raw || !sd)
+    brands.push_back(0);
+  if (sd || !raw)
+    brands.push_back(1);
+  for (u32 b = 2; b < 13; ++b)
+    if ((OwnBrandsMask(u) >> b & 1) && PpvHas(u, ppv, b))
+      brands.push_back(b);
+  struct Pool {
+    std::vector<u32> men, women;
+    u32 matches = 0;
+  };
+  std::vector<Pool> pools(brands.size());
+  for (size_t b = 0; b < brands.size(); ++b) {
+    Pool &pool = pools[b];
+    BrandMembers(x, base, u, brands[b], true, pool.men, pool.women);
+    for (std::vector<u32> *ids : {&pool.men, &pool.women}) {
+      std::erase_if(*ids, [&](u32 id) { return used.count(id) != 0; });
+      std::map<u32, u32> points;
+      for (const u32 id : *ids)
+        for (const u32 sort : {0u, 1u, 3u})
+          if (const u32 title = brands[b] < 2 ? Call(x, base, __imp__sub_826D26D8, brands[b], sort) & 0xFFFF : 23; title < 23)
+            points[id] = std::max(points[id], Call(x, base, __imp__sub_826CE300, id, title) & 0xFFFF);
+      std::stable_sort(ids->begin(), ids->end(), [&](u32 a, u32 c) { return points[a] > points[c]; });
+    }
+  }
+  std::set<std::pair<u32, u32>> met;  // one on one in the last four weeks
+  {
+    std::ifstream f(StatsFile());
+    std::string line;
+    while (std::getline(f, line)) {
+      u32 d = 0, show = 0, n = 0, type = 0, title = 0, won = 0, a = 0, sa = 0, b = 0, sb = 0;
+      if (std::sscanf(line.c_str(), "match %u %u %u %u %u %u %u:%u %u:%u", &d, &show, &n, &type, &title, &won, &a, &sa, &b,
+                      &sb) == 10 && d < day && d + 28 >= day && std::count(line.begin(), line.end(), ':') == 2)
+        met.insert({std::min(a, b), std::max(a, b)});
+    }
+  }
+  const auto met_lately = [&](u32 a, u32 b) { return met.count({std::min(a, b), std::max(a, b)}) != 0; };
+  const auto heel = [&](u32 id) {
+    const u32 c = Call(x, base, __imp__sub_82A32DB0, id);
+    return c && bd::mem::load<u8>(c + 29) != 0;
+  };
+  // (the brand with the fewest matches so far that has n of them free)
+  const auto brand_with = [&](size_t n, bool women) -> Pool * {
+    Pool *best = nullptr;
+    for (Pool &p : pools)
+      if ((women ? p.women : p.men).size() >= n && (!best || p.matches < best->matches))
+        best = &p;
+    return best;
+  };
+  const auto take = [&](const std::vector<u32> &who) {
+    for (Pool &p : pools)
+      for (std::vector<u32> *ids : {&p.men, &p.women})
+        if (std::erase_if(*ids, [&](u32 id) { return std::find(who.begin(), who.end(), id) != who.end(); }))
+          ++p.matches;
+  };
+  const auto singles = [&](bool women, OpeningMatch &m) {
+    Pool *pool = brand_with(2, women);
+    if (!pool)
+      return false;
+    const std::vector<u32> &ids = women ? pool->women : pool->men;
+    const u32 a = ids[ChaosRand(std::min<u32>(u32(ids.size()), 2))];
+    for (u32 pass = 0; pass < 4 && m.who.empty(); ++pass)  // (face against heel, not met lately, when possible)
+      for (const u32 b : ids)
+        if (b != a && ((pass & 1) || heel(b) != heel(a)) && ((pass & 2) || !met_lately(a, b))) {
+          m.who = heel(a) && !heel(b) ? std::vector<u32>{b, a} : std::vector<u32>{a, b};
+          break;
+        }
+    m.type = 0, m.side = {0, 1}, m.what = women ? "women" : "singles";
+    return m.who.size() == 2;
+  };
+  const auto rivals = [&](OpeningMatch &m) {
+    const u32 view = x.r1.u32 + 0x800;
+    Call(x, base, __imp__sub_826CDC48, view);
+    const u32 table = bd::mem::load<u32>(view + 12);
+    u32 best = 1;
+    for (const Pool &p : pools)
+      for (size_t a = 0; a < p.men.size(); ++a)
+        for (size_t b = a + 1; b < p.men.size(); ++b)
+          if (const u32 level = std::max(RivalLevel(x, base, table, p.men[a], p.men[b]), RivalLevel(x, base, table, p.men[b], p.men[a]));
+              level > best)
+            best = level, m.who = {p.men[a], p.men[b]};
+    Call(x, base, __imp__sub_826CE098, view);
+    m.type = 0, m.side = {0, 1}, m.what = "rivals";
+    return m.who.size() == 2;
+  };
+  const auto tag = [&](OpeningMatch &m) {
+    std::vector<std::vector<u32>> teams;
+    for (const Pool &p : pools)
+      for (u32 n = 0; n < 70; ++n) {
+        const u32 t = Call(x, base, __imp__sub_82A3CA40, (n + day / 7) % 70), members = t ? bd::mem::load<u16>(t) : 0;
+        std::vector<u32> free;
+        for (u32 k = 0; k < members && k < 5; ++k)
+          if (const u32 id = bd::mem::load<u16>(t + 2 + 2 * k); std::find(p.men.begin(), p.men.end(), id) != p.men.end())
+            free.push_back(id);
+        if (free.size() >= 2 && std::none_of(teams.begin(), teams.end(), [&](const auto &o) {
+              return o[0] == free[0] || o[0] == free[1] || o[1] == free[0] || o[1] == free[1];
+            }))
+          teams.push_back({free[0], free[1]});
+      }
+    if (teams.size() >= 2) {
+      m.who = {teams[0][0], teams[0][1], teams[1][0], teams[1][1]};
+    } else if (Pool *pool = brand_with(6, false)) {  // (partners for a night, two others left for a singles match)
+      m.who = {pool->men[0], pool->men[3], pool->men[1], pool->men[2]};
+    } else {
+      return false;
+    }
+    m.type = 3, m.side = {0, 0, 1, 1}, m.what = "tag";
+    return true;
+  };
+  const auto several = [&](OpeningMatch &m) {
+    const u32 n = wanted >= 5 && brand_with(4, false) && ChaosRand(2) ? 4 : 3;
+    Pool *pool = brand_with(n, false);
+    if (!pool)
+      return false;
+    m.who.assign(pool->men.begin(), pool->men.begin() + n);
+    m.type = n == 4 ? 14 : 13, m.what = n == 4 ? "fatal 4-way" : "triple threat";
+    for (u32 k = 0; k < n; ++k)
+      m.side.push_back(k);
+    return true;
+  };
+
+  // one of each kind first (as many as asked), then one on ones
+  std::vector<OpeningMatch> made;
+  const u32 order[5] = {0, 1, 2, 3, 4};  // rivals, tag, women, one on one, three or four
+  for (const u32 kind : order) {
+    if (made.size() >= wanted)
+      break;
+    OpeningMatch m;
+    if (kind == 0 ? rivals(m) : kind == 1 ? tag(m) : kind == 2 ? singles(true, m) : kind == 3 ? singles(false, m) : several(m)) {
+      take(m.who);
+      made.push_back(std::move(m));
+    }
+  }
+  while (made.size() < wanted) {
+    OpeningMatch m;
+    if (!singles(false, m) && !singles(true, m))
+      break;
+    take(m.who);
+    made.push_back(std::move(m));
+  }
+  if (made.empty()) {
+    BD_INFO("[univers] big PPV: PPV {}: {} matches asked, nobody free for more than {}", ppv, BigWanted(ppv), count);
+    return;
+  }
+  std::rotate(made.begin(), made.begin() + 1, made.end());  // (the rivals' last)
+
+  static u32 s_made = 0;
+  if (!s_made)
+    s_made = REX_KERNEL_MEMORY()->SystemHeapAlloc(kHalf, 0x10);
+  if (!s_made)
+    return;
+  for (u32 k = 0; k < 8; ++k)
+    if (k < made.size())
+      WriteOpening(x, base, s_made + k * 104, made[k], k + 1);
+    else
+      Call(x, base, __imp__sub_826D4888, s_made + k * 104, 119);
+  Half opening = ReadHalf(s_made);
+  u32 first = u32(made.size()), last = count;
+  Half none;
+  Call(x, base, __imp__sub_826D4888, s_made, 119);
+  for (u32 k = 0; k < 8; ++k)
+    std::memcpy(none.data() + k * 104, bd::mem::at<u8>(s_made), 104);
+
+  const bool two = TwoNights(ppv) && day % 7 == 5;
+  if (two) {
+    // two nights of the same size: matches of the main half to the Saturday, the other major title as its main event
+    std::vector<std::array<u8, 104>> rest, moved;
+    for (u32 k = 0; k < 8; ++k)
+      if (main[k * 104 + 3]) {
+        rest.emplace_back();
+        std::memcpy(rest.back().data(), main.data() + k * 104, 104);
+      }
+    const u32 target = std::min<u32>((first + u32(rest.size())) / 2, 8);
+    const u32 major[2] = {Call(x, base, __imp__sub_826D26D8, 0, 0) & 0xFFFF, Call(x, base, __imp__sub_826D26D8, 1, 0) & 0xFFFF};
+    std::array<u8, 104> head{};
+    bool has_head = false;
+    for (size_t k = 0; k + 1 < rest.size() && first < target && !has_head; ++k)
+      if ((rest[k][4] & 1) && rest[k][1] < 23 && (rest[k][1] == major[0] || rest[k][1] == major[1])) {
+        head = rest[k], has_head = true;
+        rest.erase(rest.begin() + std::ptrdiff_t(k));
+      }
+    while (first + moved.size() + has_head < target && rest.size() > 2) {
+      moved.push_back(rest.front());
+      rest.erase(rest.begin());
+    }
+    if (has_head)
+      moved.push_back(head);
+    for (const auto &e : moved)
+      std::memcpy(opening.data() + 104 * first++, e.data(), 104);
+    main = none;
+    for (size_t k = 0; k < rest.size(); ++k)
+      std::memcpy(main.data() + k * 104, rest[k].data(), 104);
+    last = u32(rest.size());
+    for (u32 k = 0; k < last; ++k)  // (its matches' numbers: headers 1-8 MATCH #n, 9 MAIN EVENT)
+      if (main[k * 104 + 6] >= 1 && main[k * 104 + 6] <= 9)
+        main[k * 104 + 6] = u8(k + 1 == last ? 9 : k + 1);
+  }
+  for (u32 k = 0; k < first; ++k)
+    if (opening[k * 104 + 6] >= 1 && opening[k * 104 + 6] <= 9)
+      opening[k * 104 + 6] = u8(two && k + 1 == first ? 9 : k + 1);
+
+  std::string what;
+  for (const OpeningMatch &m : made) {
+    what += fmt::format(" | {}", m.what);
+    for (const u32 id : m.who)
+      what += fmt::format(" {}", id);
+  }
+  std::lock_guard<std::mutex> lock(g_big_lock);
+  g_big_loaded = true;
+  g_big = {};
+  g_big.day = day, g_big.ppv = ppv, g_big.two = two, g_big.opening = first;
+  g_big.shown = opening, g_big.other = main;
+  for (u32 t = 0; t < 23; ++t)
+    for (u32 place = 0; place < 2; ++place)
+      g_big.champions[t * 2 + place] = u16(TitleHolder(t, place));
+  WriteHalf(list, opening);
+  g_big_any = true;
+  SaveBig();
+  BD_INFO("[univers] big PPV: PPV {} day {}: {} matches asked, {} + {} ({}){}", ppv, day, BigWanted(ppv), first, last,
+          two ? "Saturday + Sunday" : "the same evening", what);
+}
+}  // namespace
+
+// (the game's booker writes a PPV's match: sub_826EAEB0's hook)
+void BigCardWritten() { t_big_written = true; }
+static u32 BigUniverse() {  // (the Universe block, as sub_82683A30)
+  const u32 save = bd::mem::try_load<u32>(0x8317FA08);
+  return save && bd::mem::try_load<u32>(kInUniverseFlag) == 1 ? save + 0x3F394 : 0;
+}
+// what the numbers of the half on the card start after: the opening half's matches while the main one is shown, on the
+// same evening (MATCH #1 is then MATCH #7)
+u32 BigCardOffset() {
+  if (!g_big_any)
+    return 0;
+  std::lock_guard<std::mutex> lock(g_big_lock);
+  const BigCard *c = BigToday(BigUniverse());
+  return c && c->main_shown && !c->two ? c->opening : 0;
+}
+bool BigCardToday() {
+  if (!g_big_any)
+    return false;
+  std::lock_guard<std::mutex> lock(g_big_lock);
+  return BigToday(BigUniverse()) != nullptr;
+}
+bool BigCardOpening() {  // the half on the card is the opening one (its last match is not the PPV's main event)
+  if (!g_big_any)
+    return false;
+  std::lock_guard<std::mutex> lock(g_big_lock);
+  const BigCard *c = BigToday(BigUniverse());
+  return c && !c->main_shown;
+}
+u32 BigNumberText(u32 id, u32 game) {  // "MATCH #n" (texts 27140-27147) with its number on the whole card
+  const u32 from = id - 27140 + 1, offset = BigCardOffset();
+  const char *t = game && offset ? bd::mem::try_at<const char>(game) : nullptr;
+  if (!t)
+    return game;
+  std::string text(t, strnlen(t, 60));
+  const size_t at = text.rfind(char('0' + from));
+  if (at == std::string::npos)
+    return game;
+  text.replace(at, 1, std::to_string(from + offset));
+  static u32 s_at = 0;
+  if (!s_at)
+    s_at = REX_KERNEL_MEMORY()->SystemHeapAlloc(8 * 64, 0x10);
+  if (!s_at)
+    return game;
+  char *out = bd::mem::at<char>(s_at + (from - 1) * 64);
+  if (std::strncmp(out, text.c_str(), 64) != 0) {
+    std::memset(out, 0, 64);
+    std::memcpy(out, text.data(), std::min<size_t>(text.size(), 63));
+  }
+  return s_at + (from - 1) * 64;
+}
+// LEFT / RIGHT on MATCH CARDS (card = its panel): the other half
+bool BigCardFlip(const PPCContext &in, u8 *base, u32 card) {
+  if (!g_big_any)
+    return false;
+  {
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    const u32 u = BigUniverse();
+    BigCard *c = BigToday(u);
+    if (!c)
+      return false;
+    BigSwap(u, *c);
+    BD_INFO("[univers] big PPV: the {} half shown", c->main_shown ? "main" : "opening");
+  }
+  bd::mem::store<u32>(card + 552, 0);
+  Call(in, base, __imp__sub_82555190, card);
+  return true;
+}
+
+extern "C" REX_FUNC(sub_826C8120) {
+  t_job_mode = bd::mem::try_load<u32>(ctx.r3.u32 + 12);
+  t_big_written = false;
+  const PPCContext in = ctx;
+  __imp__sub_826C8120(ctx, base);
+  if (std::exchange(t_big_written, false) && Enabled())
+    MakeOpening(in, base);
+}
+extern "C" REX_FUNC(sub_826CD4C0) {
+  // (a card of two halves is whole: the empty entries of the shown one are not for the booker. Made again on the
+  // player's change - mode 1 - only while no match of it was played: then all of it)
+  if (g_big_any && Enabled()) {
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    const u32 u = BigUniverse();
+    if (BigCard *c = BigToday(u)) {
+      const u32 list = BigList(u, c->ppv);
+      if (t_job_mode != 1 || HalfCount(ReadHalf(list), 2) || HalfCount(c->other, 2)) {
+        ctx.r3.u64 = 0;
+        return;
+      }
+      BD_INFO("[univers] big PPV: the card is made again");
+      PPCContext x = ctx;
+      x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+      for (u32 k = 0; k < 8; ++k)
+        Call(x, base, __imp__sub_826D4888, list + k * 104, 119);
+      g_big = {};
+      g_big_any = false;
+      SaveBig();
+    }
+  }
+  __imp__sub_826CD4C0(ctx, base);
+}
+extern "C" REX_FUNC(sub_826C4778) {  // (the opening half's news stay when the main one begins)
+  __imp__sub_826C4778(ctx, base);
+  if (ctx.r3.u32 != 1 || !g_big_any)
+    return;
+  std::lock_guard<std::mutex> lock(g_big_lock);
+  if (const BigCard *c = BigToday(BigUniverse()); c && HalfCount(c->other, 2))
+    ctx.r3.u64 = 0;
+}
+extern "C" REX_FUNC(sub_826E3160) {  // (those of the half already played were on the card)
+  if (t_big_rest && t_big_rest->count(ctx.r3.u32)) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_826E3160(ctx, base);
+}
+extern "C" REX_FUNC(sub_826D1078) {
+  std::set<u32> rest;
+  const u32 view = ctx.r3.u32, u = Enabled() && ctx.r4.u32 == 0 ? BigUniverse() : 0;
+  if (u && u == bd::mem::load<u32>(view + 4)) {
+    const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    if (BigCard *c = g_big_any ? BigToday(u) : nullptr) {
+      if (HalfCount(c->other, 1) && c->turns < 3) {
+        ++c->turns;
+        if (c->two && day % 7 == 5) {  // (the Sunday: the PPV airs there too, sub_826CCCD8's hook)
+          c->day = day + 1;
+          bd::mem::store<u32>(u + kUniverseDay, day + 1);
+        }
+        BigSwap(u, *c);
+        BD_INFO("[univers] big PPV: PPV {} goes on with its {} half (day {}, {} matches to play)", c->ppv,
+                c->main_shown ? "main" : "opening", bd::mem::load<u32>(u + kUniverseDay), HalfCount(c->shown, 1));
+        return;
+      }
+      rest = HalfPeople(c->other);
+    }
+    // (a PPV on two nights whose card was one half only, or is over: its Sunday is empty)
+    if (day % 7 == 5 && TwoNights(TodayShow(u)))
+      t_skip_sunday = true;
+  }
+  t_big_rest = rest.empty() ? nullptr : &rest;
+  __imp__sub_826D1078(ctx, base);
+  t_big_rest = nullptr;
+  t_skip_sunday = false;
 }

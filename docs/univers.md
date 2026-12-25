@@ -1923,7 +1923,7 @@ Remarque de l'utilisateur : deux 4-WAY LADDER au même Elimination Chamber.
 ## 54. Nombre de matchs PPV par PPV (2.0, codé le 2026-12-25, pas encore vu en jeu)
 
 Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6 et 14 comme sur les nouveaux 2K ».
-- **Fait, 1 à 8** : EDIT CALENDAR > PPV > un PPV (ou Y sur un PPV dans SCHEDULE) > NOMBRE DE MATCHS ; MATCHES PER SHOW > UN SEUL PPV ; Y dans SHOW EDIT
+- **1 à 8** : EDIT CALENDAR > PPV > un PPV (ou Y sur un PPV dans SCHEDULE) > NOMBRE DE MATCHS ; MATCHES PER SHOW > UN SEUL PPV ; Y dans SHOW EDIT
   sur un PPV. Gardé dans `universe_shows.txt` (« ppvmatches <ppv> <n> »). Sans choix : le nombre de TOUS LES PPV, sinon celui du jeu (6, plus nos titres).
 - Le nombre choisi est celui de **toute la carte** (avant, nos matchs de titre s'ajoutaient en plus). Moins que le modèle (`PpvCount`) : restent le main
   event, les matchs spéciaux du PPV, les titres majeurs, puis les autres titres (avant, les derniers modèles sautaient, donc le main event). Plus :
@@ -1932,7 +1932,16 @@ Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6
 - **Limite de 8 (sûre, lue dans le code)** : la fiche d'un show (984 octets, dans la sauvegarde) contient 8 entrées de carte de 104 octets, puis le nom à
   +832. Le booker a aussi 8 fiches de 1320 octets, et `sub_826CB8B0` refuse le n° 8 et plus. Agrandir la carte n'est donc pas possible sans changer
   la sauvegarde et des dizaines de fonctions.
-- **Piste pour 9 à 14 (pas codée)** : jouer la carte en deux parties, la fiche du show étant refaite pour la seconde. Soit le même soir (refaire la carte
-  avant le passage au jour suivant), soit sur deux soirs (`sub_826CCCD8(vue, jour)` répond déjà le PPV le samedi, §51). À prévoir : aucun titre ni
-  catcheur deux fois, la photo de la 1re partie gardée pour l'affichage, histoires et mallettes dans la bonne partie.
+- **9 à 14 matchs (codé le 2026-12-25, pas encore vu en jeu)** : la carte est faite de deux moitiés. Le booking du jeu et le nôtre, inchangés, font la
+  principale (main event, titres, matchs spéciaux). Une fois écrite (`sub_826C8120`), `MakeOpening` fait l'ouverture (1 à 6 matchs sans titre : rivaux,
+  équipes, femmes, un contre un, trois ou quatre) avec ceux qui ne sont ni sur l'autre moitié, ni champions, ni blessés. Une moitié est dans la fiche du
+  show, l'autre chez nous et dans `universe_big_ppv.txt` ; après un rechargement, la carte est comparée aux deux moitiés pour savoir laquelle c'est.
+  - **Fin de soirée** : `sub_826D1078` (jour suivant) met l'autre moitié à la place tant qu'elle a des matchs à jouer. Au choix par PPV quand le nombre
+    dépasse 8 : **le même soir** (les numéros continuent, MATCH #7...) ou **samedi + dimanche** (« ppvnights <ppv> 2 », 0 = tous les PPV) : deux
+    soirs de même taille, l'autre titre majeur en main event du samedi ; `sub_826CCCD8` répond alors le PPV les deux jours.
+  - **MATCH CARDS** : gauche / droite montre l'autre moitié (barre du bas : « < > AUTRES MATCHS »).
+  - Le planificateur n'écrit plus sur une carte en deux moitiés (`sub_826CD4C0` répond 0), sauf si tout est refait avant le premier match. Titre
+    changé de mains entre les deux : le nouveau champion prend la place de l'ancien. News de l'ouverture gardées (`sub_826C4778`), pas de perte de
+    momentum pour ceux de l'ouverture (`sub_826E3160`).
+  - Night of Champions au-delà de 8 : l'ouverture est faite de matchs sans titre.
 - Fiche du booker, match par équipes : places 0 et 1 = équipe 0, places 2 et 3 = équipe 1 (+4), puis l'entrée de carte les alterne.
