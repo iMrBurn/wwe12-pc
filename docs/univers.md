@@ -1899,3 +1899,5 @@ Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les v
   rendues avant chaque passage de `sub_82551CB8`, seule à les montrer. RB (829) et le nom (830) sont décalés.
 - Lire une mise en page hors du jeu : bloc zlib « YXMLBIN VER0003 », +16 groupes, éléments, images (petit-boutiste) ; images de 76 octets dès +48 ;
   puis éléments de 132 octets (type, x, y, échelle x / y, largeur, hauteur ; +76 image, +92 nom), 4 octets devant chaque groupe ; l'élément 0 est « Zero ».
+- **3e essai (test_titres21, 2026-12-25)** : la gagnante du Rumble (62) est dans le match à trois du titre 11 à WrestleMania ; 3e barre posée dans
+  RANKINGS sur les 3 pages (d'après le journal ; à confirmer à l'écran).
