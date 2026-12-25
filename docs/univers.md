@@ -2032,3 +2032,8 @@ plutôt le sujet du Mod Maker), matchs à 8 et 10 (en pause, branche `huit-catch
   +10 % par match de plus, 40 % au plus ; 2 à 4 semaines d'absence. Une blessure de n semaines = une blessure du jeu commencée il y a
   168 - 7 n jours : le jeu fait revenir le catcheur lui-même (`sub_826C3388`, 168 jours). Jamais un champion, un détenteur de mallette, un
   catcheur en tournoi, dans un match de rivalité ou encore au programme du soir, ni quand sa marque manque de monde.
+
+Vu en jeu le 2026-12-25 (essai 27) : LOSER LEAVES TOWN (match simulé, news, catcheur devenu agent libre), défi ouvert (carte et news),
+nouvel Univers en 2 puis retour à l'Univers 1 (même jour, mêmes champions, mêmes effectifs ; les deux dossiers sont bien séparés). Pas encore vus :
+les autres enjeux, un défi ouvert joué, une vraie année de départ (l'essai a pris ANNÉE 1), une blessure de fatigue.
+Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve était Divas Champion et le message ne le disait pas).

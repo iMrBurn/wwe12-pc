@@ -791,19 +791,41 @@ void StakesMenu(const PPCContext &in, u8 *base, u32 match, u32 row) {
   static const Words5 kAsk = {{"STAKES\nWhat is at stake in this match?", "ENJEU\nQu'est-ce qui est en jeu dans ce match ?",
                                "EINSATZ\nWas steht in diesem Match auf dem Spiel?",
                                "EN JUEGO\n¿Qué hay en juego en este combate?", "POSTA\nCosa c'è in palio in questo incontro?"}};
-  static const Words5 kNone = {
-      {"STAKES\nOnly for two sides, one against the other. A champion must put the title at stake first.",
-       "ENJEU\nSeulement pour deux camps face à face. Un champion doit d'abord mettre son titre en jeu.",
-       "EINSATZ\nNur für zwei Seiten gegeneinander. Ein Champion muss zuerst den Titel aufs Spiel setzen.",
-       "EN JUEGO\nSolo para dos bandos. Un campeón debe poner antes su título en juego.",
-       "POSTA\nSolo per due schieramenti. Un campione deve prima mettere in palio il titolo."}};
+  static const Words5 kNone = {{"STAKES\nOnly for a match with two sides, one against the other.",
+                                "ENJEU\nSeulement pour un match avec deux camps face à face.",
+                                "EINSATZ\nNur für ein Match mit zwei Seiten gegeneinander.",
+                                "EN JUEGO\nSolo para un combate entre dos bandos.",
+                                "POSTA\nSolo per un incontro tra due schieramenti."}};
+  // (two sides, but one of them has a title or a briefcase to lose by leaving: say who and which)
+  static const Words5 kHolder = {{"STAKES\n{} holds the {}.\nPut this title at stake first (MATCH OPTIONS).",
+                                  "ENJEU\n{} détient le titre {}.\nMets d'abord ce titre en jeu (OPTIONS DU MATCH).",
+                                  "EINSATZ\n{} hält den Titel {}.\nSetze zuerst diesen Titel aufs Spiel (MATCH-OPTIONEN).",
+                                  "EN JUEGO\n{} tiene el {}.\nPon antes este título en juego (OPCIONES DEL COMBATE).",
+                                  "POSTA\n{} detiene il {}.\nMetti prima in palio questo titolo (OPZIONI INCONTRO)."}};
+  static const Words5 kCase = {{"STAKES\n{} holds a Money in the Bank briefcase and cannot leave.",
+                                "ENJEU\n{} détient une mallette Money in the Bank et ne peut pas partir.",
+                                "EINSATZ\n{} hält einen Money-in-the-Bank-Koffer und kann nicht gehen.",
+                                "EN JUEGO\n{} tiene un maletín de Money in the Bank y no puede irse.",
+                                "POSTA\n{} ha una valigetta Money in the Bank e non può andarsene."}};
   const u32 entry = MysteryEntry(in, base, match);
   if (!entry)
     return;
   const CardMatch m = ReadCardMatch(in, base, entry);
   std::vector<u32> kinds = StakeChoices(in, base, m);
   if (kinds.empty()) {
-    Inform(in, base, kNone());
+    std::string text = kNone();
+    if (m.sides.size() == 2) {
+      const std::vector<u32> cases = BriefcaseHolders(UniverseDay(in, base));
+      for (const auto &[side, ids] : m.sides)
+        for (const u32 id : ids) {
+          if (std::find(cases.begin(), cases.end(), id) != cases.end())
+            text = fmt::format(fmt::runtime(kCase()), NameOf(in, base, id));
+          for (const u32 t : TitlesOf(in, base, id))
+            if (t != m.title)
+              text = fmt::format(fmt::runtime(kHolder()), NameOf(in, base, id), TitleName(in, base, t));
+        }
+    }
+    Inform(in, base, text);
     return;
   }
   kinds.push_back(kNoStake);
