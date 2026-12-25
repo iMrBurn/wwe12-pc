@@ -2042,7 +2042,7 @@ Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve éta
 
 Code : `port/src/native/wwe12_universe_mitb.h` (inclus à la fin de `wwe12_universe.cpp`, après les extras) ; mallette violette dans
 `wwe12_arena_pages.cpp`. Idées du mod Univers de BryanCisf pour SvR 2011, avec son accord ; code écrit pour WWE '12, rien repris de ses fichiers.
-**Tournoi en poules vu en jeu (essai 28) ; le reste compilé, pas encore vu.** Options, toutes comme le jeu d'origine par défaut :
+**Tournoi en poules (essai 28) et encaissement avant un match (essai 29) vus en jeu ; le reste compilé, pas encore vu.** Options, toutes comme le jeu d'origine par défaut :
 
 | Option | Effet | Où |
 |---|---|---|
@@ -2087,6 +2087,14 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 - **Finale en PPV** : seuls les PPV avant la limite du tournoi sont proposés (avant, on pouvait en choisir un trop loin, et le tournoi
   s'arrêtait sans finale ; King of the Ring compris).
 - **Limite connue** : l'arbre d'un tournoi est reconnu par son jour et son genre, donc jamais deux du même genre créés le même jour.
+
+- **Partie quittée sans sauvegarder** (essais 28 et 29) : `universe_stats.txt` n'est jamais raccourci, il garde donc un futur qui n'a pas eu
+  lieu. `LiveStats(jour)` / `LiveLines` le laissent de côté : les lignes d'un jour à venir sont cachées, et un match d'un jour plus ancien que le
+  précédent efface ce qui était noté pour après. **À utiliser à la place de `std::ifstream f(StatsFile())`** ; fait pour les mallettes, tournois,
+  matchs pour un titre gagnés, qualifications et page MONEY IN THE BANK ; les autres lecteurs restent comme avant. « bwin », « rwin » et « bend »
+  finissent maintenant par le jour. Limite : le même jour rejoué garde ce qui était noté.
+- **Encaissement avant un match vu en jeu** (essai 29 : Kane bat le champion, titre 1). Corrigé après : le nouveau champion restait dans le match
+  pour devenir challenger n°1 de son propre titre ; l'ancien champion y prend sa place (`EventsResult`). La page montre tous les détenteurs.
 
 **Pas fait** : l'encaissement en plein match avec sa scène, les entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
 BryanCisf, la scène (UNVS 1097, 1098) et les 17 entrées (26000 à 26016) viennent de WWE 2K25 : elles ne vont ni dans le dépôt ni dans le zip sans

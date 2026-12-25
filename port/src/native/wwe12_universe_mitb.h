@@ -53,7 +53,7 @@ std::shared_ptr<const EventData> Events(u32 today) {
   const auto same = [](const EventData::Qual &q, u32 e, u32 y, u32 a, u32 b) {
     return q.event == e && q.year == y && ((q.a == a && q.b == b) || (q.a == b && q.b == a));
   };
-  std::ifstream f(file);
+  std::istringstream f = LiveStats(today);
   std::string line, key;
   while (std::getline(f, line)) {
     if (line.rfind("qual", 0) != 0 && line.rfind("cashplan ", 0) != 0 && line.rfind("chambershot", 0) != 0 &&
@@ -878,6 +878,18 @@ void EventsResult(const PPCContext &in, u8 *base, u32 record, u32 match, u32 win
       if (k == match || bd::mem::load<u8>(e + 3) != 1)
         continue;
       const CardMatch n = ReadCardMatch(in, base, e);
+      // (and he no longer wrestles for a place against himself: the one he beat takes it in a #1 contender's match)
+      const bool in_it = std::find(n.who.begin(), n.who.end(), id) != n.who.end();
+      if (in_it && n.title >= 23 && bd::mem::load<u8>(e + 6) == 10 && bd::mem::load<u8>(e + 1) == m.title &&
+          std::find(n.who.begin(), n.who.end(), champion) == n.who.end()) {
+        for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
+          if (bd::mem::load<u16>(e + 16 + 12 * p) == id) {
+            bd::mem::store<u16>(e + 16 + 12 * p, u16(champion));
+            g_card_redraw = true;
+            BD_INFO("[univers] cash-in: {} takes {}'s place in the #1 contender's match {}", champion, id, k);
+          }
+        continue;
+      }
       if (n.title != m.title || std::find(n.who.begin(), n.who.end(), id) != n.who.end())
         continue;
       for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(e + 2), 6); ++p)
@@ -1285,7 +1297,7 @@ void EventTourneyMenu(const PPCContext &in, u8 *base) {
            PPCContext x = in;
            x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
            const u32 day = UniverseDay(x, base);
-           for (const Bracket &b : LoadBrackets())  // (a bracket is known by its day and kind)
+           for (const Bracket &b : LoadBrackets(day))  // (a bracket is known by its day and kind)
              if (b.kind == p.kind && !b.ended && (b.day == day || (p.kind == kBracketCup && b.day <= day && day <= b.LastDay() && b.Winner() >= 512))) {
                static const Words5 kOne = {{"A tournament of this kind is already under way.", "Un tournoi de ce type est déjà en cours.",
                                             "Ein Turnier dieser Art läuft bereits.", "Ya hay un torneo de este tipo en curso.",

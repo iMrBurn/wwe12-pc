@@ -742,6 +742,75 @@ std::filesystem::path StatsFile() {
   return state->emulator()->user_data_root() / "universe_stats.txt";
 }
 
+// The lines of universe_stats.txt that count on this day. The file is only added to, so a save loaded again (an older one,
+// or a Universe left without saving: the user's tests 28 and 29) leaves a future that never was: a match of an earlier
+// day than the last one tells it, and what was noted for later days goes. (The same day played again: kept.)
+std::string LiveLines(std::istream &f, u32 today) {
+  static const std::set<std::string> kDayLast = {
+      "cashin", "cashplan", "chambershot", "chambershotdone", "cup", "defense", "kotr", "kotrshot", "mitb", "mitbbrand", "mitbclear",
+      "qualbegin", "qualcancel", "qualdone", "qualified", "qualifier", "res", "rumble", "mania", "title", "bdue", "wmitb",
+      "wmitbclear", "wrumble", "titlevacant"};
+  std::vector<std::pair<u32, std::string>> kept;
+  u32 played = 0, noted = 0;  // the last match's day, and the last line's that has the day it was written
+  std::string line;
+  while (std::getline(f, line)) {
+    const std::string key = line.substr(0, line.find(' '));
+    std::vector<u32> v;
+    for (const char *p = line.c_str() + key.size(); *p == ' ';) {
+      char *end = nullptr;
+      const unsigned long n = std::strtoul(p, &end, 10);
+      if (end == p || (*end && *end != ' ' && *end != '\r'))
+        break;
+      v.push_back(u32(n)), p = end;
+    }
+    u32 day = noted;  // (a line without its day: written with the one before)
+    if ((key == "match" || key == "bracket" || key == "stake") && !v.empty())
+      day = v[0];
+    else if (key == "bwin" && v.size() > 3)
+      day = v[3];
+    else if (key == "rwin" && v.size() > 6)
+      day = v[6];
+    else if (key == "bend" && v.size() > 2)
+      day = v[2];
+    else if (!v.empty() && kDayLast.count(key))
+      day = v.back();
+    if (key == "match" || key == "res") {
+      if (day < played)
+        std::erase_if(kept, [&](const auto &k) { return k.first > day; });
+      played = day;
+    }
+    if (key == "match" || key == "res" || key == "bdue" || key == "title")
+      noted = day;
+    kept.emplace_back(day, std::move(line));
+  }
+  std::string text;
+  for (const auto &[day, l] : kept)
+    if (day <= today)
+      text += l, text += '\n';
+  return text;
+}
+std::istringstream LiveStats(u32 today) {  // (read again when the file or the day changes)
+  static std::mutex s_lock;
+  static std::filesystem::path s_file;
+  static std::filesystem::file_time_type s_time;
+  static std::uintmax_t s_size = 0;
+  static u32 s_today = ~0u;
+  static std::string s_text;
+  const std::filesystem::path file = StatsFile();
+  std::error_code ec, ec2;
+  const auto time = std::filesystem::last_write_time(file, ec);
+  const auto size = std::filesystem::file_size(file, ec2);
+  if (file.empty() || ec || ec2)
+    return {};
+  std::lock_guard<std::mutex> lock(s_lock);
+  if (file != s_file || time != s_time || size != s_size || today != s_today) {
+    std::ifstream f(file);
+    s_text = LiveLines(f, today);
+    s_file = file, s_time = time, s_size = size, s_today = today;
+  }
+  return std::istringstream(s_text);
+}
+
 // ---- two Money in the Bank briefcases: their holders (see "two briefcases" below) -----------------
 //
 // The holders, from universe_stats.txt: the "mitb <id> <day>" lines of the last day a briefcase was won (up to today:
@@ -761,7 +830,7 @@ const std::vector<u32> &BriefcaseHolders(u32 today) {
   g_mitb_day = today;
   g_mitb_holders.clear();
   std::vector<std::pair<u32, u32>> won, cleared;
-  std::ifstream f(StatsFile());
+  std::istringstream f = LiveStats(today);
   std::string line;
   u32 id = 0, day = 0;
   u32 brand = 0;
@@ -772,6 +841,8 @@ const std::vector<u32> &BriefcaseHolders(u32 today) {
     } else if (std::sscanf(line.c_str(), "mitbclear %u %u", &id, &day) == 2) {
       if (day <= today)
         cleared.push_back({id, day});
+    } else if (std::sscanf(line.c_str(), "cashin %u %*u %u", &id, &day) == 2) {  // (before 1.4: no "mitbclear")
+      cleared.push_back({id, day});
     } else if (std::sscanf(line.c_str(), "mitb %u %u", &id, &day) == 2) {
       if (day <= today && id < 512)
         won.push_back({id, day});
@@ -836,7 +907,7 @@ const WomenLines &WomenToday(u32 today) {
   g_women_dirty = false;
   s_day = today;
   s_lines = {};
-  std::ifstream f(StatsFile());
+  std::istringstream f = LiveStats(today);
   std::string line;
   u32 id = 0, day = 0;
   while (std::getline(f, line)) {
@@ -990,17 +1061,17 @@ struct Bracket {
     return {a[0].id, Blocks() == 2 ? Table(1)[0].id : a[1].id};
   }
   // a match of it decided (512: a draw, a block's only): its line for the stats
-  std::string Decide(const std::array<u32, 3> &m, u32 winner) {
+  std::string Decide(const std::array<u32, 3> &m, u32 winner, u32 today) {
     const bool final = m[2] + 1 == Rounds();
     if (!League()) {
       ++wins[winner];
-      return fmt::format("bwin {} {} {}", day, kind, winner);
+      return fmt::format("bwin {} {} {} {}", day, kind, winner, today);
     }
     if (final)
       champion = winner;
     else
       met[{std::min(m[0], m[1]), std::max(m[0], m[1])}] = winner;
-    return fmt::format("rwin {} {} {} {} {} {}", day, kind, m[0], m[1], winner, final ? 1 : 0);
+    return fmt::format("rwin {} {} {} {} {} {} {}", day, kind, m[0], m[1], winner, final ? 1 : 0, today);
   }
   u32 DueSince(u32 a, u32 b) const {
     const auto it = due_since.find({std::min(a, b), std::max(a, b)});
@@ -1085,9 +1156,9 @@ struct Bracket {
 // (wwe12_universe_mitb.h: a round robin's match header, and its rows in the encyclopedia)
 std::string LeagueHeader(const Bracket &b, u32 id, u32 round);
 void LeagueRows(const PPCContext &in, u8 *base, const Bracket &b);
-std::vector<Bracket> LoadBrackets() {
+std::vector<Bracket> LoadBrackets(u32 today) {
   std::vector<Bracket> all;
-  std::ifstream f(StatsFile());
+  std::istringstream f = LiveStats(today);
   std::string line;
   while (std::getline(f, line)) {
     std::istringstream s(line);
@@ -1115,7 +1186,7 @@ std::vector<Bracket> LoadBrackets() {
           else if (winner < 512)
             ++b.wins[winner];
         }
-    } else if (key == "rwin") {  // "rwin <day> <kind> <a> <b> <winner, 512 a draw> <1: the final>"
+    } else if (key == "rwin") {  // "rwin <day> <kind> <a> <b> <winner, 512 a draw> <1: the final> <the match's day>"
       u32 a = 512, c = 512, winner = 512, final = 0;
       if (!(s >> day >> kind >> a >> c >> winner >> final))
         continue;
@@ -5408,9 +5479,14 @@ struct Event {
   std::string kind;
   u32 id, a, b, day;
 };
-std::vector<Event> LoadEvents() {
+std::vector<Event> LoadEvents(u32 today) {
   std::vector<Event> events;
-  std::ifstream f(StatsFile());
+  std::istringstream f = LiveStats(today);
+  // (the same day played again after a save was loaded: once)
+  const auto once = [&](const Event &e) {
+    if (std::none_of(events.begin(), events.end(), [&](const Event &o) { return o.kind == e.kind && o.id == e.id && o.day == e.day; }))
+      events.push_back(e);
+  };
   std::string line;
   while (std::getline(f, line)) {
     char kind[16] = {};
@@ -5420,13 +5496,13 @@ std::vector<Event> LoadEvents() {
       continue;
     const std::string k = kind;
     if (k == "rumble" && n >= 4)
-      events.push_back({k, v[0], v[1], 0, v[2]});
+      once({k, v[0], v[1], 0, v[2]});
     else if (k == "mania" && n >= 5)
       events.push_back({k, v[0], v[1], v[2], v[3]});
     else if (k == "mitb" || k == "wmitb")  // (the women's briefcase, 2.0)
-      events.push_back({"mitb", v[0], 0, 0, v[1]});
+      once({"mitb", v[0], 0, 0, v[1]});
     else if (k == "cashin" && n >= 4)
-      events.push_back({k, v[0], v[1], 0, v[2]});
+      once({k, v[0], v[1], 0, v[2]});
   }
   return events;
 }
@@ -5675,7 +5751,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   for (const Reign &r : reigns)
     if (r.title < 23 && std::find(titles.begin(), titles.end(), r.title) == titles.end())
       titles.push_back(r.title);
-  const std::vector<Event> events = LoadEvents();
+  const std::vector<Event> events = LoadEvents(u ? bd::mem::load<u32>(u + kUniverseDay) : ~0u);
   auto &t = g_pages.table;
   t.clear();
   g_pages.art.clear();
@@ -5790,7 +5866,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       std::vector<u32> holders;
       if (holder < 512)
         holders.push_back(holder);
-      if (u && REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)
+      if (u)  // (more than one: the men who may cash in, whatever the option is now)
         for (const u32 other : BriefcaseHolders(now))
           if (other != holder)
             holders.push_back(other);
@@ -5828,7 +5904,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     t.push_back({w.mitb, "", true});
     t.push_back({std::string(g.holder) + ":  " + (holder < 512 ? NameOf(in, base, holder) : "--"),
                  ""});
-    if (u && REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)  // (two briefcases: the other holder)
+    if (u)  // (more than one briefcase: the other holders)
       for (const u32 other : BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay)))
         if (other != holder)
           t.push_back({std::string(g.holder) + ":  " + NameOf(in, base, other), ""});
@@ -6271,7 +6347,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
           t.push_back({Format(HWords().year, hist::YearNum(k->second / 336)) + ":  " + NameOf(in, base, k->first), ""});
       }
     }
-    const std::vector<Bracket> brackets = LoadBrackets();
+    const std::vector<Bracket> brackets = LoadBrackets(now);
     if (brackets.empty() && t.empty() && art)
       AddCards({hist::Item{w10.section, w10.none}});
     else if (brackets.empty() && t.empty())
@@ -18052,7 +18128,7 @@ void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day);
 
 std::vector<Bracket> OpenBrackets(const PPCContext &x, u8 *base, u32 today) {
   std::vector<Bracket> open;
-  for (Bracket &b : LoadBrackets()) {
+  for (Bracket &b : LoadBrackets(today)) {
     if (b.ended || b.day > today || today > b.LastDay() || b.Winner() < 512)
       continue;
     if (b.kind == kBracketVacant &&
@@ -18097,7 +18173,7 @@ struct KotrShot {
 };
 std::vector<KotrShot> PendingShots(u32 today) {
   std::vector<KotrShot> shots;
-  std::ifstream f(StatsFile());
+  std::istringstream f = LiveStats(today);
   std::string line;
   u32 id = 0, title = 0, day = 0;
   while (std::getline(f, line)) {
@@ -18113,7 +18189,7 @@ std::vector<KotrShot> PendingShots(u32 today) {
 
 // any tournament work for the cards (a bracket that may be open, a King of the Ring's title shot)
 bool TourneyWork(u32 today) {
-  for (const Bracket &b : LoadBrackets())
+  for (const Bracket &b : LoadBrackets(today))
     if (!b.ended && b.day <= today && today <= b.LastDay() && b.Winner() >= 512)
       return true;
   return !PendingShots(today).empty();
@@ -18150,7 +18226,7 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
       for (const auto &m : b.Pending())
         if (m[2] + 1 < b.Rounds() && injured(m[0]) != injured(m[1])) {
           const u32 w = injured(m[0]) ? m[1] : m[0];
-          AppendStats({b.Decide(m, w)});
+          AppendStats({b.Decide(m, w, day)});
           again = true;
           BD_INFO("[univers] tournament {}/{}: {} goes through, {} is injured", b.day, b.kind, w,
                   injured(m[0]) ? m[0] : m[1]);
@@ -18186,7 +18262,7 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
       } else if (day >= since + (b.League() ? 35 : kBracketGrace) && !(final && b.kind == kBracketVacant)) {
         static std::mt19937 s_coin{std::random_device{}()};
         const u32 w = s_coin() & 1 ? m[0] : m[1];
-        AppendStats({b.Decide(m, w)});
+        AppendStats({b.Decide(m, w, day)});
         declared = true;
         BD_INFO("[univers] tournament {}/{}: {} declared winner of his round {} match against {} (due since day {})",
                 b.day, b.kind, w, m[2] + 1, w == m[0] ? m[1] : m[0], since);
@@ -18364,7 +18440,7 @@ void BracketResult(const PPCContext &in, u8 *base, u32 a, u32 b, u32 winner, u32
       if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
         if (winner >= 512 && (!n.League() || m[2] + 1 == n.Rounds()))
           break;  // (played again)
-        AppendStats({n.Decide(m, winner)});
+        AppendStats({n.Decide(m, winner, day)});
         BD_INFO("[univers] tournament {}/{}: {} v {}, round {}: {}", n.day, n.kind, m[0], m[1], m[2] + 1,
                 winner < 512 ? fmt::format("{} wins", winner) : std::string("a draw"));
         if (n.kind == kBracketKotr && n.Winner() < 512)
@@ -18650,8 +18726,8 @@ void TourneyPicked(const PPCContext &in, u8 *base, size_t pick) {
     std::vector<std::string> names;
     for (const Bracket &b : open)
       names.push_back(BracketName(in, base, b));
-    Choose(in, base, w.cancel, names, [open, names](const PPCContext &in, u8 *base, size_t k) {
-      AppendStats({fmt::format("bend {} {}", open[k].day, open[k].kind)});
+    Choose(in, base, w.cancel, names, [open, names, day](const PPCContext &in, u8 *base, size_t k) {
+      AppendStats({fmt::format("bend {} {} {}", open[k].day, open[k].kind, day)});
       BD_INFO("[univers] tournament {}/{} cancelled", open[k].day, open[k].kind);
       Inform(in, base, Printf(TWords().cancelled, names[k]));
     });
