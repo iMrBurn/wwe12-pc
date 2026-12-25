@@ -1893,3 +1893,9 @@ Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les v
 - **2e essai (test_titres20)** : Royal Rumble de 10 femmes (13 disponibles) et Chamber féminine pour le titre 11 faits en jeu, les masculins aussi.
   La gagnante du Rumble n'avait pas son match à WrestleMania : le titre féminin y était à trois, seul un match à deux était accepté. Corrigé
   (elle prend la place d'une aspirante) ; pas encore revu en jeu.
+- « 10-WOMAN ROYAL RUMBLE » sous l'image de MATCH CARDS (le jeu écrit « 10-MAN » dans toutes les langues).
+- **RANKINGS, une barre par marque** (demande du 2026-12-25) : la mise en page (`MnLayHD.pac`, bloc YXMLBIN 0x58A82C) a deux barres « tab »
+  (éléments 827 / 828). Les suivantes (deux au plus) empruntent les éléments 835 / 836 (listes de prétendants, cachées sur cette page) et sont
+  rendues avant chaque passage de `sub_82551CB8`, seule à les montrer. RB (829) et le nom (830) sont décalés.
+- Lire une mise en page hors du jeu : bloc zlib « YXMLBIN VER0003 », +16 groupes, éléments, images (petit-boutiste) ; images de 76 octets dès +48 ;
+  puis éléments de 132 octets (type, x, y, échelle x / y, largeur, hauteur ; +76 image, +92 nom), 4 octets devant chaque groupe ; l'élément 0 est « Zero ».

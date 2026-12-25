@@ -4486,6 +4486,7 @@ REX_EXTERN(__imp__sub_82545070);  // Universe menu: hide a panel
 REX_EXTERN(__imp__sub_82545008);  // Universe menu: show a panel
 REX_EXTERN(__imp__sub_82552768);  // rankings: refresh (as its LB / RB)
 REX_EXTERN(__imp__sub_82551CB8);
+REX_EXTERN(sub_82551CB8);
 REX_EXTERN(__imp__sub_82551F48);  // rankings: the show's four title names
 REX_EXTERN(__imp__sub_82552048);  // rankings: the champions
 REX_EXTERN(__imp__sub_826D2508);  // a title's ranking (view, title, out, max): count
@@ -5888,7 +5889,7 @@ void OpenPage(const PPCContext &in, u8 *base, u32 page) {
   bd::mem::store<u32>(r + 2352, std::min<u32>(g_pages.show, 1));
   g_rank_show = g_pages.show >= kFirstCreatedShow ? int(g_pages.show) : -1;
   Call(in, base, __imp__sub_82552768, r);
-  Call(in, base, __imp__sub_82551CB8, r);
+  Call(in, base, sub_82551CB8, r);  // (ours: the marks of the brands' pages)
   Call(in, base, __imp__sub_82551F48, r);
   Call(in, base, __imp__sub_82552048, r);
   BuildLines(in, base);
@@ -13083,13 +13084,32 @@ extern "C" REX_FUNC(sub_82554B68) {
   const u32 copy = c + 3248 + row * 104;
   // a header text of ours left from another row (the game writes it only when the cursor moves):
   // the game's own back (the match type's name, 27400 + type)
-  static u32 s_ours[2 + kEvents + 2] = {};  // (the last one: a tournament's header)
+  static u32 s_ours[2 + kEvents + 3] = {};  // (the last two: a tournament's header, a women's Royal Rumble's)
   if (const u32 layout0 = bd::mem::load<u32>(c + 292)) {
     const u32 header0 = Call(x, base, __imp__sub_824C5458, layout0, 30);
     const u32 shown = header0 ? bd::mem::load<u32>(header0 + 200) : 0;
     if (shown && std::find(std::begin(s_ours), std::end(s_ours), shown) != std::end(s_ours))
       if (const u32 game = GameText(x, base, 27400 + bd::mem::load<u8>(copy)))
         bd::mem::store<u32>(header0 + 200, game);
+  }
+  // (2.0) a women's Royal Rumble: "10-WOMAN ROYAL RUMBLE" (the game's "10-MAN...", the same in every language)
+  if (const u32 type = bd::mem::load<u8>(copy); type >= 20 && type <= 22) {
+    const u32 first = bd::mem::load<u16>(copy + 16), layout = bd::mem::load<u32>(c + 292);
+    const u32 header = layout && first < 512 && Call(x, base, __imp__sub_82A32DB8, first)
+                           ? Call(x, base, __imp__sub_824C5458, layout, 30)
+                           : 0;
+    static u32 s_text = 0;
+    if (header && !s_text)
+      s_text = REX_KERNEL_MEMORY()->SystemHeapAlloc(96, 0x10);
+    if (header && s_text) {
+      const std::string h = fmt::format("{}0-WOMAN ROYAL RUMBLE", type - 19);
+      std::memset(bd::mem::at<char>(s_text), 0, 96);
+      std::memcpy(bd::mem::at<char>(s_text), h.data(), h.size());
+      bd::mem::store<u32>(header + 200, s_text);
+      s_ours[2 + kEvents + 2] = s_text;
+      bd::mem::store<u32>(header + 228, bd::mem::load<u32>(header + 228) & ~0x10u);
+      return;
+    }
   }
   // (2.0) a tournament's match (a bracket's: King of the Ring, a vacant title's): "KING OF THE RING: SEMI-FINAL"...
   if (bd::mem::load<u8>(copy + 6) >= 1 && bd::mem::load<u8>(copy + 6) <= 9 &&
@@ -18048,6 +18068,67 @@ extern "C" REX_FUNC(sub_82431780) {
   if (ctx.lr == 0x82551D90 && RankShow() >= 0)  // (SmackDown's mark: not lit, as RAW's)
     ctx.r5.u64 = ctx.r1.u32 + 96;
   __imp__sub_82431780(ctx, base);
+}
+// The marks between LB and RB (asked by the user, 2026-12-25): the layout has two (827 / 828, "tab" _01 / _02, x 196 and
+// 204; read from MnLayHD.pac), one a brand. One more for each brand's page of ours (two at most) in the places of the
+// two contender lists (835 / 836, same group), which only a title's ranking shows (R+2360 = 1): sub_82551CB8 alone
+// hides / shows them, and it runs at each change of page or of R+2360, so they are put back before it. RB (829) and
+// the name (830) go right of them.
+struct BrandMarks {
+  u32 array = 0, n = 0;
+  std::vector<u8> own[2];  // 835's / 836's bytes
+  float x829 = 0, x830 = 0, w830 = 0;
+} g_marks;
+void BrandMarksBack(u32 array) {
+  const u32 n = std::exchange(g_marks.n, 0);
+  if (!n || array != g_marks.array || !SameName(array + 835 * kSprite, 80, "tab"))
+    return;  // (none, or the layout loaded again meanwhile)
+  for (u32 k = 0; k < n; ++k)
+    std::memcpy(bd::mem::at<u8>(array + (835 + k) * kSprite), g_marks.own[k].data(), kSprite);
+  bd::mem::store<float>(array + 829 * kSprite + 4, g_marks.x829);
+  bd::mem::store<float>(array + 830 * kSprite + 4, g_marks.x830);
+  bd::mem::store<float>(array + 830 * kSprite + 20, g_marks.w830);
+}
+extern "C" REX_FUNC(sub_82551CB8) {  // RANKINGS: its logo, marks and lists for the page (R)
+  const PPCContext in = ctx;
+  const u32 r = ctx.r3.u32, layout = bd::mem::load<u32>(r + 296);
+  const u32 array = layout && bd::mem::load<u32>(layout + 24) > 887 ? bd::mem::load<u32>(layout + 8) : 0;
+  if (array)
+    BrandMarksBack(array);
+  __imp__sub_82551CB8(ctx, base);
+  if (!array || !BrandTitlesOn() || bd::mem::load<u32>(kInUniverseFlag) != 1 || bd::mem::load<u32>(r + 2360) != 0)
+    return;
+  const std::vector<u32> shows = OwnBrandShows(UniverseBlock(in, base));
+  const u32 n = std::min<u32>(u32(shows.size()), 2);
+  if (!n || !SameName(array + 827 * kSprite, 80, "tab") || !SameName(array + 828 * kSprite, 80, "tab") ||
+      !SameName(array + 835 * kSprite, 80, "contender_list"))
+    return;
+  const u32 last = array + 828 * kSprite, rb = array + 829 * kSprite, name = array + 830 * kSprite;
+  const float x = bd::mem::load<float>(last + 4), step = x - bd::mem::load<float>(array + 827 * kSprite + 4);
+  g_marks.array = array;
+  g_marks.n = n;
+  g_marks.x829 = bd::mem::load<float>(rb + 4);
+  g_marks.x830 = bd::mem::load<float>(name + 4);
+  g_marks.w830 = bd::mem::load<float>(name + 20);
+  const auto it = std::find(shows.begin(), shows.end(), u32(RankShow()));
+  const u32 page = RankShow() < 0 || it == shows.end() ? ~0u : std::min<u32>(u32(it - shows.begin()), n - 1);
+  for (u32 k = 0; k < n; ++k) {
+    const u32 at = array + (835 + k) * kSprite;
+    g_marks.own[k].assign(bd::mem::at<u8>(at), bd::mem::at<u8>(at) + kSprite);
+    std::memcpy(bd::mem::at<u8>(at), bd::mem::at<u8>(last), kSprite);
+    bd::mem::store<float>(at + 4, x + step * float(k + 1));
+    bd::mem::store<u32>(at + 180, 0);
+    static constexpr float kLit[4] = {234, 170, 60, 255}, kPlain[4] = {93, 93, 94, 255};  // (the game's two)
+    for (u32 c = 0; c < 4; ++c)
+      bd::mem::store<float>(at + 184 + c * 4, (k == page ? kLit : kPlain)[c] / 255.0f);
+  }
+  const float by = step * float(n);
+  bd::mem::store<float>(rb + 4, g_marks.x829 + by);
+  bd::mem::store<float>(name + 4, g_marks.x830 + by);
+  bd::mem::store<float>(name + 20, g_marks.w830 - by);
+  static bool s_said = false;
+  if (!std::exchange(s_said, true))
+    BD_INFO("[univers] rankings: {} mark(s) more between LB and RB (x {}, step {})", n, x, step);
 }
 extern "C" REX_FUNC(sub_82552048) {  // the champions' names, drawn last: a title it hasn't left no text
   const u32 r = ctx.r3.u32;
