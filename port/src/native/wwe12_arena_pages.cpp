@@ -158,7 +158,7 @@ bool Wwe12MenuPictureEntry(const std::string &name, bool sd, uint32_t &sector, u
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_briefcases);
 bool Wwe12MitbBlue();
 // (2.0: the women's events of the Universe; whether the match's Superstars are women: their briefcase is white)
-REXCVAR_DECLARE(bool, wwe12_universe_women_events);
+REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_women);
 bool Wwe12MitbWhite(const PPCContext &in, uint8_t *base);
 const std::vector<std::array<int, 4>> &Wwe12SuperstarLooksWorn();  // wwe12_superstar_looks.cpp
 bool Wwe12ZmotOurs(const std::string &name);  // wwe12_superstar_mods.cpp: a game's motion bank the pack serves a copy of
@@ -634,7 +634,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
-                                        (REXCVAR_GET(wwe12_universe_women_events) ? "w" : "") +
+                                        (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
@@ -1536,7 +1536,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   }
   std::vector<std::pair<int, std::string>> blue_objects[2];  // (the game's briefcase, its blue / white copy's number)
   for (const bool white : {false, true}) {
-    if (white ? !REXCVAR_GET(wwe12_universe_women_events) : REXCVAR_GET(wwe12_universe_mitb_briefcases) < 2)
+    if (white ? REXCVAR_GET(wwe12_universe_mitb_women) < 1 : REXCVAR_GET(wwe12_universe_mitb_briefcases) < 2)
       continue;
     for (auto &b : BlueBriefcases(vfs, mods, white)) {
       if (b.of)

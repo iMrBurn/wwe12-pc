@@ -1856,23 +1856,30 @@ Option `wwe12_universe_ppv_saturday`, **activée** par défaut depuis la validat
 - Vu au journal (test_titres17) : WrestleMania joué au jour 82 (un samedi), 8 matchs avec leurs titres, puis le RAW du lundi avec sa
   carte et la revanche. Matchs simulés : pas encore vu en le jouant. Le retour au dimanche et l'ACCEPT de SHOW EDIT un samedi non plus.
 
-## 52. Matchs féminins : Money in the Bank, Elimination Chamber, Royal Rumble (2.0, codé le 2026-12-25, pas encore vu en jeu)
+## 52. Matchs spéciaux des PPV, hommes et femmes, et mallettes (2.0, codé le 2026-12-25, pas encore vu en jeu)
 
-Option `wwe12_universe_women_events`, **désactivée** par défaut (demande de l'utilisateur du 2026-12-24). Un PPV qui a le match des hommes
-reçoit aussi celui des femmes : une copie de la fiche du match des hommes, avec des femmes, écrite avant la première entrée de la carte
-(`MakeWomenEvents`, appelé au match 0 par le hook de `sub_826EAEB0`, comme la deuxième mallette).
-- **Place sur la carte** : un match de plus quand la carte en a moins de 8 (`sub_826F1EF8`). Sinon il remplace un match ordinaire, jamais un
-  match de titre masculin.
-- **Money in the Bank** : 6 femmes. La gagnante tient une mallette **blanche**, logo vert gardé. Lignes `wmitb <id> <jour>` et
-  `wmitbclear` de `universe_stats.txt` ; `U + 51004` reste au porteur masculin.
-- **Encaissement** : `sub_82554460` refuse tout match avec une femme et ne regarde que les titres masculins. Notre test
-  (`WomanMayCashIn`) propose la mallette après un match de la championne d'un titre féminin utilisé par un show. La porteuse est mise dans
-  `U + 51004` le temps de la boîte et du match du jeu, puis le porteur masculin est remis. Comme pour les hommes, c'est le joueur qui répond.
-- **Elimination Chamber** (type 39) : le titre féminin est en jeu, la championne contre les 5 premières libres du classement. Remplace
-  le match de ce titre s'il est sur la carte. Sans championne : sans titre.
-- **Royal Rumble** : 30, 20 ou 10 femmes (types 22 / 21 / 20) selon le nombre de femmes de l'effectif ; moins de 10 : pas de Rumble féminin.
-  La gagnante ne va pas dans `U + 51000` (hook de `sub_826CCA20`) : ligne `wrumble`, une nouvelle, et un match pour un titre féminin
-  au WrestleMania suivant (dans les 250 jours).
-- **Mallette blanche** (`wwe12_arena_pages.cpp`) : copies des objets SOBJ 2557 / 2560 et des quatre scènes de la mallette, comme la
-  bleue. Servies quand le premier catcheur du match est une femme (`Wwe12MitbWhite`).
+Demandes de l'utilisateur des 2026-12-24 et 25. Page **MATCHS SPÉCIAUX** de UNIVERSE OPTIONS, tout au réglage du jeu par défaut. Une clé
+n'entre dans `wwe12.toml` que lorsqu'on change la valeur.
+
+| Ligne | Clé | Valeurs |
+|---|---|---|
+| Money in the Bank, hommes / femmes | `wwe12_universe_mitb_briefcases` / `_mitb_women` | 0-2 / 0-2 |
+| Elimination Chamber, hommes / femmes | `_chamber_men` / `_chamber_women` | jeu, 0-4 / 0-4 |
+| Royal Rumble, hommes / femmes | `_rumble_men` / `_rumble_women` | 0-1 / 0-1 |
+| Mallette encaissée sur | `wwe12_universe_cash_in_all` | titres mondiaux / tous les titres |
+
+Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les valeurs permises par l'autre ligne (`ModelOf`).
+- **Carte** (`MakeSpecialMatches`, au match 0 du hook de `sub_826EAEB0`) : chaque match en plus copie la fiche de celui du jeu. Il prend un
+  match ajouté pour lui (`sub_826F1EF8`) tant que la carte en a moins de 8. Sinon il remplace un match ordinaire, jamais un match de
+  titre masculin. Moins de matchs masculins que le jeu : la place va aux femmes, sinon elle devient un match simple.
+- **Money in the Bank** : 6 participants. La gagnante tient une mallette **blanche** (lignes `wmitb` / `wmitbclear`). `U + 51004` reste au
+  porteur masculin. Les copies blanches (`wwe12_arena_pages.cpp`) sont faites au démarrage : relancer le jeu après avoir réglé les femmes.
+- **Elimination Chamber** (type 39) : un titre en jeu, sa championne ou son champion contre les 5 premiers libres du classement. Remplace le
+  match de ce titre s'il est sur la carte. Plus de titre disponible : Chamber sans titre.
+- **Royal Rumble féminin** : 30, 20 ou 10 femmes (types 22 / 21 / 20) selon l'effectif. La gagnante ne va pas dans `U + 51000` (hook de
+  `sub_826CCA20`) : ligne `wrumble`, une nouvelle, et un match pour un titre féminin au WrestleMania suivant (250 jours au plus).
+- **Encaissement** : `sub_82554460` demande au jeu pour chaque porteur, puis `HolderMayCashIn` (un ou deux participants, champion du même
+  sexe, titre simple utilisé par un show). Un NON passe au porteur suivant (`g_offers`).
+- **Piège** : après le OUI, `sub_826C9128` recherche le champion parmi les seuls titres 0, 1, 5 et 4 pour créer le match. Pour un autre
+  titre, sa première recherche (`sub_82A39FC8`, retour 0x826C9220) et `sub_826EB3B0` reçoivent le titre proposé.
 - Pas de scène de victoire du King of the Ring (choix de l'utilisateur).
