@@ -933,11 +933,82 @@ struct Bracket {
   std::map<u32, u32> wins;
   std::map<std::pair<u32, u32>, u32> due_since;  // a pair's match: the first card it could go on ("bdue")
   bool ended = false;
+  // (kind 4, a round robin: one block of 4 / 6, or two of 4 / 6; each meets everyone in his block once - the circle
+  // method's rounds - 2 points a win, 1 a draw; then the final: the blocks' winners, or the only block's best two)
+  std::map<std::pair<u32, u32>, u32> met;  // a pair's block match: its winner, 512 a draw ("rwin ... 0")
+  u32 champion = 512;                      // the final's winner ("rwin ... 1")
+  bool League() const { return kind == 4; }
+  u32 Blocks() const { return seeds.size() >= 8 ? 2 : 1; }
+  u32 BlockSize() const { return u32(seeds.size()) / Blocks(); }
+  u32 LastDay() const { return day + (League() && BlockSize() > 4 ? 168 : 112); }  // (given up after it)
+  u32 Met(u32 a, u32 b) const {  // the winner, 512 a draw, 513 not played
+    const auto it = met.find({std::min(a, b), std::max(a, b)});
+    return it == met.end() ? 513 : it->second;
+  }
+  std::vector<std::array<u32, 3>> BlockMatches(u32 block) const {  // {a, b, round}, round by round
+    std::vector<std::array<u32, 3>> out;
+    const u32 n = BlockSize();
+    std::vector<u32> c(seeds.begin() + block * n, seeds.begin() + (block + 1) * n);
+    for (u32 r = 0; r + 1 < n; ++r) {
+      for (u32 k = 0; k < n / 2; ++k)
+        out.push_back({c[k], c[n - 1 - k], r});
+      std::rotate(c.begin() + 1, c.end() - 1, c.end());
+    }
+    return out;
+  }
+  struct Standing {
+    u32 id = 512, won = 0, drawn = 0, lost = 0;
+    u32 Points() const { return won * 2 + drawn; }
+  };
+  // a block's table: points, then their own match when exactly two are level, then wins, then the draw's order
+  std::vector<Standing> Table(u32 block) const {
+    std::vector<Standing> t;
+    for (u32 k = 0; k < BlockSize(); ++k) {
+      Standing s;
+      s.id = seeds[block * BlockSize() + k];
+      for (u32 o = 0; o < BlockSize(); ++o)
+        if (const u32 w = o == k ? 513 : Met(s.id, seeds[block * BlockSize() + o]); w != 513)
+          ++(w == s.id ? s.won : w == 512 ? s.drawn : s.lost);
+      t.push_back(s);
+    }
+    std::stable_sort(t.begin(), t.end(), [](const Standing &a, const Standing &b) {
+      return a.Points() != b.Points() ? a.Points() > b.Points() : a.won > b.won;
+    });
+    for (size_t k = 0; k + 1 < t.size(); ++k) {
+      const u32 p = t[k].Points();
+      if (t[k + 1].Points() == p && (!k || t[k - 1].Points() != p) && (k + 2 >= t.size() || t[k + 2].Points() != p) &&
+          Met(t[k].id, t[k + 1].id) == t[k + 1].id)
+        std::swap(t[k], t[k + 1]);
+    }
+    return t;
+  }
+  bool BlocksDone() const { return met.size() >= Blocks() * BlockSize() * (BlockSize() - 1) / 2; }
+  std::array<u32, 2> Finalists() const {
+    if (!BlocksDone())
+      return {512, 512};
+    const auto a = Table(0);
+    return {a[0].id, Blocks() == 2 ? Table(1)[0].id : a[1].id};
+  }
+  // a match of it decided (512: a draw, a block's only): its line for the stats
+  std::string Decide(const std::array<u32, 3> &m, u32 winner) {
+    const bool final = m[2] + 1 == Rounds();
+    if (!League()) {
+      ++wins[winner];
+      return fmt::format("bwin {} {} {}", day, kind, winner);
+    }
+    if (final)
+      champion = winner;
+    else
+      met[{std::min(m[0], m[1]), std::max(m[0], m[1])}] = winner;
+    return fmt::format("rwin {} {} {} {} {} {}", day, kind, m[0], m[1], winner, final ? 1 : 0);
+  }
   u32 DueSince(u32 a, u32 b) const {
     const auto it = due_since.find({std::min(a, b), std::max(a, b)});
     return it == due_since.end() ? ~0u : it->second;
   }
   u32 Rounds() const {
+    if (League())
+      return BlockSize();  // (its size - 1 rounds, and the final)
     u32 r = 0;
     while ((size_t(1) << r) < seeds.size())
       ++r;
@@ -964,11 +1035,34 @@ struct Bracket {
     return p;
   }
   u32 Winner() const {
+    if (League())
+      return champion;
     const std::vector<u32> f = Round(Rounds());
     return f.size() == 1 ? f[0] : 512;
   }
   // the next matches to play: the lowest round's undecided pairs whose two Superstars are known ({a, b, round})
+  // (a round robin's: each one's first match left, when it is his opponent's too, so nobody is in two)
   std::vector<std::array<u32, 3>> Pending() const {
+    if (League()) {
+      std::vector<std::array<u32, 3>> out;
+      if (const auto f = Finalists(); f[0] < 512) {
+        if (champion >= 512)
+          out.push_back({f[0], f[1], Rounds() - 1});
+        return out;
+      }
+      for (u32 block = 0; block < Blocks(); ++block) {
+        std::set<u32> busy;
+        for (const auto &m : BlockMatches(block)) {
+          if (Met(m[0], m[1]) != 513)
+            continue;
+          const bool free = !busy.count(m[0]) && !busy.count(m[1]);
+          busy.insert(m[0]), busy.insert(m[1]);
+          if (free)
+            out.push_back(m);
+        }
+      }
+      return out;
+    }
     for (u32 r = 0; r < Rounds(); ++r) {
       const std::vector<u32> p = Round(r);
       std::vector<std::array<u32, 3>> out;
@@ -988,6 +1082,9 @@ struct Bracket {
   }
 };
 
+// (wwe12_universe_mitb.h: a round robin's match header, and its rows in the encyclopedia)
+std::string LeagueHeader(const Bracket &b, u32 id, u32 round);
+void LeagueRows(const PPCContext &in, u8 *base, const Bracket &b);
 std::vector<Bracket> LoadBrackets() {
   std::vector<Bracket> all;
   std::ifstream f(StatsFile());
@@ -1000,7 +1097,8 @@ std::vector<Bracket> LoadBrackets() {
     if (key == "bracket") {
       Bracket b;
       u32 n = 0;
-      if (!(s >> b.day >> b.kind >> b.title >> b.host >> b.final_ppv >> n) || (n != 4 && n != 8 && n != 16))
+      if (!(s >> b.day >> b.kind >> b.title >> b.host >> b.final_ppv >> n) ||
+          (n != 4 && n != 8 && (b.League() ? n != 6 && n != 12 : n != 16)))
         continue;
       for (u32 k = 0, id = 0; k < n && s >> id; ++k)
         b.seeds.push_back(id);
@@ -1016,6 +1114,17 @@ std::vector<Bracket> LoadBrackets() {
             b.ended = true;
           else if (winner < 512)
             ++b.wins[winner];
+        }
+    } else if (key == "rwin") {  // "rwin <day> <kind> <a> <b> <winner, 512 a draw> <1: the final>"
+      u32 a = 512, c = 512, winner = 512, final = 0;
+      if (!(s >> day >> kind >> a >> c >> winner >> final))
+        continue;
+      for (Bracket &b : all)
+        if (b.day == day && b.kind == kind && b.League()) {
+          if (final)
+            b.champion = winner;
+          else
+            b.met[{std::min(a, c), std::max(a, c)}] = winner;
         }
     } else if (key == "bdue") {  // "bdue <day> <kind> <a> <b> <since>"
       u32 a = 512, c = 512, since = 0;
@@ -6186,7 +6295,9 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         if (b->final_ppv >= 10 && b->final_ppv <= 22)
           item.detail += (item.detail.empty() ? "" : "  -  ") + std::string(w10.final) + ":  " + ShowName(u, b->final_ppv);
         const size_t page = t.size() / kTableRows;
-        for (u32 r = 0; r < b->Rounds(); ++r) {
+        if (b->League())
+          LeagueRows(in, base, *b);
+        for (u32 r = 0; r < b->Rounds() && !b->League(); ++r) {
           const std::vector<u32> p = b->Round(r);
           t.push_back({kRound[std::min<u32>(b->Rounds() - 1 - r, 3)][CurrentLang()], "", true});
           for (size_t i = 0; i + 1 < p.size(); i += 2) {
@@ -6201,7 +6312,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         continue;
       }
       t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
-                : b->kind == 3 ? "PRESTIGE CUP  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
+                : b->kind > 2 ? TourneyKindName(b->kind) + "  -  " + Format(HWords().year, hist::YearNum(b->day / 336))
                 : (b->kind == 2 ? TourneyKindName(2) : std::string(w10.tourney)) + ":  " +
                       (b->title < 23 ? TitleName(in, base, b->title) : "?"),
                    "", true});
@@ -6213,6 +6324,12 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       t.push_back({winner < 512 ? std::string(w10.winner) + ":  " + NameOf(in, base, winner)
                                 : b->ended ? std::string(w10.cancelled) : std::string(w10.under_way),
                    ""});
+      if (b->League()) {
+        if (b->title < 23)
+          t.push_back({TitleName(in, base, b->title), ""});
+        LeagueRows(in, base, *b);
+        continue;
+      }
       for (u32 r = 0; r < b->Rounds(); ++r) {
         const std::vector<u32> p = b->Round(r);
         t.push_back({kRound[std::min<u32>(b->Rounds() - 1 - r, 3)][CurrentLang()], "", true});
@@ -8278,7 +8395,7 @@ enum MoreKind : u32 {
   kWomenRumble,  // (2.0: the women's Royal Rumble won)
   kSlammyStar, kSlammyDiva, kSlammyRivalry,  // (2.0: the year's Slammy Awards; {N} the year)
   kStakeBrand, kStakeTown, kStakeCareer, kStakeAll, kStakeLast, kStakeSplit, kOpenCall, kFatigue,  // (2.0: extras)
-  kChamberShot, kShotStart, kCupStart, kEventFinal, kShotWon, kCupWon,  // (2.0: the Chamber, tournaments)
+  kChamberShot, kShotStart, kCupStart, kEventFinal, kShotWon, kCupWon, kLeagueStart, kLeagueWon,  // (2.0: the Chamber, tournaments)
   kMoreKinds
 };
 // (its argument in the news' +10, u16, which the game neither clears nor reads: a title, title + 256 * another title
@@ -9423,7 +9540,16 @@ u32 MoreNewsText(u32 id) {
         "%s vince il torneo e avrà un incontro per il {T}!"}},
       {{"PRESTIGE CUP WON", "PRESTIGE CUP GAGNÉE", "PRESTIGE CUP GEWONNEN", "PRESTIGE CUP GANADA", "PRESTIGE CUP VINTA"},
        {"%s wins the Prestige Cup!", "%s remporte la Prestige Cup !", "%s gewinnt den Prestige Cup!",
-        "¡%s gana la Prestige Cup!", "%s vince la Prestige Cup!"}}};
+        "¡%s gana la Prestige Cup!", "%s vince la Prestige Cup!"}},
+      {{"ROUND ROBIN", "TOURNOI EN POULES", "GRUPPENTURNIER", "LIGUILLA", "TORNEO A GIRONI"},
+       {"A round robin begins! %s, {B} and {N} more Superstars: everyone meets, the most points win.",
+        "Un tournoi en poules commence ! %s, {B} et {N} autres Superstars : chacun s'affronte, les points décident.",
+        "Ein Gruppenturnier beginnt! %s, {B} und {N} weitere Superstars: Jeder gegen jeden, die Punkte zählen.",
+        "¡Comienza una liguilla! %s, {B} y {N} Superstars más: todos contra todos, deciden los puntos.",
+        "Inizia un torneo a gironi! %s, {B} e altre {N} Superstar: tutti contro tutti, decidono i punti."}},
+      {{"ROUND ROBIN WON", "TOURNOI EN POULES GAGNÉ", "GRUPPENTURNIER GEWONNEN", "LIGUILLA GANADA", "TORNEO A GIRONI VINTO"},
+       {"%s wins the round robin tournament!", "%s remporte le tournoi en poules !", "%s gewinnt das Gruppenturnier!",
+        "¡%s gana la liguilla!", "%s vince il torneo a gironi!"}}};
   const u32 kind = g_news_more - 1;
   const bool title = id == 27068 || id == 27070;
   std::string text = title ? kTexts[kind].title[CurrentLang()] : kTexts[kind].line[CurrentLang()];
@@ -9609,6 +9735,8 @@ extern "C" REX_FUNC(sub_826CEF28) {
           lines.push_back(fmt::format("vs {} {} {} {}", g_last_result[0].first, g_last_result[1].first,
                                       g_last_result[0].second ? g_last_result[0].first : g_last_result[1].first, day));
       }
+      if (!rumble && winner >= 6 && g_last_result.size() == 2)  // (a draw counts in a round robin)
+        BracketResult(x, base, g_last_result[0].first, g_last_result[1].first, 512, day);
       // (any result, a draw too: the surprise return's news comes with his match)
       if (!rumble)
         for (const auto &[id, won] : g_last_result)
@@ -17893,13 +18021,14 @@ bool UltimateVacantTitle(const PPCContext &x, u8 *base, u32 title) {
 // singles match against the champion made the title's match; then "kotrshotdone <id> <title> <day of the shot>".
 namespace {
 constexpr u32 kBracketVacant = 0, kBracketKotr = 1, kBracketShot = 2, kBracketCup = 3;  // (2, 3: wwe12_universe_mitb.h)
+constexpr u32 kBracketLeague = 4;  // (a round robin: Bracket::League)
 constexpr u32 kBracketGrace = 21;  // days a due match may wait before its winner is declared
 void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day);
 
 std::vector<Bracket> OpenBrackets(const PPCContext &x, u8 *base, u32 today) {
   std::vector<Bracket> open;
   for (Bracket &b : LoadBrackets()) {
-    if (b.ended || b.day > today || today > b.day + 112 || b.Winner() < 512)
+    if (b.ended || b.day > today || today > b.LastDay() || b.Winner() < 512)
       continue;
     if (b.kind == kBracketVacant &&
         (b.title >= 23 || (Call(x, base, __imp__sub_82A39FC8, b.title, 0, 1) & 0xFFFF) != kNobody))
@@ -17960,7 +18089,7 @@ std::vector<KotrShot> PendingShots(u32 today) {
 // any tournament work for the cards (a bracket that may be open, a King of the Ring's title shot)
 bool TourneyWork(u32 today) {
   for (const Bracket &b : LoadBrackets())
-    if (!b.ended && b.day <= today && today <= b.day + 112 && b.Winner() >= 512)
+    if (!b.ended && b.day <= today && today <= b.LastDay() && b.Winner() >= 512)
       return true;
   return !PendingShots(today).empty();
 }
@@ -17996,8 +18125,7 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
       for (const auto &m : b.Pending())
         if (m[2] + 1 < b.Rounds() && injured(m[0]) != injured(m[1])) {
           const u32 w = injured(m[0]) ? m[1] : m[0];
-          AppendStats({fmt::format("bwin {} {} {}", b.day, b.kind, w)});
-          ++b.wins[w];
+          AppendStats({b.Decide(m, w)});
           again = true;
           BD_INFO("[univers] tournament {}/{}: {} goes through, {} is injured", b.day, b.kind, w,
                   injured(m[0]) ? m[0] : m[1]);
@@ -18022,17 +18150,18 @@ bool BracketBooking(const PPCContext &x, u8 *base, u32 u, u32 booker, int show, 
     }
     // (a pair's first card that could have it: "bdue"; still not played kBracketGrace days later, its winner is
     // declared: a coin toss (not a vacant title's final: its winner takes the title in the match))
+    // (a round robin's final may be between two of one block, who met before: its pair is noted with 512 added)
     bool declared = false;
+    const u32 mark = b.League() && final ? 512 : 0;
     for (const auto &m : due) {
-      const u32 since = b.DueSince(m[0], m[1]);
+      const u32 since = b.DueSince(m[0] + mark, m[1] + mark);
       if (since == ~0u) {
-        AppendStats({fmt::format("bdue {} {} {} {} {}", b.day, b.kind, m[0], m[1], day)});
-        b.due_since.emplace(std::make_pair(std::min(m[0], m[1]), std::max(m[0], m[1])), day);
-      } else if (day >= since + kBracketGrace && !(final && b.kind == kBracketVacant)) {
+        AppendStats({fmt::format("bdue {} {} {} {} {}", b.day, b.kind, m[0] + mark, m[1] + mark, day)});
+        b.due_since.emplace(std::make_pair(std::min(m[0], m[1]) + mark, std::max(m[0], m[1]) + mark), day);
+      } else if (day >= since + (b.League() ? 35 : kBracketGrace) && !(final && b.kind == kBracketVacant)) {
         static std::mt19937 s_coin{std::random_device{}()};
         const u32 w = s_coin() & 1 ? m[0] : m[1];
-        AppendStats({fmt::format("bwin {} {} {}", b.day, b.kind, w)});
-        ++b.wins[w];
+        AppendStats({b.Decide(m, w)});
         declared = true;
         BD_INFO("[univers] tournament {}/{}: {} declared winner of his round {} match against {} (due since day {})",
                 b.day, b.kind, w, m[2] + 1, w == m[0] ? m[1] : m[0], since);
@@ -18201,18 +18330,18 @@ void KotrCrowned(const PPCContext &in, u8 *base, u32 id, u32 day) {
 }
 }  // namespace
 
-// a singles result (a draw: nothing): an open bracket's due match won
+// a singles result (512, a draw: only for a round robin's block match): an open bracket's due match won
 void BracketResult(const PPCContext &in, u8 *base, u32 a, u32 b, u32 winner, u32 day) {
-  if (winner >= 512)
-    return;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
   for (Bracket &n : OpenBrackets(x, base, day))
     for (const auto &m : n.Pending())
       if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
-        AppendStats({fmt::format("bwin {} {} {}", n.day, n.kind, winner)});
-        ++n.wins[winner];
-        BD_INFO("[univers] tournament {}/{}: {} wins his round {} match", n.day, n.kind, winner, m[2] + 1);
+        if (winner >= 512 && (!n.League() || m[2] + 1 == n.Rounds()))
+          break;  // (played again)
+        AppendStats({n.Decide(m, winner)});
+        BD_INFO("[univers] tournament {}/{}: {} v {}, round {}: {}", n.day, n.kind, m[0], m[1], m[2] + 1,
+                winner < 512 ? fmt::format("{} wins", winner) : std::string("a draw"));
         if (n.kind == kBracketKotr && n.Winner() < 512)
           KotrCrowned(x, base, n.Winner(), day);
         else if (n.kind >= kBracketShot && n.Winner() < 512)
@@ -18235,6 +18364,8 @@ std::string BracketHeader(const PPCContext &in, u8 *base, u32 a, u32 b, u32 day)
     for (const auto &m : n.Pending())
       if ((m[0] == a && m[1] == b) || (m[0] == b && m[1] == a)) {
         const u32 left = std::min<u32>(n.Rounds() - 1 - m[2], 3);
+        if (n.League() && left)
+          return LeagueHeader(n, a, m[2]);
         return (n.kind == kBracketVacant ? std::string(kTourney[CurrentLang()]) : TourneyKindName(n.kind)) + ": " +
                kRound[left][CurrentLang()];
       }
@@ -18314,8 +18445,8 @@ std::string BracketName(const PPCContext &in, u8 *base, const Bracket &b) {
   static const char *const kTourney[5] = {"TOURNAMENT", "TOURNOI", "TURNIER", "TORNEO", "TORNEO"};
   if (b.kind == kBracketKotr)
     return "KING OF THE RING  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
-  if (b.kind == kBracketCup)
-    return "PRESTIGE CUP  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
+  if (b.kind == kBracketCup || b.kind == kBracketLeague)
+    return TourneyKindName(b.kind) + "  -  " + Format(HWords().year, hist::YearNum(b.day / 336));
   if (b.kind == kBracketShot)
     return TourneyKindName(b.kind) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
   return std::string(kTourney[CurrentLang()]) + ":  " + (b.title < 23 ? TitleName(in, base, b.title) : "?");
@@ -18544,7 +18675,7 @@ void TourneyPicked(const PPCContext &in, u8 *base, size_t pick) {
                for (u32 step = 0; step < 48 && finals.size() < 7; ++step) {
                  const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (now + step) % 48);
                  const u32 d = ppv >= 10 && ppv <= 22 ? PpvDayFrom(u, ppv, day) : ~0u;
-                 if (d == ~0u || d < day + 7 * (rounds + 1) ||
+                 if (d == ~0u || d < day + 7 * (rounds + 1) || d > day + 105 ||
                      std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
                    continue;
                  finals.push_back(ppv);

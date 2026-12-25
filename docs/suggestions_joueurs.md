@@ -145,3 +145,8 @@ Mods portés :
    (hommes et femmes). Déjà étudié : docs/etude_equipes_univers_2_0.md (palier 2 = nouvelles équipes, via sub_826E7AD0).
 4. **Rivalités dans l'Univers** (PedroDGil_00) : onglet pour créer / terminer des rivalités, facultatif, comme Kaiko (SvR 2011) et
    WWE 2K14. Lié aux options de rivalité existantes (docs/univers.md, wwe12_universe_rivalry_*).
+
+## 2026-12-23 : tournois en poules (TheCreature, Discord)
+
+**Round robin** en exhibition et dans l'Univers, comme le G1 Climax (NJPW) ou le Continental Classic (AEW). Univers : codé le 2026-12-25
+(`docs/univers.md`, section 57, éteint par défaut avec `wwe12_universe_events`), essai en jeu à faire. Exhibition : pas fait.

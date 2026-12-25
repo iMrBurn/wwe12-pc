@@ -905,12 +905,17 @@ std::string TourneyKindName(u32 kind) {
   static const Words5 kShot = {{"TITLE SHOT TOURNAMENT", "TOURNOI TITLE SHOT", "TITLE-SHOT-TURNIER", "TORNEO TITLE SHOT", "TORNEO TITLE SHOT"}};
   static const Words5 kVacant = {{"VACANT TITLE TOURNAMENT", "TOURNOI TITRE VACANT", "TURNIER: VAKANTER TITEL", "TORNEO TÍTULO VACANTE",
                                   "TORNEO TITOLO VACANTE"}};
+  static const Words5 kLeague = {{"ROUND ROBIN", "TOURNOI EN POULES", "GRUPPENTURNIER", "LIGUILLA", "TORNEO A GIRONI"}};
+  if (kind == kBracketLeague)
+    return kLeague();
   return kind == kBracketKotr ? "KING OF THE RING" : kind == kBracketShot ? kShot() : kind == kBracketCup ? "PRESTIGE CUP" : kVacant();
 }
 std::vector<std::pair<u32, u32>> CupWinners(u32 today) { return Events(today)->cups; }
 
 void EventBracketWon(const PPCContext &, u8 *, u32 kind, u32 title, u32 winner, u32 day) {
-  if (kind == kBracketShot && title < 23) {
+  if (kind == kBracketLeague)
+    StakeNews(kLeagueWon, winner, kNobody, 0xFF);
+  if ((kind == kBracketShot || kind == kBracketLeague) && title < 23) {
     AppendStats({fmt::format("kotrshot {} {} {}", winner, title, day)});
     StakeNews(kShotWon, winner, kNobody, title);
   } else if (kind == kBracketCup) {
@@ -920,7 +925,57 @@ void EventBracketWon(const PPCContext &, u8 *, u32 kind, u32 title, u32 winner, 
   BD_INFO("[univers] tournament of kind {} (title {}): {} wins it", kind, title, winner);
 }
 
+// ---- the round robin (kind 4; TheCreature's idea on Discord, as the G1 Climax or the Continental Classic) -----------
+
 namespace {
+std::string BlockName(u32 block) {
+  static const Words5 kBlock = {{"BLOCK ", "POULE ", "GRUPPE ", "GRUPO ", "GIRONE "}};
+  return std::string(kBlock()) + char('A' + block);
+}
+// MATCH CARDS' header of a block's match: "ROUND ROBIN: BLOCK A"; a single block's: "ROUND ROBIN: ROUND 2"
+std::string LeagueHeader(const Bracket &b, u32 id, u32 round) {
+  static const Words5 kRound = {{"ROUND ", "TOUR ", "RUNDE ", "RONDA ", "TURNO "}};
+  const auto at = std::find(b.seeds.begin(), b.seeds.end(), id) - b.seeds.begin();
+  return TourneyKindName(b.kind) + ": " + (b.Blocks() == 2 ? BlockName(u32(at) / b.BlockSize()) : kRound() + std::to_string(round + 1));
+}
+// the encyclopedia's rows: the blocks' tables, the final, then every match
+void LeagueRows(const PPCContext &in, u8 *base, const Bracket &b) {
+  static const Words5 kPoints = {{"PTS", "PTS", "PKT", "PTS", "PTI"}};
+  static const Words5 kTable = {{"STANDINGS", "CLASSEMENT", "TABELLE", "CLASIFICACIÓN", "CLASSIFICA"}};
+  static const Words5 kMatches = {{"MATCHES", "MATCHS", "MATCHES", "COMBATES", "INCONTRI"}};
+  static const Words5 kFinal = {{"FINAL", "FINALE", "FINALE", "FINAL", "FINALE"}};
+  static const Words5 kDraw = {{"DRAW", "MATCH NUL", "UNENTSCHIEDEN", "EMPATE", "PAREGGIO"}};
+  auto &t = g_pages.table;
+  const auto room = [&](size_t rows) {  // (a table on one page)
+    while (t.size() % kTableRows && t.size() % kTableRows + rows > kTableRows)
+      t.push_back({"", ""});
+  };
+  const auto name = [&](u32 id) { return id < 512 ? NameOf(in, base, id) : std::string("???"); };
+  const auto title = [&](u32 block, const char *what) { return b.Blocks() == 2 ? BlockName(block) + "  -  " + what : std::string(what); };
+  for (u32 block = 0; block < b.Blocks(); ++block) {
+    room(b.BlockSize() + 1);
+    t.push_back({title(block, kTable()), "", true});
+    u32 place = 0;
+    for (const auto &s : b.Table(block))  // "1.  JOHN CENA        4 PTS  (2-0-1)": won, lost, drawn
+      t.push_back({fmt::format("{}.  {}", ++place, name(s.id)),
+                   fmt::format("{} {}  ({}-{}-{})", s.Points(), kPoints(), s.won, s.lost, s.drawn)});
+  }
+  const auto f = b.Finalists();
+  room(2);
+  t.push_back({kFinal(), "", true});
+  t.push_back({b.champion < 512 ? name(b.champion) + "  " + MWords().def + "  " + name(b.champion == f[0] ? f[1] : f[0])
+                                : name(f[0]) + "  VS  " + name(f[1]), ""});
+  for (u32 block = 0; block < b.Blocks(); ++block) {
+    room(b.BlockSize() == 4 ? 7 : 12);
+    t.push_back({title(block, kMatches()), "", true});
+    for (const auto &m : b.BlockMatches(block)) {
+      const u32 w = b.Met(m[0], m[1]);
+      t.push_back({w < 512 ? name(w) + "  " + MWords().def + "  " + name(w == m[0] ? m[1] : m[0]) : name(m[0]) + "  VS  " + name(m[1]),
+                   w == 512 ? kDraw() : ""});
+    }
+  }
+}
+
 const char *FewWord() {
   static const Words5 kFew = {{"Not enough free Superstars for this tournament.", "Pas assez de Superstars libres pour ce tournoi.",
                                "Nicht genug freie Superstars für dieses Turnier.", "No hay suficientes Superstars libres para este torneo.",
@@ -1002,8 +1057,15 @@ void CreatePlan(const PPCContext &in, u8 *base, const TourneyPlan &p, std::vecto
   const u32 day = bd::mem::load<u32>(u + kUniverseDay);
   if (entrants.empty()) {
     entrants = PlanEntrants(in, base, p, p.n);
-    if (entrants.size() == p.n && p.who == 0)
+    if (entrants.size() == p.n && p.who == 0 && p.kind != kBracketLeague)
       entrants = SeedOrder(entrants);
+    if (entrants.size() == p.n && p.who == 0 && p.kind == kBracketLeague && p.n >= 8) {  // (the best shared out: 1 4 5 8, 2 3 6 7)
+      std::vector<u32> blocks[2];
+      for (size_t k = 0; k < entrants.size(); ++k)
+        blocks[(k + 1) / 2 % 2].push_back(entrants[k]);
+      entrants = blocks[0];
+      entrants.insert(entrants.end(), blocks[1].begin(), blocks[1].end());
+    }
   }
   if (entrants.size() < p.n) {
     Inform(in, base, FewWord());
@@ -1017,12 +1079,24 @@ void CreatePlan(const PPCContext &in, u8 *base, const TourneyPlan &p, std::vecto
   if (p.kind == kBracketVacant)
     StakeNews(p.n > 4 ? kTourneyStart8 : kTourneyStart, entrants[0], entrants[1], p.title | (p.n > 4 ? more : 0));
   else
-    StakeNews(p.kind == kBracketShot ? kShotStart : kCupStart, entrants[0], entrants[1], (p.title < 23 ? p.title : 0xFF) | more);
+    StakeNews(p.kind == kBracketShot ? kShotStart : p.kind == kBracketLeague ? kLeagueStart : kCupStart, entrants[0], entrants[1],
+              (p.title < 23 ? p.title : 0xFF) | more);
   BD_INFO("[univers] tournament created: {}", line);
   const std::string host = PlanHost(u, p);
   const std::string where = p.final_ppv <= 22 ? Printf(w.at_ppv, ShowName(u, p.final_ppv) + "  (" + PpvWhen(in, base, u, p.final_ppv) + ")")
                                               : Printf(w.on_host, host);
-  char text[512];
+  char text[640];
+  if (p.kind == kBracketLeague) {
+    static const Words5 kMade = {
+        {"%u Superstars on %s, final %s. Everyone in a block meets once: 2 points for a win, 1 for a draw.\nThe standings: ENCYCLOPEDIA, TOURNAMENTS.",
+         "%u Superstars dans %s, finale %s. Chacun affronte toute sa poule : 2 points par victoire, 1 par match nul.\nLe classement : ENCYCLOPÉDIE, TOURNOIS.",
+         "%u Superstars in %s, Finale %s. Jeder gegen jeden in seiner Gruppe: 2 Punkte pro Sieg, 1 pro Unentschieden.\nDie Tabelle: ENZYKLOPÄDIE, TURNIERE.",
+         "%u Superstars en %s, final %s. Todos contra todos en cada grupo: 2 puntos por victoria, 1 por empate.\nLa clasificación: ENCICLOPEDIA, TORNEOS.",
+         "%u Superstar a %s, finale %s. Tutti contro tutti in ogni girone: 2 punti a vittoria, 1 a pareggio.\nLa classifica: ENCICLOPEDIA, TORNEI."}};
+    std::snprintf(text, sizeof(text), kMade(), p.n, host.c_str(), where.c_str());
+    Inform(in, base, TourneyKindName(p.kind) + (p.title < 23 ? " - " + TitleName(in, base, p.title) : "") + "\n" + text);
+    return;
+  }
   std::snprintf(text, sizeof(text), w.created, p.n, host.c_str(), where.c_str());
   std::string said = text;  // ("KING OF THE RING: ..." in the five languages)
   said.replace(0, std::strlen("KING OF THE RING"), TourneyKindName(p.kind) + (p.title < 23 ? " - " + TitleName(in, base, p.title) : ""));
@@ -1041,7 +1115,8 @@ void PickPlan(const PPCContext &in, u8 *base, const TourneyPlan &p, std::vector<
   }
   char question[128];
   std::snprintf(question, sizeof(question), TWords().pick, u32(picked.size() + 1), p.n);
-  AskSuperstar(in, base, TourneyKindName(p.kind) + "\n" + question, list, [p, picked](const PPCContext &in, u8 *base, u32 id) mutable {
+  const std::string block = p.kind == kBracketLeague && p.n >= 8 ? "  -  " + BlockName(picked.size() < p.n / 2 ? 0 : 1) : std::string();
+  AskSuperstar(in, base, TourneyKindName(p.kind) + block + "\n" + question, list, [p, picked](const PPCContext &in, u8 *base, u32 id) mutable {
     picked.push_back(id);
     if (picked.size() >= p.n)
       CreatePlan(in, base, p, picked);
@@ -1056,13 +1131,15 @@ void AskPlanFinal(const PPCContext &in, u8 *base, TourneyPlan p) {
   if (!u)
     return;
   const u32 day = bd::mem::load<u32>(u + kUniverseDay), now = (day / 28) % 12 * 4 + (day / 7) % 4;
-  const u32 rounds = p.n == 16 ? 4 : p.n == 8 ? 3 : 2;
+  const bool league = p.kind == kBracketLeague;
+  const u32 rounds = league ? (p.n >= 8 ? p.n / 2 : p.n) : p.n == 16 ? 4 : p.n == 8 ? 3 : 2;
+  const u32 last = day + (league && rounds > 4 ? 161 : 105);  // (a tournament is given up a week later)
   std::vector<u32> finals{255};
   std::vector<std::string> labels{Printf(w.on_host, PlanHost(u, p))};
   for (u32 step = 0; step < 48 && finals.size() < 7; ++step) {  // (the PPVs late enough for the rounds before it)
     const u8 ppv = bd::mem::load<u8>(u + kPpvTable + (now + step) % 48);
     const u32 d = ppv >= 10 && ppv <= 22 ? PpvDayFrom(u, ppv, day) : ~0u;
-    if (d == ~0u || d < day + 7 * (rounds + 1) || std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
+    if (d == ~0u || d < day + 7 * (rounds + 1) || d > last || std::find(finals.begin(), finals.end(), u32(ppv)) != finals.end())
       continue;
     finals.push_back(ppv);
     labels.push_back(Printf(w.at_ppv, ShowName(u, ppv) + "  (" + PpvWhen(in, base, u, ppv) + ")"));
@@ -1114,10 +1191,11 @@ void AskPlanSize(const PPCContext &in, u8 *base, TourneyPlan p) {
   const size_t free = PlanEntrants(in, base, p, 16).size();
   std::vector<u32> sizes;
   std::vector<std::string> lines;
-  for (const u32 n : {4u, 8u, 16u})
+  for (const u32 n : p.kind == kBracketLeague ? std::vector<u32>{4, 6, 8, 12} : std::vector<u32>{4, 8, 16})
     if (n <= free) {
       sizes.push_back(n);
-      lines.push_back(std::to_string(n) + " " + w.superstars);
+      lines.push_back(std::to_string(n) + " " + w.superstars +
+                      (p.kind == kBracketLeague && n >= 8 ? "  (2 x " + std::to_string(n / 2) + ")" : std::string()));
     }
   if (sizes.empty()) {
     Inform(in, base, FewWord());
@@ -1158,7 +1236,10 @@ void AskPlanTitle(const PPCContext &ctx, u8 *base, TourneyPlan p) {
       lines.push_back(TitleName(in, base, t));
     }
   if (titles.empty()) {
-    Inform(in, base, TourneyKindName(p.kind) + "\n" + kNoneVacant());
+    static const Words5 kNoneHeld = {{"No title can be used for this tournament.", "Aucun titre ne peut servir pour ce tournoi.",
+                                      "Kein Titel ist für dieses Turnier verfügbar.", "Ningún título sirve para este torneo.",
+                                      "Nessun titolo è disponibile per questo torneo."}};
+    Inform(in, base, TourneyKindName(p.kind) + "\n" + (p.kind == kBracketVacant ? kNoneVacant() : kNoneHeld()));
     return;
   }
   Choose(in, base, TourneyKindName(p.kind) + "\n" + kAsk(), lines, [p, titles](const PPCContext &in, u8 *base, size_t k) mutable {
@@ -1168,48 +1249,69 @@ void AskPlanTitle(const PPCContext &ctx, u8 *base, TourneyPlan p) {
     AskPlanSize(in, base, p);
   });
 }
+
+// men or women (when at least four women may enter)
+void AskPlanSex(const PPCContext &in, u8 *base, TourneyPlan p) {
+  TourneyPlan women = p;
+  women.women = true, women.who = 1;
+  if (PlanEntrants(in, base, women, 4).size() < 4) {
+    AskPlanSize(in, base, p);
+    return;
+  }
+  static const Words5 kMen = {{"MEN", "HOMMES", "MÄNNER", "HOMBRES", "UOMINI"}};
+  static const Words5 kWomen = {{"WOMEN", "FEMMES", "FRAUEN", "MUJERES", "DONNE"}};
+  Choose(in, base, TourneyKindName(p.kind), {kMen(), kWomen(), BackWord()}, [p](const PPCContext &in, u8 *base, size_t k) mutable {
+    p.women = k == 1;
+    if (k < 2)
+      AskPlanSize(in, base, p);
+  });
+}
 }  // namespace
 
-// EDIT UNIVERSE > TOURNAMENTS: the four kinds, and a tournament cancelled
+// EDIT UNIVERSE > TOURNAMENTS: the five kinds, and a tournament cancelled
 void EventTourneyMenu(const PPCContext &in, u8 *base) {
   const TourneyWords &w = TWords();
   Choose(in, base, w.menu,
-         {TourneyKindName(kBracketKotr), TourneyKindName(kBracketShot), TourneyKindName(kBracketVacant), TourneyKindName(kBracketCup), w.cancel},
+         {TourneyKindName(kBracketKotr), TourneyKindName(kBracketShot), TourneyKindName(kBracketVacant), TourneyKindName(kBracketCup),
+          TourneyKindName(kBracketLeague), w.cancel},
          [](const PPCContext &in, u8 *base, size_t k) {
-           if (k == 0 || k == 4) {
+           if (k == 0 || k == 5) {
              TourneyPicked(in, base, k ? 1 : 0);  // (as before)
              return;
            }
            TourneyPlan p;
-           p.kind = k == 1 ? kBracketShot : k == 2 ? kBracketVacant : kBracketCup;
+           p.kind = k == 1 ? kBracketShot : k == 2 ? kBracketVacant : k == 3 ? kBracketCup : kBracketLeague;
            PPCContext x = in;
            x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
            const u32 day = UniverseDay(x, base);
            for (const Bracket &b : LoadBrackets())  // (a bracket is known by its day and kind)
-             if (b.kind == p.kind && !b.ended && (b.day == day || (p.kind == kBracketCup && b.day <= day && day <= b.day + 112 && b.Winner() >= 512))) {
+             if (b.kind == p.kind && !b.ended && (b.day == day || (p.kind == kBracketCup && b.day <= day && day <= b.LastDay() && b.Winner() >= 512))) {
                static const Words5 kOne = {{"A tournament of this kind is already under way.", "Un tournoi de ce type est déjà en cours.",
                                             "Ein Turnier dieser Art läuft bereits.", "Ya hay un torneo de este tipo en curso.",
                                             "Un torneo di questo tipo è già in corso."}};
                Inform(in, base, TourneyKindName(p.kind) + "\n" + kOne());
                return;
              }
+           if (p.kind == kBracketLeague) {  // the trophy, or a match for a title
+             static const Words5 kStake = {{"WHAT DOES THE WINNER GET?", "QUE GAGNE LE VAINQUEUR ?", "WAS BEKOMMT DER SIEGER?",
+                                            "¿QUÉ GANA EL VENCEDOR?", "COSA OTTIENE IL VINCITORE?"}};
+             static const Words5 kGlory = {{"THE GLORY", "LA GLOIRE", "DEN RUHM", "LA GLORIA", "LA GLORIA"}};
+             static const Words5 kShot = {{"A TITLE MATCH", "UN MATCH POUR UN TITRE", "EIN TITELMATCH", "UN COMBATE POR UN TÍTULO",
+                                           "UN INCONTRO PER UN TITOLO"}};
+             Choose(in, base, TourneyKindName(p.kind) + "\n" + kStake(), {kGlory(), kShot(), BackWord()},
+                    [p](const PPCContext &in, u8 *base, size_t k) {
+                      if (k == 1)
+                        AskPlanTitle(in, base, p);
+                      else if (k == 0)
+                        AskPlanSex(in, base, p);
+                    });
+             return;
+           }
            if (p.kind != kBracketCup) {
              AskPlanTitle(in, base, p);
              return;
            }
-           TourneyPlan women = p;
-           women.women = true, women.who = 1;
-           if (PlanEntrants(in, base, women, 4).size() < 4) {
-             AskPlanSize(in, base, p);
-             return;
-           }
-           static const Words5 kMen = {{"MEN", "HOMMES", "MÄNNER", "HOMBRES", "UOMINI"}};
-           static const Words5 kWomen = {{"WOMEN", "FEMMES", "FRAUEN", "MUJERES", "DONNE"}};
-           Choose(in, base, "PRESTIGE CUP", {kMen(), kWomen(), BackWord()}, [p](const PPCContext &in, u8 *base, size_t k) mutable {
-             p.women = k == 1;
-             if (k < 2)
-               AskPlanSize(in, base, p);
-           });
+           AskPlanSex(in, base, p);
          });
 }
 

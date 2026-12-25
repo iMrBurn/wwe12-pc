@@ -2072,6 +2072,17 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
   (genre 0), PRESTIGE CUP (genre 3, ligne « cup », page TOURNOIS). 4, 8 ou 16, hommes ou femmes, les mieux classés, au hasard ou au choix ; tours sur
   une émission au choix. **Une émission créée est faite par le « booker » de sa base** : `CardShow` / `CardHasTitle` retrouvent la vraie émission,
   et `BrandNightBracket` place ces matchs sur la soirée d'une marque.
+- **Tournoi en poules** (ROUND ROBIN, genre 4, `Bracket::League` ; idée de TheCreature sur Discord, 2026-12-23, comme le G1 Climax ou le
+  Continental Classic) : une poule de 4 ou 6, ou deux poules de 4 ou 6. Chacun affronte une fois toute sa poule : 2 points par victoire, 1 par match
+  nul. Égalité : le match entre les deux si exactement deux sont à égalité, puis les victoires, puis l'ordre de départ. Finale : les deux vainqueurs
+  de poule, ou les deux premiers d'une poule unique. Le vainqueur gagne la gloire ou un match pour un titre (« kotrshot »).
+  - Lignes : « bracket <jour> 4 ... » comme les autres, puis « rwin <jour> 4 <a> <b> <vainqueur, 512 = nul> <1 = finale> ».
+  - Un match est prêt quand c'est le premier restant des deux catcheurs : jamais deux fois le même sur une carte, et une carte qui manque de
+    place ne bloque pas les autres. La finale peut opposer deux catcheurs déjà rencontrés : son « bdue » est noté avec 512 ajouté à chaque numéro.
+  - 6 par poule : abandon après 24 semaines au lieu de 16 (`LastDay`) ; un match prêt depuis 5 semaines (3 pour les autres
+    tournois) est décidé au hasard. Logique vérifiée hors du jeu (8000 tournois simulés).
+- **Finale en PPV** : seuls les PPV avant la limite du tournoi sont proposés (avant, on pouvait en choisir un trop loin, et le tournoi
+  s'arrêtait sans finale ; King of the Ring compris).
 - **Limite connue** : l'arbre d'un tournoi est reconnu par son jour et son genre, donc jamais deux du même genre créés le même jour.
 
 **Pas fait** : l'encaissement en plein match avec sa scène, les entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
