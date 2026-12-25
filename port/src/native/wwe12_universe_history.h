@@ -32,6 +32,22 @@ struct Row {
 };
 using Rows = std::vector<Row>;
 
+// What a page shows with the game's own pictures (portraits, a belt, a show's logo): a page's banner, over its rows, or
+// five on a page (the banner and four cards, as RANKINGS' champion and contenders).
+struct Item {
+  std::string label, name, detail, value;           // small line, big line, 2nd small line, on the right
+  u32 a = kNoOne, b = kNoOne;                       // the portraits
+  u32 title = kNoTitle, show = 255;                 // the belt, or the logo
+  bool versus = false;                              // the banner: a on the left, b on the right
+  std::string top;                                  // the page's first line, if not the section's
+};
+using Items = std::vector<Item>;
+struct Head {  // the banner from this page of rows on
+  size_t page = 0;
+  Item item;
+};
+using Heads = std::vector<Head>;
+
 struct Match {
   u32 day = 0, show = 0, n = 0, type = 0, title = 255, winner = 255;  // winner: the winning side, 255 a draw
   std::vector<std::pair<u32, u32>> who;                               // {id, side}; a Royal Rumble: its winner alone
@@ -562,7 +578,18 @@ struct ShowFilter {
 inline bool Shown(const ShowFilter &f, u32 show, u32 day) {
   return day <= f.up_to && (f.show == -1 || (f.show == -2 ? show >= 10 && show <= 22 : int(show) == f.show));
 }
-inline Rows PastShows(const World &w, const Timeline &t, const ShowFilter &filter, u32 most = 40) {
+inline std::vector<u32> Winners(const Match &m) {
+  std::vector<u32> ids;
+  for (const auto &p : m.who)
+    if (m.won(p.first))
+      ids.push_back(p.first);
+  return ids;
+}
+inline void Put(Item &item, const std::vector<u32> &who) {
+  item.a = who.empty() ? kNoOne : who[0];
+  item.b = who.size() < 2 ? kNoOne : who[1];
+}
+inline Rows PastShows(const World &w, const Timeline &t, const ShowFilter &filter, Heads *heads = nullptr, u32 most = 40) {
   Rows rows;
   std::map<std::pair<u32, u32>, std::vector<const Match *>> cards;
   for (const Match &m : t.matches)
@@ -571,7 +598,19 @@ inline Rows PastShows(const World &w, const Timeline &t, const ShowFilter &filte
   u32 shows = 0;
   for (auto c = cards.rbegin(); c != cards.rend() && shows < most; ++c, ++shows) {
     PageEnd(rows);
-    rows.push_back({ShowDate(w, c->first.second, c->first.first), "", true});
+    if (heads) {  // (the show's logo, its main event's winner)
+      const auto [day, show] = c->first;
+      const Match *main = c->second.back();
+      for (const Match *m : c->second)
+        if (t.main_event(*m))
+          main = m;
+      Item item{w.date(day), show == 255 ? std::string("--") : w.show(show), MatchLine(w, *main)};
+      item.show = show;
+      Put(item, main->draw() ? std::vector<u32>{} : Winners(*main));
+      heads->push_back({rows.size() / kPageRows, item});
+    } else {
+      rows.push_back({ShowDate(w, c->first.second, c->first.first), "", true});
+    }
     for (const Match *m : c->second) {
       Row row{MatchLine(w, *m), m->draw() ? T(w, kDraw) : ""};
       std::string detail;
@@ -655,11 +694,35 @@ inline std::map<u32, Tally> Tallies(const Timeline &t, u32 from = 0, u32 to = kO
   }
   return all;
 }
-inline Rows Records(const World &w, const Timeline &t) {
+inline Rows Records(const World &w, const Timeline &t, Heads *heads = nullptr) {
   Rows rows;
   const auto page = [&](Word head, Word column) {
+    if (heads && !heads->empty() && rows.size() == heads->back().page * kPageRows)  // (nothing on the page before)
+      rows.push_back({T(w, kNothing), ""});
     PageEnd(rows);
-    rows.push_back({T(w, head), column == kWords ? "" : T(w, column), true});
+    if (heads)
+      heads->push_back({rows.size() / kPageRows,
+                        {T(w, head) + (column == kWords ? std::string() : std::string("  -  ") + T(w, column)), "--"}});
+    else
+      rows.push_back({T(w, head), column == kWords ? "" : T(w, column), true});
+  };
+  const auto first = [&](const std::vector<u32> &who, u32 title, u32 value) {  // the record's holder, in the banner
+    if (!heads)
+      return;
+    Item &item = heads->back().item;
+    item.name = Names(w, who);
+    item.value = Num(value);
+    item.title = title;
+    if (title < kNoTitle)
+      item.detail = ShortTitle(w, title);
+    Put(item, who);
+  };
+  const auto holders = [](const Reign &r) {
+    std::vector<u32> who;
+    for (const u32 id : r.who)
+      if (id < kNoOne)
+        who.push_back(id);
+    return who;
   };
   std::vector<const Reign *> reigns;
   for (const Reign &r : t.reigns)
@@ -667,6 +730,8 @@ inline Rows Records(const World &w, const Timeline &t) {
   std::stable_sort(reigns.begin(), reigns.end(),
                    [&](const Reign *a, const Reign *b) { return Days(*a, w.now) > Days(*b, w.now); });
   page(kLongestReigns, kDaysWord);
+  if (!reigns.empty() && Days(*reigns[0], w.now))
+    first(holders(*reigns[0]), reigns[0]->title, Days(*reigns[0], w.now));
   for (size_t i = 0; i < reigns.size() && i < 10; ++i)
     if (Days(*reigns[i], w.now))
       rows.push_back({Num(u32(i) + 1) + ".  " + Names(w, reigns[i]->who) + "  (" + ShortTitle(w, reigns[i]->title) + ")",
@@ -674,6 +739,8 @@ inline Rows Records(const World &w, const Timeline &t) {
   std::stable_sort(reigns.begin(), reigns.end(),
                    [](const Reign *a, const Reign *b) { return a->defenses.size() > b->defenses.size(); });
   page(kMostDefensesReign, kWords);
+  if (!reigns.empty() && !reigns[0]->defenses.empty())
+    first(holders(*reigns[0]), reigns[0]->title, u32(reigns[0]->defenses.size()));
   for (size_t i = 0; i < reigns.size() && i < 10; ++i)
     if (!reigns[i]->defenses.empty())
       rows.push_back({Num(u32(i) + 1) + ".  " + Names(w, reigns[i]->who) + "  (" + ShortTitle(w, reigns[i]->title) + ")",
@@ -691,6 +758,8 @@ inline Rows Records(const World &w, const Timeline &t) {
         list.push_back({id, v});
     std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
     page(head, kWords);
+    if (!list.empty())
+      first({list[0].first}, kNoTitle, list[0].second);
     for (size_t i = 0; i < list.size() && i < 10; ++i)
       rows.push_back({Num(u32(i) + 1) + ".  " + w.name(list[i].first), Num(list[i].second)});
     if (list.empty())
@@ -735,7 +804,8 @@ inline std::vector<std::pair<u32, Versus>> Sorted(const std::map<u32, Versus> &a
 inline std::string Score(const Versus &v) {
   return Num(v.won) + "-" + Num(v.lost) + (v.drawn ? "-" + Num(v.drawn) : std::string());
 }
-inline Rows Rivalries(const World &w, const Timeline &t) {  // the pairs who met most
+using Pairs = std::vector<std::pair<std::pair<u32, u32>, Versus>>;
+inline Pairs MostMet(const Timeline &t) {  // the pairs who met most
   std::map<std::pair<u32, u32>, Versus> pairs;
   for (const Match &m : t.matches)
     for (const auto &[a, sa] : m.who)
@@ -746,10 +816,29 @@ inline Rows Rivalries(const World &w, const Timeline &t) {  // the pairs who met
           (m.draw() || (!m.won(a) && !m.won(b)) ? v.drawn : m.won(a) ? v.won : v.lost) += 1;
           v.last = m.day;
         }
-  std::vector<std::pair<std::pair<u32, u32>, Versus>> list(pairs.begin(), pairs.end());
+  Pairs list(pairs.begin(), pairs.end());
   std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) {
     return a.second.met != b.second.met ? a.second.met > b.second.met : a.second.last > b.second.last;
   });
+  return list;
+}
+inline Items RivalryItems(const World &w, const Timeline &t) {
+  Items items;
+  const Pairs list = MostMet(t);
+  for (size_t i = 0; i < list.size() && i < 20; ++i) {
+    const auto &[pair, v] = list[i];
+    Item item{"#" + Num(u32(i) + 1) + "  -  " + T(w, kMatchesWord) + ":  " + Num(v.met),
+              w.name(pair.first) + "  VS  " + w.name(pair.second), Score(v), "", pair.first, pair.second};
+    item.versus = true;
+    item.top = T(w, kMostMet);
+    items.push_back(item);
+  }
+  if (items.empty())
+    items.push_back({T(w, kHeadToHead), T(w, kNothing)});
+  return items;
+}
+inline Rows Rivalries(const World &w, const Timeline &t) {
+  const Pairs list = MostMet(t);
   Rows rows{{T(w, kMostMet), T(w, kMatchesWord), true}};
   for (size_t i = 0; i < list.size() && i < 10; ++i)
     rows.push_back({Num(u32(i) + 1) + ".  " + w.name(list[i].first.first) + "  VS  " + w.name(list[i].first.second),
@@ -758,7 +847,7 @@ inline Rows Rivalries(const World &w, const Timeline &t) {  // the pairs who met
     rows.push_back({T(w, kNothing), ""});
   return rows;
 }
-inline Rows Duel(const World &w, const Timeline &t, u32 a, u32 b) {
+inline Rows Duel(const World &w, const Timeline &t, u32 a, u32 b, Heads *heads = nullptr) {
   Versus all, single;
   u32 titles = 0, together = 0, together_won = 0;
   std::vector<const Match *> met;
@@ -781,7 +870,13 @@ inline Rows Duel(const World &w, const Timeline &t, u32 a, u32 b) {
     titles += m.title < kNoTitle;
   }
   Rows rows;
-  rows.push_back({w.name(a) + "  VS  " + w.name(b), Score(all), true});
+  if (heads) {
+    Item item{T(w, kHeadToHead), w.name(a) + "  VS  " + w.name(b), Score(all), "", a, b};
+    item.versus = true;
+    heads->push_back({0, item});
+  } else {
+    rows.push_back({w.name(a) + "  VS  " + w.name(b), Score(all), true});
+  }
   rows.push_back({T(w, kMatchesWord), Num(all.met)});
   rows.push_back({Say(T(w, kWinsOf), w.name(a)), Num(all.won)});
   rows.push_back({Say(T(w, kWinsOf), w.name(b)), Num(all.lost)});
@@ -806,6 +901,19 @@ inline Rows Duel(const World &w, const Timeline &t, u32 a, u32 b) {
 }
 
 // ---- a Superstar's pages (after his titles, Royal Rumble...) ------------------------------------------------------------
+inline Item ProfileItem(const World &w, const Timeline &t, u32 id, const std::string &brand) {  // over all of them
+  Item item{brand.empty() ? std::string(T(w, kProfileWord)) : brand, w.name(id)};
+  item.a = id;
+  for (const auto &[title, who] : w.champions)
+    if ((who[0] == id || who[1] == id) && (item.title == kNoTitle || w.majors.count(title)))
+      item.title = title;
+  if (item.title < kNoTitle)
+    item.label = w.title(item.title);
+  const std::map<u32, Tally> tallies = Tallies(t);
+  if (const auto it = tallies.find(id); it != tallies.end())
+    item.detail = Num(it->second.wins) + " " + T(w, kW) + "  -  " + Num(it->second.losses) + " " + T(w, kL);
+  return item;
+}
 inline Rows Profile(const World &w, const Timeline &t, u32 id) {
   Rows rows;
   const std::map<u32, Tally> tallies = Tallies(t);
@@ -1097,6 +1205,44 @@ inline Word AwardWord(Award award) {
   static const Word kNames[kAwards] = {kAwSuperstar, kAwDiva, kAwTagTeam, kAwRivalry, kAwBreakout, kAwMatch, kAwUpset, kAwStreak};
   return kNames[award];
 }
+inline Items SlammyItems(const World &w, const Timeline &t) {  // 8 a year: two pages of five
+  Items items;
+  for (u32 y = w.now / kYearDays + 1; y-- > 0;) {
+    const Slammys s(w, t, y);
+    if (!s.any())
+      continue;
+    const std::string year = Say(T(w, y < w.now / kYearDays ? kSlammyYear : kSlammySoFar), Num(y + 1));
+    for (u32 k = 0; k < 10; ++k) {
+      Item item;
+      if (k < kAwards) {
+        const Award award = Award(k);
+        const Pick p = s.Winner(award);
+        item = {T(w, AwardWord(award)), s.Text(award, p)};
+        if (p.match) {
+          item.detail = ShowDate(w, p.match->show, p.match->day);
+          const std::vector<u32> won = Winners(*p.match);
+          item.a = won.empty() ? kNoOne : won[0];
+          for (const auto &m : p.match->who)
+            if (!p.match->won(m.first) && item.b == kNoOne)
+              item.b = m.first;
+          item.versus = item.a < kNoOne && item.b < kNoOne;
+        } else if (p.there()) {
+          item.a = p.a, item.b = p.b;
+          item.versus = award == kRivalry;
+          if (const auto it = s.tallies.find(p.a); it != s.tallies.end() && p.b == kNoOne)  // his year
+            item.detail = Num(it->second.wins) + " " + T(w, kW) + "  -  " + Num(it->second.losses) + " " + T(w, kL);
+        }
+        if (award == kStreakAward && p.there())
+          item.value = Num(u32(p.points));
+      }
+      item.top = year;
+      items.push_back(item);
+    }
+  }
+  if (items.empty())
+    items.push_back({"SLAMMY AWARDS", T(w, kNothing)});
+  return items;
+}
 inline Rows SlammyPages(const World &w, const Timeline &t) {  // two pages a year, the latest first
   Rows rows;
   for (u32 y = w.now / kYearDays + 1; y-- > 0;) {
@@ -1123,11 +1269,13 @@ inline Rows SlammyPages(const World &w, const Timeline &t) {  // two pages a yea
 }
 
 // ---- the top stories ------------------------------------------------------------------------------------------------------
-inline Rows Stories(const World &w, const Timeline &t, u32 most = 60) {
-  struct Story {
-    u32 day;
-    std::string head, detail;
-  };
+struct Story {
+  u32 day;
+  std::string head, detail;
+  std::array<u32, 2> who{kNoOne, kNoOne};
+  u32 title = kNoTitle;
+};
+inline std::vector<Story> AllStories(const World &w, const Timeline &t) {  // the latest first
   std::vector<Story> all;
   std::map<u32, u32> longest;  // title -> its longest reign so far
   for (const Reign &r : t.reigns) {
@@ -1145,28 +1293,29 @@ inline Rows Stories(const World &w, const Timeline &t, u32 most = 60) {
         if (old && detail.size() < 44)
           detail += "  (" + Num(Days(*old, w.now)) + " " + T(w, kDaysShort) + ")";
       }
-      all.push_back({r.from, Say(T(w, r.cash_in ? kStoryCashIn : kStoryChange), Names(w, r.who)), detail});
+      all.push_back({r.from, Say(T(w, r.cash_in ? kStoryCashIn : kStoryChange), Names(w, r.who)), detail, r.who, r.title});
     }
     if (r.to != kOpen) {
       const u32 days = Days(r, w.now);
       if (days >= 70 && longest.count(r.title) && days > longest[r.title])
-        all.push_back({r.to, Say(T(w, kStoryLongest), Names(w, r.who)), title + "  -  " + Num(days) + " " + T(w, kDaysShort)});
+        all.push_back({r.to, Say(T(w, kStoryLongest), Names(w, r.who)), title + "  -  " + Num(days) + " " + T(w, kDaysShort),
+                       r.who, r.title});
       longest[r.title] = std::max(longest[r.title], days);
       const bool followed = std::any_of(t.reigns.begin(), t.reigns.end(),
                                         [&](const Reign &o) { return o.title == r.title && o.from == r.to && &o != &r; });
       if (!followed)
-        all.push_back({r.to, Say(T(w, kStoryVacant), title), Say(T(w, kStoryLast), Names(w, r.who))});
+        all.push_back({r.to, Say(T(w, kStoryVacant), title), Say(T(w, kStoryLast), Names(w, r.who)), r.who, r.title});
     }
   }
   for (const Event &e : t.events) {
     if (e.kind == Event::kRumble || e.kind == Event::kWomenRumble)
-      all.push_back({e.day, Say(T(w, kStoryRumble), w.name(e.id)), T(w, kStoryRumbleMore)});
+      all.push_back({e.day, Say(T(w, kStoryRumble), w.name(e.id)), T(w, kStoryRumbleMore), {e.id, kNoOne}});
     else if (e.kind == Event::kMitb)
-      all.push_back({e.day, Say(T(w, kStoryMitb), w.name(e.id)), T(w, kStoryMitbMore)});
+      all.push_back({e.day, Say(T(w, kStoryMitb), w.name(e.id)), T(w, kStoryMitbMore), {e.id, kNoOne}});
     else if (e.kind == Event::kCashIn && !e.a)
-      all.push_back({e.day, Say(T(w, kStoryCashLost), w.name(e.id)), T(w, kStoryCashLostMore)});
+      all.push_back({e.day, Say(T(w, kStoryCashLost), w.name(e.id)), T(w, kStoryCashLostMore), {e.id, kNoOne}});
     else if (e.kind == Event::kKing)
-      all.push_back({e.day, Say(T(w, kStoryKing), w.name(e.id)), "KING OF THE RING"});
+      all.push_back({e.day, Say(T(w, kStoryKing), w.name(e.id)), "KING OF THE RING", {e.id, kNoOne}});
   }
   std::map<u32, u32> streak;
   for (const Match &m : t.matches) {
@@ -1179,16 +1328,44 @@ inline Rows Stories(const World &w, const Timeline &t, u32 most = 60) {
       }
       if (streak[id] >= 8)
         all.push_back({m.day, Say(T(w, kStoryStreak), w.name(id)),
-                       Say(T(w, kStoryStreakMore), Num(streak[id]), Names(w, m.of_side(m.winner), true))});
+                       Say(T(w, kStoryStreakMore), Num(streak[id]), Names(w, m.of_side(m.winner), true)), {id, kNoOne}});
       streak[id] = 0;
     }
   }
   for (u32 y = 0; y < w.now / kYearDays; ++y) {
     const Slammys s(w, t, y);
     if (const Pick p = s.Winner(kSuperstar); s.any() && p.there())
-      all.push_back({y * kYearDays + kYearDays - 1, Say(T(w, kStorySlammy), w.name(p.a)), Say(T(w, kSlammyYear), Num(y + 1))});
+      all.push_back({y * kYearDays + kYearDays - 1, Say(T(w, kStorySlammy), w.name(p.a)), Say(T(w, kSlammyYear), Num(y + 1)),
+                     {p.a, kNoOne}});
   }
   std::stable_sort(all.begin(), all.end(), [](const Story &a, const Story &b) { return a.day > b.day; });
+  return all;
+}
+inline Items StoryItems(const World &w, const Timeline &t, u32 most = 60) {
+  Items items;
+  for (const Story &s : AllStories(w, t)) {
+    if (items.size() >= most)
+      break;
+    const u32 show = t.show_of(s.day);
+    Item item{ShowDate(w, show, s.day), s.head, s.detail, "", s.who[0], s.who[1], s.title, show};
+    if (const size_t at = s.head.find(":  "); at != std::string::npos) {  // "TITLE CHANGE  -  MAY WEEK 3", then who
+      std::string what = s.head.substr(0, at);
+      while (!what.empty() && what.back() == ' ')
+        what.pop_back();
+      item.label = what + "  -  " + w.date(s.day);
+      item.name = s.head.substr(at + 3);
+    }
+    if (s.title < kNoTitle)  // (its belt is there)
+      if (const std::string title = ShortTitle(w, s.title) + "  -  "; item.detail.size() > 34 && item.detail.rfind(title, 0) == 0)
+        item.detail.erase(0, title.size());
+    items.push_back(item);
+  }
+  if (items.empty())
+    items.push_back({T(w, kStoriesTitle), T(w, kNothing)});
+  return items;
+}
+inline Rows Stories(const World &w, const Timeline &t, u32 most = 60) {
+  const std::vector<Story> all = AllStories(w, t);
   Rows rows;
   u32 day = kOpen;
   for (size_t i = 0; i < all.size() && i < most; ++i) {

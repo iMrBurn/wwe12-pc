@@ -1,6 +1,7 @@
 // Prints the Universe encyclopedia's pages (wwe12_universe_history.h) from a universe_stats.txt, without the game:
 //   clang++ -std=c++20 -I port/src/native tools/dev/universe_history_test.cpp -o history_test.exe
-//   history_test <universe_stats.txt> <today> [language 0-4] [page: shows titles records rivals duel profile slammy stories]
+//   history_test <universe_stats.txt> <today> [language 0-4] [page: shows titles records rivals duel profile slammy stories,
+//   and with pictures: shows+ records+ duel+ profile+ rivals+ slammy+ stories+]
 // Superstars and titles have made-up names here ("SUPERSTAR 139").
 #include "wwe12_universe_history.h"
 
@@ -48,8 +49,47 @@ int main(int argc, char **argv) {
                 << rows[i].value << "\n";
     }
   };
-  print("shows", PastShows(w, t, {}, 6));
-  print("ppvs", PastShows(w, t, {-2, w.now}, 4));
+  // the pages with pictures: a banner ("="), four cards ("-"): "label | name | detail | value", portraits, belt, logo
+  const auto item = [&](const char *mark, const Item &x) {
+    std::cout << mark << " " << x.label << " | " << x.name << " | " << x.detail << " | " << x.value << "   [" << x.a << " " << x.b
+              << (x.versus ? " versus" : "") << "] belt " << x.title << " logo " << x.show << (x.top.empty() ? "" : "  top: " + x.top)
+              << (x.label.size() > 63 || x.name.size() > 63 || x.detail.size() > 63 || x.value.size() > 6 ? "  TOO LONG" : "") << "\n";
+  };
+  const auto cards = [&](const char *what, const Items &items) {
+    if (!only.empty() && only != what)
+      return;
+    std::cout << "\n===== " << what << ": " << items.size() << " items\n";
+    for (size_t i = 0; i < items.size(); ++i)
+      item(i % 5 ? " -" : "=", items[i]);
+  };
+  const auto under = [&](const char *what, const Rows &rows, const Heads &heads) {
+    if (!only.empty() && only != what)
+      return;
+    print(what, rows);
+    for (const Head &h : heads)
+      item(("banner from page " + std::to_string(h.page + 1) + " =").c_str(), h.item);
+  };
+  {
+    Heads heads;
+    const Rows rows = PastShows(w, t, {}, &heads, 6);
+    under("shows+", rows, heads);
+  }
+  {
+    Heads heads;
+    const Rows rows = Records(w, t, &heads);
+    under("records+", rows, heads);
+  }
+  {
+    Heads heads;
+    const Rows rows = Duel(w, t, 51, 50, &heads);
+    under("duel+", rows, heads);
+  }
+  cards("profile+", {ProfileItem(w, t, 268, "")});
+  cards("rivals+", RivalryItems(w, t));
+  cards("slammy+", SlammyItems(w, t));
+  cards("stories+", StoryItems(w, t));
+  print("shows", PastShows(w, t, {}, nullptr, 6));
+  print("ppvs", PastShows(w, t, {-2, w.now}, nullptr, 4));
   for (const u32 title : w.titles)
     print("titles", TitleReigns(w, t, title));
   print("records", Records(w, t));

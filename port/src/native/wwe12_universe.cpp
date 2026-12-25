@@ -4707,6 +4707,12 @@ struct SuperstarPages {
   std::vector<u32> page_champ_ids;  // the champion's portrait (R+8900, read by sub_82552240)
   u32 global_champ = 512;           // RANKINGS' own R+8900 before they opened
   u32 global_title = 0;  // RANKINGS' title (R+8848) before they opened
+  // (2.0, user 2026-12-25: "Panneau avec images") a table page's pictures, by its place (from 0): see ApplyArt
+  struct Art {
+    bool cards = false;                       // a banner and four cards; else the banner over the 12 rows
+    std::vector<wwe12::history::Item> items;  // the banner first
+  };
+  std::map<size_t, Art> art;
 };
 SuperstarPages g_pages;
 
@@ -4902,6 +4908,11 @@ REX_EXTERN(__imp__sub_82553770);  // a title's ranking: open (its screen)
 REX_EXTERN(__imp__sub_82552D40);  // a title's ranking: close (its screen)
 REX_EXTERN(__imp__sub_82552240);  // a title's ranking: its top (R)
 REX_EXTERN(__imp__sub_82552910);  // a title's ranking: its belt's image (R)
+REX_EXTERN(__imp__sub_82550E60);  // a belt's picture (out, title)
+REX_EXTERN(__imp__sub_82550B68);  // a menu picture by name (out, name)
+REX_EXTERN(__imp__sub_82550D60);  // a show logo by number (out, number)
+REX_EXTERN(__imp__sub_82550F58);  // a show logo put in a picture (picture, number, the player's own)
+REX_EXTERN(__imp__sub_828366A8);  // a picture's reference set (picture, reference as 8 bytes in r4)
 
 constexpr u32 kTableRows = 12, kRowLabel = 1020, kRowHeld = 1032, kRowTotal = 1044;
 
@@ -4982,6 +4993,12 @@ const StatWords &Words() {
 }
 
 void AppendLastMatches(const PPCContext &ctx, u8 *base, u32 now);  // (defined after the match history's loader)
+std::string TitleName(const PPCContext &in, u8 *base, u32 title);
+
+REXCVAR_DEFINE_BOOL(wwe12_universe_encyclopedia, false, "WWE12",
+                    "Universe: an ENCYCLOPEDIA line in the short Universe menu (past shows, title history, head to head, "
+                    "Slammy Awards...) (2.0, test).");
+bool ArtOn() { return REXCVAR_GET(wwe12_universe_encyclopedia); }  // the pages' pictures
 
 // (2.0, the encyclopedia) what the player chose to see
 namespace hist = wwe12::history;
@@ -5010,6 +5027,7 @@ void BuildTable(const PPCContext &in, u8 *base) {
   };
   auto &t = g_pages.table;
   t.clear();
+  g_pages.art.clear();
   const auto two = [](const std::string &a, const std::string &b) { return a + "  -  " + b; };
   // (the right column's header kept short: "HELD - WEEKS" was squeezed, user's test of 2026-12-01)
   static const char *const kHeldWeeks[5] = {"TIMES-WKS", "FOIS-SEM", "MAL-WO", "VECES-SEM", "VOLTE-SET"};
@@ -5023,9 +5041,12 @@ void BuildTable(const PPCContext &in, u8 *base) {
       const char *s = n ? bd::mem::try_at<const char>(n) : nullptr;
       name += std::string("  ") + (s ? s : "");
     }
-    const bool his = title < 23 && Call(in, base, __imp__sub_82A39EF8, g_pages.id, title, 1);
+    const bool his = title < 23 && (Call(in, base, __imp__sub_82A39EF8, g_pages.id, title, 1) || reigns[title]);
     t.push_back({name, his ? two(num(reigns[title]), num(weeks[title])) : "--"});
   }
+  for (u32 title = 0; title < 23; ++title)  // (2.0) and any other he held (another show's)
+    if (reigns[title] && std::find(std::begin(g_pages.titles), std::end(g_pages.titles), title) == std::end(g_pages.titles))
+      t.push_back({TitleName(in, base, title), two(num(reigns[title]), num(weeks[title]))});
   for (u32 title = 0; title < 23; ++title) {
     all_reigns += reigns[title];
     all_weeks += weeks[title];
@@ -5058,6 +5079,16 @@ void BuildTable(const PPCContext &in, u8 *base) {
                                    : Format(H13Words().years_months, num(active / 336), num(active % 336 / 28))),
                  ""});
   }
+  {  // (2.0) King of the Ring: his crowns, the first page's last lines ("kotr <id> <day>")
+    u32 crowns = 0, id = 0, d = 0;
+    std::ifstream f(StatsFile());
+    std::string line;
+    while (std::getline(f, line))
+      if (std::sscanf(line.c_str(), "kotr %u %u", &id, &d) == 2 && id == g_pages.id && d <= now)
+        ++crowns;
+    t.push_back({"KING OF THE RING", w.total, true});
+    t.push_back({w.wins, num(crowns)});
+  }
   t.push_back({w.rumble, w.total, true});
   t.push_back({w.wins, num(m.rumble_wins)});
   t.push_back({w.entries, num(m.rumble_entries)});
@@ -5069,22 +5100,16 @@ void BuildTable(const PPCContext &in, u8 *base) {
   t.push_back({w.mitb, w.total, true});
   t.push_back({w.wins, num(m.mitb_wins)});
   t.push_back({w.cash_rate, rate(m.cash_in_wins, m.cash_ins)});
-  {  // (2.0) King of the Ring: his crowns ("kotr <id> <day>")
-    u32 crowns = 0, id = 0, d = 0;
-    std::ifstream f(StatsFile());
-    std::string line;
-    while (std::getline(f, line))
-      if (std::sscanf(line.c_str(), "kotr %u %u", &id, &d) == 2 && id == g_pages.id && d <= now)
-        ++crowns;
-    t.push_back({"KING OF THE RING", w.total, true});
-    t.push_back({w.wins, num(crowns)});
-  }
   AppendLastMatches(in, base, now);  // (2.0) on their own pages: LAST MATCHES, HEAD TO HEAD
   g_pages.top = g_pages.name;
   g_hist.duel = kNobody;
   hist::World keys;
   keys.lang = int(CurrentLang());
   g_pages.subtitle = std::string(w.page) + "   \xEE\x80\x89 " + hist::T(keys, hist::kHeadToHead);
+  if (ArtOn()) {  // (his name is in the banner)
+    g_pages.top = g_pages.menu ? hist::T(keys, hist::kProfileWord) : w.page;
+    g_pages.subtitle = std::string("\xEE\x80\x89 ") + hist::T(keys, hist::kHeadToHead);
+  }
 }
 
 // ---- the Universe's statistics, as WWE 2K14's WWE.com > STATISTICS (RANKINGS, then Y) ------------
@@ -5303,6 +5328,32 @@ void AddRows(const hist::Rows &rows) {
   }
 }
 
+// (2.0, pictures) five items a page: the banner and its four cards. The page's 12 rows are blank ones.
+void AddCards(const hist::Items &items) {
+  auto &t = g_pages.table;
+  for (size_t i = 0; i < items.size(); i += 5) {
+    t.resize((t.size() + kTableRows - 1) / kTableRows * kTableRows);
+    SuperstarPages::Art &art = g_pages.art[t.size() / kTableRows];
+    art.cards = true;
+    art.items.assign(items.begin() + i, items.begin() + std::min(items.size(), i + 5));
+    t.resize(t.size() + kTableRows);
+  }
+}
+// rows, on pages of their own, under their banners
+void AddRowsUnder(const hist::Rows &rows, const hist::Heads &heads) {
+  auto &t = g_pages.table;
+  t.resize((t.size() + kTableRows - 1) / kTableRows * kTableRows);
+  const size_t first = t.size() / kTableRows;
+  AddRows(rows);
+  const size_t pages = (t.size() + kTableRows - 1) / kTableRows;
+  for (size_t p = first, h = 0; p < pages && !heads.empty(); ++p) {
+    while (h + 1 < heads.size() && first + heads[h + 1].page <= p)
+      ++h;
+    if (first + heads[h].page <= p)
+      g_pages.art[p] = {false, {heads[h].item}};
+  }
+}
+
 // The Superstar's card, STATISTICS, after his titles, Royal Rumble...: his streaks and career, his places in the
 // rankings, his reigns, every match of his and all his opponents (A: one of them, their matches).
 void AppendLastMatches(const PPCContext &ctx, u8 *base, u32) {
@@ -5314,6 +5365,11 @@ void AppendLastMatches(const PPCContext &ctx, u8 *base, u32) {
   while (t.size() % kTableRows)
     t.push_back({"", ""});
   AddRows(hist::Profile(h.w, h.t, g_pages.id));
+  if (ArtOn()) {  // his portrait (and his belt) over every page
+    const hist::Item item = hist::ProfileItem(h.w, h.t, g_pages.id, Words().page);
+    for (size_t p = 0; p * kTableRows < t.size(); ++p)
+      g_pages.art[p] = {false, {item}};
+  }
 }
 
 std::string SectionName(u32 kind) {
@@ -5376,6 +5432,22 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   const std::vector<Event> events = LoadEvents();
   auto &t = g_pages.table;
   t.clear();
+  g_pages.art.clear();
+  const bool art = ArtOn();
+  HistoryView view;  // (the pictures' pages: dates, main events)
+  const auto history = [&]() -> HistoryView & {
+    if (!view.u)
+      LoadHistory(in, base, view);
+    return view;
+  };
+  const auto person = [&](const std::string &label, u32 id, const std::string &detail = "", const std::string &value = "",
+                          u32 show = 255) {
+    hist::Item item{label, id < 512 ? NameOf(in, base, id) : std::string("--"), detail, value};
+    item.a = id < 512 ? id : hist::kNoOne;
+    item.show = show;
+    return item;
+  };
+  constexpr u32 kRumblePpv = 10, kMitbPpv = 16;
   g_pages.top = w.page;
   g_pages.page_titles.clear();
   g_pages.page_names.clear();
@@ -5401,6 +5473,15 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     g_pages.page_champ_ids.push_back(Call(in, base, __imp__sub_82A39FC8, title, 0, 1) & 0xFFFF);
     const bool tag = Call(in, base, __imp__sub_82A39CE8, title) != 0;
     g_pages.page_banner.push_back(!tag);
+    if (tag && art) {  // (2.0) ours: the belt, the two champions
+      hist::Item item{g.champion, g_pages.page_champs.back()};
+      item.a = g_pages.page_champ_ids.back();
+      item.b = Call(in, base, __imp__sub_82A39FC8, title, 1, 1) & 0xFFFF;
+      item.title = title;
+      item.top = g_pages.page_names.back();
+      g_pages.art[t.size() / kTableRows] = {false, {item}};
+      return;
+    }
     if (tag)  // no banner: the title and its champions as the page's first rows
       t.push_back({g_pages.page_names.back(), "", true});
     if (tag)
@@ -5448,7 +5529,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       hist::Rows rows = hist::TitleReigns(h.w, h.t, title);
       if (rows.empty())
         rows.push_back({g.nobody, ""});
-      const size_t most = Call(in, base, __imp__sub_82A39CE8, title) ? kTableRows - 2 : kTableRows;  // (new_page)
+      const size_t most = !art && Call(in, base, __imp__sub_82A39CE8, title) ? kTableRows - 2 : kTableRows;  // (new_page)
       for (size_t at = 0; at < rows.size(); at += most) {
         new_page(title);
         AddRows({rows.begin() + at, rows.begin() + std::min(rows.size(), at + most)});
@@ -5459,6 +5540,45 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   case 2: {  // MONEY IN THE BANK
     g_pages.subtitle = w.mitb;
     const u32 holder = u ? bd::mem::load<u16>(u + 51004) : 512;
+    if (art) {  // the holders, the cash-ins' rate, then every winner, the latest first
+      std::vector<u32> holders;
+      if (holder < 512)
+        holders.push_back(holder);
+      if (u && REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)
+        for (const u32 other : BriefcaseHolders(now))
+          if (other != holder)
+            holders.push_back(other);
+      for (const u32 woman : u ? WomenHolders(now) : std::vector<u32>{})
+        holders.push_back(woman);
+      hist::Items items, past;
+      std::map<u32, u32> since;  // a holder's day
+      u32 cash_ins = 0, cash_wins = 0;
+      for (const Event &e : events)
+        if (e.kind == "cashin")
+          ++cash_ins, cash_wins += e.a ? 1 : 0;
+      for (auto e = events.rbegin(); e != events.rend(); ++e) {
+        if (e->kind != "mitb")
+          continue;
+        const Event *cash = nullptr;
+        for (const Event &c : events)
+          if (!cash && c.kind == "cashin" && c.id == e->id && c.day >= e->day)
+            cash = &c;
+        if (!cash && std::find(holders.begin(), holders.end(), e->id) != holders.end() && since.emplace(e->id, e->day).second)
+          continue;
+        past.push_back(person(history().w.date(e->day), e->id,
+                              std::string("CASH-IN:  ") + (!cash ? "--" : cash->a ? g.won : g.lost), "", kMitbPpv));
+      }
+      for (const u32 id : holders)
+        items.push_back(person(g.holder, id, since.count(id) ? history().w.date(since[id]) : "", "", kMitbPpv));
+      if (holders.empty())
+        items.push_back(person(g.holder, 512, "", "", kMitbPpv));
+      hist::Item rate{w.cash_rate, cash_ins ? num(cash_wins * 100 / cash_ins) + "%" : "0%", num(cash_wins) + " / " + num(cash_ins)};
+      rate.show = kMitbPpv;
+      items.push_back(rate);
+      items.insert(items.end(), past.begin(), past.end());
+      AddCards(items);
+      break;
+    }
     t.push_back({w.mitb, "", true});
     t.push_back({std::string(g.holder) + ":  " + (holder < 512 ? NameOf(in, base, holder) : "--"),
                  ""});
@@ -5531,7 +5651,23 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         while (t.size() % kTableRows)
           t.push_back({"", ""});
         const u32 first = y * 336, last = std::min(now, first + 335);
-        t.push_back({Format(h.year, std::to_string(y + 1)), y + 1 == years ? h.so_far : "", true});
+        if (art) {  // the year's main champion (the shows' first title that had one at its end)
+          hist::Item item{Format(h.year, std::to_string(y + 1)) + (y + 1 == years ? std::string("  -  ") + h.so_far : ""), "--"};
+          for (const u32 title : titles) {
+            if (!majors.count(title) || item.title < 23)
+              continue;
+            for (const Reign &r : reigns)
+              if (r.title == title && r.from_day <= last && (r.to_day == ~0u || r.to_day > last)) {
+                item.name = NameOf(in, base, r.holder);
+                item.detail = short_title(title);
+                item.title = title;
+                item.a = r.holder;
+              }
+          }
+          g_pages.art[t.size() / kTableRows] = {false, {item}};
+        } else {
+          t.push_back({Format(h.year, std::to_string(y + 1)), y + 1 == years ? h.so_far : "", true});
+        }
         u32 shown = 0;
         for (const u32 title : titles) {
           if (shown >= 8)
@@ -5591,6 +5727,21 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
                      b.second ? num(b.second) : "--"});
       };
+      hist::Items items;  // (2.0, pictures) the five records, then the Triple Crown's and the Grand Slam's
+      if (art) {
+        const auto record = [&](const char *label, std::pair<u32, u32> b) {
+          items.push_back(person(label, b.second ? b.first : 512, "", b.second ? num(b.second) : ""));
+        };
+        record(h.most_reigns, best(reigns_of));
+        items.push_back(person(h.longest_reign, longest ? longest_id : 512, "", longest ? num(longest) : ""));
+        if (longest) {
+          items.back().title = longest_title;
+          items.back().detail = std::string(g.weeks);
+        }
+        record(h.most_weeks, best(weeks_of_id));
+        record(h.most_wins, best(wins));
+        record(h.longest_streak, best(best_streak));
+      }
       t.push_back({h.records, "", true});
       row(h.most_reigns, best(reigns_of));
       t.push_back({std::string(h.longest_reign) + ":  " +
@@ -5602,6 +5753,7 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       row(h.longest_streak, best(best_streak));
       // Triple Crown: a major, a minor and a tag title; Grand Slam: that and every minor title of the shows
       std::vector<std::string> crown, slam;
+      std::vector<u32> crown_ids, slam_ids;
       for (const auto &[id, ts] : held) {
         const auto any = [&](const std::set<u32> &kind) {
           for (const u32 x : kind)
@@ -5612,11 +5764,27 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
         if (!any(majors) || !any(minors) || !any(tags))
           continue;
         crown.push_back(NameOf(in, base, id));
+        crown_ids.push_back(id);
         bool all_minors = !minors.empty();
         for (const u32 x : minors)
           all_minors = all_minors && ts.count(x);
         if (all_minors)
-          slam.push_back(NameOf(in, base, id));
+          slam.push_back(NameOf(in, base, id)), slam_ids.push_back(id);
+      }
+      if (art) {
+        t.clear();
+        for (const u32 id : crown_ids.empty() ? std::vector<u32>{512} : crown_ids)
+          items.push_back(person(h.triple_crown, id));
+        for (const u32 id : slam_ids.empty() ? std::vector<u32>{512} : slam_ids)
+          items.push_back(person(h.grand_slam, id));
+        for (hist::Item &item : items)
+          if (item.a == hist::kNoOne)
+            item.name = g.nobody;
+        AddCards(items);
+        hist::Heads heads;
+        const hist::Rows rows = hist::Records(history().w, history().t, &heads);
+        AddRowsUnder(rows, heads);
+        break;
       }
       t.push_back({h.triple_crown, num(u32(crown.size())), true});
       for (const auto &n : crown)
@@ -5670,6 +5838,31 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     const History13Words &h = H13Words();
     const CalendarWords &cw = CWords();
     g_pages.subtitle = h.shows;
+    if (art) {  // their logos, with their latest main event
+      const auto card = [&](u32 show, const std::string &label) {
+        hist::Item item{label, ShowName(u, show)};
+        item.show = show;
+        const hist::Timeline &all = history().t;
+        for (auto m = all.matches.rbegin(); m != all.matches.rend() && item.detail.empty(); ++m)
+          if (m->show == show && all.main_event(*m))
+            item.detail = hist::MatchLine(history().w, *m);
+        return item;
+      };
+      hist::Items items;
+      for (u32 d = 0; d < 6 && u; ++d)
+        if (const u8 show = bd::mem::load<u8>(u + kWeekTable + d); show != kNoShow)
+          items.push_back(card(show, cw.days[d]));
+      while (items.size() % 5)
+        items.push_back({});
+      for (u32 slot = 0; slot < 48 && u; ++slot)
+        if (const u8 ppv = bd::mem::load<u8>(u + kPpvTable + slot); ppv >= 10 && ppv <= 22) {
+          items.push_back(card(ppv, MonthName(in, base, slot / 4) + " " + cw.week + " " + num(slot % 4 + 1) +
+                                        (OnSaturday(ppv) ? std::string(" - ") + cw.days[5] : std::string())));
+          items.back().top = h.ppvs;
+        }
+      AddCards(items);
+      break;
+    }
     t.push_back({h.shows, "", true});
     // (the right column is drawn squeezed when long - user's test of 2026-12-01: names and dates on the left)
     for (u32 d = 0; d < 6; ++d) {
@@ -5716,6 +5909,17 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       t.push_back({std::string(label) + ":  " + (b.second ? NameOf(in, base, b.first) : std::string("--")),
                    b.second ? num(b.second) : "--"});
     };
+    if (art) {
+      const auto card = [&](const char *event, const char *what, const std::map<u32, u32> &m, u32 show) {
+        const auto b = best(m);
+        return person(std::string(event) + "  -  " + what, b.second ? b.first : 512, "", b.second ? num(b.second) : "", show);
+      };
+      AddCards({card(w.rumble, w.wins, rr_wins, kRumblePpv), card(w.rumble, w.entries, rr_entries, kRumblePpv),
+                card(w.mania, w.wins, wm_wins, 12), card(w.mania, w.main_events, wm_main, 12),
+                card(w.mania, w.matches, wm_matches, 12), card(w.mitb, w.wins, mitb_wins, kMitbPpv),
+                card(w.mitb, "CASH-IN", cash_wins, kMitbPpv)});
+      break;
+    }
     t.push_back({w.rumble, "", true});
     row(w.wins, rr_wins);
     row(w.entries, rr_entries);
@@ -5732,11 +5936,29 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
     HistoryView h;
     LoadHistory(in, base, h);
     g_pages.subtitle = SectionName(kind);
-    AddRows(kind == 9    ? hist::PastShows(h.w, h.t, g_hist.filter)
+    if (art) {
+      hist::Heads heads;
+      if (kind == 9) {
+        const hist::Rows rows = hist::PastShows(h.w, h.t, g_hist.filter, &heads);
+        if (heads.empty())
+          AddCards({hist::Item{SectionName(kind), hist::T(h.w, hist::kNothing)}});
+        else
+          AddRowsUnder(rows, heads);
+      } else if (kind == 11 && g_hist.a < kNobody && g_hist.b < kNobody) {
+        const hist::Rows rows = hist::Duel(h.w, h.t, g_hist.a, g_hist.b, &heads);
+        AddRowsUnder(rows, heads);
+      } else {
+        AddCards(kind == 12   ? hist::StoryItems(h.w, h.t)
+                 : kind == 13 ? hist::SlammyItems(h.w, h.t)
+                              : hist::RivalryItems(h.w, h.t));
+      }
+    } else {
+      AddRows(kind == 9    ? hist::PastShows(h.w, h.t, g_hist.filter)
             : kind == 12 ? hist::Stories(h.w, h.t)
             : kind == 13 ? hist::SlammyPages(h.w, h.t)
             : g_hist.a < kNobody && g_hist.b < kNobody ? hist::Duel(h.w, h.t, g_hist.a, g_hist.b)
                                                        : hist::Rivalries(h.w, h.t));
+    }
     BD_INFO("[univers] history: section {}: {} matches, {} reigns, {} rewinds, {} rows", kind, h.t.matches.size(),
             h.t.reigns.size(), h.t.rewinds, t.size());
     break;
@@ -5773,14 +5995,22 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       while (std::getline(f, line))
         if (std::sscanf(line.c_str(), "kotr %u %u", &id, &d) == 2 && d <= now)
           kings.push_back({id, d});
-      if (!kings.empty()) {
+      if (!kings.empty() && art) {
+        hist::Items items;
+        for (auto k = kings.rbegin(); k != kings.rend(); ++k)
+          items.push_back(person("KING OF THE RING", k->first, Format(HWords().year, num(k->second / 336 + 1))));
+        items[0].top = w10.kings;
+        AddCards(items);
+      } else if (!kings.empty()) {
         t.push_back({w10.kings, "", true});
         for (auto k = kings.rbegin(); k != kings.rend(); ++k)
           t.push_back({Format(HWords().year, num(k->second / 336 + 1)) + ":  " + NameOf(in, base, k->first), ""});
       }
     }
     const std::vector<Bracket> brackets = LoadBrackets();
-    if (brackets.empty() && t.empty())
+    if (brackets.empty() && t.empty() && art)
+      AddCards({hist::Item{w10.section, w10.none}});
+    else if (brackets.empty() && t.empty())
       t.push_back({w10.none, ""});
     const auto name = [&](u32 id) { return id < 512 ? NameOf(in, base, id) : std::string("???"); };
     for (auto b = brackets.rbegin(); b != brackets.rend(); ++b) {
@@ -5789,6 +6019,31 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
       while (t.size() % kTableRows)  // (each bracket on its own page)
         t.push_back({"", ""});
       const u32 winner = b->Winner();
+      if (art) {
+        hist::Item item = person(b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, num(b->day / 336 + 1))
+                                              : std::string(w10.tourney) + "  -  " + w10.winner, winner);
+        if (winner >= 512)
+          item.name = b->ended ? w10.cancelled : w10.under_way;
+        if (b->title < 23)
+          item.title = b->title;
+        item.detail = b->host < 3 ? ShowName(u, b->host) : std::string();
+        if (b->final_ppv >= 10 && b->final_ppv <= 22)
+          item.detail += (item.detail.empty() ? "" : "  -  ") + std::string(w10.final) + ":  " + ShowName(u, b->final_ppv);
+        const size_t page = t.size() / kTableRows;
+        for (u32 r = 0; r < b->Rounds(); ++r) {
+          const std::vector<u32> p = b->Round(r);
+          t.push_back({kRound[std::min<u32>(b->Rounds() - 1 - r, 3)][CurrentLang()], "", true});
+          for (size_t i = 0; i + 1 < p.size(); i += 2) {
+            const u32 a = p[i], c = p[i + 1];
+            const bool a_won = a < 512 && b->WinsOf(a) > r, c_won = c < 512 && b->WinsOf(c) > r;
+            t.push_back({a_won || c_won ? name(a_won ? a : c) + "  " + mw.def + "  " + name(a_won ? c : a)
+                                        : name(a) + "  VS  " + name(c), ""});
+          }
+        }
+        for (size_t p = page; p * kTableRows < t.size(); ++p)
+          g_pages.art[p] = {false, {item}};
+        continue;
+      }
       t.push_back({b->kind == 1 ? "KING OF THE RING  -  " + Format(HWords().year, num(b->day / 336 + 1))
                                 : std::string(w10.tourney) + ":  " + (b->title < 23 ? TitleName(in, base, b->title) : "?"),
                    "", true});
@@ -5817,6 +6072,33 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   }
   default: {  // ROYAL RUMBLE: the winners and their next WrestleMania match
     g_pages.subtitle = w.rumble;
+    if (art) {  // the winners (the women's too), the latest first, then their rate at WrestleMania
+      hist::Items items;
+      u32 at_mania = 0, won = 0;
+      const std::vector<hist::Event> &all = history().t.events;
+      for (auto e = all.rbegin(); e != all.rend(); ++e) {
+        if (e->kind != hist::Event::kRumble && e->kind != hist::Event::kWomenRumble)
+          continue;
+        const Event *match = nullptr;
+        for (const Event &m : events)
+          if (!match && m.kind == "mania" && m.id == e->id && m.day > e->day)
+            match = &m;
+        at_mania += match != nullptr;
+        won += match && match->b;
+        items.push_back(person(Format(HWords().year, num(e->day / 336 + 1)) +
+                                   (e->kind == hist::Event::kWomenRumble ? std::string("  -  DIVAS") : std::string()),
+                               e->id, std::string(w.mania) + ":  " + (!match ? "--" : match->b ? g.won : g.lost), "", kRumblePpv));
+      }
+      if (items.empty()) {
+        items.push_back({w.rumble, g.nobody});
+        items.back().show = kRumblePpv;
+      }
+      hist::Item rate{g.wm_rate, at_mania ? num(won * 100 / at_mania) + "%" : "0%", num(won) + " / " + num(at_mania)};
+      rate.show = 12;
+      items.insert(items.begin() + 1, rate);
+      AddCards(items);
+      break;
+    }
     u32 wm = 0, wm_wins = 0;
     std::vector<SuperstarPages::Row> rows;
     for (auto e = events.rbegin(); e != events.rend(); ++e) {
@@ -5843,6 +6125,10 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
   }
   hist::World keys;  // (2.0) A chooses what is shown, X goes to a page
   keys.lang = int(CurrentLang());
+  if (art && g_pages.menu && g_pages.page_titles.empty()) {  // (the section's name on top; a title's page has its title there)
+    g_pages.top = g_pages.subtitle;
+    g_pages.subtitle.clear();
+  }
   // (2.0, as WWE '13's page marks) the page's place among the sections
   g_pages.subtitle += g_pages.menu ? "   " + g_pages.menu_place
                                    : "   (" + std::to_string(g_pages.section % kGlobalPages + 1) + " / " +
@@ -5857,14 +6143,17 @@ void BuildGlobal(const PPCContext &ctx, u8 *base) {
 
 u32 TableText(u32 slot, const std::string &text) {  // guest strings of ours, 64 bytes each
   static u32 s_block = 0;
-  constexpr u32 kSlots = 3 * kTableRows + 8;
+  constexpr u32 kSlots = 3 * kTableRows + 8 + 5 * 4;  // (the rows, the header, then the pictures' pages: 5 items of 4)
   if (!s_block)
     s_block = REX_KERNEL_MEMORY()->SystemHeapAlloc(kSlots * 64, 0x10);
   if (!s_block || slot >= kSlots)
     return 0;
   const u32 at = s_block + slot * 64;
+  size_t n = std::min<size_t>(text.size(), 63);
+  while (n && n < text.size() && (u8(text[n]) & 0xC0) == 0x80)  // (no half letter)
+    --n;
   std::memset(bd::mem::at<char>(at), 0, 64);
-  std::memcpy(bd::mem::at<char>(at), text.data(), std::min<size_t>(text.size(), 63));
+  std::memcpy(bd::mem::at<char>(at), text.data(), n);
   return at;
 }
 
@@ -5879,6 +6168,7 @@ struct Placed {
   float x, y, sx, sy;
   u32 hidden, text, flags;  // and its text (+200) and its flags (+228)
   float rgba[4];            // and its colour (+184)
+  u32 picture;              // and its picture (+204)
 };
 std::vector<Placed> g_table_placed;
 u32 g_table_array = 0;
@@ -5898,7 +6188,8 @@ void Keep(u32 array, u32 e) {  // an element's values, kept to be put back
                               bd::mem::load<u32>(at + 180), bd::mem::load<u32>(at + 200),
                               bd::mem::load<u32>(at + 228),
                               {bd::mem::load<float>(at + 184), bd::mem::load<float>(at + 188),
-                               bd::mem::load<float>(at + 192), bd::mem::load<float>(at + 196)}});
+                               bd::mem::load<float>(at + 192), bd::mem::load<float>(at + 196)},
+                              bd::mem::load<u32>(at + 204)});
 }
 
 void Place(u32 array, u32 e, float x, float y, float scale, bool hidden) {
@@ -5913,9 +6204,101 @@ void Place(u32 array, u32 e, float x, float y, float scale, bool hidden) {
   bd::mem::store<u32>(at + 180, hidden);
 }
 
-std::map<u32, float> g_width_saved;  // UNIVERSE OPTIONS: the value elements' widths we changed (+20)
+std::map<u32, float> g_width_saved;  // the texts' widths we changed (+20)
+
+// The pages with pictures (2.0): RANKINGS' own pieces. A tag title's page (R+8848 a tag title) draws ten portraits, loaded
+// by the game from their Superstars' numbers (R+8900 + 4 i: the banner's two, then two a card); a belt or a logo goes in
+// the panel's picture objects: the banner's (R+640) and the overview's four belts' (R+976 + k * 336, put back by the game
+// with its overview).
+constexpr u32 kArtIds = 8900, kArtBanner = 640, kArtCard = 976, kArtCardStep = 336;
+struct ArtShown {
+  bool on = false;
+  u32 ids[10] = {}, title = 0;  // R's own, put back
+  u32 pictures[5] = {};         // the banner's and the cards' picture objects, 0: none
+} g_art;
+
+const SuperstarPages::Art *PageArt() {
+  const auto it = g_pages.art.find(g_pages.table_page - 1);
+  return it == g_pages.art.end() || it->second.items.empty() ? nullptr : &it->second;
+}
+
+u32 ShowPicture(u32 show, u32 number, int which);  // (a created show's own logo: its name's guest address)
+
+// a belt or a show's logo put in a picture object; false: none
+bool SetPicture(const PPCContext &in, u8 *base, u32 u, u32 object, const hist::Item &item) {
+  PPCContext x = in;
+  x.r1.u32 = (x.r1.u32 - 0x400) & ~0xFu;
+  const u32 out = x.r1.u32 + 0x200;
+  bd::mem::store<u64>(out, 0);
+  if (item.title < 23) {
+    Call(x, base, __imp__sub_82550E60, out, item.title);
+  } else if (item.show <= 22 && u) {
+    const u32 record = u + kShowRecords + item.show * kShowRecordSize, number = bd::mem::load<u8>(record + 896);
+    if (const u32 name = ShowPicture(item.show, number, 0))
+      Call(x, base, __imp__sub_82550B68, out, name);
+    else if (number == 40)  // (a logo the player drew)
+      return Call(x, base, __imp__sub_82550F58, object, number, bd::mem::load<u32>(record + 952)) != 0;
+    else
+      Call(x, base, __imp__sub_82550D60, out, number);
+  }
+  const u64 ref = bd::mem::load<u64>(out);
+  if (!u32(ref))
+    return false;
+  x.r3.u64 = object, x.r4.u64 = ref;
+  __imp__sub_828366A8(x, base);
+  return true;
+}
+
+// The page's Superstars, belts and logos given to the game (once a page; ApplyArt places them every frame).
+void ShowArt(const PPCContext &in, u8 *base, u32 r) {
+  const SuperstarPages::Art *art = PageArt();
+  static u32 s_tag = 23;  // a tag title
+  for (u32 t = 0; t < 23 && s_tag == 23; ++t)
+    if (const u32 title = (t + 12) % 23; Call(in, base, __imp__sub_82A39CE8, title))
+      s_tag = title;
+  if (!art || s_tag == 23)
+    return;
+  if (!g_art.on) {
+    g_art.on = true;
+    g_art.title = bd::mem::load<u32>(r + 8848);
+    for (u32 i = 0; i < 10; ++i)
+      g_art.ids[i] = bd::mem::load<u32>(r + kArtIds + i * 4);
+  }
+  bd::mem::store<u32>(r + 8848, s_tag);
+  const u32 u = Call(in, base, __imp__sub_82683A30, 0);
+  std::string said;
+  for (u32 k = 0; k < 5; ++k) {
+    u32 first = 512, second = 512;
+    g_art.pictures[k] = 0;
+    if (k < art->items.size() && (!k || art->cards)) {
+      const hist::Item &item = art->items[k];
+      first = item.a, second = item.b;
+      if (first >= 512)
+        std::swap(first, second);
+      if (!k && (second >= 512 || item.versus))  // (the banner's: the second place is cut less, for one alone; two face to
+        std::swap(first, second);                // face: the first Superstar on the left, there)
+      const u32 object = r + (k ? kArtCard + (k - 1) * kArtCardStep : kArtBanner);
+      if (SetPicture(in, base, u, object, item))
+        g_art.pictures[k] = object;
+    }
+    bd::mem::store<u32>(r + kArtIds + k * 8, std::min<u32>(first, 512));
+    bd::mem::store<u32>(r + kArtIds + k * 8 + 4, std::min<u32>(second, 512));
+    if (k < art->items.size() && (!k || art->cards))
+      said += fmt::format("  {}/{}{}", first, second,
+                          g_art.pictures[k]               ? art->items[k].title < 23 ? " belt" : " logo"
+                          : art->items[k].title < 23 || art->items[k].show <= 22 ? " NO PICTURE"
+                                                          : "");
+  }
+  BD_INFO("[univers] pictures: page {}{}, tag title {}:{}", g_pages.table_page, art->cards ? " (cards)" : "", s_tag, said);
+}
 
 void RestoreTableLayout(u32 r) {
+  if (r && g_art.on) {
+    for (u32 i = 0; i < 10; ++i)
+      bd::mem::store<u32>(r + kArtIds + i * 4, g_art.ids[i]);
+    bd::mem::store<u32>(r + 8848, g_pages.global ? g_pages.global_title : g_art.title);
+  }
+  g_art = {};
   for (const auto &[at, w] : g_width_saved)
     bd::mem::store<float>(at + 20, w);
   g_width_saved.clear();
@@ -5933,9 +6316,181 @@ void RestoreTableLayout(u32 r) {
       bd::mem::store<u32>(at + 228, p.flags);
       for (u32 c = 0; c < 4; ++c)
         bd::mem::store<float>(at + 184 + c * 4, p.rgba[c]);
+      bd::mem::store<u32>(at + 204, p.picture);
     }
   g_table_placed.clear();
   g_table_array = 0;
+}
+
+// The 12 rows under a banner, at the game's own places (a title's page, ours with pictures).
+void RowsUnderBanner(u32 array) {
+  for (u32 k = 0; k < kTableRows; ++k) {
+    const size_t i = (g_pages.table_page - 1) * kTableRows + k;
+    const bool shown = i < g_pages.table.size() && !g_pages.table[i].label.empty();
+    const bool second = shown && g_pages.table[i].label[0] == ' ';  // (2.0: a reign's show and date, smaller)
+    Place(array, kRowLabel + k, -1, -1, second ? 0.6f : -1, !shown);
+    Place(array, kRowHeld + k, 392, -1, second ? 0.6f : -1, !shown);
+    Place(array, kRowTotal + k, -1, -1, -1, true);
+    if (!shown)
+      continue;
+    const auto &row = g_pages.table[i];
+    const float red[4] = {0.8039f, 0.0784f, 0.0784f, 1.0f}, white[4] = {1, 1, 1, 1}, grey[4] = {0.72f, 0.72f, 0.72f, 1};
+    const float *const colour = row.section ? red : second ? grey : white;
+    for (const u32 e : {kRowLabel + k, kRowHeld + k}) {
+      const u32 at = array + e * 240;
+      bd::mem::store<u32>(at + 200, TableText(k * 3 + (e < kRowHeld ? 0 : 1), e < kRowHeld ? row.label : row.value));
+      bd::mem::store<u32>(at + 228, bd::mem::load<u32>(at + 228) & ~0x10u);
+      for (u32 c = 0; c < 4; ++c)
+        bd::mem::store<float>(at + 184 + c * 4, colour[c]);
+    }
+  }
+}
+
+// A page with pictures, every frame (2.0): the banner (its background and lines 907 / 909 / 910, a belt or a logo 908, two
+// portraits 922-924 and 925-927, the texts 911, 912, 920), then its rows, or four cards (backgrounds 928-931, portraits
+// 963 + 6 k and 960 + 6 k - three elements each, the game shows the loaded one -, texts 984, 988, 944 and 992 + k). The
+// places were measured on the user's 1920 x 1080 photo of the contenders' page: a unit is 3 pixels; a text is anchored
+// 10.6 units (x its scale) over its middle, a letter is about 7.5 units wide (names) or 9.5 (the others).
+void ApplyArt(u32 r, u32 array, const SuperstarPages::Art &art) {
+  if (!g_art.on)
+    return;
+  const auto show = [&](u32 e, bool on) { Place(array, e, -1, -1, -1, !on); };
+  const auto move = [&](u32 e, float x) {  // (a portrait: shown or not by the game)
+    const bool hidden = bd::mem::load<u32>(array + e * 240 + 180) != 0;
+    Place(array, e, x, -1, -1, hidden);
+  };
+  const auto picture = [&](u32 e, u32 object, float x, float scale) {
+    Place(array, e, x, -1, scale, false);
+    bd::mem::store<u32>(array + e * 240 + 204, object);
+  };
+  const auto colour = [&](u32 e, float v) {
+    for (u32 c = 0; c < 3; ++c)
+      bd::mem::store<float>(array + e * 240 + 184 + c * 4, v);
+  };
+  const auto width = [&](u32 e, float w) {
+    const u32 at = array + e * 240;
+    g_width_saved.emplace(at, bd::mem::load<float>(at + 20));
+    bd::mem::store<float>(at + 20, w);
+  };
+  const auto put = [&](u32 e, u32 slot, const std::string &s) {
+    Keep(array, e);
+    const u32 at = array + e * 240;
+    bd::mem::store<u32>(at + 200, TableText(slot, s));
+    bd::mem::store<u32>(at + 228, bd::mem::load<u32>(at + 228) & ~0x10u);
+  };
+  const auto letters = [](const std::string &s) {
+    return float(std::count_if(s.begin(), s.end(), [](char c) { return (u8(c) & 0xC0) != 0x80; }));
+  };
+  // a text in its room: a long one is drawn smaller, then squeezed by the game (+20, its width)
+  const auto text = [&](u32 e, u32 slot, const std::string &s, float x, float middle, float scale, float room, bool centre) {
+    const float letter = e == 912 || (e >= 988 && e < 992) ? 7.5f : 9.5f;
+    const float wide = std::max(1.0f, letters(s) * letter * scale);
+    const float size = scale * std::clamp(room / wide, 0.72f, 1.0f);
+    const float left = centre ? std::max(0.0f, (room - letters(s) * letter * size) / 2) : 0.0f;
+    Place(array, e, x + left, middle - 10.6f * size, size, s.empty());
+    width(e, room - left);
+    put(e, slot, s);
+  };
+  constexpr u32 kSlot = 3 * kTableRows + 8;
+  const hist::Item &top = art.items[0];
+
+  // the header
+  put(897, 3 * kTableRows, top.top.empty() ? g_pages.top : top.top);
+  put(898, 3 * kTableRows + 1, std::string(kPageKeys) + g_pages.subtitle);
+  put(899, 3 * kTableRows + 2, "");
+  width(898, 330);
+  if (g_pages.menu) {  // (no brand's logo over the encyclopedia: 894-896)
+    for (u32 e = 894; e <= 896; ++e)
+      show(e, false);
+    Place(array, 897, 240, -1, -1, false);
+    width(897, 330);
+  }
+  const u32 pages = u32((g_pages.table.size() + kTableRows - 1) / kTableRows);
+  show(900, !g_pages.options && g_pages.table_page > 1);
+  show(901, !g_pages.options && g_pages.table_page < pages);
+
+  // the banner (its group, 902 / 905, is at (69, 59))
+  show(902, true), show(905, true);
+  show(903, art.cards), show(906, art.cards), show(904, !art.cards);
+  show(907, true), show(909, true), show(910, true);
+  for (u32 e = 913; e <= 919; ++e)
+    show(e, false);
+  show(921, false);
+  const bool two = top.a < 512 && top.b < 512, one = !two && (top.a < 512 || top.b < 512), versus = two && top.versus;
+  const bool belt = top.title < 23;
+  if (g_art.pictures[0] && !versus)
+    picture(908, g_art.pictures[0], two ? 214.0f : one ? 226.0f : 285.0f, belt ? 1.0f : 0.8f);
+  else
+    show(908, false);
+  for (u32 e = 922; e < 925; ++e)
+    move(e, -1);
+  for (u32 e = 925; e < 928; ++e)
+    move(e, versus ? 39.0f : two ? -1.0f : 282.0f);
+  {
+    const bool with = g_art.pictures[0] != 0;
+    const float x = versus ? 95.0f : 18.0f;
+    const float room = versus ? 185.0f : with ? (two ? 135.0f : one ? 147.0f : 210.0f) : two ? 190.0f : one ? 225.0f : 320.0f;
+    const bool more = !top.detail.empty() || !top.value.empty();
+    const std::string detail = top.detail.empty() || top.value.empty() ? top.detail + top.value : top.value + "  " + top.detail;
+    text(911, kSlot, top.label, x, more ? 17.3f : 19.3f, 0.6f, room, versus);
+    text(912, kSlot + 1, top.name, x, more ? 29.7f : 31.7f, 1.0f, room, versus);
+    text(920, kSlot + 2, detail, x, 42.8f, versus ? 0.75f : 0.6f, room, versus);
+    colour(920, versus ? 1.0f : 0.75f);
+  }
+
+  if (!art.cards) {
+    if (!g_pages.options) {
+      for (u32 k = 0; k < kTableRows; ++k)
+        show(996 + k, true), show(1008 + k, false);
+      RowsUnderBanner(array);
+      return;
+    }
+    for (u32 k = 0; k < kTableRows; ++k) {  // the encyclopedia's list: its chosen line red
+      const bool shown = k < g_pages.table.size(), chosen = shown && g_pages.table[k].section;
+      const float line = 138.0f + 24.0f * k;
+      Place(array, 996 + k, -1, shown ? line : -1, -1, !shown);
+      Place(array, 1008 + k, -1, shown ? line : -1, -1, !chosen);
+      Place(array, kRowLabel + k, -1, shown ? line - 19.5f : -1, 0.9f, !shown);
+      show(kRowHeld + k, false), show(kRowTotal + k, false);
+      if (!shown)
+        continue;
+      put(kRowLabel + k, k * 3, g_pages.table[k].label);
+      const float red[3] = {0.8039f, 0.0784f, 0.0784f};
+      for (u32 c = 0; c < 3; ++c)
+        bd::mem::store<float>(array + (kRowLabel + k) * 240 + 184 + c * 4, chosen ? red[c] : 1.0f);
+    }
+    return;
+  }
+
+  for (u32 k = 0; k < 4; ++k) {
+    static const hist::Item kNone;
+    const hist::Item &item = k + 1 < art.items.size() ? art.items[k + 1] : kNone;
+    const bool there = !item.label.empty() || !item.name.empty();
+    const u32 beside = 960 + 6 * k, alone = 932 + 3 * k, slot = kSlot + 4 * (k + 1);
+    const float down = 42.0f * k;
+    show(928 + k, there);
+    show(956 + k, false);
+    show(948 + k, false), show(952 + k, false);
+    for (u32 e = alone; e < alone + 3; ++e)
+      show(e, false);
+    const bool both = item.a < 512 && item.b < 512, any = item.a < 512 || item.b < 512;
+    const u32 object = there ? g_art.pictures[k + 1] : 0;
+    if (object && both)
+      picture(alone, object, 336, -1);
+    else if (object)  // (the second portrait's place, free)
+      picture(beside, object, any ? 336.0f : 112.0f, any ? 0.9f : 1.0f);
+    const float x = both ? 200.0f : any || object ? 156.0f : 90.0f;
+    const float room = (object && any ? 296.0f : item.value.empty() ? 402.0f : 366.0f) - x;
+    const bool more = !item.detail.empty();
+    text(984 + k, slot, item.label, x, (more ? 125.3f : 128.3f) + down, 0.6f, room, false);
+    text(988 + k, slot + 1, item.name, x, (more ? 137.2f : 140.7f) + down, 1.0f, room, false);
+    text(944 + k, slot + 2, item.detail, x, 149.4f + down, 0.6f, room, false);
+    colour(944 + k, 0.75f);
+    Place(array, 992 + k, 386, 137.0f + down, 0.85f, item.value.empty());  // (centred on its place)
+    width(992 + k, 36);
+    put(992 + k, slot + 3, item.value);
+    colour(992 + k, 1.0f);
+  }
 }
 
 // Our rows on the list page, every frame.
@@ -5944,6 +6499,10 @@ void ApplyTable(u32 r) {
   const u32 array = layout ? bd::mem::load<u32>(layout + 8) : 0;
   if (!array || bd::mem::load<u32>(layout + 24) < kRowTotal + kTableRows)  // up to element 1055
     return;
+  if (const SuperstarPages::Art *art = PageArt()) {
+    ApplyArt(r, array, *art);
+    return;
+  }
   const auto element = [&](u32 e) { return array + e * 240; };
   const auto text = [&](u32 e, u32 t) {
     Keep(array, e);
@@ -5958,24 +6517,7 @@ void ApplyTable(u32 r) {
     text(898, TableText(3 * kTableRows + 1, std::string(kPageKeys) + g_pages.subtitle));
     text(899, TableText(3 * kTableRows + 2, ""));
     text(912, TableText(3 * kTableRows + 4, g_pages.page_champs[title_page]));
-    for (u32 k = 0; k < kTableRows; ++k) {
-      const size_t i = title_page * kTableRows + k;
-      const bool shown = i < g_pages.table.size() && !g_pages.table[i].label.empty();
-      const bool second = shown && g_pages.table[i].label[0] == ' ';  // (2.0: a reign's show and date, smaller)
-      Place(array, kRowLabel + k, -1, -1, second ? 0.75f : -1, !shown);
-      Place(array, kRowHeld + k, 392, -1, second ? 0.75f : -1, !shown);
-      Place(array, kRowTotal + k, -1, -1, -1, true);
-      if (!shown)
-        continue;
-      const auto &row = g_pages.table[i];
-      text(kRowLabel + k, TableText(k * 3, row.label));
-      text(kRowHeld + k, TableText(k * 3 + 1, row.value));
-      const float red[4] = {0.8039f, 0.0784f, 0.0784f, 1.0f}, white[4] = {1, 1, 1, 1};
-      for (u32 c = 0; c < 4; ++c) {
-        bd::mem::store<float>(element(kRowLabel + k) + 184 + c * 4, row.section ? red[c] : white[c]);
-        bd::mem::store<float>(element(kRowHeld + k) + 184 + c * 4, row.section ? red[c] : white[c]);
-      }
-    }
+    RowsUnderBanner(array);
     return;
   }
   text(897, TableText(3 * kTableRows, g_pages.top));
@@ -6040,7 +6582,8 @@ void ApplyTable(u32 r) {
 void ShowTablePage(const PPCContext &in, u8 *base, u32 r, u32 page) {
   RestoreTableLayout(r);  // each page lays itself out again (a title's page keeps the game's)
   g_pages.table_page = page;
-  const bool title_page = g_pages.global && page - 1 < g_pages.page_titles.size();
+  const bool art = PageArt() != nullptr;
+  const bool title_page = !art && g_pages.global && page - 1 < g_pages.page_titles.size();
   // A singles title's page: the game draws its banner (belt, champion) for R+8848. A tag title's
   // page has another layout (big portraits): drawn as RANKINGS' own title, with our plain table.
   if (title_page) {
@@ -6055,6 +6598,10 @@ void ShowTablePage(const PPCContext &in, u8 *base, u32 r, u32 page) {
   bd::mem::store<u32>(r + 56, page);  // the list's page
   bd::mem::store<u32>(r + 60, std::max<u32>(bd::mem::load<u32>(r + 60), std::max<u32>(3, page + 1)));
   Call(in, base, __imp__sub_82552CE8, r + 28);
+  if (art) {
+    ShowArt(in, base, r);
+    Call(in, base, __imp__sub_82552240, r);
+  }
   if (title_page && g_pages.page_banner[page - 1]) {
     // the title's belt (elements 908 / 917), then its champion's portrait: the top's first
     // Superstar is R+8900 (then the 4 contenders, every 8 bytes)
@@ -6357,8 +6904,13 @@ void AskOpponent(const PPCContext &ctx, u8 *base) {
                  LoadHistory(in, base, h);
                  g_hist.duel = id;
                  g_pages.table.clear();
-                 AddRows(hist::Duel(h.w, h.t, g_pages.id, id));
+                 g_pages.art.clear();
+                 hist::Heads heads;
+                 const hist::Rows rows = hist::Duel(h.w, h.t, g_pages.id, id, ArtOn() ? &heads : nullptr);
+                 AddRowsUnder(rows, heads);
                  g_pages.subtitle = hist::T(h.w, hist::kHeadToHead);
+                 if (ArtOn() && g_pages.menu)
+                   g_pages.subtitle = "\xEE\x80\x88 " + std::string(hist::T(h.w, hist::kBackKey));
                  ShowTablePage(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel), 1);
                });
 }
@@ -9497,6 +10049,7 @@ void BuildOptionsTable() {
     const size_t g = std::min<size_t>(g_line.category, kGroupCount - 1);
     auto &t = g_pages.table;
     t.clear();
+    g_pages.art.clear();
     const auto &group = kOptionGroups[g];
     if (g_line.row >= group.size())
       g_line.row = 0;
@@ -9517,6 +10070,7 @@ void BuildOptionsTable() {
   const std::vector<std::string> lines = OptionLines();
   auto &t = g_pages.table;
   t.clear();
+  g_pages.art.clear();
   for (size_t g = 0; g < kGroupCount; ++g) {
     t.push_back({OptionGroupName(g), "", true});
     for (size_t i : kOptionGroups[g]) {
@@ -9535,9 +10089,6 @@ void BuildOptionsTable() {
 // The short menu left the game's 7th line (EDIT BRAND) hidden: it is ours. The game moves its cursor and its red bar
 // there by itself; the right panel becomes our table (OptionsPanel, as UNIVERSE OPTIONS). On the line: the list of the
 // pages of a category (LB / RB: shows, titles, Superstars); A: in the list; A: the page itself; B: back.
-REXCVAR_DEFINE_BOOL(wwe12_universe_encyclopedia, false, "WWE12",
-                    "Universe: an ENCYCLOPEDIA line in the short Universe menu (past shows, title history, head to head, "
-                    "Slammy Awards...) (2.0, test).");
 constexpr u32 kProfile = 100;  // (not one of BuildGlobal's kinds: a Superstar's STATISTICS)
 struct Encyclopedia {
   bool on = false;          // our panel shows
@@ -9546,6 +10097,7 @@ struct Encyclopedia {
   u32 quiet = 0;            // frames without buttons after a box of ours
   bool brand = false;       // the game's EDIT BRAND was opened (cursor 6): back to EDIT UNIVERSE after it
   u32 string = 0;           // the line's text (guest)
+  std::map<u32, hist::Item> teasers;  // a page's first banner, over the list while the cursor is on it
 } g_enc;
 const std::vector<u32> &EncyclopediaPages(u32 category) {
   static const std::vector<u32> kPages[3] = {{12, 9, 7, 10, 2, 3}, {1, 0, 6}, {kProfile, 11, 5, 8, 4, 13}};
@@ -9562,10 +10114,47 @@ std::string EncyclopediaName(u32 kind) {
          : kind == 7      ? EncyclopediaWord(hist::kShowStats)
                           : SectionName(kind);
 }
-void EncyclopediaList() {
+// what the list shows over its lines: the chosen page's first banner (worked out once, until the menu's line is left)
+const hist::Item &EncyclopediaTeaser(const PPCContext &ctx, u8 *base, u32 kind) {
+  const auto known = g_enc.teasers.find(kind);
+  if (known != g_enc.teasers.end())
+    return known->second;
+  hist::Item item;
+  if (kind == kProfile) {  // the year's best Superstar (the first weeks: the year before's)
+    PPCContext in = ctx;
+    in.r1.u32 = (in.r1.u32 - 0x1000) & ~0xFu;
+    HistoryView h;
+    LoadHistory(in, base, h);
+    const u32 year = h.w.now / hist::kYearDays;
+    hist::Pick best = hist::Slammys(h.w, h.t, year).Winner(hist::kSuperstar);
+    if (!best.there() && year)
+      best = hist::Slammys(h.w, h.t, year - 1).Winner(hist::kSuperstar);
+    if (best.there())
+      item = hist::ProfileItem(h.w, h.t, best.a, EncyclopediaWord(hist::kProfileWord));
+  } else {
+    g_hist = {};
+    g_pages.section = u32(std::find(std::begin(kGlobalOrder), std::end(kGlobalOrder), kind) - std::begin(kGlobalOrder));
+    BuildGlobal(ctx, base);
+    if (const auto first = g_pages.art.find(0); first != g_pages.art.end() && !first->second.items.empty()) {
+      item = first->second.items[0];
+    } else if (!g_pages.page_titles.empty()) {
+      item = {g_pages.page_names[0], g_pages.page_champs[0]};
+      item.a = std::min<u32>(g_pages.page_champ_ids[0], hist::kNoOne);
+      item.title = g_pages.page_titles[0];
+    }
+  }
+  if (item.label.empty() && item.name.empty())
+    item.label = EncyclopediaName(kind);
+  item.top.clear();
+  return g_enc.teasers[kind] = item;
+}
+void EncyclopediaList(const PPCContext &in, u8 *base) {
   auto &t = g_pages.table;
-  t.clear();
   const std::vector<u32> &pages = EncyclopediaPages(g_enc.category);
+  const hist::Item teaser = EncyclopediaTeaser(in, base, pages[std::min<size_t>(g_enc.row, pages.size() - 1)]);
+  t.clear();
+  g_pages.art.clear();
+  g_pages.art[0] = {false, {teaser}};
   for (size_t i = 0; i < pages.size(); ++i)
     t.push_back({EncyclopediaName(pages[i]), "", g_enc.level == 1 && i == g_enc.row});
   g_pages.options = true;
@@ -9576,6 +10165,10 @@ void EncyclopediaList() {
   g_pages.subtitle = fmt::format("{} / 3   \xEE\x80\x89 {}", g_enc.category % 3 + 1, EncyclopediaWord(hist::kOpenKey));
   if (g_enc.level)
     g_pages.subtitle += "   \xEE\x80\x88 " + EncyclopediaWord(hist::kBackKey);
+}
+void EncyclopediaCursor(const PPCContext &in, u8 *base) {  // the list again, the chosen page's pictures over it
+  EncyclopediaList(in, base);
+  ShowArt(in, base, bd::mem::load<u32>(g_universe_menu + kRankingsPanel));
 }
 
 void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
@@ -9596,7 +10189,7 @@ void OptionsPanel(const PPCContext &in, u8 *base, bool on) {
     g_pages.page_titles.clear();
     g_pages.table_page = 1;
     if (g_enc.on)
-      EncyclopediaList();
+      EncyclopediaList(in, base);
     else
       BuildOptionsTable();
     OpenTable(in, base, r);
@@ -9623,6 +10216,7 @@ void EncyclopediaProfile(const PPCContext &in, u8 *base) {  // (g_pages.id's)
   g_pages.options = false;
   g_pages.page_titles.clear();
   g_pages.name = NameOf(in, base, g_pages.id);
+  ReadSuperstar(in, base);  // (his show's titles)
   BuildTable(in, base);
   g_pages.subtitle += "   \xEE\x80\x88 " + EncyclopediaWord(hist::kBackKey);
   EncyclopediaShow(in, base);
@@ -9680,15 +10274,15 @@ bool EncyclopediaButtons(const PPCContext &in, u8 *base, u32 screen, u32 pressed
   if (!g_enc.on) {
     if (g_line.panel)
       return false;
-    g_enc.on = true;
+    g_enc.on = g_pages.menu = true;
     g_enc.level = 0;
     g_enc.row = 0;
+    g_enc.teasers.clear();
     OptionsPanel(in, base, true);
     if (!g_line.panel) {  // (RANKINGS' panel is busy: at the next frame)
-      g_enc.on = false;
+      g_enc.on = g_pages.menu = false;
       return false;
     }
-    g_pages.menu = true;
     g_pages.global_title = g_line.r8848;
     BD_INFO("[univers] encyclopedia: shown");
     return false;
@@ -9705,10 +10299,10 @@ bool EncyclopediaButtons(const PPCContext &in, u8 *base, u32 screen, u32 pressed
     if (pressed & kA) {
       g_enc.level = 1;
       g_enc.row = 0;
-      EncyclopediaList();
+      EncyclopediaCursor(in, base);
     } else if (pressed & (kLB | kRB)) {
       g_enc.category = (g_enc.category + page_step) % 3;
-      EncyclopediaList();
+      EncyclopediaCursor(in, base);
     } else {
       if (pressed & (up | down | kB))
         EncyclopediaClose(in, base);  // (before the game moves its cursor or leaves the menu)
@@ -9728,7 +10322,9 @@ bool EncyclopediaButtons(const PPCContext &in, u8 *base, u32 screen, u32 pressed
       g_screen = screen;
       EncyclopediaOpen(in, base);
     } else {
-      EncyclopediaList();
+      if (!g_enc.level)
+        g_enc.row = 0;
+      EncyclopediaCursor(in, base);
     }
   } else {
     const std::vector<u32> &pages = EncyclopediaPages(g_enc.category);
@@ -9743,7 +10339,7 @@ bool EncyclopediaButtons(const PPCContext &in, u8 *base, u32 screen, u32 pressed
         EncyclopediaShow(in, base);
       } else {
         g_enc.level = 1;
-        EncyclopediaList();
+        EncyclopediaList(in, base);
         EncyclopediaShow(in, base);
       }
     } else if (pressed & kA) {

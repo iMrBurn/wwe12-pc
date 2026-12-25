@@ -1949,7 +1949,7 @@ Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6
   - Night of Champions au-delà de 8 : l'ouverture est faite de matchs sans titre.
 - Fiche du booker, match par équipes : places 0 et 1 = équipe 0, places 2 et 3 = équipe 1 (+4), puis l'entrée de carte les alterne.
 
-## 55. Encyclopédie de l'Univers (2.0, codé le 2026-12-25, pas encore vu en jeu)
+## 55. Encyclopédie de l'Univers (2.0, codé le 2026-12-25 ; toutes les pages ouvertes en jeu, version avec images à voir)
 
 Demande de l'utilisateur (image « UNIVERSE ENCYCLOPEDIA »). Tout est dans les tableaux de statistiques existants, sans nouvel écran :
 CLASSEMENTS > Y, et la fiche d'un catcheur > STATISTIQUES. Le calcul est dans `port/src/native/wwe12_universe_history.h` (aucun appel au
@@ -1961,6 +1961,22 @@ jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `G
   LB / RB : SHOWS, TITRES, CATCHEURS (dont FICHE D'UN CATCHEUR, au choix). A entre dans la liste puis ouvre la page, B revient d'un niveau.
   Fermer notre panneau **avant** que le jeu déplace son curseur, sinon il cache le mauvais panneau. Retour de l'écran EDIT BRAND : curseur 6,
   renvoyé sur EDIT UNIVERSE (`g_enc.brand`). CLASSEMENTS > Y ouvre toujours les mêmes pages.
+- **Pages avec images** (choix de l'utilisateur le 2026-12-25, « Panneau avec images » ; même option `wwe12_universe_encyclopedia`, sans elle
+  les pages restent en lignes) : un **bandeau** (portraits, ceinture ou logo du show) au-dessus des lignes, ou un bandeau et **quatre cartes**,
+  comme la page des prétendants du jeu. `g_pages.art` (numéro de page → images), rempli par `AddCards` / `AddRowsUnder` avec les `Item` de
+  `wwe12_universe_history.h` ; `ShowArt` donne les numéros au jeu à chaque page, `ApplyArt` place tout à chaque image.
+  - Portraits : R+8848 = un titre par équipe, dix numéros à R+8900 + 4 i (512 = personne) ; le jeu les charge tout seul un par un. Éléments
+    922 et 925 (bandeau), 963 + 6 k et 960 + 6 k (cartes), trois éléments chacun ; le jeu affiche celui qui est chargé.
+  - Ceintures et logos : objets image du panneau, R+640 (bandeau) et R+976 + k * 336 (les ceintures de la vue d'ensemble, que le jeu remet
+    seul). Référence par `sub_82550E60` (ceinture), `sub_82550D60` (logo par numéro), `sub_82550F58` (logo dessiné par le joueur, 40),
+    `sub_82550B68` (par nom, logo d'un mod), posée par `sub_828366A8` ; un élément la montre par son +204.
+  - Un élément est coupé d'avance (rectangle en pixels de l'image) : 925 montre tout le portrait (bon pour une personne seule), 922 est coupé à
+    droite (bord du cadre), 960 montre toute l'image (logos), 932 et 963 perdent 14 pixels de chaque côté.
+  - Mesures sur une photo 1920 x 1080 : 1 unité = 3 pixels. Un texte ancré à gauche a son milieu 10,6 unités x échelle sous son y ; un texte
+    centré l'a sur son y. Une lettre fait 7,5 unités (police des noms) ou 9,5. +20 = largeur de la boîte, un texte plus long est écrasé.
+  - Tout est gardé et remis en quittant une page (`Keep` garde aussi +204 ; les dix numéros et R+8848 par `RestoreTableLayout`).
+- **Fiche d'un catcheur** : les titres étaient vides quand elle était ouverte depuis l'ENCYCLOPÉDIE (ceux de son show n'étaient pas lus) ; ils
+  le sont, et tout autre titre qu'il a tenu est ajouté.
 - **CLASSEMENTS > Y, 14 pages** (LB / RB ; X = aller à une page) :
   - ANCIENS SHOWS (remplace DERNIERS MATCHS) : une carte complète par page, 40 shows à la fois. A : tous / PPV / un show, puis jusqu'à quel mois.
   - LES GRANDES NEWS : les 60 derniers événements (titres, cash-in, Rumble, MITB, roi, fin de série de 8 ou plus, règne record, titre vacant).
@@ -1975,6 +1991,8 @@ jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `G
   quatre premières semaines de l'année suivante (« news slammy... »).
 - **Sauvegarde rechargée** : le fichier garde les lignes du futur abandonné. Une ligne « match » d'un jour plus ancien efface ce qui vient après
   (10 retours en arrière dans la partie d'essai). `LoadReigns`, utilisé pour les cartes, n'a pas changé.
+- **Gel en fermant la fenêtre** (essai du 2026-12-25) : ce n'était pas l'encyclopédie mais le SDK (clavier et fenêtre s'attendaient),
+  prouvé par `hang_trace.txt`, corrigé par Rendu (7a42e4b3).
 - **Limites** : seul le vainqueur d'un Royal Rumble est connu ; rien avant le début des statistiques ; l'écran « My WWE » du jeu n'est pas
   refait, ces chiffres sont dans la fiche du catcheur.
 - **Vérifié hors du jeu** avec `tools/dev/universe_history_test.cpp` sur la partie d'essai (1169 matchs, 66 règnes) : 5 langues, 6 dates, fichier
