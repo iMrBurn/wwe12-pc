@@ -1932,9 +1932,11 @@ Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6
 - **Limite de 8 (sûre, lue dans le code)** : la fiche d'un show (984 octets, dans la sauvegarde) contient 8 entrées de carte de 104 octets, puis le nom à
   +832. Le booker a aussi 8 fiches de 1320 octets, et `sub_826CB8B0` refuse le n° 8 et plus. Agrandir la carte n'est donc pas possible sans changer
   la sauvegarde et des dizaines de fonctions.
-- **9 à 14 matchs (codé le 2026-12-25 ; Extreme Rules à 14 joué en entier le même jour, test 23)** : la carte est faite de deux moitiés. Le booking du jeu et le nôtre, inchangés, font la
+- **9 à 14 matchs (codé le 2026-12-25 ; Extreme Rules à 14 sur un soir (test 23) et le PPV
+  suivant sur samedi + dimanche, 7 + 7 (test 24), joués en entier)** : la carte est faite de deux moitiés. Le booking du jeu et le nôtre, inchangés, font la
   principale (main event, titres, matchs spéciaux). Une fois écrite (`sub_826C8120`), `MakeOpening` fait l'ouverture (1 à 6 matchs sans titre : rivaux,
-  équipes, femmes, un contre un, trois ou quatre) avec ceux qui ne sont ni sur l'autre moitié, ni champions, ni blessés. Une moitié est dans la fiche du
+  équipes, femmes, un contre un, trois ou quatre) avec ceux qui ne sont ni sur l'autre moitié, ni champions, ni blessés ;
+  les équipes et les matchs à trois ou quatre des PPV des six dernières semaines passent après les autres, et deux rivaux pas plus de deux fois en quatre semaines. Une moitié est dans la fiche du
   show, l'autre chez nous et dans `universe_big_ppv.txt` ; après un rechargement, la carte est comparée aux deux moitiés pour savoir laquelle c'est.
   - **Fin de soirée** : `sub_826D1078` (jour suivant) met l'autre moitié à la place tant qu'elle a des matchs à jouer. Au choix par PPV quand le nombre
     dépasse 8 : **le même soir** (les numéros continuent, MATCH #7...) ou **samedi + dimanche** (« ppvnights <ppv> 2 », 0 = tous les PPV) : deux

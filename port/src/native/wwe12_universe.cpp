@@ -18963,7 +18963,8 @@ void MakeOpening(const PPCContext &in, u8 *base) {
       std::stable_sort(ids->begin(), ids->end(), [&](u32 a, u32 c) { return points[a] > points[c]; });
     }
   }
-  std::set<std::pair<u32, u32>> met;  // one on one in the last four weeks
+  std::map<std::pair<u32, u32>, u32> met;  // one on one in the last four weeks: how many times
+  std::set<u32> lately[2];                 // in a tag match / a match of three or four at a PPV of the last six weeks
   {
     std::ifstream f(StatsFile());
     std::string line;
@@ -18971,7 +18972,15 @@ void MakeOpening(const PPCContext &in, u8 *base) {
       u32 d = 0, show = 0, n = 0, type = 0, title = 0, won = 0, a = 0, sa = 0, b = 0, sb = 0;
       if (std::sscanf(line.c_str(), "match %u %u %u %u %u %u %u:%u %u:%u", &d, &show, &n, &type, &title, &won, &a, &sa, &b,
                       &sb) == 10 && d < day && d + 28 >= day && std::count(line.begin(), line.end(), ':') == 2)
-        met.insert({std::min(a, b), std::max(a, b)});
+        ++met[{std::min(a, b), std::max(a, b)}];
+      if (std::sscanf(line.c_str(), "match %u %u %u %u", &d, &show, &n, &type) == 4 && show >= 10 && d < day && d + 42 >= day &&
+          (type == 3 || type == 13 || type == 14)) {
+        std::istringstream words(line);
+        std::string word;
+        while (words >> word)
+          if (word.find(':') != std::string::npos)
+            lately[type == 3 ? 0 : 1].insert(u32(std::strtoul(word.c_str(), nullptr, 10)));
+      }
     }
   }
   const auto met_lately = [&](u32 a, u32 b) { return met.count({std::min(a, b), std::max(a, b)}) != 0; };
@@ -19017,7 +19026,7 @@ void MakeOpening(const PPCContext &in, u8 *base) {
       for (size_t a = 0; a < p.men.size(); ++a)
         for (size_t b = a + 1; b < p.men.size(); ++b)
           if (const u32 level = std::max(RivalLevel(x, base, table, p.men[a], p.men[b]), RivalLevel(x, base, table, p.men[b], p.men[a]));
-              level > best)
+              level > best && met[{std::min(p.men[a], p.men[b]), std::max(p.men[a], p.men[b])}] < 2)  // (not a third time)
             best = level, m.who = {p.men[a], p.men[b]};
     Call(x, base, __imp__sub_826CE098, view);
     m.type = 0, m.side = {0, 1}, m.what = "rivals";
@@ -19037,6 +19046,9 @@ void MakeOpening(const PPCContext &in, u8 *base) {
             }))
           teams.push_back({free[0], free[1]});
       }
+    // (teams not seen at the last PPVs first)
+    std::stable_partition(teams.begin(), teams.end(),
+                          [&](const auto &t) { return !lately[0].count(t[0]) && !lately[0].count(t[1]); });
     if (teams.size() >= 2) {
       m.who = {teams[0][0], teams[0][1], teams[1][0], teams[1][1]};
     } else if (Pool *pool = brand_with(6, false)) {  // (partners for a night, two others left for a singles match)
@@ -19052,7 +19064,9 @@ void MakeOpening(const PPCContext &in, u8 *base) {
     Pool *pool = brand_with(n, false);
     if (!pool)
       return false;
-    m.who.assign(pool->men.begin(), pool->men.begin() + n);
+    std::vector<u32> men = pool->men;
+    std::stable_partition(men.begin(), men.end(), [&](u32 id) { return !lately[1].count(id); });
+    m.who.assign(men.begin(), men.begin() + n);
     m.type = n == 4 ? 14 : 13, m.what = n == 4 ? "fatal 4-way" : "triple threat";
     for (u32 k = 0; k < n; ++k)
       m.side.push_back(k);
