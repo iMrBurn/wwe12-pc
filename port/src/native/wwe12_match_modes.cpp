@@ -68,6 +68,7 @@ u32 Wwe12SelectScene(int place);
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base);  // wwe12_iquit.cpp
 void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base);  // wwe12_tag_switch.cpp
 void Wwe12GauntletTick(const PPCContext &ctx, u8 *base);   // wwe12_gauntlet_eliminator.cpp
+void Wwe12UniverseCashTick(const PPCContext &ctx, uint8_t *base);  // wwe12_universe_mitb.h: a cash-in during a match
 void Wwe12ThreeStagesTick(const PPCContext &ctx, u8 *base);  // wwe12_three_stages.cpp
 void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base);  // wwe12_announcer_table.cpp
 
@@ -332,6 +333,7 @@ extern "C" REX_FUNC(sub_82246DE0) {
     // (the gauntlets' entries: from any superstar's update, once a frame - star 0 is not updated any more once he is
     // out of the match, user's test of 2026-12-08: the next one never came; wwe12_gauntlet_eliminator.cpp)
     Wwe12GauntletTick(ctx, base);
+    Wwe12UniverseCashTick(ctx, base);
     Wwe12ThreeStagesTick(ctx, base);  // (a Three Stages of Hell's start: fall 1's options)
     Wwe12AnnouncerTableTick(ctx, base);  // (the objects' log, the announcers' table's test: both off by default)
     if (Probe())
@@ -768,8 +770,12 @@ u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons);  // wwe12_announcer_table.cpp
 u16 Wwe12PaintProbePad(u32 user, u16 buttons);  // wwe12_paint_probe.cpp: Paint Tool probe (hides nothing)
 u16 Wwe12PaintPagesPad(u32 user, u16 buttons);  // wwe12_paint_pages.cpp: LB / RB in the logo grid (hides nothing)
 
+uint16_t Wwe12UniverseCashPad(uint32_t user, uint16_t buttons);  // wwe12_universe_mitb.h: LB + BACK, a cash-in
+
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt) {
-  const u16 hide = u16(Wwe12IQuitPad(user, buttons) | Wwe12TagSwitchPad(user, buttons) |
+  const u16 cash = Wwe12UniverseCashPad(user, buttons);  // (LB + BACK: not the superstars' switch of BACK)
+  buttons = u16(buttons & ~cash);
+  const u16 hide = u16(cash | Wwe12IQuitPad(user, buttons) | Wwe12TagSwitchPad(user, buttons) |
                        Wwe12AnnouncerTablePad(user, buttons) | Wwe12PaintProbePad(user, buttons) |
                        Wwe12PaintPagesPad(user, buttons));
   static u8 s_down[4] = {};

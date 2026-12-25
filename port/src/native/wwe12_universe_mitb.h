@@ -13,6 +13,8 @@
 //   "qualifier / qualdone <event> <year> <a> <b> <day>", "qualified <event> <year> <id> <day>" (as the automatic ones),
 //   "qualcancel <event> <year> <a> <b> <day>" (the player changed his mind, or edited the match)
 //   "cashplan <holder> <title> <day>"      a cash-in put on today's card
+//   "cashlate <holder> <title> <how> <type> <day>"  ... during the match (how: 0 LB + BACK, 1 by surprise,
+//                                         2 from the start)
 //   "chambershot <id> <title> <day>", "chambershotdone <id> <title> <day of the shot> <day>"
 //   "cup <id> <day>"                       a Prestige Cup won
 
@@ -33,7 +35,11 @@ struct EventData {
   };
   std::vector<Qual> quals;
   std::vector<In> in;
+  struct Late {
+    u32 id, title, how, type, day;
+  };
   std::vector<Shot> plans, shots;
+  std::vector<Late> lates;
   std::vector<std::pair<u32, u32>> cups;  // {winner, day}
 };
 // (read again when the file or the day changes; asked at each row drawn)
@@ -56,7 +62,8 @@ std::shared_ptr<const EventData> Events(u32 today) {
   std::istringstream f = LiveStats(today);
   std::string line, key;
   while (std::getline(f, line)) {
-    if (line.rfind("qual", 0) != 0 && line.rfind("cashplan ", 0) != 0 && line.rfind("chambershot", 0) != 0 &&
+    if (line.rfind("qual", 0) != 0 && line.rfind("cashplan ", 0) != 0 && line.rfind("cashlate ", 0) != 0 &&
+        line.rfind("chambershot", 0) != 0 &&
         line.rfind("cup ", 0) != 0)
       continue;
     std::istringstream s(line);
@@ -77,6 +84,8 @@ std::shared_ptr<const EventData> Events(u32 today) {
       d->in.push_back({v[0], v[1], v[2], v[3]});
     else if (key == "cashplan" && n == 3)
       d->plans.push_back({v[0], v[1], v[2]});
+    else if (key == "cashlate" && n == 5)
+      d->lates.push_back({v[0], v[1], v[2], v[3], v[4]});
     else if (key == "chambershot" && n == 3)
       d->shots.push_back({v[0], v[1], v[2]});
     else if (key == "chambershotdone" && n == 4 && v[3] < today)  // (today's: its card may be made again)
@@ -503,26 +512,205 @@ bool CashInTriple(const PPCContext &in, u8 *base, u32 match, const CashChoice &c
   return true;
 }
 
+}  // namespace
+
+// ---- a cash-in during the match ------------------------------------------------------------------------------------
+//
+// The card's match becomes a Triple Threat as above ("cashlate <holder> <title> <how> <its type before> <day>"), but its
+// third place is set up as a waiting entrant (kind 3, as the game does for an interferer - sub_826C1578 - and for the
+// Elimination Chamber's pods): he is out of sight, out of the match. The task sub_823FA310 walks a waiting entrant in
+// once the match clock passes his entry time (his participant's record + 36, in seconds; 0: never), in any match. Then
+// he is made one of the fighters (role 0). Before that, a fall between the two others ends the match (the judge
+// sub_82263440 counts those whose +998 is 0); then the card's entry is made one on one again before the game notes the
+// result: he keeps his briefcase and has no loss.
+REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames)
+REX_EXTERN(__imp__sub_8267CD30);  // a participant's record from its number
+namespace {
+struct LateCash {
+  bool armed = false, started = false, called = false, in = false, told = false;
+  u32 holder = kNobody, champion = kNobody, how = 0, type = 0, clock = 0, place = 0, champion_place = 0, team = 2;
+  int at = 0, called_at = 0;
+};
+LateCash g_late;  // (game thread)
+std::atomic<bool> g_late_asked{false};
+std::atomic<int64_t> g_late_waits_ms{0};  // he is waiting: the last match frame that saw it (the pad's hook)
+int64_t LateNow() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+u32 LateActor(u32 i) { return bd::mem::try_load<u32>(0x8317B770 + i * 4); }
+bool LateDown(u32 actor) {  // on the mat (the motions' numbers: wwe12_iquit.cpp's Down)
+  const u32 st = actor ? bd::mem::try_load<u32>(actor + 680) : 0;
+  const u32 a = st ? bd::mem::try_load<u16>(st) : 0xFFFF;
+  return a <= 30 || (a >= 440 && a <= 480);
+}
+std::string LateActors() {
+  std::string all;
+  for (u32 i = 0; i < 6; ++i)
+    if (const u32 a = LateActor(i))
+      all += fmt::format(" {}:state {} lost {} team {} role {} entered {}", i, bd::mem::try_load<u8>(a + 998), bd::mem::try_load<u8>(a + 999),
+                         int32_t(bd::mem::try_load<u32>(a + 2508)), bd::mem::try_load<u32>(a + 3428), bd::mem::try_load<u32>(a + 3140));
+  return all;
+}
+const EventData::Late *LatePlan(u32 day, u32 holder) {
+  static std::shared_ptr<const EventData> s_keep;
+  s_keep = Events(day);
+  for (auto it = s_keep->lates.rbegin(); it != s_keep->lates.rend(); ++it)
+    if (it->id == holder && (it->day == day || (it->day + 1 == day && it->day % 7 == 5)))
+      return it->how < 2 ? &*it : nullptr;  // (2: from the start, chosen after)
+  return nullptr;
+}
+}  // namespace
+
+// a place's kind set in the match's setup (wwe12_sref.cpp's hook of sub_82A36150): the holder waits
+uint32_t Wwe12UniverseCashKind(const PPCContext &in, uint8_t *base, uint32_t setup, uint32_t place, uint32_t kind) {
+  if (!EventsOn() || place >= 6 || bd::mem::try_load<u32>(kInUniverseFlag) != 1)
+    return kind;
+  if (place == 0)
+    g_late = {};
+  const u32 u = UniverseBlock(in, base), id = bd::mem::try_load<u32>(setup + 724 + place * 2244);
+  if (!u || id >= 512 || kind != 0)
+    return kind;
+  const u32 day = bd::mem::load<u32>(u + kUniverseDay);
+  if (place != 2 || !HoldsBriefcase(in, base, u, id))
+    return kind;
+  const EventData::Late *p = LatePlan(day, id);
+  if (!p)
+    return kind;
+  const u32 champion = TitleHolder(p->title, 0);
+  g_late.champion_place = 6;
+  for (u32 k = 0; k < 2; ++k)
+    if (bd::mem::try_load<u32>(setup + 724 + k * 2244) == champion)
+      g_late.champion_place = k;
+  if (g_late.champion_place > 1)
+    return kind;  // (another match of his today)
+  g_late.armed = true;
+  g_late.holder = id, g_late.champion = champion, g_late.how = p->how, g_late.type = p->type, g_late.place = place;
+  g_late.at = 45 + int(ChaosRand(75));
+  g_late_asked = false;
+  BD_INFO("[univers] cash-in during the match: {} waits in place {} (champion {} in place {}, {})", id, place, champion,
+          g_late.champion_place, p->how ? fmt::format("by surprise from {} s", g_late.at) : std::string("LB + BACK"));
+  return 3;
+}
+
+// the pads (wwe12_match_modes.cpp's XInputGetState hook): LB + BACK while he waits; what the game must not see
+uint16_t Wwe12UniverseCashPad(uint32_t user, uint16_t buttons) {
+  static std::atomic<u16> s_was[4];
+  if (user >= 4 || LateNow() - g_late_waits_ms.load() > 250)
+    return 0;
+  const bool both = (buttons & 0x0120) == 0x0120;
+  if (both && (s_was[user].exchange(buttons) & 0x0120) != 0x0120)
+    g_late_asked = true;
+  if (!both)
+    s_was[user] = buttons;
+  return both ? 0x0120 : 0;
+}
+
+// each match frame (wwe12_match_modes.cpp)
+void Wwe12UniverseCashTick(const PPCContext &ctx, uint8_t *base) {
+  if (!g_late.armed || bd::mem::try_load<u32>(0x8317B7BC) != 1)
+    return;
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x400) & ~0xFu;
+  const u32 clock = Call(in, base, __imp__sub_82257EB0, 0);
+  if (g_late.started && clock == g_late.clock)
+    return;  // (called from every Superstar's update: once a frame)
+  const u32 a = LateActor(g_late.place), fps = bd::mem::try_load<u32>(0x8324CE30);
+  const int secs = int(clock / (fps >= 10 && fps <= 120 ? fps : 60));
+  if (!g_late.started || clock < g_late.clock) {  // (the start, a REMATCH)
+    g_late.started = true;
+    g_late.called = g_late.in = g_late.told = false;
+    g_late_asked = false;
+    BD_INFO("[univers] cash-in during the match: rule {}, start:{}", bd::mem::try_load<u8>(0x8317C850), LateActors());
+  }
+  g_late.clock = clock;
+  if (!a)
+    return;
+  if (g_late.in) {
+    if (!g_late.told && secs >= g_late.called_at + 8) {
+      g_late.told = true;
+      BD_INFO("[univers] cash-in during the match: {} s:{}", secs, LateActors());
+    }
+    return;
+  }
+  // (over already: a fall between the two others)
+  for (u32 i = 0; i < 2; ++i)
+    if (const u32 o = LateActor(i); !g_late.called && (!o || bd::mem::try_load<u8>(o + 999) != 0))
+      return;
+  if (!g_late.called) {
+    if (bd::mem::try_load<u32>(a + 3428) != 3 || bd::mem::try_load<u32>(a + 3140) != 0)
+      return;  // (not a waiting entrant)
+    g_late_waits_ms = LateNow();
+    const bool now = g_late.how ? secs >= g_late.at && (LateDown(LateActor(g_late.champion_place)) || secs >= g_late.at + 90)
+                                : g_late_asked.exchange(false) && secs >= 3;
+    if (!now)
+      return;
+    const u32 slot = bd::mem::try_load<u32>(a + 3464), part = slot < 43 ? Call(in, base, __imp__sub_8267CD30, slot) : 0;
+    if (!part)
+      return;
+    BD_INFO("[univers] cash-in during the match: {} s, {} is called (entry time {} -> 1):{}", secs, g_late.holder,
+            int16_t(bd::mem::try_load<u16>(part + 36)), LateActors());
+    bd::mem::store<u16>(part + 36, 1);
+    g_late.team = bd::mem::try_load<u32>(a + 2508);
+    g_late.called = true;
+    g_late.called_at = secs;
+    return;
+  }
+  if (bd::mem::try_load<u32>(a + 3140) != 0) {
+    // the entry task took him (sub_82386168): outside a Royal Rumble he is a run-in (+998 3, +2205 1: sub_8297B8C0 makes
+    // him leave again, "lost"), his team not put back. A fighter as the others, as the Rumble's entrants are made
+    const std::string was = LateActors();
+    bd::mem::store<u8>(a + 998, 0);
+    bd::mem::store<u32>(a + 3428, 0);
+    bd::mem::store<u8>(a + 2205, 0);
+    bd::mem::store<u8>(a + 2206, 0);
+    bd::mem::store<u32>(a + 2508, g_late.team);
+    BD_INFO("[univers] cash-in during the match: the game's run-in:{}", was);
+    g_late.in = true;
+    BD_INFO("[univers] cash-in during the match: {} s, {} is in the match:{}", secs, g_late.holder, LateActors());
+  } else if (!g_late.told && secs >= g_late.called_at + 10) {
+    g_late.told = true;
+    BD_WARN("[univers] cash-in during the match: {} s, {} didn't come:{}", secs, g_late.holder, LateActors());
+  }
+}
+
+// the match's result, before anything is noted: he never came, the match was one on one
+void LateCashResult(const PPCContext &in, u8 *base, u32 record, u32 winner) {
+  const LateCash was = std::exchange(g_late, LateCash{});
+  if (!was.armed || !was.started || was.in || winner == 2 || bd::mem::load<u8>(record + 2) != 3 ||
+      bd::mem::load<u16>(record + 40) != was.holder)
+    return;
+  Call(in, base, __imp__sub_826D47F8, record + 40);
+  bd::mem::store<u8>(record + 2, 2);
+  bd::mem::store<u8>(record, u8(was.type));
+  BD_INFO("[univers] cash-in during the match: {} didn't come in, his briefcase is kept (match type {} again)", was.holder, was.type);
+}
+
+namespace {
 void CashInOn(const PPCContext &in, u8 *base, u32 match, const CashChoice &c) {
   static const Words5 kAsk = {{"CASH IN\n{} against {} for the {}.", "ENCAISSER LA MALLETTE\n{} contre {} pour le titre {}.",
                                "KOFFER EINLÖSEN\n{} gegen {} um den Titel {}.", "CANJEAR EL MALETÍN\n{} contra {} por el {}.",
                                "INCASSARE LA VALIGETTA\n{} contro {} per il {}."}};
   static const Words5 kBefore = {{"BEFORE THIS MATCH", "AVANT CE MATCH", "VOR DIESEM MATCH", "ANTES DE ESTE COMBATE",
                                   "PRIMA DI QUESTO INCONTRO"}};
-  static const Words5 kTriple = {{"IN THIS MATCH: TRIPLE THREAT", "DANS CE MATCH : TRIPLE THREAT", "IN DIESEM MATCH: TRIPLE THREAT",
-                                  "EN ESTE COMBATE: TRIPLE THREAT", "IN QUESTO INCONTRO: TRIPLE THREAT"}};
+  static const Words5 kTriple = {{"FROM THE START: TRIPLE THREAT", "DÈS LE DÉBUT : TRIPLE THREAT", "VON BEGINN AN: TRIPLE THREAT",
+                                  "DESDE EL INICIO: TRIPLE THREAT", "DALL'INIZIO: TRIPLE THREAT"}};
+  static const Words5 kPress = {{"DURING THE MATCH: LB + BACK", "PENDANT LE MATCH : LB + BACK", "WÄHREND DES MATCHES: LB + BACK",
+                                 "DURANTE EL COMBATE: LB + BACK", "DURANTE L'INCONTRO: LB + BACK"}};
+  static const Words5 kSurprise = {{"DURING THE MATCH: BY SURPRISE", "PENDANT LE MATCH : PAR SURPRISE", "WÄHREND DES MATCHES: ÜBERRASCHEND",
+                                    "DURANTE EL COMBATE: POR SORPRESA", "DURANTE L'INCONTRO: A SORPRESA"}};
   const u32 entry = MysteryEntry(in, base, match);
   const CardMatch m = entry ? ReadCardMatch(in, base, entry) : CardMatch{};
   const bool triple = m.title == c.title && m.who.size() == 2 && m.sides.size() == 2;
   std::vector<std::string> lines{kBefore()};
   if (triple)
-    lines.push_back(kTriple());
+    lines.insert(lines.end(), {kTriple(), kPress(), kSurprise()});
   lines.push_back(BackWord());
   Choose(in, base,
          fmt::format(fmt::runtime(kAsk()), NameOf(in, base, c.holder), NameOf(in, base, c.champion), TitleName(in, base, c.title)), lines,
          [match, c, triple](const PPCContext &in, u8 *base, size_t k) {
-           if (k > (triple ? 1u : 0u))
+           if (k > (triple ? 3u : 0u))
              return;
+           const u32 type = bd::mem::try_load<u8>(MysteryEntry(in, base, match));  // (before it is a Triple Threat)
            if (!(k ? CashInTriple(in, base, match, c) : CashInBefore(in, base, match, c))) {
              static const Words5 kFull = {{"CASH IN\nThe card is full: no room for one more match.",
                                            "ENCAISSER LA MALLETTE\nLa carte est pleine : pas de place pour un match de plus.",
@@ -533,9 +721,11 @@ void CashInOn(const PPCContext &in, u8 *base, u32 match, const CashChoice &c) {
              return;
            }
            AppendStats({fmt::format("cashplan {} {} {}", c.holder, c.title, UniverseDay(in, base))});
+           if (k)
+             AppendStats({fmt::format("cashlate {} {} {} {} {}", c.holder, c.title, k == 1 ? 2 : k == 3 ? 1 : 0, type, UniverseDay(in, base))});
            g_card_redraw = true;
            BD_INFO("[univers] cash-in: {} cashes in on {} (title {}) {} card match {}", c.holder, c.champion, c.title,
-                   k ? "in" : "before", match);
+                   k > 1 ? "during" : k ? "in" : "before", match);
          });
 }
 

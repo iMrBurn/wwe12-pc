@@ -2096,6 +2096,24 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 - **Encaissement avant un match vu en jeu** (essai 29 : Kane bat le champion, titre 1). Corrigé après : le nouveau champion restait dans le match
   pour devenir challenger n°1 de son propre titre ; l'ancien champion y prend sa place (`EventsResult`). La page montre tous les détenteurs.
 
-**Pas fait** : l'encaissement en plein match avec sa scène, les entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
+- **Encaisser pendant le match** (2026-12-25, pas encore vu en jeu) : LB > CASH IN sur le match de titre du champion à un contre un, puis DURING
+  THE MATCH: LB + BACK (au moment voulu) ou BY SURPRISE (entre 45 et 120 s, dès que le champion est au sol, sinon 90 s plus tard).
+  - Le match est un Triple Threat (type 13) dès le départ, mais la 3e place est mise en genre 3 (`sub_82A36150`), « attend son entrée », comme le
+    jeu le fait pour un intervenant de l'Univers (`sub_826C1578`) et pour les cabines de l'Elimination Chamber (`sub_828AD3A0`, règle 38).
+  - **La tâche d'entrée `sub_823FA310` amène un catcheur de rôle 3 dans toutes les règles** (en gauntlet seulement, elle regarde +998) : il part
+    quand l'horloge du match dépasse son temps d'entrée (fiche du participant +36, en secondes ; 0 = jamais). Nous mettons 1 au bon moment,
+    puis rôle 0 et +998 = 0 dès que +3140 passe à 1 : c'est un combattant comme les autres.
+  - **Piège** : hors Royal Rumble, `sub_82386168` en fait un intervenant (+998 = 3, +2205 = 1) que `sub_8297B8C0` fait repartir « battu »
+    (+999 = 8, +998 = 4), et son équipe (+2508) n'est pas remise. Nous faisons comme pour les entrants du Rumble : +998, rôle et +2205 à 0,
+    et l'équipe notée avant.
+  - Avant son arrivée, un tombé finit le match (`sub_82263440` compte ceux dont +998 vaut 0). La carte redevient alors un match à deux avant que le
+    résultat soit noté (`LateCashResult`) : il garde sa mallette et n'a pas de défaite.
+  - Match simulé : compté comme un Triple Threat, la mallette est utilisée. Ligne « cashlate <détenteur> <titre> <comment> <type> <jour> ».
+  - Le match perd sa stipulation, et les règles du Triple Threat valent dès le début.
+- **La scène d'encaissement du mod** : UNVS 1097 et 1098 sont l'acte 32239 (573 et 352 images, rôles 0 à 3 = champion, détenteur, challenger, arbitre,
+  objets 6 et 16, caméra 66). `tools/dev/svr_scene_convert.cpp` les convertit (sans leurs objets). Reste à trouver comment lancer un acte en
+  plein match.
+
+**Pas fait** : la scène d'encaissement en plein match, les entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
 BryanCisf, la scène (UNVS 1097, 1098) et les 17 entrées (26000 à 26016) viennent de WWE 2K25 : elles ne vont ni dans le dépôt ni dans le zip sans
 un accord explicite de l'utilisateur, noté dans `docs/donnees_autorisees.md`.

@@ -167,6 +167,7 @@ const char *CashMenuLine();
 void CashMenu(const PPCContext &in, uint8_t *base, uint32_t match);
 std::string QualifiersPageName();
 void BuildQualifiers(const PPCContext &in, uint8_t *base);
+void LateCashResult(const PPCContext &in, uint8_t *base, uint32_t record, uint32_t winner);
 void EventsResult(const PPCContext &in, uint8_t *base, uint32_t record, uint32_t match, uint32_t winner_id,
                   uint32_t winner_side, uint32_t day);
 void ChamberShots(const PPCContext &in, uint8_t *base, uint32_t booker);
@@ -747,7 +748,7 @@ std::filesystem::path StatsFile() {
 // day than the last one tells it, and what was noted for later days goes. (The same day played again: kept.)
 std::string LiveLines(std::istream &f, u32 today) {
   static const std::set<std::string> kDayLast = {
-      "cashin", "cashplan", "chambershot", "chambershotdone", "cup", "defense", "kotr", "kotrshot", "mitb", "mitbbrand", "mitbclear",
+      "cashin", "cashlate", "cashplan", "chambershot", "chambershotdone", "cup", "defense", "kotr", "kotrshot", "mitb", "mitbbrand", "mitbclear",
       "qualbegin", "qualcancel", "qualdone", "qualified", "qualifier", "res", "rumble", "mania", "title", "bdue", "wmitb",
       "wmitbclear", "wrumble", "titlevacant"};
   std::vector<std::pair<u32, std::string>> kept;
@@ -9752,6 +9753,7 @@ extern "C" REX_FUNC(sub_826CEF28) {
         count = k + 1;
     const u32 record = list && match < count ? list + match * 104 : 0;
     if (record && bd::mem::load<u8>(record + 3) != 2) {
+      LateCashResult(x, base, record, winner);  // (2.0: a cash-in meant for during the match that never came)
       const bool rumble = Call(x, base, __imp__sub_82A2FA18, bd::mem::load<u8>(record)) == 1;
       const bool mania = show == kShowWrestleMania;
       const u32 places = std::min<u32>(Call(x, base, __imp__sub_826D4F90, record), 40);
