@@ -749,9 +749,9 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
   WWE 2K25, jamais dans le dépôt.
 
-## Son des explosions des entrées ajoutées (2026-12-26, pas encore vu en jeu)
+## Son des explosions des entrées ajoutées (2026-12-26, validé en jeu)
 
-Option `wwe12_entrance_pyro_sound` (éteinte par défaut), `wwe12_sound_tables.cpp` + `wwe12_pyro_banks.h`. Analyse de
+Option `wwe12_entrance_pyro_sound` (allumée par défaut), `wwe12_sound_tables.cpp` + `wwe12_pyro_banks.h`. Analyse de
 départ : Jay (note d'un joueur).
 
 - Le jeu charge la banque de sons des explosions (`sound/Entrance.pck`) d'après le NUMÉRO de l'entrée, dans une liste de

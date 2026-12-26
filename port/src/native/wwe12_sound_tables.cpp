@@ -13,7 +13,8 @@
 // ends (inflate returns 1), its output starts at next_out (+12) - total_out (+20): a type 12 table
 // there is sorted.
 //
-// The added entrances' pyro sounds (wwe12_entrance_pyro_sound, off by default): sub_82759160(object, table, size) keeps
+// The added entrances' pyro sounds (wwe12_entrance_pyro_sound, on by default, heard in game
+// 2026-12-26): sub_82759160(object, table, size) keeps
 // a copy of the scenes' sound table (its own allocation of the size given), then sub_82759928 turns it to big-endian.
 // It is given a longer table, the added entrances in its list (wwe12_pyro_banks.h): the disc's, a DLC's and a mod's
 // (mods\pac\sound.pac) alike, nothing written to disk.
@@ -43,7 +44,7 @@ REXCVAR_DEFINE_BOOL(wwe12_comm_table_fix, true, "WWE12",
                     "Sort the DLC sound package's hash table the way the disc's is (Lawler's Universe commentary).");
 REXCVAR_DEFINE_BOOL(wwe12_comm_table_probe, false, "WWE12",
                     "Probe: log each zlib stream's end (output address, size, first words).");
-REXCVAR_DEFINE_BOOL(wwe12_entrance_pyro_sound, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_entrance_pyro_sound, true, "WWE12",
                     "Added entrances: their pyros heard (their sound bank loaded, as the game's own entrances').");
 
 REX_EXTERN(__imp__sub_82759160);
