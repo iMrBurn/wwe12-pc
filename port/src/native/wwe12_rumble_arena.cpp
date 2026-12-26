@@ -116,7 +116,16 @@ extern "C" REX_FUNC(sub_82575688) {
 }
 
 REX_EXTERN(__imp__sub_828AC150);
+int Wwe12ArenaChosen();       // wwe12_arena_pages.cpp: the added arena picked (-1: one of the game's)
+int Wwe12ArenaChosenStage();  // its base's stage number (-1: none)
 void Wwe12RumbleArenaCommit(PPCContext &ctx, uint8_t *base) {
+  // An added arena on a base the player hasn't unlocked (ECW plays as Fatal 4-Way, locked in a new save): sub_828AC150
+  // drops the pick of a locked stage unless its third argument is 1 (what the Universe passes), the match then had no
+  // stage at all (-1): SmackDown's VS screen, no ring loaded, crash at the first entrance (sub_821BF390, the ropes'
+  // object missing; seen on Android with a new save, 2026-12-26, the PC has the same code).
+  if (u32(ctx.lr) == kCommitCall && ctx.r5.u32 == 0 && Wwe12ArenaChosen() >= 0 &&
+      int(ctx.r4.u32) == Wwe12ArenaChosenStage())
+    ctx.r5.u64 = 1;
   u32 rec = 0;
   if (u32(ctx.lr) == kCommitCall && REXCVAR_GET(wwe12_rumble_any_arena) && bd::mem::ready()) {
     const u32 entry = SetupEntry(ctx.r3.u32);

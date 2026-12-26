@@ -3529,6 +3529,7 @@ extern "C" REX_FUNC(sub_8268CA10) {  // (loader): all the places
 
 // The added arena chosen last on the arena select (its index), -1: one of the game's.
 int Wwe12ArenaChosen() { return g_chosen; }
+int Wwe12ArenaChosenStage() { return g_chosen >= 0 && size_t(g_chosen) < g_added.size() ? int(g_added[size_t(g_chosen)].base) : -1; }
 
 // An added arena's mod id ("" if none).
 std::string Wwe12ArenaId(int n) { return n >= 0 && size_t(n) < g_added.size() ? g_added[size_t(n)].id : std::string(); }
