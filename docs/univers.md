@@ -2114,9 +2114,9 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
   objets 6 et 16, caméra 66). `tools/dev/svr_scene_convert.cpp` les convertit (sans leurs objets). Reste à trouver comment lancer un acte en
   plein match.
 
-- **Case MITB ENTRANCE** (2026-12-26, codé, pas encore vu en jeu ; `wwe12_universe_mitb_entrance.h`, option `wwe12_universe_mitb_entrance`, éteinte
+- **Case MITB ENTRANCE** (2026-12-26, vu en jeu à l'essai 30 : choix enregistrés, Goldust entre avec sa mallette ; `wwe12_universe_mitb_entrance.h`, option `wwe12_universe_mitb_entrance`, éteinte
   par défaut) : une 7e ligne dans CREATE AN ENTRANCE (EASY), entre MULTI-TITLE ENTRANCE et MOVIE, pour les Superstars (pas les équipes).
-  - Choix : AUTOMATIC (celle à son nom, sinon une générique femme / méchant / gentil), USUAL ENTRANCE, puis les entrées installées dont le nom
+  - Choix : AUTOMATIC, affiché « AUTO: <son nom> » (celle à son nom, sinon une générique femme / méchant / gentil), USUAL ENTRANCE, puis les entrées installées dont le nom
     contient « MITB ». Gardé par nom dans `mitb_entrances.txt`, à côté de la sauvegarde, jamais dedans.
   - Au début d'un match de l'Univers (`sub_828C7EC0`), tout détenteur d'une mallette prend cette entrée ; aucune installée = la sienne.
   - Écran : valeur sous le curseur à screen + 92 (0 MOTION à 5 SAVE, 6 la nôtre) ; place et valeur sont indépendantes. Une 7e ligne tient parce
@@ -2124,6 +2124,6 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
     compte de 55 est agrandi, un cadre, un curseur, un nom et une valeur de 56 deviennent la ligne, les suivantes descendent de 40. Tout est
     remis quand l'écran se ferme. Position d'un élément : x à +4, y à +8 (240 octets par élément).
 
-**Pas fait** : la scène d'encaissement en plein match ; 16 des 17 entrées avec mallette (`docs/etude_entrees_mallette_2_0.md`). Dans le mod de
+**Pas fait** : la scène d'encaissement en plein match ; la mallette qui flotte dans certaines des 17 entrées (Mods ; `docs/etude_entrees_mallette_2_0.md`). Dans le mod de
 BryanCisf, la scène (UNVS 1097, 1098) et les 17 entrées (26000 à 26016) viennent de WWE 2K25 : elles ne vont ni dans le dépôt ni dans le zip sans
 un accord explicite de l'utilisateur, noté dans `docs/donnees_autorisees.md`.

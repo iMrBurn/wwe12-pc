@@ -260,7 +260,12 @@ void FillList(const PPCContext &in, u8 *base, u32 screen) {
   static const Words5 kAuto = {{"AUTOMATIC", "AUTOMATIQUE", "AUTOMATISCH", "AUTOMÁTICA", "AUTOMATICA"}};
   static const Words5 kUsual = {
       {"USUAL ENTRANCE", "ENTRÉE HABITUELLE", "ÜBLICHER EINZUG", "ENTRADA HABITUAL", "ENTRATA ABITUALE"}};
-  add(automatic ? u32(automatic) : usual, kAuto(), "");
+  // (which one it is, said on the row: "AUTO: THE MIZ")
+  std::string first = kAuto();
+  for (const auto &[number, name] : Entrances())
+    if (automatic && number == automatic)
+      first = "AUTO: " + (name.rfind("MITB ", 0) == 0 ? name.substr(5) : name);
+  add(automatic ? u32(automatic) : usual, first, "");
   add(usual, kUsual(), "-");
   for (const auto &[number, name] : Entrances())
     add(u32(number), name, name);
