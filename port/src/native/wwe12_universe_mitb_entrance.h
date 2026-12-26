@@ -483,6 +483,7 @@ void Wwe12MitbEntranceSave(uint32_t screen) {
 // from wwe12_attire_entrances.cpp's sub_828C7EC0 (each place's entrance block at a match's start): the briefcase's
 // holders in Universe mode. `block`: the first place's block, 280 bytes each (+16 the entrance, +195 a created one).
 void Wwe12MitbEntrances(const PPCContext &in, uint8_t *base, uint32_t blocks) {
+  g_mitb_match_holders.clear();
   if (!mitb_row::On() || bd::mem::try_load<u32>(kInUniverseFlag) != 1)
     return;
   const u32 u = UniverseBlock(in, base);
@@ -493,6 +494,7 @@ void Wwe12MitbEntrances(const PPCContext &in, uint8_t *base, uint32_t blocks) {
     const u32 key = rec ? bd::mem::load<u32>(rec + 16) : 51200, id = key / 100;
     if (id >= 512 || !HoldsBriefcase(in, base, u, id))
       continue;
+    g_mitb_match_holders.push_back(id);
     const int n = mitb_row::EntranceOf(in, base, id);
     if (n) {
       bd::mem::store<u16>(blocks + place * 280 + 16, u16(n));

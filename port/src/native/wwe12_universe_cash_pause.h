@@ -14,8 +14,8 @@
 // - The scene: the game has its own cash-in scene (WCID list 1 n 42: act 32239) for a cash-in on a champion alone. It
 //   is asked as the game does (manager + 5020 = 1 in sub_826C1578, back to 0 after), with our cast: champion, holder,
 //   referee, and the challenger lying down (roles 0, 2, 1, 3 of the act); the act's motions are those of WWE 2K25's
-//   scene (resource 105, tools/pack_cash_in_scene.py; docs/donnees_autorisees.md), the briefcase and the ropes stay the
-//   game's own, re-timed. The states after it are the game's (a role's + 1: 8 a worn-out champion, 2 lying).
+//   scene (resource 105, tools/pack_cash_in_scene.py; docs/donnees_autorisees.md), the ropes stay the
+//   game's own, re-timed; the briefcase is the game's model on our path (tools/dev/cash_in_case.py). The states after it are the game's (a role's + 1: 8 a worn-out champion, 2 lying).
 // - Stopped before its end (QUIT MATCH): the entry is put back as it was, the briefcase is kept.
 
 REX_EXTERN(__imp__sub_82528690);  // pause, root page: its rows (page, &selected)
@@ -228,7 +228,7 @@ bool QueueCashScene(const PPCContext &ctx, u8 *base) {
   BD_INFO("[univers] cash-in scene: champion {} (place {}), holder {} ({}), challenger {} ({}): cast {}, queued {}", ids[0],
           place[0], ids[1], place[1], ids[2], place[2], filled, queued);
   if (filled == 1)
-    g_cash_scene = true;
+    g_cash_scene = true, g_mitb_scene_holder = ids[1];
   return filled == 1;
 }
 
@@ -403,7 +403,7 @@ extern "C" REX_FUNC(sub_826C95E0) {
   if (!g_pause_cash.on)
     return;
   const PauseCash was = std::exchange(g_pause_cash, PauseCash{});
-  g_cash_scene = false;
+  g_cash_scene = false, g_mitb_scene_holder = 512;
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
   const u32 entry = MysteryEntry(x, base, was.match);
@@ -441,7 +441,7 @@ bool PauseCashKeeps(uint32_t match) {
 
 extern "C" REX_FUNC(sub_826C1578) {
   const u32 mgr = ctx.r3.u32;
-  g_cash_scene = false;
+  g_cash_scene = false, g_mitb_scene_holder = 512;
   if (!g_pause_cash.again) {
     if (g_pause_cash.on)  // (another match)
       g_pause_cash = {};
@@ -513,10 +513,7 @@ uint32_t CashSceneFor(uint32_t act, uint32_t data) {
       const size_t at = size_t(first) + Be32At(e + 0x24), size = size_t((e[2] << 8) | e[3]) * 32;
       if (at + size > bytes.size())
         return 0;
-      // (the holder gives the briefcase to the referee: frame 571 of the game's 870, 630 of ours, 1146)
-      if (name == "00000006")
-        RetimeBlock(bytes.data() + at, size, {{0, 0}, {571, 630}, {870, 1146}}, false);
-      else if (name == "00000016")
+      if (name == "00000016")
         RetimeBlock(bytes.data() + at, size, {{0, 0}, {429, 560}, {870, 1146}}, true);
     }
     const std::vector<u8> zl = ZlibStored(bytes);

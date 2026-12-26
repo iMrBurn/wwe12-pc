@@ -158,6 +158,7 @@ const std::vector<std::pair<int, std::string>> &Wwe12StarVideos();
 bool Wwe12MenuPictureEntry(const std::string &name, bool sd, uint32_t &sector, uint32_t &units);
 // (wwe12_universe.cpp, 1.4: two Money in the Bank briefcases; whether the scene being read shows SmackDown's, blue)
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_briefcases);
+int Wwe12MitbCopies();   // (2.0: the briefcases that may be seen, 1-3, whatever their number is set to now)
 bool Wwe12MitbBlue();
 bool Wwe12MitbPurple();  // (2.0: with three, the third brand's)
 // (2.0: the women's events of the Universe; whether the match's Superstars are women: their briefcase is white)
@@ -637,8 +638,8 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
-                                        std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)) +
-                                        (REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 ? "p" : "") +
+                                        std::to_string(int(Wwe12MitbCopies() >= 2)) +
+                                        (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
@@ -1571,7 +1572,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   std::vector<std::pair<int, std::string>> blue_objects[kMitbColours];  // (the game's briefcase, its copy's number)
   for (int colour = 0; colour < kMitbColours; ++colour) {
     if (colour == kMitbWhite ? REXCVAR_GET(wwe12_universe_mitb_women) < 1
-                             : REXCVAR_GET(wwe12_universe_mitb_briefcases) < (colour == kMitbPurple ? 3 : 2))
+                             : Wwe12MitbCopies() < (colour == kMitbPurple ? 3 : 2))
       continue;
     for (auto &b : BlueBriefcases(vfs, mods, colour)) {
       if (b.of)

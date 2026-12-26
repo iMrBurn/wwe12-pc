@@ -2129,7 +2129,7 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 (les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
 17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
 
-**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; début de la scène et fin du match validés à l'essai 34 ; caméra dans le ring corrigée ensuite, à revoir, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
+**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; début de la scène et fin du match validés à l'essai 34 ; caméra dans le ring, mallette et sa couleur corrigées après l'essai 35, à revoir, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
 D'après le mod de BryanCisf : la ligne apparaît dans un match de titre en un contre un quand un détenteur de mallette peut viser ce titre. OUI arrête
 le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) passe au début, puis chacun reste où elle le laisse.
   - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
@@ -2151,5 +2151,18 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
     (`sub_824B1C18` : caméra + 1220 = -10 x la valeur ; 18 sur la rampe, 0 dans le ring) ; tous les actes du jeu l'ont, pas ceux que nous convertissons,
     et la hauteur de la rampe restait dans le ring. Notre crochet de `sub_8236CEC8` laisse le plan de la rampe tel quel et met les autres à la hauteur du
     ring (y -120). Le journal écrit les deux hauteurs. D'autres scènes converties pourraient avoir le même défaut dans ces arènes.
+  - Retour de l'essai 35 (caméra « à peu près bien », mallette de Kane rouge, arbitre qui la garde à la fin), corrigé d'après une vidéo de WWE 2K25 fournie
+    par l'utilisateur : squelettes de la scène superposés à la vidéo, plan par plan.
+    - Caméra : gros plan du champion 13 cm plus bas et 8 cm à droite, entrée dans le ring 8 cm plus bas et 22 cm à droite, arbitre qui brandit la mallette
+      11 cm à droite. Les autres plans collaient déjà.
+    - Mallette : l'animation du jeu ne suivait pas ces gestes. `tools/dev/cash_in_case.py` calcule sa pose toutes les 2 images à partir des mains
+      (`tools/dev/act_hands.cpp`) : au poing, poussée devant lui, à plat sur le tapis (images 484-536), au poing, donnée (600-630), tenue par les côtés par
+      l'arbitre, retirée à l'image 880 (il l'a passée par-dessus les cordes, hors champ). Taille 0,8. Dans un bloc YANM, les clés d'échelle sont en images absolues.
+    - Couleur : elle dépendait du nombre de mallettes réglé (remis à 1). Elle suit maintenant celle gagnée : plusieurs lignes `mitb` du même jour = une par
+      marque (`g_mitb_several`), et c'est le détenteur de la scène ou du match qui compte. Copies bleue et violette faites dès que
+      `wwe12_universe_events` est allumé (`Wwe12MitbCopies`).
+    - Conversion : `act_hands <acte> ch100.pac 00000060 2`, `cash_in_case.py`, puis `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <sortie> ""
+      ramp=126,170,2,30 case=2,315,1,440,<poses> shot=126,217,8,13 shot=217,283,22,8 shot=353,441,11,0` (`act_hands` lit la pose de départ : acte
+      converti une première fois avec `case=2,315,1,440`).
   - Quitter avant la fin : le match redevient un contre un, la mallette est gardée.
   - À voir en jeu : si les entrées passent avant ou après la scène.

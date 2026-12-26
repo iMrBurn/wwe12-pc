@@ -828,6 +828,7 @@ u32 g_mitb_day = ~0u;
 std::vector<u32> g_mitb_holders;
 std::map<u32, u32> g_mitb_brand;  // a holder's briefcase: the brand of the match he won ("mitbbrand <id> <brand> <day>")
 u32 g_mitb_last_brand = 0;        // the last briefcase won this session
+bool g_mitb_several = false;      // the holders' briefcases were won the same day by several men (one per brand)
 
 const std::vector<u32> &BriefcaseHolders(u32 today) {
   if (!g_mitb_dirty && g_mitb_day == today)
@@ -859,6 +860,8 @@ const std::vector<u32> &BriefcaseHolders(u32 today) {
   for (const auto &[i, d] : won)
     if (!any || d > last)
       last = d, any = true;
+  g_mitb_several = std::any_of(won.begin(), won.end(), [&](const auto &w) { return w.second == last && w.first != won.back().first; }) &&
+                   won.back().second == last;
   for (const auto &[i, d] : won) {
     if (!any || d != last || std::find(g_mitb_holders.begin(), g_mitb_holders.end(), i) != g_mitb_holders.end())
       continue;
@@ -7983,15 +7986,27 @@ void FillGameHolder(u32 u) {
 // show the blue (SmackDown) briefcase? Yes with two briefcases when the game's holder (the one cashing in: he is put
 // in U + 51004 for it) won SmackDown's match; with no holder (the scene of the win itself), the last briefcase won.
 // (2.0: with three, the third brand's: purple)
+// 2.0 (test 35, iMrBurn: Kane's was red, he had won SmackDown's): the number of briefcases set back to 1 doesn't repaint
+// those already won, one per brand, the same day; the holder of the match being played goes before the game's one.
+u32 g_mitb_scene_holder = 512;           // the cash-in scene's (wwe12_universe_cash_pause.h), 512: none
+std::vector<u32> g_mitb_match_holders;  // the match's (wwe12_universe_mitb_entrance.h)
+int Wwe12MitbCopies() { return REXCVAR_GET(wwe12_universe_events) ? 3 : REXCVAR_GET(wwe12_universe_mitb_briefcases); }
 u32 MitbSceneBrand() {
-  if (!TwoBriefcases())
+  if (!Enabled() || Wwe12MitbCopies() < 2)
     return 0;
   const u32 rec = bd::mem::try_load<u32>(0x8317FA08);
   if (!rec)
     return 0;
   const u32 u = rec + 0x3F394;  // (the Universe block, sub_82683A30)
-  const u32 holder = bd::mem::load<u16>(u + kBriefcaseHolder);
+  u32 holder = bd::mem::load<u16>(u + kBriefcaseHolder);
+  const auto &here = g_mitb_match_holders;
+  if (g_mitb_scene_holder < 512)
+    holder = g_mitb_scene_holder;
+  else if (!here.empty() && std::find(here.begin(), here.end(), holder) == here.end())
+    holder = here.front();
   BriefcaseHolders(bd::mem::load<u32>(u + kUniverseDay));  // (reads the brands)
+  if (!TwoBriefcases() && !(g_mitb_several && holder < 512))
+    return 0;
   const auto it = g_mitb_brand.find(holder);
   const u32 brand = holder < 512 && it != g_mitb_brand.end() ? it->second : g_mitb_last_brand;
   BD_INFO("[univers] Money in the Bank scene: holder {}, briefcase of brand {} ({})", holder, brand,
@@ -8000,7 +8015,7 @@ u32 MitbSceneBrand() {
 }
 bool Wwe12MitbBlue() { return MitbSceneBrand() == 1; }
 bool Wwe12MitbPurple() {
-  const u32 brand = REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 3 ? MitbSceneBrand() : 0;
+  const u32 brand = Wwe12MitbCopies() >= 3 ? MitbSceneBrand() : 0;
   return brand > 1 && brand != 6 && brand != kNoBrand;
 }
 
@@ -16280,8 +16295,8 @@ std::vector<u8> WithGameObjects(const std::vector<u8> &ours, u32 data) {
     std::memcpy(x.e.data(), g + 0x70 + 0x28 * i, 0x28);
     x.name.assign((const char *)x.e.data() + 4, 8);
     const int y = std::atoi(x.name.substr(4).c_str());
-    if (y < 6 || y >= 60)
-      continue;
+    if (y < 6 || y >= 60 || std::any_of(ents.begin(), ents.end(), [&](const Ent &o) { return o.name == x.name; }))
+      continue;  // (ours goes before the game's: the cash-in scene's briefcase)
     x.block = g + gfirst + Be32At(x.e.data() + 0x24);
     x.size = u32((x.e[2] << 8) | x.e[3]) * 32;
     ents.push_back(x);
