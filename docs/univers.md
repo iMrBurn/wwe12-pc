@@ -2136,7 +2136,8 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
     compte à page + 44 et [page + 36] + 32. La ligne 9 (NEXT MOMENT) sert ; confirmation = celle de NEXT MATCH (`sub_825119B8`, textes 27910-27912).
   - Rejouer le match : manager = [0x83231548] ; + 5048 (match suivant) caché pendant `sub_826C95E0`, sinon le match arrêté est simulé ; `sub_826BAF28` rend le même match.
   - Un match changé par EDIT puis joué n'est pas écrit dans la carte avant sa fin (essai 31, ligne absente) : le vrai match se lit dans
-    ses réglages (`*0x8324E3A4` : +0 combattants, +4 = 1 titre en jeu, +12 type, place de 2244 octets : +716 titre, +717 manette, +724 catcheur ;
+    ses réglages (`*0x8324E3A4` : +0 combattants, +4 = 1 titre en jeu, +12 type, place de 2244 octets : +680 manette, +688 = 1 ordinateur, +716 et
+    +717 titre apporté, +724 catcheur ;
     pas avec `sub_826C1C38`, qui lit le résultat, vide avant la fin). La tâche entre deux matchs (`sub_82546700`) simule celui qu'on quitte s'il n'est pas noté
     (`sub_826C9050`, sautée) et charge le suivant (`sub_826BFFB0(manager, n°, 1)` ; 0 = ce match-là, utilisé ici).
   - Scène : celle du jeu (WCID liste 1 n 42, acte 32239) demandée par manager + 5020 = 1 pendant `sub_826C1578` seulement ; distribution et 4e rôle
@@ -2161,8 +2162,8 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
     - Couleur : elle dépendait du nombre de mallettes réglé (remis à 1). Elle suit maintenant celle gagnée : plusieurs lignes `mitb` du même jour = une par
       marque (`g_mitb_several`), et c'est le détenteur de la scène ou du match qui compte. Copies bleue et violette faites dès que
       `wwe12_universe_events` est allumé (`Wwe12MitbCopies`).
-  - Retour de l'essai 36 (mallette à côté de la main de l'arbitre, encore là au dernier plan, pyros du show rejoués avant la scène) ; corrigé le 2026-12-26,
-    à voir en jeu :
+  - Retour de l'essai 36 (mallette à côté de la main de l'arbitre, encore là au dernier plan, pyros du show rejoués avant la scène) ; corrigé et validé en jeu le
+    2026-12-26 (essai 37, « ca marche nickel ») :
     - **Dans une scène (un acte), un objet tenu suit les axes propres de l'os de la main**, sans le demi-tour autour de x des entrées
       (`svr11_entrance.h`). Preuve : l'acte 32239 du jeu met ainsi les deux mains de l'arbitre sur les côtés de la mallette.
     - **Dans une scène, le jeu ne lit pas l'échelle d'un objet tenu** : la mallette reste à sa taille (56 cm) et une échelle 0 ne la cache pas. Elle
@@ -2171,8 +2172,10 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
       ses mains entraient dans la mallette. Ses mains gardent leur orientation.
     - L'ouverture du show (vidéo et pyros, environ 8 s) passe avant le premier match de la soirée : `sub_826BB090` rend 1 si aucun match n'est joué et
       que c'est le match 0. Un premier match rejoué pour l'encaissement la relançait ; notre crochet rend 0 dans ce cas.
-    - Le jeu semble écarter les personnages plus que l'acte (mesuré sur les photos, cause non prouvée) : le journal écrit leurs places deux fois par
-      seconde pendant la scène (« cash-in scene: eye »).
+    - Le jeu écarte les personnages plus que l'acte (essai 37 : le détenteur jusqu'à 1 m plus loin en z, l'arbitre 0,8 m) ; cause non cherchée, l'utilisateur
+      trouve la scène bonne.
+  - Essai 37 : « P2 » au-dessus du champion, et la manette 1 sans personne dans le match rejoué. +717 était lu comme la manette alors que c'est le titre
+    (titre 1 = manette 2). La manette vient maintenant des catcheurs eux-mêmes (+1760), sinon de +680. À voir en jeu.
     - Conversion : une première fois `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <acte> "" ramp=126,170,2,30 case=2,315,1` (la pose de départ), puis
       `act_hands <acte> ch100.pac 00000060 2 > mains.txt`, `cash_in_case.py mains.txt poses.txt bras.txt`, et enfin `svr_scene_convert <1097>
       <Nyujyo0.pac> 32239 <sortie> "" ramp=126,170,2,30 case=2,315,1,poses.txt arms=1,bras.txt shot=126,217,8,13 shot=217,283,22,8 shot=353,441,11,0`.

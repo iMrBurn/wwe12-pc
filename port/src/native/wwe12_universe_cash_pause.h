@@ -51,7 +51,8 @@ std::atomic<bool> g_cash_scene{false};  // the act 32239 of the next match read 
 bool g_cash_queue = false;       // sub_826C1578 is running for us
 
 // The match being played as a card's entry (104 bytes), from its setup (*0x8324E3A4: +0 how many fight, +4 1 a title
-// match, +12 the type; a place, 2244 bytes: +716 the title he brings, 255 none, +717 his pad, 255 the CPU, +724 his id).
+// match, +12 the type; a place, 2244 bytes: +680 his pad, +688 1 the CPU, +716 the title he brings, 255 none, +724 his id).
+// (+717 is that title too: read as the pad until test 37, it gave the champion of title 1 to pad 2, and the player no one.)
 // (The game's own, sub_826C1C38, reads the result's record, empty until the end: seen 2026-12-26.)
 bool PlayedEntry(const PPCContext &in, u8 *base, u32 setup, u32 out) {
   if (bd::mem::load<u32>(setup) != 2 || bd::mem::load<u32>(setup + 4) != 1)
@@ -66,12 +67,21 @@ bool PlayedEntry(const PPCContext &in, u8 *base, u32 setup, u32 out) {
   Call(in, base, __imp__sub_826D4DD8, out, 1);
   Call(in, base, __imp__sub_826D4EC8, out, 1);
   bd::mem::store<u8>(out + 6, 27);
+  // (their pads now: the player may have switched, wwe12_tag_switch.cpp; the computer plays both: as the match began)
+  std::array<u8, 2> pads{0xFF, 0xFF};
+  for (u32 p = 0; p < 2; ++p)
+    if (const u32 a = LateActor(p); a && bd::mem::try_load<u32>(a + 1760) < 4)
+      pads[p] = u8(bd::mem::try_load<u32>(a + 1760));
+  if (pads[0] == 0xFF && pads[1] == 0xFF)
+    for (u32 p = 0; p < 2; ++p)
+      if (const u8 pad = bd::mem::load<u8>(setup + 680 + p * 2244); bd::mem::load<u8>(setup + 688 + p * 2244) != 1 && pad < 4)
+        pads[p] = pad;
   for (u32 p = 0; p < 2; ++p) {
     const u32 at = out + 16 + 12 * p, from = setup + 716 + p * 2244;
     bd::mem::store<u16>(at, u16(bd::mem::load<u32>(from + 8)));
     bd::mem::store<u8>(at + 2, 0);
     bd::mem::store<u8>(at + 3, u8(p));
-    bd::mem::store<u8>(at + 4, bd::mem::load<u8>(from + 1));
+    bd::mem::store<u8>(at + 4, pads[p]);
   }
   return title < 23;
 }
@@ -156,8 +166,8 @@ bool PauseCashNow(const PPCContext &in, u8 *base) {
   AppendStats({fmt::format("cashplan {} {} {}", c.holder, c.title, day), fmt::format("cashlate {} {} 2 {} {}", c.holder, c.title, type, day)});
   p.again = true;
   g_pause_cash = p;
-  BD_INFO("[univers] cash-in from the pause menu: {} on {} (title {}), match {} is played again as a Triple Threat", c.holder,
-          c.champion, c.title, p.match);
+  BD_INFO("[univers] cash-in from the pause menu: {} on {} (title {}), match {} is played again as a Triple Threat, pads {} / {} (255: "
+          "the computer)", c.holder, c.champion, c.title, p.match, played[20], played[32]);
   return true;
 }
 
@@ -470,7 +480,9 @@ REX_EXTERN(__imp__sub_826BB090);
 extern "C" REX_FUNC(sub_826BB090) {
   __imp__sub_826BB090(ctx, base);
   if (ctx.r3.u32 && (g_pause_cash.on || g_pause_cash.again)) {
-    BD_INFO("[univers] cash-in from the pause menu: the show's opening isn't played again");
+    static u32 s_match = 0xFFFFFFFF;  // (asked many times)
+    if (std::exchange(s_match, g_pause_cash.match) != g_pause_cash.match)
+      BD_INFO("[univers] cash-in from the pause menu: the show's opening isn't played again");
     ctx.r3.u64 = 0;
   }
 }
@@ -496,18 +508,6 @@ extern "C" REX_FUNC(sub_8236CEC8) {
     BD_INFO("[univers] cash-in scene: camera {}, eye y {:.0f} z {:.0f}, the game's height {:.0f} (+376 {:.0f}, +1220 {:.0f})",
             ramp ? "on the ramp" : "in the ring: -120", bd::mem::load<float>(cam + 564), bd::mem::load<float>(cam + 568), was,
             bd::mem::load<float>(cam + 376), bd::mem::load<float>(cam + 1220));
-  }
-  // (where the game has the people, twice a second: test 36 showed Kane and the referee further apart than in the act)
-  if (static u32 s_calls = 0; ++s_calls % 30 == 0) {
-    std::string line;
-    for (const u32 k : {0u, 1u, 2u, 6u})
-      if (const u32 a = bd::mem::try_load<u32>(0x8317B770 + k * 4))
-        if (const u32 p = bd::mem::try_load<u32>(a + 768), m = bd::mem::try_load<u32>(a + 120); p && m)
-          line += fmt::format(" | {}: {:.0f} {:.0f} {:.0f}, body {:.0f} {:.0f} {:.0f}", k, bd::mem::load<float>(p),
-                              bd::mem::load<float>(p + 4), bd::mem::load<float>(p + 8), bd::mem::load<float>(m + 48),
-                              bd::mem::load<float>(m + 52), bd::mem::load<float>(m + 56));
-    BD_INFO("[univers] cash-in scene: eye {:.0f} {:.0f} {:.0f}{}", bd::mem::load<float>(cam + 560),
-            bd::mem::load<float>(cam + 564), bd::mem::load<float>(cam + 568), line);
   }
   if (!ramp)
     bd::mem::store<float>(cam + 1172, kRing);
