@@ -2135,8 +2135,9 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
   - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
     compte à page + 44 et [page + 36] + 32. La ligne 9 (NEXT MOMENT) sert ; confirmation = celle de NEXT MATCH (`sub_825119B8`, textes 27910-27912).
   - Rejouer le match : manager = [0x83231548] ; + 5048 (match suivant) caché pendant `sub_826C95E0`, sinon le match arrêté est simulé ; `sub_826BAF28` rend le même match.
-  - Un match changé par EDIT puis joué n'est pas écrit dans la carte avant sa fin (essai 31, ligne absente) : le vrai match se lit avec
-    `sub_826C1C38(manager, fiche, n°, réglages)`. La tâche entre deux matchs (`sub_82546700`) simule celui qu'on quitte s'il n'est pas noté
+  - Un match changé par EDIT puis joué n'est pas écrit dans la carte avant sa fin (essai 31, ligne absente) : le vrai match se lit dans
+    ses réglages (`*0x8324E3A4` : +0 combattants, +4 = 1 titre en jeu, +12 type, place de 2244 octets : +716 titre, +717 manette, +724 catcheur ;
+    pas avec `sub_826C1C38`, qui lit le résultat, vide avant la fin). La tâche entre deux matchs (`sub_82546700`) simule celui qu'on quitte s'il n'est pas noté
     (`sub_826C9050`, sautée) et charge le suivant (`sub_826BFFB0(manager, n°, 1)` ; 0 = ce match-là, utilisé ici).
   - Scène : celle du jeu (WCID liste 1 n 42, acte 32239) demandée par manager + 5020 = 1 pendant `sub_826C1578` seulement ; distribution et 4e rôle
     (l'adversaire, à terre) à nous ; mouvements remplacés à la lecture de l'acte (ressource 105) ; mallette et cordes du jeu, recalées sur 1146 images.
