@@ -464,6 +464,17 @@ bool OurCashScene(PPCContext &ctx, u8 *base) {
   return true;
 }
 
+// The show's opening (its video and pyros) plays before the evening's first match (sub_826BB090: none played yet, match 0):
+// a first match played again for a cash-in had it a second time, before the scene (test 36).
+REX_EXTERN(__imp__sub_826BB090);
+extern "C" REX_FUNC(sub_826BB090) {
+  __imp__sub_826BB090(ctx, base);
+  if (ctx.r3.u32 && (g_pause_cash.on || g_pause_cash.again)) {
+    BD_INFO("[univers] cash-in from the pause menu: the show's opening isn't played again");
+    ctx.r3.u64 = 0;
+  }
+}
+
 // The scene's camera (test 34, iMrBurn: "la caméra est bien au début mais apres faut corriger"): in an arena with a
 // raised ramp (RAW: 1.8 m) the game raises a scene's camera on the ramp (its command 338 at the cuts: 18 = 1.8 m, then 0
 // in the ring; every act of the game has it, a converted one doesn't), and ours stayed raised in the ring by ~1.7 m.
@@ -485,6 +496,18 @@ extern "C" REX_FUNC(sub_8236CEC8) {
     BD_INFO("[univers] cash-in scene: camera {}, eye y {:.0f} z {:.0f}, the game's height {:.0f} (+376 {:.0f}, +1220 {:.0f})",
             ramp ? "on the ramp" : "in the ring: -120", bd::mem::load<float>(cam + 564), bd::mem::load<float>(cam + 568), was,
             bd::mem::load<float>(cam + 376), bd::mem::load<float>(cam + 1220));
+  }
+  // (where the game has the people, twice a second: test 36 showed Kane and the referee further apart than in the act)
+  if (static u32 s_calls = 0; ++s_calls % 30 == 0) {
+    std::string line;
+    for (const u32 k : {0u, 1u, 2u, 6u})
+      if (const u32 a = bd::mem::try_load<u32>(0x8317B770 + k * 4))
+        if (const u32 p = bd::mem::try_load<u32>(a + 768), m = bd::mem::try_load<u32>(a + 120); p && m)
+          line += fmt::format(" | {}: {:.0f} {:.0f} {:.0f}, body {:.0f} {:.0f} {:.0f}", k, bd::mem::load<float>(p),
+                              bd::mem::load<float>(p + 4), bd::mem::load<float>(p + 8), bd::mem::load<float>(m + 48),
+                              bd::mem::load<float>(m + 52), bd::mem::load<float>(m + 56));
+    BD_INFO("[univers] cash-in scene: eye {:.0f} {:.0f} {:.0f}{}", bd::mem::load<float>(cam + 560),
+            bd::mem::load<float>(cam + 564), bd::mem::load<float>(cam + 568), line);
   }
   if (!ramp)
     bd::mem::store<float>(cam + 1172, kRing);

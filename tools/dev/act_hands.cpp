@@ -29,5 +29,5 @@ int main(int c,char**v){ // act model.pac cam step
   return ax;};
  for(auto&b:r.blocks){int y=atoi(b.name.c_str()+4);if(y!=1&&y!=2&&y!=6)continue;
   for(int f=0;f<b.frames;f+=step){ if(y==6){for(auto&t:b.tracks){bool hr=false,hp=false;Q q{0,0,0,1};V p{0,0,0};yanm::Sample(t,f,hr,q,hp,p);printf("P\t%s\t%d\t%f\t%f\t%f\t%f\t%f\t%f\t%f\n",t.name.c_str(),f,q[0],q[1],q[2],q[3],p[0],p[1],p[2]);}continue;}
-   for(const char*n:{"Bip R Hand","Bip L Hand","Bip R Forearm","Bip L Forearm"}){V p=joint(b,f,n);auto a=wq(b,f,n);printf("H\t%d\t%d\t%s",y,f,n);for(auto x:p)printf("\t%.3f",x);for(auto&x:a)for(auto z:x)printf("\t%.5f",z);puts("");}}}
+   for(const char*n:{"Bip R Hand","Bip L Hand","Bip R Forearm","Bip L Forearm","Bip R UpperArm","Bip L UpperArm","Bip R Clavicle","Bip L Clavicle","R_Wrist_x2","L_Wrist_x2"}){V p=joint(b,f,n);auto a=wq(b,f,n);printf("H\t%d\t%d\t%s",y,f,n);for(auto x:p)printf("\t%.3f",x);for(auto&x:a)for(auto z:x)printf("\t%.5f",z);puts("");}}}
 }

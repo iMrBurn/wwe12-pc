@@ -1,21 +1,29 @@
 """The Money in the Bank briefcase of the 2K25 cash-in scene (docs/univers.md, section 57): its pose in the hand, every
 two frames (60 Hz), for tools/dev/svr_scene_convert.cpp's case=...,<keys>.
 
-Usage: python cash_in_case.py <hands.txt, tools/dev/act_hands.cpp <act> <ch100.pac> 2> <out keys.txt> [out world.txt]
+Usage: python cash_in_case.py <hands.txt, tools/dev/act_hands.cpp <act> <ch100.pac> 00000060 2> <out keys.txt>
+       <out arms.txt> [out world.txt]
 
 BryanCisf's scene has one pose for the whole of it (the handle in the right fist): the briefcase went through the mat as
 the holder slides in, and hung from the referee's right hand. As WWE 2K25 plays it (the user's video, 2026-12-26):
 in the fist (as his) - pushed ahead of him into the ring - flat on the mat - in the fist again - given - held by its
 sides by the referee, the handle towards his fingers.
-Model 2557: x its width (+-28), y down from the handle (0) to its bottom (43.7), z its thickness (+-8.7); at 0.8.
-A held prop's axes are the hand bone's turned half a turn about x. Out: "frame px py pz rx ry rz" (cm, radians, Rz Ry Rx).
+Model 2557: x its width (+-28), y down from the handle (0) to its bottom (43.7), z its thickness (+-8.7); at full size
+(the game does not read its scale in a scene).
+In a scene (an act) a held prop's axes are the hand bone's own: the game's own act 32239 puts the referee's two hands on
+its sides that way, and test 36 showed it. (Not as in the entrances, whose half turn about x is in the pose read here:
+svr11_entrance.h.) Out: "frame px py pz rx ry rz" (cm, radians, Rz Ry Rx).
+The referee's hands are apart by 2K25's briefcase (80 % of this one): his arms are opened from the shoulders by the few
+degrees missing (arms.txt, for arms=1,<file>), his hands keep their own turn.
 """
 import math
 import sys
 
-SCALE = .8
+SCALE = 1.0
 HANDOVER = 630  # (the holder's hand before it, the referee's from it)
-GONE = 880  # (given over the ropes, out of the picture: the next shot starts)
+GONE = 880  # (given over the ropes, out of the picture: the next shot starts; from there under the floor)
+END = 1146
+APART = 60  # (between the two wrists, the palms 2 cm nearer: the briefcase is 56 cm wide)
 
 
 def dot(a, b): return sum(x * y for x, y in zip(a, b))
@@ -78,6 +86,11 @@ def from_yz(y, z):
     return [x, y, cross(x, y)]
 
 
+def euler(parent, child):
+    m = [[dot(parent[i], child[j]) for j in range(3)] for i in range(3)]
+    return [math.atan2(m[2][1], m[2][2]), math.asin(max(-1, min(1, -m[2][0]))), math.atan2(m[1][0], m[0][0])]
+
+
 def main():
     hand, fist = {}, None
     for line in open(sys.argv[1]):
@@ -88,14 +101,15 @@ def main():
         elif p[0] == "P" and p[1] == "#0c5879e5" and fist is None:
             fist = [float(x) for x in p[3:]]
 
-    def prop_axes(role, f):
+    def entrance_axes(role, f):
         o, a = hand[role, f, "Bip R Hand"]
         return o, [a[0], [-x for x in a[1]], [-x for x in a[2]]]
 
+    def prop_axes(role, f): return hand[role, f, "Bip R Hand"]
     def out_of(o, a, v): return [o[i] + sum(a[k][i] * v[k] for k in range(3)) for i in range(3)]
 
     def in_fist(role, f):
-        o, a = prop_axes(role, f)
+        o, a = entrance_axes(role, f)
         local = axes(fist[:4])
         return out_of(o, a, fist[4:]), [[sum(a[k][i] * c[k] for k in range(3)) for i in range(3)] for c in local]
 
@@ -108,12 +122,36 @@ def main():
         fingers = unit([fingers[i] - d * across[i] for i in range(3)])
         y = [-x for x in fingers]
         a = [across, y, cross(across, y)]
-        # (the palms on the sides, a quarter of its height from the bottom: the handle 26 cm further)
-        return [(pr[i] + pl[i]) / 2 + 26 * fingers[i] for i in range(3)], a
+        # (the palms on the sides, a quarter of its height from the bottom: the handle 32 cm further)
+        return [(pr[i] + pl[i]) / 2 + 32 * fingers[i] for i in range(3)], a
+
+    # the referee's arms opened
+    def turned(v, k, t):
+        c, s, kv = cross(k, v), math.sin(t), dot(k, v)
+        return [v[i] * math.cos(t) + c[i] * s + k[i] * kv * (1 - math.cos(t)) for i in range(3)]
+
+    arms = []
+    for f in range(0, END + 1, 2):
+        (r, _), (l, _) = hand[1, f, "Bip R Hand"], hand[1, f, "Bip L Hand"]
+        across = [r[i] - l[i] for i in range(3)]
+        d = max(0, APART - math.sqrt(dot(across, across))) / 2
+        d = d * smooth(f, 606, 628) if 606 <= f <= GONE else 0
+        for side, out in (("R", unit(across)), ("L", [-x for x in unit(across)])):
+            o, h = hand[1, f, f"Bip {side} Hand"]
+            s, up = hand[1, f, f"Bip {side} UpperArm"]
+            arm = [o[i] - s[i] for i in range(3)]
+            k, t = unit(cross(arm, out)), d / math.sqrt(dot(arm, arm))
+            m = turned(arm, k, t)
+            hand[1, f, f"Bip {side} Hand"] = [s[i] + m[i] for i in range(3)], h
+            wrist = [turned(x, k, t) for x in hand[1, f, f"{side}_Wrist_x2"][1]]
+            clavicle = hand[1, f, f"Bip {side} Clavicle"][1]
+            for bone, parent, child in (("UpperArm", clavicle, [turned(x, k, t) for x in up]), ("Hand", wrist, h)):
+                arms.append(" ".join([f"Bip_{side}_{bone}", str(f)] + [f"{x:.5f}" for x in euler(parent, child)]))
+    open(sys.argv[3], "w", newline="\n").write("\n".join(arms) + "\n")
 
     lines, world, last = [], [], None
     flat = from_yz([0, 0, -1], [0, 1, 0])
-    for f in range(0, GONE + 1, 2):
+    for f in range(0, END + 1, 2):
         role = 2 if f < HANDOVER else 1
         at, a = in_fist(2, f)
         if 434 <= f < 560:
@@ -121,30 +159,30 @@ def main():
             pushed = slerp(ahead, near(flat, ahead), smooth(f, 456, 484))
             u = 1 - smooth(f, 536, 558)
             a = slerp(a, near(pushed, a), u)
-            # (on the mat: half its thickness above it)
+            # (on the mat: its middle half its thickness above it)
             floor = -.5 * 17.4 * SCALE - 1
             w = smooth(f, 470, 492) * u
             at = [at[0], at[1] + (floor - at[1]) * w, at[2]]
         elif f >= 600:
             to, b = by_the_sides(f)
-            u = smooth(f, 600, 628)
+            # (offered: part of the way only, the game may keep the two further apart than they are here)
+            u = 1 if f >= HANDOVER else .4 * smooth(f, 606, 628)
             at, a = mix(at, to, u), slerp(a, near(b, a), u)
+            if f >= GONE:
+                at = [0, 900, 0]
         if last and f != 434:
             a = near(a, last)
         last = a
         o, h = prop_axes(role, f)
         d = [at[i] - o[i] for i in range(3)]
         pos = [dot(h[k], d) for k in range(3)]
-        m = [[dot(h[i], a[j]) for j in range(3)] for i in range(3)]
-        ry = math.asin(max(-1, min(1, -m[2][0])))
-        rx, rz = math.atan2(m[2][1], m[2][2]), math.atan2(m[1][0], m[0][0])
-        if f in (434, HANDOVER):  # (a cut, another hand: no slide from the pose before)
+        if f in (434, HANDOVER, GONE):  # (a cut, another hand: no slide from the pose before)
             lines.append(f"{f - 1} " + lines[-1].split(" ", 1)[1])
-        lines.append(" ".join([str(f)] + [f"{x:.5f}" for x in pos + [rx, ry, rz]]))
+        lines.append(" ".join([str(f)] + [f"{x:.5f}" for x in pos + euler(h, a)]))
         world.append(" ".join([str(f)] + [f"{x:.4f}" for x in at + a[0] + a[1] + a[2]]))
     open(sys.argv[2], "w", newline="\n").write("\n".join(lines) + "\n")
-    if len(sys.argv) > 3:
-        open(sys.argv[3], "w", newline="\n").write("\n".join(world) + "\n")
+    if len(sys.argv) > 4:
+        open(sys.argv[4], "w", newline="\n").write("\n".join(world) + "\n")
     print(len(lines), "keys")
 
 

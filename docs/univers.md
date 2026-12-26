@@ -2157,12 +2157,24 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
       11 cm à droite. Les autres plans collaient déjà.
     - Mallette : l'animation du jeu ne suivait pas ces gestes. `tools/dev/cash_in_case.py` calcule sa pose toutes les 2 images à partir des mains
       (`tools/dev/act_hands.cpp`) : au poing, poussée devant lui, à plat sur le tapis (images 484-536), au poing, donnée (600-630), tenue par les côtés par
-      l'arbitre, retirée à l'image 880 (il l'a passée par-dessus les cordes, hors champ). Taille 0,8. Dans un bloc YANM, les clés d'échelle sont en images absolues.
+      l'arbitre, retirée à l'image 880 (il l'a passée par-dessus les cordes, hors champ). Dans un bloc YANM, les clés d'échelle sont en images absolues.
     - Couleur : elle dépendait du nombre de mallettes réglé (remis à 1). Elle suit maintenant celle gagnée : plusieurs lignes `mitb` du même jour = une par
       marque (`g_mitb_several`), et c'est le détenteur de la scène ou du match qui compte. Copies bleue et violette faites dès que
       `wwe12_universe_events` est allumé (`Wwe12MitbCopies`).
-    - Conversion : `act_hands <acte> ch100.pac 00000060 2`, `cash_in_case.py`, puis `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <sortie> ""
-      ramp=126,170,2,30 case=2,315,1,440,<poses> shot=126,217,8,13 shot=217,283,22,8 shot=353,441,11,0` (`act_hands` lit la pose de départ : acte
-      converti une première fois avec `case=2,315,1,440`).
+  - Retour de l'essai 36 (mallette à côté de la main de l'arbitre, encore là au dernier plan, pyros du show rejoués avant la scène) ; corrigé le 2026-12-26,
+    à voir en jeu :
+    - **Dans une scène (un acte), un objet tenu suit les axes propres de l'os de la main**, sans le demi-tour autour de x des entrées
+      (`svr11_entrance.h`). Preuve : l'acte 32239 du jeu met ainsi les deux mains de l'arbitre sur les côtés de la mallette.
+    - **Dans une scène, le jeu ne lit pas l'échelle d'un objet tenu** : la mallette reste à sa taille (56 cm) et une échelle 0 ne la cache pas. Elle
+      passe donc 9 m sous le sol à partir de l'image 880.
+    - Chez 2K25 elle fait 80 % de la nôtre : `cash_in_case.py` ouvre les bras de l'arbitre depuis les épaules (poignets à 60 cm au lieu de 48), sinon
+      ses mains entraient dans la mallette. Ses mains gardent leur orientation.
+    - L'ouverture du show (vidéo et pyros, environ 8 s) passe avant le premier match de la soirée : `sub_826BB090` rend 1 si aucun match n'est joué et
+      que c'est le match 0. Un premier match rejoué pour l'encaissement la relançait ; notre crochet rend 0 dans ce cas.
+    - Le jeu semble écarter les personnages plus que l'acte (mesuré sur les photos, cause non prouvée) : le journal écrit leurs places deux fois par
+      seconde pendant la scène (« cash-in scene: eye »).
+    - Conversion : une première fois `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <acte> "" ramp=126,170,2,30 case=2,315,1` (la pose de départ), puis
+      `act_hands <acte> ch100.pac 00000060 2 > mains.txt`, `cash_in_case.py mains.txt poses.txt bras.txt`, et enfin `svr_scene_convert <1097>
+      <Nyujyo0.pac> 32239 <sortie> "" ramp=126,170,2,30 case=2,315,1,poses.txt arms=1,bras.txt shot=126,217,8,13 shot=217,283,22,8 shot=353,441,11,0`.
   - Quitter avant la fin : le match redevient un contre un, la mallette est gardée.
   - À voir en jeu : si les entrées passent avant ou après la scène.
