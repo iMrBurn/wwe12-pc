@@ -2114,8 +2114,8 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
   objets 6 et 16, caméra 66). `tools/dev/svr_scene_convert.cpp` les convertit (sans leurs objets). Reste à trouver comment lancer un acte en
   plein match.
 
-- **Case MITB ENTRANCE** (2026-12-26, vu en jeu à l'essai 30 : choix enregistrés, Goldust entre avec sa mallette ; `wwe12_universe_mitb_entrance.h`, option `wwe12_universe_mitb_entrance`, éteinte
-  par défaut) : une 7e ligne dans CREATE AN ENTRANCE (EASY), entre MULTI-TITLE ENTRANCE et MOVIE, pour les Superstars (pas les équipes).
+- **Case MITB ENTRANCE** (2026-12-26, vu en jeu à l'essai 30 : choix enregistrés, Goldust entre avec sa mallette ; `wwe12_universe_mitb_entrance.h`, option `wwe12_universe_mitb_entrance`, allumée
+  par défaut depuis le 2026-12-26, accord de l'utilisateur) : une 7e ligne dans CREATE AN ENTRANCE (EASY), entre MULTI-TITLE ENTRANCE et MOVIE, pour les Superstars (pas les équipes).
   - Choix : AUTOMATIC, affiché « AUTO: <son nom> » (celle à son nom, sinon une générique femme / méchant / gentil), USUAL ENTRANCE, puis les entrées installées dont le nom
     contient « MITB ». Gardé par nom dans `mitb_entrances.txt`, à côté de la sauvegarde, jamais dedans.
   - Au début d'un match de l'Univers (`sub_828C7EC0`), tout détenteur d'une mallette prend cette entrée ; aucune installée = la sienne.

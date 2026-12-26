@@ -28,7 +28,7 @@ REX_EXTERN(__imp__sub_823F8270);  // a match place's Superstar, 1/2 (-> sub_8267
 REX_EXTERN(__imp__sub_8267CD30);
 const std::vector<std::pair<int, std::string>> &Wwe12ModEntrances();  // wwe12_arena_pages.cpp
 
-REXCVAR_DEFINE_BOOL(wwe12_universe_mitb_entrance, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_mitb_entrance, true, "WWE12",
                     "CREATE AN ENTRANCE gets a MITB ENTRANCE row; in Universe mode the holder of a Money in the Bank "
                     "briefcase comes in with it (2.0). Off: the game's.");
 
