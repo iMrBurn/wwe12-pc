@@ -1,0 +1,62 @@
+diff --git a/include/rex/input/input_system.h b/include/rex/input/input_system.h
+index 7814a0a..6bb854c 100644
+--- a/include/rex/input/input_system.h
++++ b/include/rex/input/input_system.h
+@@ -55,11 +55,20 @@ class InputSystem : public system::IInputSystem {
+ 
+  private:
+   /// Re-enumerates every driver and notifies the assignment when the set
+-  /// changed.
++  /// changed. mutex_ held.
+   void RefreshDevices();
+   InputDriver* DriverForDevice(DeviceId id);
+   const DeviceInfo* DeviceInfoFor(DeviceId id) const;
+ 
++  // WWE '12 port: held by the guest's input calls (GetCapabilities, GetState, SetState,
++  // GetKeystroke). Each one rebuilds devices_ and device_owners_, and the guest makes them from
++  // several threads (menus, vibration, and every XamUser* call through xam_user.cpp's ProfileSlot):
++  // two at once free the same strings (crashes at once in a 4-thread test; the likely cause of the
++  // rare heap corruption at startup, 0xC0000374, 2026-12-22). No driver calls back into this class
++  // or waits for another thread during these calls. Not taken by Shutdown: a guest thread may have
++  // been stopped while holding it.
++  std::mutex mutex_;
++
+   rex::ui::Window* window_ = nullptr;
+ 
+   std::vector<std::unique_ptr<InputDriver>> drivers_;
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index 558ecb7..19d4c3a 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -196,6 +196,7 @@ const DeviceInfo* InputSystem::DeviceInfoFor(DeviceId id) const {
+ X_RESULT InputSystem::GetCapabilities(uint32_t user_index, uint32_t flags,
+                                       X_INPUT_CAPABILITIES* out_caps) {
+   SCOPE_profile_cpu_f("hid");
++  std::lock_guard lock(mutex_);
+   if (!out_caps || !assignment_) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+@@ -223,6 +224,7 @@ X_RESULT InputSystem::GetCapabilities(uint32_t user_index, uint32_t flags,
+ 
+ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+   SCOPE_profile_cpu_f("hid");
++  std::lock_guard lock(mutex_);
+   if (!assignment_) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+@@ -262,6 +264,7 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+ 
+ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration) {
+   SCOPE_profile_cpu_f("hid");
++  std::lock_guard lock(mutex_);
+   if (!assignment_) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+@@ -304,6 +307,7 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
+ X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
+                                    X_INPUT_KEYSTROKE* out_keystroke) {
+   SCOPE_profile_cpu_f("hid");
++  std::lock_guard lock(mutex_);
+   if (!assignment_) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }

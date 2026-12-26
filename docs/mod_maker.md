@@ -63,7 +63,7 @@ ceinture d'un autre jeu » (`belt_port.h`, mod `type=belt`) - détail au § 9.
 | `wwe12_superstar_roster_fix` | | recopie fiche et prises du mod dans la sauvegarde |
 | `wwe12_entrance_mods` | | entrées / victoires portées |
 | `wwe12_added_moves` | **false** | prises ajoutées d'autres jeux (coupées depuis le 2026-11-10) |
-| `wwe12_heap_grow` | « 12:16384,15:4096 » | tas 12 et 15 agrandis (`wwe12_heap_probe.cpp`) |
+| `wwe12_heap_grow` | « 12:16384@45,15:4096@25 » | tas 15 agrandi dès 25 superstars ajoutées, tas 12 dès 45 (`wwe12_heap_probe.cpp`, 2026-12-11) |
 | `wwe12_no_mods` | | jouer sans mods |
 | `wwe12_arena_pages_test` | | 2e page de test des arènes |
 | `wwe12_belt_fit`, `wwe12_belt_length` | | ceintures (entrent dans la clé du cache des entrées) |
@@ -74,7 +74,7 @@ Fichiers du jeu (`Documents\wwe12`) : `arena_slots\` (+ `cache.txt`), `arena_mov
 `entrance_slots\` (+ `cache.txt`), `pack_movies\`, `menu_background\`, `added_videos\` + `added_videos.txt`,
 `superstar_slots.txt`, `superstar_movies.txt`, `belts.txt`, `moves_mods.txt`, `moves_applied.txt`, `mods_warning.txt`,
 `SaveBackups\` (10 copies), `WWE12PCMODS\wwe12pc_stars.txt` et `wwe12pc_stamp.txt`. Mod Maker : `modmaker_discs.txt`
-(lignes de disques, `DLC|chemin`), `modmaker_bink2.txt`. Test sans risque : `tools/dev/lancer_isole.bat`
+(lignes de disques, `DLC|chemin` pour le dossier commun, `DLC <titre>|chemin` pour les DLC d'un jeu), `modmaker_bink2.txt`. Test sans risque : `tools/dev/lancer_isole.bat`
 (`--user_data_root %USERPROFILE%\Documents\wwe12_test`).
 
 ## 4. Pages du Mod Maker
@@ -89,13 +89,38 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 
 - **MES DISQUES** : autres jeux du joueur (ISO ou dossier), reconnus par le numéro de titre du `default.xex` (SvR 2011
   5451085D, WWE '13 545108B4, 2K14 545408B2, 2K15 545408B6, 2K16 315A07D2, 2K17 545408BA ; SvR 2007-2010 : voir
-  `docs/plan_svr_anciens.md`) ; « Chercher mes disques » (3 niveaux) ; « Dossier des DLC... » (`dlc.h`, `stfs.h` :
+  `docs/plan_svr_anciens.md`) ; « Chercher mes disques » (3 niveaux) ; « + DLC » sur la ligne de chaque jeu (2026-12-12, demande de l'utilisateur : plus de dossier spécial à faire ; des fichiers de paquets ou des dossiers, là où ils sont, autant qu'on veut ; un paquet va à son jeu d'après son en-tête, un dossier extrait au jeu de la ligne) et toujours le « Dossier commun des DLC (facultatif)... » (`dlc.h`, `stfs.h` :
   paquets « LIVE » / « CON » ou extraits ; DLC lus comme le disque, `Read` le disque d'abord, `ReadAll` toutes les
   copies). Rien n'est copié.
+  **PS2 (2.0, d'après Kaiko, MIT)** : bloc « PlayStation 2 » (10 jeux, de Just Bring It à SvR 2011 PS2), ISO 9660 ou dossier, reconnus par le numéro de série de `SYSTEM.CNF` (identifiants à nous `5032000N`) ; « non réglé » / « Choisir... » par ligne ; recherche en arrière-plan avec barre. Ce qui vient d'un disque PS2 reste à usage perso, jamais partagé. Ce qu'on peut en tirer : voir `docs/etude_sources_ps2_mod_maker_2_0.md`.
+  **Lot 1 (entrées PS2 SvR 2007-2010)** : « Ajouter une entrée » prend ces disques ; `svr_old_entrance.h` lit les DPAC / DPK8 et les scripts en ordre PS2 (`ParseEvpPs2`), règles du jeu 360 (`Rules360`) ; sans noms ni objets propres ; mod marqué `private=1`. Vérifié sur des disques PS2 fabriqués depuis les 360 (scripts identiques, pistes identiques sauf le remplissage de zéros des entrées PS2). **Vérifié le 2026-12-07 sur les ISO PS2 PAL de l'utilisateur** contre ses ISO 360 : scripts identiques (2007 147/147, 2008 138/138, 2009 167/167, 2010 210/210), pistes identiques en 2007 (le remplissage de la dernière piste retiré, `ConvertEvt(..., ps2)`), 2008 136/138, 2009 167/167 ; 2010 : pistes PS2 allégées (valides, différentes). Entrées refusées : les mêmes que sur 360. Les 10 ISO PS2 sont reconnues (numéro de série) et lues.
+
+  **Lot 2 (catcheurs PS2, 2026-12-07)** : NOUVEAU CATCHEUR, apparence « PS2 » : on choisit un disque PS2 de MES DISQUES, puis le catcheur (noms lus dans les fiches CHAR du jeu, `ps2_star::Names`) et sa tenue ; la liste est lue en arrière-plan avec une barre. `ps2_star.h` (d'après `ps2_char.py` de Kaiko, MIT) lit CH.PAC (DPAC / DPK8), les modèles YOBJ, les images RTX3 / TIM2 ; `ToSource` en fait une `fbx_star::detail::Source` et `fbx_star::SourceToAttire` (l'import FBX coupé en deux : `LoadFbx` + `SourceToAttire`) pose et met à la taille sur le squelette de la base, une seule image de couleur. Le cou n'est pas tourné (`Source::no_aim`, sinon la tête de HCTP / SYM part en arrière) ; superpositions de sang / pansement retirées ; une maille par image. Mod marqué `private=1`. Vérifié hors jeu sur les 10 ISO PAL : 53 à 82 catcheurs nommés par jeu, rendus de face corrects (Kane 2008, Undertaker HCTP / SYM / 2011, RVD 2004 / 2006, Kane JBI). Limites : cheveux sans transparence (dessinés pleins), pas d'accessoires d'entrée ni de portraits PS2. Pas encore vu en jeu.
+
+  **Lot 3, partie 1 (entrées HCTP / SvR 2004, 2026-12-07)** : AJOUTER UNE ENTRÉE propose Here Comes the Pain et SvR 2004 (PS2). `ps2_old_entrance.h` (d'après `hctp_entrance.py` / `hctp_motion.py` de Kaiko, MIT) lit PAC/EVTENT.PAC (scripts SEVP, pistes EVET), nomme les entrées depuis PAC/MOVES.PAC et en fait une entrée SvR 2011 (poses ré-encodées, scène et rampe surélevées de HCTP ramenées au sol, caméras 29 octets, événements gardés seulement quand 2011 fait la même chose, segment 0 de HCTP coupé à la première coupe caméra, SvR 2004 : sous-scènes regroupées en 5 segments) ; `svr_scenes` la finit en WWE '12 comme une SvR 2007-2010. Nos ajouts : pas de piste vide dans la banque (elle prenait les octets de la suivante, SvR 2004 3155) ; dans `svr11_entrance.h`, les positions du bassin triées quand une clé est atteinte après la suivante (pas de temps négatif) et l'échelle d'une piste de cordes sans biais agrandie si la première clé dépasse un s16 (seulement là où ça échouait avant). Vérifié hors jeu sur les ISO PAL : HCTP 181 / 185 entrées faites WWE '12 (les 4 entrées en moto refusées pour l'instant), SvR 2004 96 / 96. Limites : pas de mains animées (HCTP change les mains par événement), pas d'accessoires propres, pas de parties Create-An-Entrance. Mod `private=1`. Pas encore vu en jeu.
+
+  **Lot 3, partie 2 (entrées Just Bring It / Shut Your Mouth, 2026-12-07)** : AJOUTER UNE ENTRÉE propose aussi ces deux jeux PS2. Même fichier (`ps2_old_entrance.h`, d'après `sym_entrance.py` / `jbi_entrance.py` de Kaiko, MIT) : SYM lit PAC/EVTENT.PAC (script compact ENTR/SYDT, noms dans PAC/MOVES.PAC), JBI lit EN3.PAC à la racine (script texte par entrée, noms tirés des tables de l'exécutable : roster, équipes). Les flux d'images « par demi-mots » sont recadrés au format HCTP, les positions relatives à chaque prise sont posées dans l'arène (rotation du bassin comprise), la scène surélevée ramenée au sol, une prise par segment 2011 choisie selon où est l'entrant (intro cachée, scène, rampe, bord du ring, ring ; prises en double écartées), puis la suite est celle de HCTP. Vérifié hors jeu sur les ISO PAL : SYM 114 / 114 et JBI 348 / 348 entrées faites WWE '12. Limites : une seule caméra (SYM en a une de rechange), pas de mains animées, seul accessoire gardé : la ceinture tenue (SYM 172 → 2014). Mod `private=1`. Pas encore vu en jeu.
+
+  **Lot 3, partie 3 (entrées SvR 2006, 2026-12-07)** : AJOUTER UNE ENTRÉE propose SvR 2006 (PS2). `ps2_old_entrance.h` (d'après `svr06_entrance.py` de Kaiko, MIT) lit PAC/EVT.PAC (scripts EVTS au format SvR 2007 en ordre PS2, banques EVNT au format HCTP) et applique les règles de SvR 2007 : figurants génériques, ceinture 2021 → 5009, enregistrement de musique (type 9) retiré, 21 cases par objet, poses ré-encodées, caméras déjà au format 2011, événements de taille différente (ops 24 / 65 / 185) retirés, intro d'une image ajoutée quand 2006 n'en a pas. Notre ajout : les positions des personnages descendues de 12 comme notre chemin SvR 2007 (même repère « depuis le tapis » : les mêmes entrées lisent les mêmes cases sur les deux disques PS2, sol 12, objet 6 à 50) ; une première clé caméra en fondu dès l'image 0 (4023, segment 4) devient une coupe, l'étape WWE '12 voulant une clé à l'image 0. Vérifié hors jeu sur l'ISO PAL : 93 / 93 entrées faites WWE '12. Limites : pas de mains ni de visage de 2006 (ceux de WWE '12 par défaut), pas de pyro (particules PS2). Mod `private=1`. Pas encore vu en jeu.
+
+  **Partager un mod (2026-12-07, go de l'utilisateur relayé par la Main)** : VÉRIFIER LES MODS > « Partager un mod (.svrmod)... » (`share_mod.h`). Le Mod Maker lit le mod et refuse : `private=1`, un programme / script, un fichier du jeu qui n'est jamais une création (.xex, .xexp, .iso, banques de sons Xbox), un fichier identique octet pour octet à celui du jeu du joueur au même chemin (ou sous files/), plus de 50 Mo ; avertit dès 25 Mo (envoi web GitHub). Puis il écrit `Documents\wwe12\shared_mods\<id>\` : le .svrmod, `preview.jpg` (256 px, 64 Ko au plus, image du mod ou choisie), `index_entry.json` (format 1 de `../common/community_index.h`, SHA-256 du même code, relue par `community::ParseIndex`) et `HOW_TO_SHARE.txt`, ouvre le dossier, et la page d'envoi si `kUploadUrl` est remplie (vide pour l'instant). Rien n'est lu ni envoyé sur Internet. Guide public : `docs/SHARING_MODS.md`. Testé hors interface sur les mods de test du Launcher et deux mods faits pour l'occasion ; écran pas encore vu.
 - **FICHIERS DU JEU** : arbre EPAC / PACH, aperçu, export ; « Remplacer... » puis mod `type=files` ou « Enregistrer
   l'archive sous... ». **Écriture en place** (`pac_page::Browser::InPlace`) : chaque entrée de premier niveau garde son
   début et sa taille (le jeu trouve les entrées par `plist360.arc`) ; une entrée plus grosse est refusée ; BPE
   recompressé par `bpe_like::EncodeLike`. XMemCompress refusé.
+- **REGARDER > Images du jeu** (2026-11-28) : chaque image peut être remplacée par une image du joueur (bouton ou
+  fichier déposé sur la fenêtre, `file_drop.h`), à la taille du jeu (remplir / tout montrer / étirer), puis mise dans un
+  pack `type=textures` (`textures/<nom>_<empreinte>.dds`, empreinte `objects_page::GameHash`). Pas encore vu en jeu.
+  Étude : `docs/etude_import_images_mod_maker_2_0.md`. 2026-12-07 : test hors jeu sur les fichiers du jeu (une PNG
+  → les 9 catégories : DDS DXT5 à la taille du jeu, chaîne de mipmaps complète, empreinte du nom = celle du jeu) ;
+  nouvelle catégorie **icônes de la grille des catcheurs** (`menuHD.pac` MENU/SSFD, 70 DDS 64 × 64 par numéro de
+  catcheur) ; `TIMG` n'est pas les logos des shows mais l'écran de l'historique des titres (fonds BG_* des ceintures,
+  lignes du classement), renommé ; les logos des shows sont dans `USEI` (page IMAGES DE L'UNIVERS).
+- **Glisser-déposer partout** (2026-12-07) : une image déposée sur un bouton « Une image... / Remplacer... /
+  Choisir l'image... » (MÉDIA, PANCARTES, FONDS DU MENU, IMAGES DE L'UNIVERS, ARÈNES : bannière, écran VS, textures,
+  CAW, CEINTURES ET ARMES, NOUVEAU CATCHEUR, CATCHEUR : render et remplacement, écrans d'entrée) fait comme si on
+  l'avait choisie : `file_drop::OnItem` garde le fichier, `arena_page::PickOpen` / `screens_ui` le rendent sans
+  ouvrir la fenêtre. Pas sur un bouton grisé ; infobulle « ou déposez une image dessus ».
 - **VÉRIFIER LES MODS** (d'après `mod_check.cpp` de Kaiko) : base absente, modèle illisible, NaN, plus de 20 os par
   maillage, vidéo pas en Bink 1, arène de plus de 12,5 Mo, bannière pas en 256 × 128, deux mods sur le même fichier ou
   la même tenue, numéros gardés pour des mods partis… avec boutons de réparation (dont « Retirer du pack »).
@@ -145,6 +170,11 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   sphères qui bougent), Dupliquer (`AddCopy`, numéros libres 39-99 puis 300-799 ; 950-999 = ring, pièces 951-980 retirées
   de la liste), « Ajouter un objet 3D (OBJ, FBX)... » (`mesh_import.h`, retiré si l'arène dépasse sa place ; pas encore
   vu en jeu), « Exporter en OBJ ». Vu en jeu : barrière soulevée, copiée.
+- **Calques** (2026-12-06, pas encore vu en jeu) : pour chaque objet ou tout un calque, « Toujours / Entrée seulement /
+  Match seulement » = mots `e` / `g` de la table 50001 (`Arena::SetShown`, les autres mots comme `pe`, `xg` restent).
+  Calques nommés de l'éditeur (montrer / cacher dans la vue, liste filtrée) gardés dans l'arène en lignes de
+  commentaire à la fin de 50001 : `//@layer <nom>|<n°> <n°>...` (après l'explication de Yuke ; le jeu ne s'en sert
+  pas). Vérifié hors du jeu sur bg11 (écrit, relu, défait).
 - **Vue 3D** (`arena_view.h`, D3D11) : maillages WWE '12 de 0xB8 octets ; table 50001 (`r` miroir, `a` additif, `m(n)`
   écarté, `e` / `g`) ; brumes (`z` sans `a`) non dessinées.
 
@@ -162,6 +192,22 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   `/MLYE/MB<base>` réécrite en `MB21` / `MB22`. **Même base via le menu principal (2026-11-11, pas vérifié en jeu)** :
   +36 du chargeur (`*0x8322DD48`, `sub_8268B960`) remis à -1. Piège : base verrouillée dans la sauvegarde → thème
   « /MLYE/MB-1 », écran de SmackDown.
+- **ECW de SvR 2011 livrée avec le jeu (2026-12-24, décision de l'utilisateur, pas encore vue en jeu)** : l'arène
+  ajoutée faite par le Mod Maker (`newarena_bg05_ECW__SvR_2011_`, jouée comme Fatal 4-Way) est dans l'exe (ressource
+  103, `port/res/ecw_svr11.bin`, refaite par `tools/pack_ecw_svr11.py <dossier du mod>`). Au démarrage
+  (`InstallEcwArena`), écrite une fois dans `mods\.svrmods\Arenas\` comme une installation du launcher ; l'id est noté
+  dans `mods\.svrmods\default_arenas.txt` : coupée ou supprimée par le joueur, elle le reste. Pas écrite s'il a déjà
+  une ECW de SvR 2011 à lui (dossier `*_ECW__SvR_2011_`). Cvar `wwe12_ecw_arena` (ON). Pas sur Android/iOS pour
+  l'instant (ressource absente de la bibliothèque : rien ne se passe). Une copie déjà écrite par le jeu (manifest
+  « comes with the game ») est réécrite quand le manifest de l'exe diffère : monter `VERSION` dans le script à chaque
+  nouvelle arène (1.1 = couvercles corrigés ci-dessous).
+- **Couvercles des écrans (`StageCover`), corrigé 2026-12-24 (essai ECW de l'utilisateur)** : ils reculaient de 3 cm
+  dans la direction de la sphère englobante du maillage, or celle des arènes SvR 2011 portées a z = 0 et r = 0
+  (défaut du portage, pas corrigé) : couvercles décalés de côté, au ras des écrans, mélangés aux vidéos pendant les
+  entrées. Maintenant chaque sommet recule de 3 cm le long de sa normale, du côté opposé au ring vu à 1,5 m. Le
+  minitron (806) porte l'image à plat vue de face (u sur la largeur, v sur la hauteur, faces debout) : le long de son
+  propre u (ruban ondulé d'ECW) elle était étirée et pliée en morceaux. 803 = 808 et 806 = 807 au même endroit est
+  normal (aussi dans les arènes de WWE '12).
 - **Univers** : arènes ajoutées retirées (décision de l'utilisateur, 2026-10-26 ; indicateur 0x8324E51C = 1,
   `sub_8253A028`). Créer un scénario : mis de côté. Limite : `MatchSD.pac` (4:3) pas fait.
 - **Cache au démarrage (1.3, 2026-11-10, pas de build, pas d'essai en jeu)** : seul le début d'`arena.pac` est lu
@@ -317,7 +363,13 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   portée (Enzo & Cass, retour de Jay) arrivait donc en solo. **Corrigé (2026-11-15, pas encore vu en jeu)** : une
   entrée 700-769 de WWE '13 / 2K (`star_port::TagEntrance` ; 770-799 = trios, laissés en solo) est servie sous un
   numéro libre de 757 à 769 (Nyujyo9) et le crochet la met seulement dans la liste tag team (celle qui a des 700-769).
-  Les entrées d'équipe faites avant sont à refaire. **Vu en jeu le 2026-11-15** (Enzo & Cass 2K17, servie en 769) :
+  Les entrées d'équipe faites avant sont à refaire.
+  **Trios (2026-12-11, retour de Jay, pas encore vu en jeu)** : WWE '12 a 6 trios, 770-775 (Nyujyo9), et une liste à
+  eux (sorte 4, `sub_829F0F88`). Une entrée 770-799 de WWE '13 / 2K (`star_port::TrioEntrance`) est servie en 799→776,
+  partenaires en objets 4 (12502) et 5 (16102) (`entrance_add::Partner12`) ; le crochet la met seulement dans la liste
+  qui a des 770-799. Les tags portés prennent 769→700 (numéros libres seulement), plus 770-799. Testé hors jeu
+  (WWE12_MM_ADDENT) : The Shield et 3MB 2K14 → 799, Kendrick & Jackson → 769. Une entrée de tag déjà servie en
+  776-799 passerait chez les trios : à refaire. Étude : `docs/etude_entrees_trios_2_0.md`. **Vu en jeu le 2026-11-15** (Enzo & Cass 2K17, servie en 769) :
   dans la liste tag team et les deux entrent en match ; l'aperçu de Créer une entrée ne montre que le catcheur modifié
   (celui de Hardy Boyz montre aussi le partenaire ; objets 0 et 4 pourtant comme WWE '12 : laissé). Le micro d'Enzo est
   un objet 2K17 que WWE '12 ne lit pas : caché par `HideMissing` (même cause que les micros / tunnel du retour de Jay).
@@ -514,9 +566,218 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   (`svr_scenes::PropDonors12`), commande 180 et emplacements identiques à la 506. Différence restante : le GMEV
   (506 : 14 entrées de type 9 en plus, 0xD2-0xDF ; le nôtre vient de SvR 2008). Essai non fait : le GMEV de la 506.
   Ceintures des entrées 2K (titre 5009 caché sous 2009 / 3009, `belt12.h`) : vu bon en jeu (The Miz 2K14).
-- Legends of WrestleMania (Xbox 360) : pas fait, faute de disque pour tester. Plan et notes de Kaiko dans
-  `docs/plan_svr_anciens.md` (2026-11-18).
+- Legends of WrestleMania (Xbox 360) : catcheurs, entrées (sans les chariots), arènes et ceintures faits le
+  2026-11-28, vérifiés hors du jeu seulement ; pas les prises (choix de l'utilisateur). Détail :
+  `docs/etude_lowm_mod_maker.md`.
 - Le disque du rond central de WM 31 caché par le mur vidéo (laissé de côté) ; Mojo Rawley et Tye Dillinger (DLC 2K17)
   verts dans leurs propres fichiers.
 
 Historique complet, essais et détails : docs/archives/mod_maker_anciennes_parties_2026-11-12.md
+
+## WWE All Stars (2026-12-12, demande de l'utilisateur, d'après le Mod Maker de Kaiko)
+
+- Ligne « WWE All Stars » (54510866) dans MES DISQUES, **sans disque** (Unreal Engine 3 : rien du jeu ne se convertit).
+- Ses DLC via « + DLC » ; puis « Jumbotrons... » enregistre les 13 vidéos des DLC (`Phase<n>/<nnn>_JumboTron.bik`, Bink 1,
+  512 × 512, même nom dans plusieurs phases = une fois) dans un dossier choisi. On les prend ensuite dans VIDÉOS
+  D'ENTRÉE (« Vidéo ou image... »).
+- Testé hors jeu sur les DLC du PC : All Stars 3 paquets → 31 fichiers .bik, 13 noms ; 2K15 8 paquets (51 catcheurs,
+  15 arènes) ; 2K16 6 paquets (38, 6).
+- Crédit : idée et liste des fichiers d'après `docs/OTHER_GAMES.md` / `disc_list.cpp` du portage SvR 2011 de Kaiko
+  (MIT, déjà dans THIRD_PARTY_NOTICES).
+
+## Issue #102 (2026-12-15, mods 2K14)
+
+- Le Mod Maker ne devine pas le jeu d'un fichier : c'est le jeu coché qui compte. NOUVEAU CATCHEUR : le bouton fichier
+  disait toujours « WWE '13 file » même avec 2K14 coché (le portage suivait bien 2K14) ; il dit maintenant le jeu coché.
+- Mods 2K14 d'autres sites : ajouter le 2K14 en **dossier** dans MES DISQUES, fichiers moddés à la place des originaux.
+- **Idée, pas maintenant (Main 2026-12-15)** : la carte ARÈNES « One arena file » ne prend qu'un fichier SvR 2011
+  (`arena_page.h`, PortSvr). Accepter aussi un fichier d'arène WWE '13 / 2K14-2K17 isolé, avec choix du jeu, porté par
+  la recette 2K (`port13.h`) ; à vérifier sur un vrai fichier.
+
+## Page LOGOS (2026-12-15, feu vert de l'utilisateur relayé par Main ; idée de Kaiko, MIT, et de Jarrod, BSD-3, aucun code repris)
+
+- `logos.h` (sans ImGui) et `logo_page.h` ; rubrique SAUVEGARDES, sous CAW (`kLogos`, ajouté en fin de l'enum pour garder
+  les numéros de WWE12_MM_PAGE).
+- 10 pages de 20 places. Page 1 = le vrai `00000001\00PaintTool.pt\SaveData.Dat` : vérifié en entier avant (taille,
+  en-tête, 20 sommes, mot final), copie dans `SaveBackups` (comme le CAW), vérifié avant et après l'écriture (.tmp puis
+  renommer). Pages 2-10 = `54510890\paint\pNN_sMM.bin` (format 0 validé avec Gameplay ; voir
+  `docs/etude_slots_caw_logos_2_0.md` sections 7-9).
+- Importer (PNG / JPG / BMP / GIF / TIFF / WebP, aussi en déposant l'image sur « Import ») : mis dans 256 × 256 sans
+  déformer, centré, le reste transparent ; toile en vraies couleurs, TGA en 256 couleurs (coupe médiane pondérée,
+  alpha compris) ; en-tête de place et en-tête TGA comme ceux d'une place faite par le jeu ; date ; sommes.
+  Exporter en PNG (la toile) ; Vider (page 1 : place vide comme celles du jeu ; pages 2-10 : fichier supprimé).
+- Testé hors jeu sur une copie du `.pt` de `wwe12_test` : import page 1 et page 2, relecture, vidage ; `pt_check.py`
+  trouve les 20 sommes et le mot final justes ; l'image en 256 couleurs est propre (logo du jeu 512 × 512).
+- Non vu : l'écran dans la fenêtre du Mod Maker ; en jeu, un logo importé (Paint Tool, CAW) : test de l'utilisateur.
+
+## Entrée, musique et vidéo par tenue (2026-12-21, demande validée par l'utilisateur, relayée par Main)
+
+- NOUVEAU CATCHEUR, sous « Entrance (music, video, entrance) » : quand le mod a 2 tenues ou plus (« All its attires »
+  de WWE '13 / 2K), un bloc repliable « Attire N » par tenue, avec 3 listes à recherche (Entrance / Music / Video of
+  attire N), « Same as the superstar » par défaut.
+- Manifeste : `attire<N>_entrance=<id>`, `attire<N>_music=<id>`, `attire<N>_titantron=<id>` (id d'un catcheur du jeu),
+  écrits seulement pour un choix fait et pour les tenues que le portage a faites. Le jeu les lit (Gameplay). Gardés
+  dans le projet (mêmes clés), rechargés.
+- Le Mod Doctor ne signale pas de clé inconnue : rien à changer.
+- Pas dans ce lot : les tenues d'un catcheur du jeu (mods « attire »).
+
+## Arènes PS2 (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- `ps2_arena.h` : une arène d'un disque PS2 (Just Bring It à SvR 2011) devient un fichier d'arène « genre SvR 2008 »,
+  puis `port_svr_arena::Port` fait le reste. Aucun SvR 2011 nécessaire (l'outil de Kaiko en demande un).
+- Dans le Mod Maker : ARÈNES, Nouvelle arène, carte « Jeux PS2 » (liste des jeux PS2 ajoutés dans MES DISQUES).
+  Le mod est `private=1` : jamais partagé.
+- L'arène de base donne le ring (sans ses images), les barrières, la foule 3D, les lumières et les mouvements.
+- **Bannière** (2026-12-23, demande de l'utilisateur : une arène PS2 montrait celle de son arène de base, Fatal 4 Way) :
+  `ps2_banner.h` la prend sur le même disque PS2. Affiches toutes faites : 2007 / 2008 (`GM_MODE.PAC` GMMD/Hnnn, 256 x 128),
+  2011 (`MATCH.PAC` MENU/MASI), 2010 (fonds d'écran VS). Photo de l'arène assombrie et logo du show : HCTP (`ENTR2D.PAC`
+  CS2D), 2004 (`SEASON.PAC` PPVL), 2006 (`MENU.PAC` STTX et SEAM/LGnn), 2009 (`SCRLAY.PAC` et CRMI). Logo sur fond de sa
+  couleur : JBI (`EDIT.PAC` STME/PPV), SYM (`EVT.PAC` EVTD/CPPV). Pas de logo sur le disque : le nom écrit. Testé hors
+  jeu : 172 arènes sur 172 ont une bannière ; nom écrit pour HCTP SmackDown! (2) et Rebellion, 2009 Night of Champions, et 2006 « Stage 19 » et
+  « Stage 21 ».
+- **Habillage** (2026-12-23, retour de l'essai : tablier, plaques, écran VS de Fatal 4 Way) : `ps2_look.h`. Tabliers
+  `rin_ep00/01` ou `ar_ep00/01` du disque PS2 (même dessin que WWE '12) ; JBI et SYM : logo sur le tablier vierge de
+  bg19. Toile : celle d'ECW One Night Stand, sinon la toile unie de bg00. Écran VS (`CardWearing`), transition
+  (`Svr07Transition`) et plaques ville / nom (`EtexWearing`) faits du logo ou de l'affiche de la bannière.
+- **Flashs du public verts** : les objets du jeu à partir de 20000 viennent de la base, mais leurs images n'étaient
+  copiées que pour le ring, la foule et les barrières ; `flash01` (31000) et `rin_mask00` (40200) manquaient. Une image
+  absente s'affiche en vert.
+- Une arène PS2 déjà faite garde l'ancien habillage : la refaire.
+- Laissé de côté : les pièces qu'un mouvement du jeu PS2 déplace (projecteurs mobiles, sinon empilés au centre du
+  ring), la table des commentateurs, les armes, la cage.
+- Dans les groupes numérotés de `BG.PAC` (JBI, SYM, HCTP, SvR 2004), le numéro s'écrit en hexadécimal : 0x10 = stage 10.
+- Testé hors jeu : les 172 arènes des 10 disques converties sur la base RAW, sans erreur, sans image manquante, sans
+  numéro en double ; environ 25 vues en 3D dans un petit outil de contrôle.
+- Non vu : la carte dans la fenêtre du Mod Maker ; aucune arène PS2 en jeu. Rampe : beaucoup font 1,2 m contre 1,8 m
+  pour la base, à surveiller aux entrées. Note de Kaiko : une arène PS2 à la place de SmackDown (numéro 0) figeait son
+  jeu avant le menu ; commencer par une arène ajoutée, pas un remplacement.
+
+## Scènes de WWE '13, 2K14, 2K15 pour Créer une histoire (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- Page STORY SCENES / SCÈNES (`scenes_page.h`, convertisseur `scenes12.h`) : le joueur choisit un de ces trois jeux dans
+  ses disques, coche les scènes, le mod (`type=scenes`, `private=1`, dossier `.svrmods\Scenes`) est créé et installé.
+  Les trois jeux ont les mêmes 135 scènes : 30 de leur Créer une histoire (14 seules et 4 questions à 3 suites) et 105
+  de leur mode Univers (5000 à 5661, vues chez Kaiko, ajoutées le soir du 22/12). Un disque suffit.
+- WWE '12 n'accepte que les numéros 4000 à 4999 : les scènes Univers prennent 4700 à 4804 (`Number12`). **Ne jamais
+  changer cet ordre** : une histoire sauvegardée garde le numéro.
+- Celles où quelqu'un est attaqué avant ou après le match vont dans ATTACK (liste de Kaiko) : 71 scènes dans cette
+  catégorie. La liste prend sa mémoire selon le nombre réel (`sub_8278C2C8`).
+- Côté jeu : `wwe12_story_scenes.cpp`, option `wwe12_story_scenes`, **allumée par défaut** depuis le 2026-12-23
+  (décision de l'utilisateur ; une histoire avec ces scènes a joué en jeu), pas dans le toml. Elle ajoute les scripts et pistes aux copies servies de `RSC0-3.pac`, et les fiches, placements et
+  questions à une copie servie de `sas.pac` (`/SASE/DATA`) ; textes numérotés à partir de 61000.
+  Avec le DLC 3 ou 4, le jeu prend `/SASE/DATA` dans le fichier du DLC (`sas_dlc03/04.pac`, 60 Ko : les mêmes 197 scènes,
+  ses arènes et tenues en plus dans les morceaux 1 et 2). Notre place y tombait après la fin : CREATE A STORY chargeait
+  sans fin (essai du 2026-12-23). La copie part maintenant de la bibliothèque du DLC installé, et la réponse vient de
+  `sas.pac` (une autre entrée du fichier est demandée : numéro de fichier et adresse du paquet, +12 et +36).
+- Format : les scripts de « 13 » et 2K14 sont ceux de « 12 » à quelques octets près (201 scènes comparées). 2K15 :
+  emplacements plus longs, ramenés à ceux de « 12 », question réécrite ; ses textes ont disparu du jeu, remplacés par
+  les nôtres. Catégories de 2K14 décalées d'un cran après 6.
+- Retiré : les commandes que « 12 » ne connaît pas (0, 53, 54, 55 : liens de la ceinture ; 186 : effet d'écran de la
+  caméra) et un numéro de son impossible (4373). Environ 2 500 en tout, dont 2 115 de numéro 0.
+- Laissé de côté : les scènes de l'APA (bureau et accessoires absents) et les ouvertures de shows (leurs arènes).
+- Testé hors jeu : 135 scènes sur 135 depuis les trois disques (1 min 40) ; la bibliothèque passe de 197 à 332 scènes,
+  les 197 du jeu inchangées.
+- **Scène absente** (mod retiré, option éteinte) : le jeu plantait sûrement (fiche lue sans vérifier, `sub_82787468`).
+  Toujours actif maintenant : une scène parlée du jeu, choisie selon les personnes du moment, joue à sa place ;
+  l'histoire garde son numéro. Crochets `sub_828CCC10` (script), `sub_828E5F08` (pistes), `sub_8277CA20` (fiche), méthode
+  de Kaiko (`cutscene_mods.cpp`). Journal `[story]`.
+- Vignette : une scène ajoutée montre celle d'une scène du jeu (4105 si on s'y bat, 4032 sinon).
+- Pas toutes vues en jeu (quelques-unes sur 135). À surveiller : les ceintures (4123, 4164, 4356, 4357, 4371),
+  les visages (figés ?).
+
+## Arbitre et annonceur d'une arène ajoutée (2026-12-22, liste Kaiko de l'utilisateur relayée par Main)
+
+- Page ARENA STAFF / ARBITRES (`staff_page.h`, conversion `staff12.h`), refaite le 2026-12-23 comme celle de Kaiko (choix
+  de l'utilisateur) : nom, rôle, auteur, version, modèle pris dans un fichier (.pac de personnage ou mod de catcheur
+  .svrmod, au format de WWE '12, vérifié par `staff12::Check` ; tenue 1), ce qui manque est affiché. Mod `type=staff`,
+  `private=1`, `role=referee` ou `ring_announcer`, modèle `staff/body.bin`, dossier `.svrmods\Staff`.
+- Le choix se fait dans la page ARÈNES (`staff_pick.h`) : onglet Départ pour une arène ajoutée installée (écrit tout de
+  suite dans son manifest), Détails et étape 4 pour une nouvelle. Manifest de l'arène : `referee=` / `ring_announcer=` =
+  dossier du mod, `-` = celui du jeu. Sans ligne : un ancien mod fait pour cette arène (`arena=`) sert encore.
+  Vérifié hors jeu (2026-12-23) : les deux pages en anglais, le choix écrit dans le manifest, .pac et .svrmod lus. **Validé en jeu
+  par l'utilisateur le 2026-12-23** : WrestleMania 25, avec entrées, Stone Cold annonceur et John Cena arbitre.
+- Mêmes numéros que SvR 2011 : arbitre 255, annonceurs 187 et 188. Leur place est petite (un modèle de catcheur entier
+  plantait chez Kaiko) : on ne garde que les parties qu'ils ont dans le jeu et on réduit les images. Limites : 1 901 568
+  octets pour l'arbitre, 1 087 232 pour l'annonceur (la plus petite des deux), aussi une fois décompressé.
+- Côté jeu (`wwe12_arena_pages.cpp`) : option `wwe12_arena_staff`, **allumée par défaut** depuis le 2026-12-23, pas dans le toml. Le modèle est
+  ajouté à la copie servie de `chNNN.pac` et donné seulement quand l'arène ajoutée est celle du match (journal `[staff]`).
+- Testé hors jeu : 72 modèles du jeu sur 72 tiennent dans la place, pour les deux rôles.
+- Limites connues : arènes ajoutées seulement, pas celles du jeu ; pas les commentateurs (150, 153 : refusés aussi par
+  Kaiko).
+
+## Page Show pour les shows de l'Univers (2026-12-23)
+
+Go de l'utilisateur, relayé par Main. Partage : la session Mods fait la page et les images ; la session Univers lit le
+manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_universe_show_mods`, allumée par défaut.
+**Validé en jeu par l'utilisateur le 2026-12-23** : logo, bannière, calendrier et arène en match.
+
+- Page UNIVERSE SHOWS / SHOWS (`show_page.h`), disposition de Kaiko (`show_page.cpp`) sans le calendrier ni l'image de
+  chargement, pas trouvés dans WWE '12.
+- Mod `type=show`, dossier `.svrmods\Shows\<id>` (sans espace) : `name` (31 lettres au plus, sans accent), `base` =
+  raw / smackdown / superstars, `arena` = numéro de scène du jeu, `arena_mod` = dossier d'une arène ajoutée (passe avant),
+  `day` = monday à saturday. Tout sauf nom et base est facultatif. Images `show/logo.dds` (256 x 128) et
+  `show/banner.dds` (512 x 128), DXT5. Il se partage comme les autres mods.
+- Images : aucune case du jeu n'est prise. Au démarrage, `MenuPictures` (`wwe12_superstar_mods.cpp`) les ajoute sous des
+  noms nouveaux : `PPV_M0n` (modèle `Add_01`), `PPV_M0n2` (`Add2_01`), `PPVbg_M0n` (`PPVbg_origin01`). Le mode Univers
+  demande leur nom par `Wwe12ShowPictureName(id, 0 logo / 1 petit logo / 2 bannière)`. Six mods avec images au plus.
+- Mesuré hors jeu : ces modèles ne sont que dans la mise en page `MLYE/USEI` (HD et SD) ; six shows l'agrandissent
+  d'environ 450 Ko dans le fichier et 790 Ko une fois ouverte.
+- L'écran VS reste celui du show de base (la bannière ne sert que dans les menus). Non vu : la page en français.
+
+## Comparaison avec la source de Kaiko (608bf8c8, 2026-12-22)
+
+- Arènes PS2 : ses outils n'ont pas changé depuis notre version. Repris : une arène PS2 ne peut pas **remplacer**
+  SmackDown (chez lui le jeu se bloquait avant le menu, 2 fois sur 2) ; la page le refuse et propose de l'ajouter.
+- Scènes : voir plus haut (105 de plus, scène absente, vignettes). Il n'a pas les questions à trois réponses ; nous oui.
+  Pas repris : son aperçu des scènes dans le Mod Maker, et le refus de partager une histoire qui utilise ces scènes.
+- Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
+  est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
+
+## Objets tenus en main des entrées SvR 2011 (2026-12-25)
+
+- Commandes : 187 → 166, 188 → 167 (la main), 114 v → 180 v (d'après `wwe13_entrance.py` de Kaiko, dans l'autre sens).
+- Pose, dans le repère de la main : position (cm) (x, -z, y) pour 188, (x, z, -y) pour 187 ; rotation C × R, C = `HandA`
+  (pas sa transposée). Mesuré sur 139 cas communs aux deux jeux (1 mm, 0,6°) et contrôlé avec le convertisseur sur la
+  scène 8102 (`Winning2.pac`, vainqueur qui tient la valise 2053). Couvercle (`bone01`) à 0, comme WWE '12.
+- Fait dans `svr11_entrance.h` (`PropBlock`, `kHeldProp`) : seulement les objets sans entrée de WWE '12 qui les tienne
+  (`PropDonors12` inchangé).
+- `tools/dev/svr_pack_entrance.cpp` : une entrée au format SvR 2011 donnée en deux fichiers → un mod d'entrée privé.
+  Essai : entrée avec mallette du paquet de BryanCisf (2053 remplacé par 2557), vue en jeu le 2026-12-25 (« elle est
+  bien », mallette à mieux caler dans la main). Cause : la poignée de 2557 est 3 cm plus loin en épaisseur que celle de
+  2053, donc derrière le dos de la main. `GripOf` / `kFistX`, `kFistZ` : la poignée est ramenée au creux du poing tant
+  qu'elle est à moins de 8 cm (de moins en moins jusqu'à 16 cm) ; pas de décalage fixe, les entrées prennent la poignée
+  d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
+  WWE 2K25, jamais dans le dépôt.
+
+- **Repère d'un objet tenu (2026-12-26)** : le moteur l'attache dans les axes de l'os de la main tournés d'un demi-tour
+  autour de x. Prouvé sur les ceintures tenues à deux mains de WWE '12 (l'autre main sur l'objet : 64 cas sur 75, 4 avec
+  l'os brut) et en redessinant une capture du jeu. La règle ci-dessus est donc juste pour tout, le paquet 2K25 compris.
+  Un essai avec « les axes de l'autre main » (849722ea) était faux : vu en jeu, pire qu'avant. Tout calcul de main hors
+  jeu doit tenir compte de ce demi-tour ; creux du poing en z -1,6 (il était à +1,6, vers le dos de la main).
+- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,8 (205 / 256 : taille
+  de la 2053, celle du pack de BryanCisf ; choix de l'utilisateur, 0,7 préparé puis abandonné sans essai),
+  clés du corps plus fines (0,04°) pour qu'une mallette posée ne tremble pas.
+- Deux défauts du paquet lui-même, corrigés dans ses fichiers avant la conversion : 26007 (GENERIC FEMALE), segments 15
+  (après l'image 256) et 20 : mallette décalée de (91, 0, 53) cm dans le monde, et -10 en hauteur quand elle est tenue ;
+  26003 (CARMELLA), segments 15 (images 88-204) et 20 (4-184, 194-220) : poignée 20 à 45 cm sous le poing gauche.
+- **Pas de commande 179 sur un objet tenu en main (2026-12-26)** : `PropBlock` ajoutait « 179 = 1 » à tout objet qui n'en
+  avait pas (règle du tunnel de MVP). Aucun des ~160 blocs d'objets tenus de WWE '12 (166 / 167) n'en a. Avec elle, la
+  mallette pendait 10 à 16 cm sous le poing de Beth Phoenix (mesuré sur la vidéo de l'utilisateur, squelette recalé sur
+  les images), quelle que soit la main d'accroche. Explication supposée, non lue dans le code du jeu : 179 (1 / 2)
+  compense la taille du catcheur pour un objet libre. Vu en jeu le 2026-12-26 : « c'est quasi parfait, on garde ».
+- 26007 et 26003 étaient aussi accrochées à la main qui ne tient pas la mallette (19 % et 27 % du temps ; les 15 autres :
+  0 à 3 %) : même place dans le monde, bonne main (`work/mitb_2k25/rehand.py`, `fixed3/`, hors du dépôt).
+
+## Son des explosions des entrées ajoutées (2026-12-26, validé en jeu)
+
+Option `wwe12_entrance_pyro_sound` (allumée par défaut), `wwe12_sound_tables.cpp` + `wwe12_pyro_banks.h`. Analyse de
+départ : Jay (note d'un joueur).
+
+- Le jeu charge la banque de sons des explosions (`sound/Entrance.pck`) d'après le NUMÉRO de l'entrée, dans une liste de
+  `pac/sound.pac` (55 numéros) ou du `sound_dlc_NN.pac` le plus récent (DLC 3 : 55, DLC 4 : 57). Un numéro absent est muet.
+- Le chargeur (`sub_827596D0`) convertit les cellules à la suite de l'en-tête, sans suivre leur pointeur « suivant » :
+  des cellules ajoutées ailleurs ne sont pas converties. La liste entière est donc réécrite à la fin de la table et le
+  seul pointeur vers elle est changé, dans la copie donnée à `sub_82759160` (disque, DLC et `mods/pac/sound.pac`).
+- Banques : les sons du `GMEV_<n>.bin` du mod (enregistrement 0, type 1, valeur 10 = numéro du son), deux au plus comme
+  les entrées 338, 509 et 702 du jeu ; ou la ligne `pyro_bank=Pyro_Kane,Pyro_Edge` du manifeste.
+- Table son -> banque : 40 des 43 entrées du jeu qui ont des sons donnent leur vraie banque ; 509, 702 et 771 diffèrent.

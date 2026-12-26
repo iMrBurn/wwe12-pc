@@ -7,6 +7,42 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
 
 - Hooks : `extern "C" REX_FUNC(sub_X)` + `REX_EXTERN(__imp__sub_X)`. Cvars : REXCVAR_DEFINE_*.
   En ligne de commande les booléens s'écrivent `--nom=false`.
+- **Crochets et code régénéré 2.0** (`docs/rendu_2_0.md`, réglages dans `port/wwe12_config.toml`) :
+  depuis la 2.0, ces registres sont des variables locales de chaque fonction générée, ils ne sont plus dans `ctx` :
+  - r14-r31, f14-f31, v14-v31, v64-v127 (`non_volatile_as_local`) ;
+  - r0, r2, r11, r12, f0, v32-v63 (`non_argument_as_local`) ;
+  - CR, CTR, XER et la réservation lwarx/stwcx.
+
+  Ce qu'un crochet peut lire dans `ctx` :
+  - **toujours bon** : ses arguments r3-r10, f1-f13, v1-v13, r1 (pile) et lr ;
+  - **faux sans plantage** : la valeur d'un des registres ci-dessus laissée par son appelant. Pour une telle valeur, il
+    faut un petit crochet « enregistreur » (`wwe12_regen_check.h`, exemples dans `wwe12_universe.cpp`,
+    `wwe12_jukebox.cpp`).
+
+  Fonction du jeu qui reçoit une valeur hors des règles d'appel (comme `__chkstk` avec r12) : la déclarer
+  `{ non_argument_in_ctx = true }` dans `[functions]`. Les funclets SEH sont gérés tout seuls.
+
+  Le générateur installé doit contenir `port/patches/rexglue-sdk-regen-2-0.patch` (`plain_memory`,
+  `non_argument_in_ctx`) : à réappliquer après tout reset ou toute réinstallation du SDK.
+
+  Mémoire du jeu sans `volatile` (`plain_memory`) : une barrière du compilateur est placée avant chaque saut en
+  arrière et à chaque sync/lwsync/eieio. Android/iOS gardent l'ancien réglage jusqu'à un test sur téléphone.
+- **Turbo (vblank invité à 1 kHz) et peu de cœurs = gel** (2026-11-10 pour le démarrage rapide sur 4 fils,
+  2026-11-20 pour l'écran de chargement sur 2 cœurs). Signature dans les piles (`dump_stacks_now.txt`) :
+  - le fil principal (`sub_821AD2B8`), la déformation (`sub_82827698`) et `sub_8281A2C8` attendent à la barrière
+    d'image `sub_827DEA20` ;
+  - le fil de rendu (`sub_82826A38`) dessine l'écran de chargement, à 60 présentations par seconde ;
+  - les chargeurs attendent du travail.
+  **Ce n'est pas un interblocage de la barrière** (relu le 2026-11-20). Le fil de rendu la libère à chaque image
+  (`sub_827DE8F8` met les événements « go », `sub_827DE8A0` attend les arrivées). Les images tournent donc, mais
+  le chargement ne progresse plus : c'est un blocage dans la logique du chargement, cause encore inconnue. Le jeu
+  reste sur « NOW LOADING », sans plantage. Le gel n'a été vu que quand le jeu avait 2 fils **dès le démarrage**
+  (`wwe12_dev_affinity`) et que le turbo du 1er écran tournait ses 20 s. Avec `start /affinity`, le SDK rend tous
+  les cœurs au démarrage : ces passes-là ne comptent pas comme « 2 cœurs ». Garde depuis la 1.4.2 : sous `wwe12_fast_boot_min_threads`
+  (8) fils utilisables, ni démarrage rapide ni turbo des chargements (`wwe12_load_turbo.cpp`,
+  `Wwe12LoadTurboAllowed`). Probablement les « frozen at now loading » des joueurs (#69, #74).
+- Fil d'un thread du jeu : tous démarrent dans `sub_821B3F58` (r3 = leur fonction) ; la ligne
+  `[perf] cpu per frame by thread` les nomme ainsi (`main` 821AD2B8, `render` 82826A38, `skinning` 82827698).
 - **Ne jamais soumettre/rouvrir la command list au milieu d'une image** (cause des saccades et des
   yeux/dents noirs) : les attentes GPU vont en fin d'image (read-backs différés).
 - Read-backs : cibles 1 niveau immédiates (limitées par série), multi-niveaux différées en fin
@@ -311,3 +347,11 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
   (« /SOBJ/2557 ») au chargement du match d'encaissement, et dans les scènes Season1 1360 / 1370 / 1380, Season4 2570.
   Copie bleue (rouge et bleu échangés dans les couleurs des blocs DXT5) servie à la place par `sub_827F29F0` quand
   `Wwe12MitbBlue()` (Univers) le dit ; vu bon en jeu (RAW rouge puis SmackDown bleue dans la même partie).
+
+- **Pages d'options (LOPN de `ScrLayHD.pac`)** : un nom absent du cadre (ligne en trop) plante à l'ouverture (écriture à 0x28). Lignes par cadre : DrawIngameOptions 4, DrawRTWMOptions 5, DrawHUDXbox 4, DrawHUDPS3 6 (`FRAME_ROWS` dans `tools/graphics_pages.py`).
+- **Image dans notre affichage par-dessus (ImGui)** : créer la texture dans `OnDraw`, mais ne jamais l'y détruire ni sur le fil de l'interface : `Present` garde le verrou du rendu en attendant l'interface (jeu figé). La libérer sur le fil du jeu (`wwe12_looks_page.cpp`, `g_picture_old`).
+- **Entrée remplacée et DLC** : `sub_827F29F0` cherche d'abord dans les paquets DLC (liste chaînée, adresse du paquet à +36 de la réponse). Changer seulement la place (+0) et la taille (+8) d'une entrée qu'un DLC a aussi fait lire son fichier après la fin : chargement sans fin. Reprendre la réponse entière d'une autre entrée de notre fichier (`/SASE/DATA`, 2026-12-23).
+- **Réponse de fichier perdue (chargement sans fin, irrégulier)** : `sub_827DB078` met la demande dans la file puis écrit « pas encore là » (+16 = 0) ; un fichier gardé en mémoire peut être répondu entre les deux (`sub_827DAE48`, +16 = 1) et sa réponse est effacée. Défaut du jeu d'origine, vu dans le code ; cause probable, pas prouvée, d'une histoire de Create a Story bloquée au lancement (2026-12-23 : bloquée une fois, puis lancée 6 fois sur 6, dont 5 avec le correctif, qui n'a jamais eu à servir). Correctif : `wwe12_load_answer_fix` (`wwe12_loading.cpp`, allumé par défaut depuis le 2026-12-23, ligne « [loader] an answer came before its request was written » quand il sert).
+- **L'arbitre est chargé avant le choix de l'arène** : dès les menus (place 6 du chargeur `[0x8322DD48]`), puis gardé. Au chargement du match, `sub_8268CA10` (toutes les places) et `sub_8268C578(chargeur, place, forcer)` sautent une place dont la personne n'a pas changé (fiche de 176 octets : +52 = 1, +28 = qui). Avec des entrées, il est relu après elles ; sans entrées, il reste celui des menus. L'arbitre propre à une arène ajoutée force donc le rechargement (`wwe12_arena_pages.cpp`), sous un autre nom : le chargeur retrouve un fichier gardé par son seul nom (`sub_827F44C8`).
+- **Arbitre à l'apparence d'un catcheur : place mémoire** : son personnage est fait dans le tas 36 (544 Ko), ceux des catcheurs dans les tas 30-35 (1 152 Ko). Essai du 2026-12-23 : 84 octets refusés dans le tas 36 à la création du match, puis écriture à 0 (plantage). Quand une arène ajoutée a son arbitre ou son annonceur, le tas 36 passe à 1 152 Ko (`wwe12_heap_probe.cpp`, `BeforeHeaps`) ; validé en jeu le 2026-12-23 (John Cena arbitre). Annonceur validé aussi le même jour (Stone Cold), sans autre changement.
+- **Figeage à la fermeture de la fenêtre (2026-12-25)** : `QueueMouseCaptureUpdate` (SDK, `mnk_input_driver.cpp`) gardait `state_mutex_` pendant `CallInUIThreadDeferred`, qui finit dans `SDL_PushEvent` et attend le verrou des « event watch » de SDL ; le fil de fenêtre tient ce verrou pendant `SDL_EVENT_QUIT` et attendait `state_mutex_` dans `OnLostFocus`. Ne jamais envoyer un travail au fil de fenêtre en tenant un verrou qu'un écouteur de fenêtre prend aussi. Correctif : patch `rexglue-sdk-z-mnk-close-freeze.patch` (adresse du contexte lue sous le verrou, envoi après). Trouvé par la trace et le code, irrégulier ; pas encore reproduit ni essayé en jeu.

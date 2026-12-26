@@ -51,6 +51,9 @@
 //    (Documents\wwe12\arena_movies) and is only rebuilt when the videos change. (Appended to the served MatchHD.pac
 //    instead, with the directory's file number at +12 changed to it: the video player waited forever on a black
 //    screen.)
+//  - an added arena's own show intro (arena\intro.bik: Bink 1, 1024 x 512, 30 a second, no sound, made from a recording
+//    by tools\dev\intro_bik.ps1), served as movies\season\intro_NN.bik: the Universe's ECW show plays it where the
+//    others play movies\season\loading_<show>_pyro.bik (themselves recordings of the shows' opening scenes).
 // 4:3 (the game's flag at 0x8324CE3C, set below 1280 x 720: sub_826A5F60 then reads plist360_4x3.arc, whose file
 // numbers are the same with the SD files: 234 = MatchSD.pac, 233 = LoadSD.pac, 190 = evtgdsd.pac): MatchSD.pac gets
 // the same banner pack and VS screens (the same 71 textures, 256 x 128); the entrance graphics and pre-match screen
@@ -103,8 +106,11 @@
 #include "core/logging.h"
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
+#include "wwe12_prematch_card.h"
+#include "wwe12_story_scenes.h"
 
 #include "../modmaker/bpe_like.h"
+#include "../launcher/inflate.h"
 #include "../modmaker/svrfmt/archive.h"
 #include "../modmaker/svrfmt/jboy.h"
 #include "../modmaker/svrfmt/texture.h"
@@ -113,6 +119,11 @@ REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
                     "Added arenas (arena mods with slot=new) on more pages of the arena select screen (LB / RB).");
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
+REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
+                    "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
+REXCVAR_DECLARE(bool, wwe12_universe_mitb_entrance);  // (wwe12_universe_mitb_entrance.h)
+REXCVAR_DEFINE_BOOL(wwe12_ecw_arena, true, "WWE12",
+                    "SvR 2011's ECW arena, in the exe: installed once as an added arena (mods\\.svrmods\\Arenas).");
 REXCVAR_DEFINE_DOUBLE(wwe12_belt_scale_test, 0.0, "WWE12",
                       "Test: an added superstar's waist belt object's three floats at wwe12_belt_scale_at set to this (0: off).");
 REXCVAR_DEFINE_INT32(wwe12_belt_scale_at, 64, "WWE12", "Test: where in the belt object (bytes) the scale tried is.");
@@ -147,7 +158,13 @@ const std::vector<std::pair<int, std::string>> &Wwe12StarVideos();
 bool Wwe12MenuPictureEntry(const std::string &name, bool sd, uint32_t &sector, uint32_t &units);
 // (wwe12_universe.cpp, 1.4: two Money in the Bank briefcases; whether the scene being read shows SmackDown's, blue)
 REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_briefcases);
+int Wwe12MitbCopies();   // (2.0: the briefcases that may be seen, 1-3, whatever their number is set to now)
 bool Wwe12MitbBlue();
+bool Wwe12MitbPurple();  // (2.0: with three, the third brand's)
+// (2.0: the women's events of the Universe; whether the match's Superstars are women: their briefcase is white)
+REXCVAR_DECLARE(int32_t, wwe12_universe_mitb_women);
+bool Wwe12MitbWhite(const PPCContext &in, uint8_t *base);
+const std::vector<std::array<int, 4>> &Wwe12SuperstarLooksWorn();  // wwe12_superstar_looks.cpp
 bool Wwe12ZmotOurs(const std::string &name);  // wwe12_superstar_mods.cpp: a game's motion bank the pack serves a copy of
 uint32_t Wwe12EnteringSuperstar(const PPCContext &ctx, uint8_t *base);
 
@@ -202,9 +219,11 @@ struct Added {
   std::vector<uint8_t> etex;  // its own entrance graphics (until appended), else empty
   u32 etex_sector = 0, etex_units = 0;  // ... appended to evtgdhd.pac (0: the base's)
   std::vector<uint8_t> load;  // its own pre-match screen (until appended), else empty
+  std::vector<uint8_t> own_card;  // (its VS screen kept a moment, to make its pre-match screen of it)
   u32 load_sector = 0, load_units = 0;  // ... appended to LoadHD.pac (0: the base's)
   std::vector<uint8_t> movie;  // its own transition video (until appended), else empty
   u32 movie_sector = 0, movie_units = 0;  // ... appended to evtmov.pac (0: the base's)
+  std::string intro;  // its own show intro, as served ("" = none)
   std::vector<uint8_t> screens;  // its own wall movie, for every MVSW/M* (until appended), else empty
   u32 screens_sector = 0, screens_units = 0;  // ... appended to evtmov.pac (0: the base's)
   std::vector<uint8_t> ribbon;  // its own ribbon movie, for every MVAB/M* and MVSB/M* (until appended), else empty
@@ -238,6 +257,15 @@ std::map<std::string, AddedEntrance> g_replaced;
 // The Money in the Bank scenes with the blue briefcase (1.4, two briefcases: SmackDown's blue, RAW's the game's red):
 // their own name ("/EVP7/1360") -> the place of their copy whose briefcase objects are the blue copies (BlueBriefcases)
 std::map<std::string, AddedEntrance> g_mitb_blue;
+std::map<std::string, AddedEntrance> g_mitb_white;  // (2.0: the same with the white one, the women's)
+std::map<std::string, AddedEntrance> g_mitb_purple;  // (2.0: ... the purple one, a third brand's)
+// The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
+// ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
+std::map<std::string, AddedEntrance> g_look_scripts;
+// Staff mods (type=staff; Kaiko's idea, port/src/modmaker/staff12.h): "/EMD/00025500" (the referee; 18700 and 18800 the
+// ring announcers) + "|" + an added arena's folder -> the place of the model drawn for that person in that arena. The
+// game loads the referee from the menus on, before the arena is chosen, and keeps him: see sub_8268CA10 below.
+std::map<std::string, AddedEntrance> g_staff;
 std::set<std::pair<uint32_t, uint32_t>> g_mod_screens;
 // The mods' own entrances (entrance_own=), for CREATE AN ENTRANCE's lists: number, name shown.
 std::vector<std::pair<int, std::string>> g_mod_entrances;
@@ -610,11 +638,21 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
                                         std::to_string(int(REXCVAR_GET(wwe12_belt_length))) +
-                                        std::to_string(int(REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2))};
+                                        std::to_string(int(Wwe12MitbCopies() >= 2)) +
+                                        (Wwe12MitbCopies() >= 3 ? "p" : "") +
+                                        (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
+                                        (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
   }
+  if (Wwe12StoryScenesOn())  // (the library is made from the DLC's own)
+    for (const auto &p : Wwe12StoryDlcLibraries(user_root / "0000000000000000" / "54510890" / "00000002")) {
+      std::error_code ec;
+      extra.push_back("sas " + rex::path_to_utf8(p) + " " + std::to_string(fs::file_size(p, ec)));
+    }
+  for (const auto &w : Wwe12SuperstarLooksWorn())
+    extra.push_back("look " + std::to_string(w[0]) + " " + std::to_string(w[1]) + " " + std::to_string(w[2]) + std::to_string(w[3]));
   return InputsKey(extra, mods);
 }
 
@@ -656,7 +694,11 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     switch (l[0]) {
       case 'E':
       case 'R':
-      case 'U': {
+      case 'L':
+      case 'T':
+      case 'U':
+      case 'P':
+      case 'W': {
         if (v.size() != 4) {
           ok = false;
           break;
@@ -665,7 +707,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
         e.sector = u32(strtoul(v[1].c_str(), nullptr, 10));
         e.units = u32(strtoul(v[2].c_str(), nullptr, 10));
         e.like = v[3];
-        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : g_mitb_blue)[v[0]] = e;
+        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : l[0] == 'W' ? g_mitb_white : l[0] == 'P' ? g_mitb_purple : g_mitb_blue)[v[0]] = e;
         break;
       }
       case 'S':
@@ -704,6 +746,10 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     g_entrances.clear();
     g_replaced.clear();
     g_mitb_blue.clear();
+    g_mitb_white.clear();
+    g_mitb_purple.clear();
+    g_look_scripts.clear();
+    g_staff.clear();
     g_mod_screens.clear();
     g_mod_entrances.clear();
     g_belt_length.clear();
@@ -714,9 +760,9 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
 void SaveEntrancesCache(const fs::path &out, const std::string &key,
                         const std::vector<std::pair<std::string, uint64_t>> &written) {
   std::string t = "key=" + key + "\n";
-  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue})
+  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_mitb_white, &g_mitb_purple, &g_look_scripts, &g_staff})
     for (const auto &[name, e] : *table)
-      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
+      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : table == &g_mitb_white ? "W " : table == &g_mitb_purple ? "P " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
            std::to_string(e.units) + "\t" + e.like + "\n";
   for (const auto &[kind, n] : g_mod_screens)
     t += "S " + std::to_string(kind) + "\t" + std::to_string(n) + "\n";
@@ -735,18 +781,25 @@ void SaveEntrancesCache(const fs::path &out, const std::string &key,
 
 // entrance_slots over the game's files, when it has something to serve.
 void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &out) {
-  if (g_entrances.empty() && g_replaced.empty())
+  // (every table whose places are in those copies: the scripts of a look, alone, were answered at the end of the disc's
+  // Nyujyo1.pac, the copy not served, and the loading before John Cena's entrance waited forever, 2026-12-22)
+  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_mitb_white.empty() && g_mitb_purple.empty() && g_look_scripts.empty() && g_staff.empty())
     return;
   auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, out, true);
   if (!overlay->Initialize() || !vfs->RegisterOverlay(game_device, std::move(overlay))) {
     REXLOG_WARN("[entrances] could not serve {}", rex::path_to_utf8(out));
     g_entrances.clear();
     g_replaced.clear();
+    g_mitb_blue.clear();
+    g_mitb_white.clear();
+    g_mitb_purple.clear();
+    g_look_scripts.clear();
+    g_staff.clear();
     g_mod_screens.clear();
     return;
   }
-  REXLOG_INFO("[entrances] {} added entrance entries, {} replaced, served from {}", g_entrances.size(), g_replaced.size(),
-              rex::path_to_utf8(out));
+  REXLOG_INFO("[entrances] {} added entrance entries, {} replaced, {} for the looks, served from {}", g_entrances.size(),
+              g_replaced.size(), g_look_scripts.size(), rex::path_to_utf8(out));
 }
 
 // ---- The blue briefcase (1.4, the user: "the red briefcase for RAW, a blue one for SmackDown"; with the Universe's
@@ -757,11 +810,20 @@ void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 // RGB565: a DXT5 block's colours are always interpolated, nothing else changes), added as SOBJ numbers evtobj.pac
 // hasn't; and a copy of each scene whose briefcase objects (props, +4 the model) are those, served in its place when
 // Wwe12MitbBlue says (sub_827F29F0, g_mitb_blue).
+// 2.0 (the user, 2026-12-24: "the same briefcase, white, with the MITB logo", for the women's Money in the Bank): white
+// copies too, made the same way (g_mitb_white, Wwe12MitbWhite). And purple ones, a third brand's (g_mitb_purple,
+// Wwe12MitbPurple; 2026-12-25).
+enum MitbColour { kMitbBlue, kMitbWhite, kMitbPurple, kMitbColours };
+static const char *const kMitbNames[kMitbColours] = {"blue", "white", "purple"};
+static std::map<std::string, AddedEntrance> &MitbTable(int colour) {
+  return colour == kMitbWhite ? g_mitb_white : colour == kMitbPurple ? g_mitb_purple : g_mitb_blue;
+}
 struct BlueEntry {
   std::string rel, group, name;
   std::vector<uint8_t> data;
   bool blue = false;  // (a scene's copy; else an added object)
   int of = 0;         // (an added object: the game's briefcase it is the blue copy of, 2557 / 2560)
+  int colour = kMitbBlue;
 };
 // A DDS (DXT5) with red and blue swapped in its colours.
 static void SwapRedBlueDxt5(std::vector<uint8_t> &dds) {
@@ -774,8 +836,51 @@ static void SwapRedBlueDxt5(std::vector<uint8_t> &dds) {
       dds[c] = uint8_t(w), dds[c + 1] = uint8_t(w >> 8);
     }
 }
+// A DDS (DXT5) whose red becomes white (or purple); its logo (green, gold, black) stays.
+static void WhiteDxt5(std::vector<uint8_t> &dds, bool purple) {
+  svrfmt::Image img;
+  if (dds.size() < 128 || memcmp(&dds[84], "DXT5", 4) || !svrfmt::DdsDecode(dds, img))
+    return;
+  for (size_t i = 0; i + 4 <= img.rgba.size(); i += 4) {
+    const float r = img.rgba[i], g = img.rgba[i + 1], b = img.rgba[i + 2];
+    // (how red it is; paler reds too where green and blue are the same - the highlights of the corners - not the gold)
+    const bool pure = std::abs(g - b) < 14.0f;
+    const float red = (r - std::max(g, b)) / std::max(r, 1.0f);
+    const float k = std::clamp((red - (pure ? 0.22f : 0.55f)) / (pure ? 0.2f : 0.25f), 0.0f, 1.0f);
+    const float light = std::min(r / 165.0f, 1.05f) * 222.0f;
+    const float to[3] = {purple ? light * 0.56f : light, purple ? light * 0.16f : light, purple ? light * 0.86f : light * 1.01f};
+    for (size_t c = 0; c < 3; ++c)
+      img.rgba[i + c] = uint8_t(std::clamp(float(img.rgba[i + c]) * (1.0f - k) + to[c] * k, 0.0f, 255.0f));
+  }
+  // the game's own header kept; each smaller size the picture has (mibhl's: 9 of them) made from the one before
+  for (size_t at = 128; at < dds.size();) {
+    const auto made = svrfmt::DdsEncode(img, svrfmt::DxtFormat::kDxt5, false);
+    const size_t size = (size_t(img.w) + 3) / 4 * ((size_t(img.h) + 3) / 4) * 16;
+    if (made.size() < 128 + size || at + size > dds.size()) {
+      REXLOG_WARN("[mitb] a briefcase picture of an unexpected size ({}, {} x {} at {}): red from there", dds.size(),
+                  int(img.w), int(img.h), at);
+      return;
+    }
+    std::copy(made.begin() + 128, made.begin() + 128 + long(size), dds.begin() + long(at));
+    at += size;
+    if (img.w <= 1 && img.h <= 1)
+      return;
+    svrfmt::Image half = img;
+    half.w = std::max<decltype(img.w)>(img.w / 2, 1), half.h = std::max<decltype(img.h)>(img.h / 2, 1);
+    half.rgba.assign(size_t(half.w) * size_t(half.h) * 4, 0);
+    for (size_t y = 0; y < size_t(half.h); ++y)
+      for (size_t x = 0; x < size_t(half.w); ++x)
+        for (size_t c = 0; c < 4; ++c) {
+          const size_t x0 = std::min(x * 2, size_t(img.w) - 1), x1 = std::min(x * 2 + 1, size_t(img.w) - 1);
+          const size_t y0 = std::min(y * 2, size_t(img.h) - 1), y1 = std::min(y * 2 + 1, size_t(img.h) - 1);
+          const auto px = [&](size_t u, size_t v) { return unsigned(img.rgba[(v * size_t(img.w) + u) * 4 + c]); };
+          half.rgba[(y * size_t(half.w) + x) * 4 + c] = uint8_t((px(x0, y0) + px(x1, y0) + px(x0, y1) + px(x1, y1) + 2) / 4);
+        }
+    img = std::move(half);
+  }
+}
 // A texture bundle (u32 count, 12 bytes, count x {name[16], ext[4], u32 size, u32 offset}) with each DDS made blue.
-static void BlueBundle(std::vector<uint8_t> &t) {
+static void BlueBundle(std::vector<uint8_t> &t, int colour) {
   const auto le = [&](size_t o) {
     return o + 4 <= t.size() ? uint32_t(t[o] | t[o + 1] << 8 | t[o + 2] << 16 | uint32_t(t[o + 3]) << 24) : 0u;
   };
@@ -785,16 +890,18 @@ static void BlueBundle(std::vector<uint8_t> &t) {
     if (off + size > t.size())
       continue;
     std::vector<uint8_t> dds(t.begin() + long(off), t.begin() + long(off + size));
-    SwapRedBlueDxt5(dds);
+    colour == kMitbBlue ? SwapRedBlueDxt5(dds) : WhiteDxt5(dds, colour == kMitbPurple);
     std::copy(dds.begin(), dds.end(), t.begin() + long(off));
   }
 }
-static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem *vfs, const fs::path &mods) {
+static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem *vfs, const fs::path &mods,
+                                             int which) {
+  const char *const colour = kMitbNames[which];
   std::vector<BlueEntry> out;
   std::vector<uint8_t> pac;
   svrfmt::Archive a;
   if (!ReadForGame(vfs, mods, "pac/evt/evtobj.pac", pac) || !svrfmt::ArchiveOpen(pac, a, nullptr)) {
-    REXLOG_WARN("[mitb] evtobj.pac not read: no blue briefcase");
+    REXLOG_WARN("[mitb] evtobj.pac not read: no {} briefcase", colour);
     return out;
   }
   std::set<int> have;
@@ -807,7 +914,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
         src[n] = &k;
     }
   std::map<uint32_t, uint32_t> to;  // (2557 / 2560 -> their blue copies' numbers)
-  int next = 2999;
+  int next = 2999 - 50 * which;  // (the colours' numbers never the same)
   for (const auto &[n, k] : src) {
     while (next >= 2000 && have.count(next))
       --next;
@@ -819,7 +926,7 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
     for (auto &e : kids)
       if (e.id == 10) {
         std::vector<uint8_t> t = svrfmt::Unpack(e.data);
-        BlueBundle(t);
+        BlueBundle(t, which);
         e.data = svrfmt::BpeEncode(t);
       }
     BlueEntry b;
@@ -828,9 +935,10 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
     b.name = std::to_string(next);
     b.data = svrfmt::PachWrite(kids);
     b.of = n;
+    b.colour = which;
     out.push_back(std::move(b));
     to[uint32_t(n)] = uint32_t(next);
-    REXLOG_INFO("[mitb] briefcase {} made blue as SOBJ {}", n, next);
+    REXLOG_INFO("[mitb] briefcase {} made {} as SOBJ {}", n, colour, next);
     have.insert(next);
   }
   a = {};
@@ -884,10 +992,82 @@ static std::vector<BlueEntry> BlueBriefcases(rex::filesystem::VirtualFileSystem 
         b.name = sc.name;
         b.data = std::move(d);
         b.blue = true;
+        b.colour = which;
         out.push_back(std::move(b));
-        REXLOG_INFO("[mitb] {} /{}/{}: {} briefcase object(s) made blue", sc.rel, sc.group, sc.name, changed);
+        REXLOG_INFO("[mitb] {} /{}/{}: {} briefcase object(s) made {}", sc.rel, sc.group, sc.name, changed, colour);
       }
       break;
+    }
+  }
+  return out;
+}
+
+// The entrance scripts of the superstars whose look has clothes or a hat (or glasses), without the hat (or glasses) the
+// entrance itself puts on him: props of the script, not of his outfit (John Cena's cap stayed over his flowered shirt,
+// 2026-12-22). A prop is hidden as entrance13::OutfitProps does (seen in game): model 2001 with no slot shown.
+struct LookScript {
+  std::string rel, group, name, attires;
+  std::vector<uint8_t> data;
+};
+static std::vector<LookScript> LookScripts(rex::filesystem::VirtualFileSystem *vfs, const fs::path &mods) {
+  static const struct {
+    int superstar;
+    uint32_t model;
+    bool glasses;
+  } kProps[] = {{139, 2081, false}, {139, 3081, false}, {139, 2620, false}, {139, 2649, false},  // Cena's cap, its shadow
+                {103, 2071, false}, {103, 3071, false},                                          // the Undertaker's hat
+                {177, 2077, true},  {177, 3077, true}};                                          // sunglasses
+  std::vector<LookScript> out;
+  std::map<int, std::pair<std::string, std::set<uint32_t>>> of;  // (superstar -> his attires with a look, the props to hide)
+  for (const auto &w : Wwe12SuperstarLooksWorn())
+    for (const auto &p : kProps)
+      if (p.superstar == w[0] && w[p.glasses ? 3 : 2]) {
+        auto &[attires, models] = of[w[0]];
+        if (attires.find(char('0' + w[1])) == std::string::npos)
+          attires += char('0' + w[1]);
+        models.insert(p.model);
+      }
+  if (of.empty())
+    return out;
+  for (const char *c = "0123456789A"; *c; ++c) {
+    const std::string rel = std::string("pac/evt/Nyujyo") + *c + ".pac";
+    std::vector<uint8_t> pac;
+    svrfmt::Archive a;
+    if (!ReadForGame(vfs, mods, rel, pac) || !svrfmt::ArchiveOpen(pac, a, nullptr))
+      continue;
+    for (const auto &k : a.root.kids) {
+      const std::string group = Trimmed(k.group), name = Trimmed(k.name);
+      const int n = atoi(name.c_str());
+      const auto it = of.find(n >= 10000 ? n % 1000 : n);  // (his script and its segments, 1x<number>)
+      if (group.rfind("EVP", 0) != 0 || it == of.end())
+        continue;
+      std::vector<uint8_t> d = svrfmt::ArchiveData(k);
+      if (svrfmt::IsBpe(d))
+        d = svrfmt::Unpack(d);
+      if (d.size() < 0x50 || memcmp(d.data(), "0FOP", 4))
+        continue;
+      const auto be = [&](size_t o) {
+        return uint32_t(d[o]) << 24 | uint32_t(d[o + 1]) << 16 | uint32_t(d[o + 2]) << 8 | d[o + 3];
+      };
+      const uint32_t count = be(0x40) & 0xFFFF;
+      const size_t t = size_t(be(0x48)) + 8;
+      int hidden = 0;
+      for (uint32_t i = 0; i < count && t + 32 * size_t(i + 1) <= d.size(); ++i) {
+        const size_t q = t + 32 * size_t(i);
+        if (be(q + 8) != 0x100 || !it->second.second.count(be(q + 4)))
+          continue;
+        d[q + 4] = d[q + 5] = 0, d[q + 6] = uint8_t(2001 >> 8), d[q + 7] = uint8_t(2001 & 0xFF);
+        const uint32_t slots = be(q + 24) >> 16;
+        const size_t s = size_t(be(q + 28)) + 8;
+        for (uint32_t j = 0; j < slots && s + 212 * size_t(j) + 4 <= d.size(); ++j)
+          d[s + 212 * size_t(j) + 2] = 0;
+        ++hidden;
+      }
+      if (hidden) {
+        REXLOG_INFO("[looks] /{}/{}: {} hat or glasses prop(s) hidden, for attire(s) {} (0 = the first)", group, name, hidden,
+                    it->second.first);
+        out.push_back({rel, group, name, it->second.first, std::move(d)});
+      }
     }
   }
   return out;
@@ -904,6 +1084,10 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   g_entrances.clear();
   g_replaced.clear();
   g_mitb_blue.clear();
+  g_mitb_white.clear();
+  g_mitb_purple.clear();
+  g_look_scripts.clear();
+  g_staff.clear();
   g_mod_screens.clear();
   g_mod_entrances.clear();
   g_belt_length.clear();
@@ -911,6 +1095,9 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     fs::remove_all(out, ec);
     return;
   }
+  const auto read_game = [&](const std::string &rel, std::vector<uint8_t> &file) { return ReadForGame(vfs, mods, rel, file); };
+  const fs::path content = user_root / "0000000000000000" / "54510890" / "00000002";  // (the installed DLC)
+  Wwe12StoryScenes(mods, content, false, read_game);  // (the added scenes' texts: also when the kept copies serve)
   // (the cache: see EntrancesKey)
   const bool cacheable = !g_arena_movies_served && !fs::exists(user_root / "arena_movies" / "pac" / "evt" / "evtmov.pac", ec);
   const std::string key = cacheable ? EntrancesKey(user_root, mods) : std::string();
@@ -928,7 +1115,10 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::string group, name;
     std::vector<uint8_t> data;
     bool replace = false;  // (the game's own entry of that name, if it has one, replaced)
+    std::string look;      // (a script without its hat, for these attires of its superstar: LookScripts)
+    std::vector<std::string> staff;  // (a staff mod's model, for these added arenas)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
+    int colour = 0;        // (... which one: MitbColour)
   };
   std::map<std::string, std::vector<Part>> parts;
   // The added superstars' slots (wwe12_superstar_mods.cpp, which runs before: "<mod>=<number>"): a victory scene of
@@ -1379,18 +1569,101 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       parts["pac/wuniData.pac"].push_back(std::move(part));
     }
   }
-  std::vector<std::pair<int, std::string>> blue_objects;  // (the game's briefcase, its blue copy's number)
-  if (REXCVAR_GET(wwe12_universe_mitb_briefcases) >= 2)
-    for (auto &b : BlueBriefcases(vfs, mods)) {
+  std::vector<std::pair<int, std::string>> blue_objects[kMitbColours];  // (the game's briefcase, its copy's number)
+  for (int colour = 0; colour < kMitbColours; ++colour) {
+    if (colour == kMitbWhite ? REXCVAR_GET(wwe12_universe_mitb_women) < 1
+                             : Wwe12MitbCopies() < (colour == kMitbPurple ? 3 : 2))
+      continue;
+    for (auto &b : BlueBriefcases(vfs, mods, colour)) {
       if (b.of)
-        blue_objects.push_back({b.of, b.name});
+        blue_objects[colour].push_back({b.of, b.name});
       Part part;
       part.group = b.group;
       part.name = b.name;
       part.data = std::move(b.data);
       part.blue = b.blue;
+      part.colour = b.colour;
       parts[b.rel].push_back(std::move(part));
     }
+  }
+  for (auto &l : LookScripts(vfs, mods)) {
+    Part part;
+    part.group = l.group;
+    part.name = l.name;
+    part.data = std::move(l.data);
+    part.look = l.attires;
+    parts[l.rel].push_back(std::move(part));
+  }
+  for (auto &s : Wwe12StoryScenes(mods, content, true, read_game)) {
+    Part part;
+    part.group = s.group;
+    part.name = s.name;
+    part.data = std::move(s.data);
+    part.replace = s.replace;
+    parts[s.rel].push_back(std::move(part));
+  }
+  if (REXCVAR_GET(wwe12_arena_staff)) {
+    std::vector<fs::path> staff;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Staff", ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_directory(ec) && !fs::exists(it->path() / "disabled", ec))
+        staff.push_back(it->path());
+    ec.clear();
+    std::sort(staff.begin(), staff.end());
+    // Who each added arena takes (its manifest: referee= / ring_announcer=, a staff mod's folder, as Kaiko's; "-" the
+    // game's own; no line: the last staff mod made for it, arena=, the Mod Maker before 2026-12-23).
+    std::map<std::pair<std::string, std::string>, std::vector<std::string>> arenas_of;  // role, staff mod -> the arenas
+    for (fs::directory_iterator it(mods / ".svrmods" / "Arenas", ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code e2;
+      std::vector<uint8_t> am, sm;
+      if (!it->is_directory(e2) || fs::exists(it->path() / "disabled", e2) || !ReadHost(it->path() / "manifest.txt", am))
+        continue;
+      const std::string arena = rex::path_to_utf8(it->path().filename()), at(am.begin(), am.end());
+      if (Value(at, "slot") != "new")
+        continue;
+      for (const char *role : {"referee", "ring_announcer"}) {
+        std::string who = Value(at, role);
+        bool have = false;
+        for (const auto &d : staff) {
+          const std::string folder = rex::path_to_utf8(d.filename());
+          if (!ReadHost(d / "manifest.txt", sm))
+            continue;
+          const std::string st(sm.begin(), sm.end());
+          if (Value(st, "role") != role)
+            continue;
+          if (Value(at, role).empty() && Value(st, "arena") == arena)
+            who = folder;
+          have = have || who == folder;
+        }
+        if (who.empty() || who == "-")
+          continue;
+        if (!have) {
+          REXLOG_WARN("[staff] {}: its {} \"{}\" isn't installed or is turned off, the game's own stays", arena, role, who);
+          continue;
+        }
+        arenas_of[{role, who}].push_back(arena);
+      }
+    }
+    ec.clear();
+    for (const auto &d : staff) {
+      std::vector<uint8_t> m;
+      if (!ReadHost(d / "manifest.txt", m))
+        continue;
+      const std::string text(m.begin(), m.end()), role = Value(text, "role");
+      if (role != "referee" && role != "ring_announcer")
+        continue;
+      const auto taken = arenas_of.find({role, rex::path_to_utf8(d.filename())});
+      if (taken == arenas_of.end())
+        continue;
+      for (int n : role == "referee" ? std::vector<int>{255} : std::vector<int>{187, 188}) {
+        Part part;
+        part.group = "EMD";
+        part.name = "000" + std::to_string(n) + "00";
+        part.staff = taken->second;
+        if (ReadHost(d / "staff" / "body.bin", part.data) && !part.data.empty())
+          parts["pac/ch/ch" + std::to_string(n) + ".pac"].push_back(std::move(part));
+      }
+    }
+  }
   for (auto &[rel, list] : parts) {
     std::vector<uint8_t> pac;
     svrfmt::Archive a;
@@ -1415,7 +1688,9 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     // the game's entries of this file, by group and name; whether each is stored BPE-packed
     std::map<std::string, std::vector<std::string>> names;
     std::set<std::string> packed;
+    std::map<std::string, size_t> sizes;
     for (const auto &k : a.root.kids) {
+      sizes["/" + Trimmed(k.group) + "/" + Trimmed(k.name)] = k.stored.size();
       names[Trimmed(k.group)].push_back(Trimmed(k.name));
       if (svrfmt::IsBpe(k.stored))
         packed.insert("/" + Trimmed(k.group) + "/" + Trimmed(k.name));
@@ -1426,14 +1701,38 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       const std::string &group = part.group, &name = part.name;
       const auto &have = names[group];
       if (std::find(have.begin(), have.end(), name) != have.end()) {
+        if (!part.look.empty()) {  // (beside the game's own, as the blue one below)
+          if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
+            part.data = svrfmt::BpeEncode(part.data);
+          AddedEntrance e;
+          Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
+          e.like = part.look;
+          part.data = {};
+          g_look_scripts[lead + group + "/" + name] = e;
+          continue;
+        }
+        if (!part.staff.empty()) {  // (beside the game's own; never bigger: these people have a small fixed room, Kaiko)
+          if (part.data.size() > sizes[lead + group + "/" + name]) {
+            REXLOG_WARN("[staff] {}: the model for {} is too big ({} bytes, {} at most): left out", name, part.staff.front(),
+                        part.data.size(), sizes[lead + group + "/" + name]);
+            continue;
+          }
+          AddedEntrance e;
+          Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
+          part.data = {};
+          for (const auto &arena : part.staff)
+            g_staff[lead + group + "/" + name + "|" + arena] = e;
+          continue;
+        }
         if (part.blue) {  // (beside the game's own: the directory's answer gets its place when the scene is the blue one)
           if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
             part.data = svrfmt::BpeEncode(part.data);
           AddedEntrance e;
           Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
           part.data = {};
-          g_mitb_blue[lead + group + "/" + name] = e;
-          REXLOG_INFO("[entrances] {}{}/{}: its copy with the blue briefcase added", lead, group, name);
+          MitbTable(part.colour)[lead + group + "/" + name] = e;
+          REXLOG_INFO("[entrances] {}{}/{}: its copy with the {} briefcase added", lead, group, name,
+                      kMitbNames[part.colour]);
           continue;
         }
         if (part.replace) {  // (in its place: the directory's answer gets this one's place and size)
@@ -1489,13 +1788,15 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   }
   // (the briefcase itself as the match asks it, "/SOBJ/2557" - the cash-in match loads it with /MOT/WEAP and the
   // scene /EVPD/9000, none of the Season scenes, Univers' log 2026-11-12: its blue copy's place when Wwe12MitbBlue says)
-  for (const auto &[of, copy] : blue_objects)
-    if (const auto e = g_entrances.find("/SOBJ/" + copy); e != g_entrances.end()) {
-      AddedEntrance b = e->second;
-      b.like.clear();
-      g_mitb_blue["/SOBJ/" + std::to_string(of)] = b;
-      g_mitb_blue["SOBJ/" + std::to_string(of)] = b;
-    }
+  for (int colour = 0; colour < kMitbColours; ++colour)
+    for (const auto &[of, copy] : blue_objects[colour])
+      if (const auto e = g_entrances.find("/SOBJ/" + copy); e != g_entrances.end()) {
+        AddedEntrance b = e->second;
+        b.like.clear();
+        auto &table = MitbTable(colour);
+        table["/SOBJ/" + std::to_string(of)] = b;
+        table["SOBJ/" + std::to_string(of)] = b;
+      }
   REXLOG_INFO("[entrances] made again ({} file(s) written, {} ms{})", written.size(), ms(),
               key.empty() ? ", no cache: an added arena's videos" : "");
   if (!key.empty())
@@ -1508,13 +1809,188 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 // Whether a media mod has a ribbon (kind 1) / wall (kind 2) for video number n (wwe12_superstar_mods.cpp).
 bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kind, n}) != 0; }
 
+namespace {
+
+// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py), or an "AZ11" one, each file packed
+// (tools/pack_mitb_entrances.py); empty if it isn't there (Android has neither) or can't be read.
+struct ShippedFile {
+  std::string name;
+  const uint8_t *data;
+  uint32_t len;         // (in the exe)
+  bool packed = false;  // (raw DEFLATE)
+  uint32_t size = 0;    // (of a packed one, once unpacked)
+
+  // Its bytes; false if they can't be unpacked.
+  bool Read(std::vector<uint8_t> &out) const {
+    out.clear();
+    if (!packed) {
+      out.assign(data, data + len);
+      return true;
+    }
+    return Inflater::Inflate(data, len, out) && out.size() == size;
+  }
+};
+
+std::vector<ShippedFile> ShippedFiles(int resource) {
+  std::vector<ShippedFile> files;
+#if defined(_WIN32) || defined(__ANDROID__)
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(resource), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
+  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
+  const size_t size = res ? SizeofResource(nullptr, res) : 0;
+  if (!d || size < 8 || (std::memcmp(d, "AR11", 4) != 0 && std::memcmp(d, "AZ11", 4) != 0))
+    return {};
+  const bool packed = d[1] == 'Z';
+  uint32_t count;
+  std::memcpy(&count, d + 4, 4);
+  for (size_t o = 8, i = 0; i < count; ++i) {
+    uint16_t nlen;
+    uint32_t len, whole = 0;
+    if (o + 2 > size)
+      return {};
+    std::memcpy(&nlen, d + o, 2);
+    o += 2;
+    if (o + nlen + (packed ? 8 : 4) > size)
+      return {};
+    std::string name(reinterpret_cast<const char *>(d + o), nlen);
+    o += nlen;
+    if (packed) {
+      std::memcpy(&whole, d + o, 4);
+      o += 4;
+    }
+    std::memcpy(&len, d + o, 4);
+    o += 4;
+    if (o + len > size)
+      return {};
+    files.push_back({std::move(name), d + o, len, packed, whole});
+    o += len;
+  }
+#else
+  (void)resource;
+#endif
+  return files;
+}
+
+// ---- The 17 Money in the Bank briefcase entrances in the exe: resource 104 (port/res/mitb_2k25.bin,
+// tools/pack_mitb_entrances.py), WWE 2K25's from BryanCisf's pack, the user's decision of 2026-12-25
+// (docs/donnees_autorisees.md). Written once into mods\.svrmods\Entrances as the ECW arena is into Arenas
+// (InstallEcwArena below): removed by the player they stay so (default_entrances.txt keeps the ids written), a folder
+// of that name he made himself is his, one written here before is written again when the exe's version differs, under
+// the number it has. Each under a number no installed mod has (its files are named by it, nothing in them reads it), and
+// over 372: those are the superstars' too, the added ones'.
+void InstallMitbEntrances(const fs::path &mods) {
+  if (!REXCVAR_GET(wwe12_universe_mitb_entrance) || !REXCVAR_GET(wwe12_entrance_mods))
+    return;
+  const std::vector<ShippedFile> files = ShippedFiles(104);
+  if (files.empty())
+    return;
+  std::error_code ec;
+  const fs::path svrmods = mods / ".svrmods", root = svrmods / "Entrances", done = svrmods / "default_entrances.txt";
+  std::set<int> taken;
+  for (const char *kind : {"Superstars", "Moves", "Entrances"}) {
+    for (fs::directory_iterator it(svrmods / kind, ec), end; !ec && it != end; it.increment(ec)) {
+      std::vector<uint8_t> m;
+      if (!ReadHost(it->path() / "manifest.txt", m))
+        continue;
+      const std::string text(m.begin(), m.end());
+      for (const char *key : {"entrance_own", "entrance_champ"})
+        taken.insert(atoi(Value(text, key).c_str()));
+    }
+    ec.clear();
+  }
+  // (free in WWE '12, script, group and music: listed from its disc on 2026-12-26)
+  const auto free_number = [&](int wanted) {
+    if (!taken.count(wanted))
+      return wanted;
+    for (int n = 373; n <= 399; ++n)
+      if (!taken.count(n))
+        return n;
+    for (int n = 499; n >= 468; --n)
+      if ((n <= 479 || n >= 488) && !taken.count(n))
+        return n;
+    return 0;
+  };
+  std::vector<uint8_t> list;
+  ReadHost(done, list);
+  std::string ids(list.begin(), list.end());
+  int written = 0, failed = 0;
+  for (const auto &shipped : files) {
+    const size_t bar = shipped.name.find('/');
+    if (bar == std::string::npos || shipped.name.substr(bar) != "/manifest.txt")
+      continue;
+    const std::string id = shipped.name.substr(0, bar);
+    std::vector<uint8_t> bytes;
+    if (!shipped.Read(bytes))
+      continue;
+    std::string manifest(bytes.begin(), bytes.end());
+    const int from = atoi(Value(manifest, "entrance_own").c_str());
+    const fs::path dest = root / id, incoming = root / (".incoming_" + id);
+    const bool listed = ("\n" + ids).find("\n" + id + "\n") != std::string::npos;
+    int number = 0;
+    if (fs::exists(dest, ec)) {
+      std::vector<uint8_t> m;
+      ReadHost(dest / "manifest.txt", m);
+      const std::string there(m.begin(), m.end());
+      if (there.find("comes with the game") == std::string::npos || Value(there, "version") == Value(manifest, "version"))
+        continue;  // (his own, or the same)
+      number = atoi(Value(there, "entrance_own").c_str());
+    } else if (listed) {
+      continue;  // (removed by the player)
+    }
+    if (number <= 0)
+      number = free_number(from);
+    if (number <= 0)
+      continue;
+    taken.insert(number);
+    const std::string old_name = "_" + std::to_string(from) + ".bin", new_name = "_" + std::to_string(number) + ".bin";
+    const std::string old_line = "entrance_own=" + std::to_string(from) + "\n";
+    if (const size_t at = manifest.find(old_line); at != std::string::npos)
+      manifest.replace(at, old_line.size(), "entrance_own=" + std::to_string(number) + "\n");
+    fs::remove_all(incoming, ec);
+    bool ok = WriteHost(incoming / "manifest.txt", std::vector<uint8_t>(manifest.begin(), manifest.end()));
+    for (const auto &f : files) {
+      if (f.name.compare(0, bar + 1, id + "/") != 0 || f.name == shipped.name)
+        continue;
+      std::string name = f.name.substr(bar + 1);
+      if (const size_t at = name.rfind(old_name); at != std::string::npos)
+        name.replace(at, old_name.size(), new_name);
+      ok = ok && f.Read(bytes) && WriteHost(incoming / fs::path(name), bytes);
+    }
+    if (ok && fs::exists(dest / "disabled", ec))
+      ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
+    ec.clear();
+    if (ok) {
+      fs::remove_all(dest, ec);
+      ec.clear();
+      fs::rename(incoming, dest, ec);
+    }
+    if (!ok || ec) {
+      ++failed;
+      fs::remove_all(incoming, ec);
+      ec.clear();
+      continue;
+    }
+    ++written;
+    if (!listed)
+      ids += id + "\n";
+  }
+  if (written)
+    WriteHost(done, std::vector<uint8_t>(ids.begin(), ids.end()));
+  if (written || failed)
+    REXLOG_INFO("[entrances] Money in the Bank briefcase entrances of the game: {} written, {} could not be", written, failed);
+}
+
+}  // namespace
+
 // (after the superstar mods: their slots and video numbers, superstar_slots.txt / superstar_movies.txt, are this
 // start's; mounted with the arena slots, before them, an added superstar had his entrance, victory, ribbon and wall
 // only from the next start, 2026-11-02)
 void Wwe12MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
                          const fs::path &user_root, const fs::path &mods) {
-  if (!user_root.empty())
-    MountEntrances(vfs, game_device, user_root, mods);
+  if (user_root.empty())
+    return;
+  InstallMitbEntrances(mods);
+  MountEntrances(vfs, game_device, user_root, mods);
 }
 
 namespace {
@@ -1638,12 +2114,93 @@ void SaveArenasCache(const fs::path &out, const std::string &key,
   WriteHost(out / kArenasCache, std::vector<uint8_t>(t.begin(), t.end()));
 }
 
+// ---- SvR 2011's ECW arena in the exe: resource 103 (port/res/ecw_svr11.bin, tools/pack_ecw_svr11.py), the Mod Maker's
+// added arena made from the user's SvR 2011, playing as Fatal 4-Way. The user's decision of 2026-12-24: every player has
+// it, no mod to make (docs/donnees_autorisees.md). Written once into mods\.svrmods\Arenas\<id> as the launcher installs a
+// mod, then it is an added arena like the others: turned off or removed in the launcher, it stays so (default_arenas.txt
+// keeps the ids written). Not while the player has an ECW of SvR 2011 of his own (on any base). A copy written before
+// (its manifest says "comes with the game") is written again when the exe's manifest differs (a newer arena: its
+// version raised by the pack tool), turned off if it was.
+constexpr const char *kEcwArenaId = "newarena_bg05_ECW__SvR_2011_";
+
+void InstallEcwArena(const fs::path &mods) {
+#if defined(_WIN32) || defined(__ANDROID__)
+  if (!REXCVAR_GET(wwe12_ecw_arena))
+    return;
+  const std::vector<ShippedFile> files = ShippedFiles(103);
+  const auto manifest = std::find_if(files.begin(), files.end(), [](const ShippedFile &e) { return e.name == "manifest.txt"; });
+  if (manifest == files.end())
+    return;
+  std::error_code ec;
+  const fs::path arenas = mods / ".svrmods" / "Arenas", done = mods / ".svrmods" / "default_arenas.txt",
+                 dest = arenas / kEcwArenaId;
+  std::vector<uint8_t> list;
+  ReadHost(done, list);
+  const bool listed = std::string(list.begin(), list.end()).find(kEcwArenaId) != std::string::npos;
+  if (listed) {
+    std::vector<uint8_t> m;
+    if (!fs::exists(dest, ec) || !ReadHost(dest / "manifest.txt", m) ||
+        std::string(m.begin(), m.end()).find("comes with the game") == std::string::npos ||
+        (m.size() == manifest->len && std::memcmp(m.data(), manifest->data, m.size()) == 0))
+      return;  // (removed by the player, his own since, or the same arena)
+  } else {
+    for (fs::directory_iterator it(arenas, ec), end; !ec && it != end; it.increment(ec))
+      if (rex::path_to_utf8(it->path().filename()).find("_ECW__SvR_2011_") != std::string::npos)
+        return;
+  }
+  const fs::path incoming = arenas / ".incoming_ecw";
+  fs::remove_all(incoming, ec);
+  bool ok = true;
+  for (const auto &f : files)
+    ok = ok && WriteHost(incoming / fs::path(f.name), std::vector<uint8_t>(f.data, f.data + f.len));
+  if (ok && fs::exists(dest / "disabled", ec))
+    ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
+  if (ok) {
+    if (fs::exists(dest / "arena" / "intro.bik", ec))  // (the player's own, made for it)
+      fs::copy_file(dest / "arena" / "intro.bik", incoming / "arena" / "intro.bik", ec);
+    fs::remove_all(dest, ec);
+    ec.clear();
+    fs::rename(incoming, dest, ec);
+  }
+  if (!ok || ec) {
+    REXLOG_WARN("[arena pages] SvR 2011's ECW arena could not be written into {}", rex::path_to_utf8(arenas));
+    fs::remove_all(incoming, ec);
+    return;
+  }
+  if (!listed) {
+    const std::string line = std::string(kEcwArenaId) + "\n";
+    list.insert(list.end(), line.begin(), line.end());
+    WriteHost(done, list);
+  }
+  REXLOG_INFO("[arena pages] SvR 2011's ECW arena {} ({} files)", listed ? "updated" : "installed", files.size());
+#else
+  (void)mods;
+#endif
+}
+
+// An arena with its own VS screen (g_added's own_card) and no pre-match screen gets one made of it (wwe12_prematch_card.h).
+void LoadsFromCards(const std::vector<uint8_t> &loadhd) {
+  svrfmt::Archive a;
+  uint64_t room = 0;
+  for (auto &x : g_added) {
+    if (!x.own_card.empty() && x.load.empty()) {
+      if (!room && (!svrfmt::ArchiveOpen(loadhd, a, nullptr) || !(room = prematch_card::Room(a))))
+        break;
+      x.load = prematch_card::Make(a, x.base, x.own_card, room);
+      REXLOG_INFO("[arena pages] {}: pre-match screen {}", x.id,
+                  x.load.empty() ? "left as its base's" : "made of its VS screen, " + std::to_string(x.load.size()) + " bytes");
+    }
+    x.own_card = {};
+  }
+}
+
 }  // namespace
 
 void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
                           const fs::path &user_root, const fs::path &mods) {
   if (!REXCVAR_GET(wwe12_arena_pages) || user_root.empty())
     return;
+  InstallEcwArena(mods);
   const fs::path out = user_root / "arena_slots";
   const auto t0 = std::chrono::steady_clock::now();
   auto ms = [&] {
@@ -1669,6 +2226,7 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       ++ignored;
       continue;
     }
+    uint64_t intro_size = 0;
     uint64_t pac_size = 0;  // (its STG record only: the whole file is read when it plays, Serve)
     if (!ReadHostHead(d / "arena" / "arena.pac", 0x818, pac, pac_size))
       continue;
@@ -1740,6 +2298,16 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
                     a.id, a.movie.size(), largest);
         a.movie.clear();
       }
+    }
+    // (its show intro: only its header here, the file is copied when the served ones are made. The game's own: 64 KB a
+    // frame, 14 MB at most)
+    if (std::vector<uint8_t> h; ReadHostHead(d / "arena" / "intro.bik", 28, h, intro_size)) {
+      const auto le = [&h](size_t at) { return uint32_t(h[at]) | uint32_t(h[at + 1]) << 8 | uint32_t(h[at + 2]) << 16; };
+      if (h.size() < 28 || memcmp(h.data(), "BIKi", 4) != 0 || le(20) != 1024 || le(24) != 512 || le(12) > 66000 ||
+          intro_size > 16000000)
+        REXLOG_WARN("[arena pages] {}: its show intro isn't one the game takes (Bink 1, 1024 x 512)", a.id);
+      else
+        a.intro = "movies/season/intro_" + std::to_string(10 + g_added.size()) + ".bik";
     }
     // (its screens' movies, a wall and a ribbon, as the game's own walls (MVSW, 256 x 256) and ribbons (MVAB, MVSB,
     // 1024 x 32): 1.8 MB, frames of 32 KB at most; WWE 2K14's arenas show theirs in the entrances too)
@@ -1827,6 +2395,8 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
     write(hd ? "pac/menu/MatchHD.pac" : "pac/menu/MatchSD.pac", match);
   }
   for (auto &a : g_added) {
+    if (a.load.empty())
+      a.own_card = std::move(a.card_mb);  // (its pre-match screen is made of it: LoadsFromCards)
     a.card_mb = {};
     a.card_mf = {};
   }
@@ -1842,9 +2412,10 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       write("pac/evt/evtgdhd.pac", evtgd);
     }
   }
-  if (std::any_of(g_added.begin(), g_added.end(), [](const Added &a) { return !a.load.empty(); })) {
+  if (std::any_of(g_added.begin(), g_added.end(), [](const Added &a) { return !a.load.empty() || !a.own_card.empty(); })) {
     std::vector<uint8_t> loadhd;
     if (ReadForGame(vfs, mods, "pac/menu/LoadHD.pac", loadhd)) {
+      LoadsFromCards(loadhd);
       for (auto &a : g_added) {
         if (a.load.empty())
           continue;
@@ -1853,6 +2424,12 @@ void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::st
       }
       write("pac/menu/LoadHD.pac", loadhd);
     }
+  }
+  for (auto &a : g_added) {
+    std::vector<uint8_t> movie;
+    if (!a.intro.empty() && (!ReadHost(mods / ".svrmods" / "Arenas" / rex::to_path(a.id) / "arena" / "intro.bik", movie) ||
+                             !write(a.intro, movie)))
+      a.intro.clear();
   }
   REXLOG_INFO("[arena pages] made again ({} file(s) written, {} ms)", written.size(), ms());
   SaveArenasCache(out, key, written);
@@ -2088,7 +2665,9 @@ extern "C" REX_FUNC(sub_825A5C88) {
 }
 
 // Every frame the screen draws: LB / RB read from the pad (one tab only: the widget drops them).
+void Wwe12MouseProbeTick(int kind, const PPCContext &ctx, u8 *base);  // wwe12_mouse_probe.cpp (dev)
 extern "C" REX_FUNC(sub_825A6A98) {
+  Wwe12MouseProbeTick(6, ctx, base);
   const u32 screen = g_screen;
   const bool ours = screen && (ctx.r3.u32 == screen || ctx.r3.u32 == screen + 28);
   if (ours && g_pages.size() > 1) {
@@ -2149,7 +2728,10 @@ extern "C" REX_FUNC(sub_825A3318) {
 // match, 2026-11-06). Kept: the object (the same one from match to match) and what it holds (-1: the game's arena).
 u32 g_stage_object = 0;
 int g_stage_holds = -1;
+void Wwe12TitantronLogoStage(u32 stage);  // wwe12_titantron_logo.cpp: the show's logo for the stage screen
+
 extern "C" REX_FUNC(sub_823BEED0) {
+  Wwe12TitantronLogoStage(bd::mem::load<u32>(ctx.r3.u32 + 88));
   g_stage_object = ctx.r3.u32;
   g_stage_holds = g_chosen;
   if (REXCVAR_GET(wwe12_dir_log))
@@ -2271,6 +2853,19 @@ static std::array<u32, 4> Card(const Added &a) {
                      : std::array<u32, 4>{a.mb_sector, a.mb_units, a.mf_sector, a.mf_units};
 }
 
+// Whether the superstar is in the match in one of these attires ("02": the first, the third). The places' table: the
+// manager at *(0x8317C84C), records of 48 bytes from +132 (sub_8267CD30 / sub_82686058), +16 = number x 100 + attire x 10 + kind.
+static bool WearsLook(uint8_t *base, u32 superstar, const std::string &attires) {
+  (void)base;
+  const u32 manager = bd::mem::load<u32>(0x8317C84C);
+  for (u32 place = 0; manager && place < 16; ++place) {
+    const u32 key = bd::mem::load<u32>(manager + 132 + place * 48 + 16);
+    if (key / 100 == superstar && attires.find(char('0' + key % 100 / 10)) != std::string::npos)
+      return true;
+  }
+  return false;
+}
+
 // The file directory: the banner pack and the chosen added arena come from the data appended to their files.
 extern "C" REX_FUNC(sub_827F29F0) {
   const u32 directory = ctx.r3.u32, name = ctx.r4.u32, out = ctx.r5.u32;
@@ -2328,6 +2923,22 @@ extern "C" REX_FUNC(sub_827F29F0) {
       ctx.r3.u32 = found;
     }
   }
+  // An added Story Designer scene has no picture ("/RSCP/<scene>"): one of the game's, instead of a black box.
+  if (name && !ctx.r3.u32 && Wwe12StoryScenesOn() && (name < 0x82000000 || name >= 0x84000000)) {
+    const std::string asked = bd::mem::str(name);
+    const int like = asked.size() == 10 && asked.rfind("/RSCP/", 0) == 0 ? Wwe12StoryPicture(atoi(asked.c_str() + 6)) : 0;
+    if (like) {
+      const std::string other = std::to_string(like);
+      for (u32 i = 0; i < 4; ++i)
+        bd::mem::store<u8>(name + 6 + i, u8(other[i]));
+      ctx.r3.u32 = directory, ctx.r4.u32 = name, ctx.r5.u32 = out;
+      __imp__sub_827F29F0(ctx, base);
+      const u32 found = ctx.r3.u32;
+      for (u32 i = 0; i < 4; ++i)
+        bd::mem::store<u8>(name + 6 + i, u8(asked[6 + i]));
+      ctx.r3.u32 = found;
+    }
+  }
   if (REXCVAR_GET(wwe12_dir_log) && name)
     REXLOG_INFO("[dir] {} {} out {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}", bd::mem::str(name), ctx.r3.u32 ? "found" : "MISSING",
                 out ? bd::mem::load<u32>(out) : 0, out ? bd::mem::load<u32>(out + 4) : 0, out ? bd::mem::load<u32>(out + 8) : 0,
@@ -2341,14 +2952,80 @@ extern "C" REX_FUNC(sub_827F29F0) {
       REXLOG_INFO("[entrances] {}: a mod's own", r->first);
     }
   }
+  // The played added arena's own referee or ring announcer (g_staff).
+  if (name && out && ctx.r3.u32 && g_chosen >= 0 && !g_staff.empty() && (name < 0x82000000 || name >= 0x84000000)) {
+    const auto p = g_staff.find(std::string(bd::mem::str(name)) + "|" + g_added[size_t(g_chosen)].id);
+    if (p != g_staff.end()) {
+      bd::mem::store<u32>(out, p->second.sector);
+      bd::mem::store<u32>(out + 8, p->second.units);
+      // (the loader finds a file it still keeps by its name alone, sub_827F44C8: another name, one per arena)
+      if (out + 14 != name && bd::mem::load<u8>(out + 14) == '/')
+        bd::mem::store<u8>(out + 15, u8('a' + g_chosen % 26));
+      REXLOG_INFO("[staff] {}: the arena's own", p->first);
+    }
+  }
+  // The Story Designer's library with the added scenes (wwe12_story_scenes.cpp): its name is one of the image's strings
+  // ("/SASE/DATA", 0x820429D0), which the lookup above leaves out.
+  if (name && out && ctx.r3.u32 && Wwe12StoryScenesOn() && strcmp(bd::mem::str(name), "/SASE/DATA") == 0)
+    if (const auto r = g_replaced.find("/SASE/DATA"); r != g_replaced.end()) {
+      // (with DLC 3 or 4 the answer is in the DLC's own file, sas_dlc03 / 04.pac, 60 KB: our place there was past its end
+      // and CREATE A STORY loaded forever, 2026-12-23. So the answer is sas.pac's: another entry of it asked, its name
+      // on the stack, then ours put in)
+      const u32 r1 = ctx.r1.u32, like = r1 - 0x100;
+      const char *const kLike = "/SAS0/0000", *const kAsked = "/SASE/DATA";
+      const u16 file = bd::mem::load<u16>(out + 12);
+      const auto ask = [&](u32 what) {
+        ctx.r1.u64 = r1 - 0x200;
+        ctx.r3.u64 = directory, ctx.r4.u64 = what, ctx.r5.u64 = out;
+        __imp__sub_827F29F0(ctx, base);
+        ctx.r1.u64 = r1;
+      };
+      for (u32 i = 0; i <= 10; ++i)
+        bd::mem::store<u8>(like + i, u8(kLike[i]));
+      ask(like);
+      if (ctx.r3.u32) {
+        for (u32 i = 0; i <= 10; ++i)
+          bd::mem::store<u8>(out + 14 + i, u8(kAsked[i]));
+        bd::mem::store<u32>(out, r->second.sector);
+        bd::mem::store<u32>(out + 8, r->second.units);
+        REXLOG_INFO("[story] the library with the added scenes (file {}, the game's answer was in {})",
+                    bd::mem::load<u16>(out + 12), file);
+      } else {
+        ask(name);
+        REXLOG_WARN("[story] sas.pac isn't in the game's directory: the library without the added scenes");
+      }
+    }
   // A Money in the Bank scene with the blue briefcase (SmackDown's, 1.4): the answer gets its copy's place and size
   // (g_mitb_blue) when the Universe says the briefcase of this scene is SmackDown's.
-  if (name && out && ctx.r3.u32 && !g_mitb_blue.empty() && (name < 0x82000000 || name >= 0x84000000)) {
-    const auto b = g_mitb_blue.find(bd::mem::str(name));
-    if (b != g_mitb_blue.end() && Wwe12MitbBlue()) {
-      bd::mem::store<u32>(out, b->second.sector);
-      bd::mem::store<u32>(out + 8, b->second.units);
-      REXLOG_INFO("[mitb] {}: the blue briefcase's copy", b->first);
+  // 2.0: the white one's when the match is of women (their Money in the Bank, their holder's cash-in); the purple one's
+  // for a third brand's.
+  if (name && out && ctx.r3.u32 && (!g_mitb_blue.empty() || !g_mitb_white.empty() || !g_mitb_purple.empty()) &&
+      (name < 0x82000000 || name >= 0x84000000)) {
+    const std::string asked = bd::mem::str(name);
+    const bool known = g_mitb_white.count(asked) || g_mitb_blue.count(asked) || g_mitb_purple.count(asked);
+    const int colour = !known                                                    ? kMitbColours
+                       : g_mitb_white.count(asked) && Wwe12MitbWhite(ctx, base)  ? kMitbWhite
+                       : g_mitb_blue.count(asked) && Wwe12MitbBlue()             ? kMitbBlue
+                       : g_mitb_purple.count(asked) && Wwe12MitbPurple()         ? kMitbPurple
+                                                                                 : kMitbColours;
+    if (colour < kMitbColours) {
+      const AddedEntrance &e = MitbTable(colour).at(asked);
+      bd::mem::store<u32>(out, e.sector);
+      bd::mem::store<u32>(out + 8, e.units);
+      REXLOG_INFO("[mitb] {}: the {} briefcase's copy", asked, kMitbNames[colour]);
+    }
+  }
+  // The entrance of a superstar who wears a look: his script without its own hat (g_look_scripts), when he is in the match
+  // in an attire that has one (asked just after the attires are loaded).
+  if (name && out && ctx.r3.u32 && !g_look_scripts.empty() && (name < 0x82000000 || name >= 0x84000000)) {
+    const auto l = g_look_scripts.find(bd::mem::str(name));
+    if (l != g_look_scripts.end()) {
+      const int n = atoi(l->first.c_str() + l->first.rfind('/') + 1);
+      if (WearsLook(base, u32(n >= 10000 ? n % 1000 : n), l->second.like)) {
+        bd::mem::store<u32>(out, l->second.sector);
+        bd::mem::store<u32>(out + 8, l->second.units);
+        REXLOG_INFO("[looks] {}: without its own hat or glasses", l->first);
+      }
     }
   }
   // An added entrance the directory hasn't: asked again as an entry of the same file and name length, then its own
@@ -2509,6 +3186,9 @@ extern "C" REX_FUNC(sub_8246E1D0) {
 // items of 24 bytes, +0 the value). A mod's own entrance isn't there: the editor showed the list's first item for it
 // (ALBERTO DEL RIO) and SAVE made that his entrance (2026-11-03). The lists that hold John Cena's (139) get the mods'
 // own entrances too, under their names.
+// the mods' own entrances: number, name shown (CREATE AN ENTRANCE's MITB ENTRANCE row, wwe12_universe_mitb_entrance.h)
+const std::vector<std::pair<int, std::string>> &Wwe12ModEntrances() { return g_mod_entrances; }
+
 REX_EXTERN(__imp__sub_829F9F90);
 REX_EXTERN(__imp__sub_829FEB48);
 
@@ -2519,7 +3199,7 @@ extern "C" REX_FUNC(sub_829F9F90) {
   if (!table || kind > 64)
     return;
   const u32 count = bd::mem::load<u16>(table + (kind + 100) * 2), entries = bd::mem::load<u32>(table + (kind + 31) * 4);
-  bool superstars = false, teams = false;
+  bool superstars = false, teams = false, trios = false;
   std::string seen;
   for (u32 i = 0; entries && i < count; ++i) {
     const int value = int16_t(bd::mem::load<u16>(entries + i * 6)) + int(first);
@@ -2528,6 +3208,8 @@ extern "C" REX_FUNC(sub_829F9F90) {
     superstars = superstars || value == 139 || value == 602;
     // (the TAG TEAM list, kind 3: WWE '12's tag team entrances, 700-756 - logged 2026-11-15)
     teams = teams || (kind != 0 && value >= 700 && value < 770);
+    // (the trios' list, kind 4 by sub_829F0F88: WWE '12's trios, 770-775 - docs/etude_entrees_trios_2_0.md)
+    trios = trios || (kind != 0 && value >= 770 && value < 800);
     if (REXCVAR_GET(wwe12_entrance_list_log) && i < 400)
       seen += " " + std::to_string(value) + "/" + std::to_string(int16_t(bd::mem::load<u16>(entries + i * 6 + 2))) + "/" +
               std::to_string(int16_t(bd::mem::load<u16>(entries + i * 6 + 4)));
@@ -2548,14 +3230,19 @@ extern "C" REX_FUNC(sub_829F9F90) {
     // pack's music package, which the game plays for that pack's superstar only - played on the superstar it was put
     // on, not from a created entrance -, and an entrance-only mod or a champion's entrance has no theme at all. The
     // music folder's songs, USER PLAYLIST, are for Create an Entrance)
-    // (a mod's tag team entrance, served as 757-769 then 770-799 - the Mod Maker's star_port::PortChamp -, in the TAG TEAM list
+    // (a mod's tag team entrance, served as 769-700 - the Mod Maker's star_port::PortChamp -, in the TAG TEAM list
     // only; the others in the superstars' and champions' lists. Jay on Discord, 2026-11-15: Enzo and Cass's came in
     // the single ones)
-    for (const auto &e : g_mod_entrances)
-      if ((e.first % 1000 >= 700 && e.first % 1000 < 800) == teams)
+    // (a mod's trio entrance, served as 776-799 - 2026-12-11, Jay on Discord: The Shield / The New Day weren't in the
+    // trios' list -, in the trios' list only; a team's, 700-775, in the TAG TEAM list)
+    for (const auto &e : g_mod_entrances) {
+      const int n = e.first % 1000;
+      const bool trio = n >= 776 && n < 800, team = n >= 700 && n < 776;
+      if (trio ? trios : team ? teams && !trios : superstars && !teams && !trios)
         adds.push_back(e);
+    }
   }
-  if ((!superstars && !teams) || adds.empty() || !REXCVAR_GET(wwe12_entrance_list))
+  if ((!superstars && !teams && !trios) || adds.empty() || !REXCVAR_GET(wwe12_entrance_list))
     return;
   static std::map<std::string, u32> texts;
   for (const auto &[number, label] : adds) {
@@ -2764,9 +3451,78 @@ void OpenPageLabel() {
 }
 }  // namespace
 
+// Whether an added arena brings its own referee or ring announcer (known before the game makes its heaps).
+bool Wwe12ArenaStaffServed() { return !g_staff.empty(); }
+
 void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer *drawer, std::function<void(std::function<void()>)> post) {
   g_label_drawer = drawer;
   g_label_post = std::move(post);
+}
+
+// ---- The arena's own referee when the game has already loaded its own ---------------------------------------------
+//
+// An exhibition match loads the referee (place 6 of the loader) as soon as the match type is chosen, before the arena
+// select; the match's loading then goes over the 12 places (sub_8268CA10; sub_8268C578 for one) and leaves a place alone
+// when the person loaded (record +52 = 1, +28 = who) is the one asked: the game's referee stayed in an added arena with
+// its own (test of 2026-12-23). With entrances he is loaded again after them, so it only showed without. Here the model
+// loaded for each place is kept in mind (sub_823BD8A0, the place's load), and when the arena wants another one the place
+// is loaded again the way the game does when it is told to (sub_8268C578's third argument).
+REX_EXTERN(__imp__sub_823BD8A0);
+REX_EXTERN(__imp__sub_8268C578);
+REX_EXTERN(__imp__sub_8268CA10);
+namespace {
+std::map<u32, int> g_staff_loaded;  // a place's record -> the added arena whose model it was loaded with (-1: the game's)
+
+// The added arena whose own model `who` (number * 100 + kind) gets now, -1: the game's.
+int StaffArena(u32 who) {
+  if (g_chosen < 0 || g_staff.empty())
+    return -1;
+  char name[32];
+  snprintf(name, sizeof(name), "/EMD/%06u%02u|", who / 100, who % 100);
+  return g_staff.count(name + g_added[size_t(g_chosen)].id) ? g_chosen : -1;
+}
+
+// Whether the loader's place holds the person asked, with another arena's model (or the game's).
+bool StaffToReload(u32 place) {
+  const u32 asked = bd::mem::load<u32>(0x8322DD44), loads = bd::mem::load<u32>(0x83175724);
+  if (g_staff.empty() || place >= 12 || !asked || !loads)
+    return false;
+  const u32 record = bd::mem::load<u32>(loads + 8) + 176 * place, who = bd::mem::load<u32>(asked + 44 * place);
+  if (bd::mem::load<u32>(record + 52) != 1 || bd::mem::load<u32>(record + 28) != who)
+    return false;
+  const auto had = g_staff_loaded.find(record);
+  const int now = StaffArena(who), then = had == g_staff_loaded.end() ? -1 : had->second;
+  if (now == then)
+    return false;
+  REXLOG_INFO("[staff] place {} ({}): loaded with {}, the arena wants {}: loaded again", place, who,
+              then < 0 ? "the game's model" : g_added[size_t(then)].id, now < 0 ? "the game's" : g_added[size_t(now)].id);
+  return true;
+}
+}  // namespace
+
+extern "C" REX_FUNC(sub_823BD8A0) {  // (load object, the person asked, ., the place's record, ...)
+  if (!g_staff.empty() && ctx.r4.u32 && ctx.r6.u32)
+    g_staff_loaded[ctx.r6.u32] = StaffArena(bd::mem::load<u32>(ctx.r4.u32));
+  __imp__sub_823BD8A0(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_8268C578) {  // (loader, place, load again even if it is the same person)
+  if (ctx.r5.u32 == 0 && StaffToReload(ctx.r4.u32))
+    ctx.r5.u64 = 1;
+  __imp__sub_8268C578(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_8268CA10) {  // (loader): all the places
+  if (!g_staff.empty()) {
+    const PPCContext before = ctx;
+    for (u32 place = 0; place < 12; ++place)
+      if (StaffToReload(place)) {
+        ctx.r3.u64 = before.r3.u32, ctx.r4.u64 = place, ctx.r5.u64 = 1;
+        __imp__sub_8268C578(ctx, base);
+        ctx = before;
+      }
+  }
+  __imp__sub_8268CA10(ctx, base);
 }
 
 // ---- For the Universe (wwe12_universe.cpp: a show's added arena, universe_arenas.txt) ----------------------------
@@ -2785,6 +3541,32 @@ int Wwe12ArenaFind(const std::string &id, uint32_t &base) {
       return int(i);
     }
   return -1;
+}
+
+// (2.0) the show intro of the added arena playing now, as the game's paths ("" = none).
+std::string Wwe12ArenaIntro() {
+  if (g_chosen < 0 || size_t(g_chosen) >= g_added.size() || g_added[size_t(g_chosen)].intro.empty())
+    return {};
+  std::string path = "GAME:\\" + g_added[size_t(g_chosen)].intro;
+  std::replace(path.begin(), path.end(), '/', '\\');
+  return path;
+}
+
+// (2.0) added arena `id` plays now and has a VS screen of its own: the number of its base's, which the directory answers
+// with it; -1: it doesn't.
+int Wwe12ArenaVsScreen(const std::string &id) {
+  return g_chosen >= 0 && size_t(g_chosen) < g_added.size() && g_added[size_t(g_chosen)].id == id &&
+                 Card(g_added[size_t(g_chosen)])[1]
+             ? int(g_added[size_t(g_chosen)].base)
+             : -1;
+}
+
+// The chosen added arena brings its own transition video: its base's number (/MOVT/M0NN above), else 200, a created
+// arena's (the WWE logo).
+int Wwe12ArenaTransition() {
+  return g_chosen >= 0 && size_t(g_chosen) < g_added.size() && g_added[size_t(g_chosen)].movie_units
+             ? int(g_added[size_t(g_chosen)].base)
+             : 200;
 }
 
 // Puts added arena n on its base's stage, or (n < 0) the game's arena back on `stage`, as a choice on the arena
@@ -2806,4 +3588,13 @@ void Wwe12ArenaPlay(int n, uint32_t stage) {
     ForgetHeldArena(stage);
   }
   g_reload_vs = false;
+}
+
+// a file shipped in the exe (wwe12_universe_cash_pause.h: the cash-in scene, resource 105); empty: none
+std::vector<uint8_t> Wwe12ShippedFile(int resource, const char *name) {
+  std::vector<uint8_t> out;
+  for (const auto &f : ShippedFiles(resource))
+    if (f.name == name && f.Read(out))
+      return out;
+  return {};
 }

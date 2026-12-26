@@ -51,8 +51,10 @@ PlumeImmediateTexture::PlumeImmediateTexture(
       view_(std::move(view)) {}
 
 PlumeImmediateTexture::~PlumeImmediateTexture() {
-  // Runs on the UI thread while Present is parked (same contract as the
-  // allocation in UploadRGBA8Texture), and sampler_slot_ is the shared cache's.
+  // Not from an ImGuiDialog's OnDraw, nor the UI thread at all: this takes the
+  // state's mutex, which Present holds while it waits for the UI thread's
+  // overlay (deadlock, 2026-12-23). wwe12_looks_page.cpp frees its textures on
+  // the game thread. sampler_slot_ is the shared cache's.
   // The slot's null rewrite is fence-deferred, so the image/view must stay
   // alive until the same boundary: park them, don't free.
   Video::FreeBindlessTextureSlot(tex_slot_);

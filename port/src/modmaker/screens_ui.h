@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "entrance_screens.h"
+#include "file_drop.h"
 #include "imgui.h"
 
 namespace screens_ui {
@@ -109,7 +110,7 @@ class ScreenChoice {
       }
     }
     if (pick_ == 2) {
-      if (ImGui::Button(fr ? "Choisir l'image..." : "Choose the picture...")) {
+      if (ImGui::Button(fr ? "Choisir l'image..." : "Choose the picture...") || file_drop::OnItem(fr)) {
         const fs::path p = Pick(fr);
         if (!p.empty())
           picture_ = p;
@@ -163,6 +164,8 @@ class ScreenChoice {
  private:
   // A picture of the player's (as arena_page::PickOpen; that header includes media.h, which includes this one).
   static fs::path Pick(bool fr) {
+    if (fs::path dropped; file_drop::UseTaken(dropped))  // (dropped on the button: file_drop::OnItem)
+      return dropped;
     IFileOpenDialog *dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
       return {};

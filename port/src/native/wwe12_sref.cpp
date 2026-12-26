@@ -434,8 +434,12 @@ bool Patch(const Row &row) {
 // rule (its entry + 0, the record at + 1592, the layout + 1588, the people + 92) and hands it to the match's setup
 // (sub_828AD3A0 -> sub_82A39AC0) once everyone is chosen. So the rule is made a refereed one here, before the
 // places are made (user's tests of 2026-11-15: changed later, the places were the fighters' only).
+void Wwe12TornadoSelect(uint32_t rule);  // wwe12_tornado.cpp: its rule made tornado, or the last one put back
+void Wwe12GauntletSelect(uint32_t rule);  // wwe12_gauntlet_eliminator.cpp: the rule 82 made Gauntlet Eliminator, or put back
 extern "C" REX_FUNC(sub_828AE798) {
   const u32 select = ctx.r3.u32, rule = ctx.r4.u32;
+  Wwe12TornadoSelect(rule);
+  Wwe12GauntletSelect(rule);
   if (!On()) {
     __imp__sub_828AE798(ctx, base);
     return;
@@ -503,7 +507,12 @@ int GmNumber() {
 }
 }  // namespace
 
+uint32_t Wwe12GauntletKind(uint32_t place, uint32_t kind);  // wwe12_gauntlet_eliminator.cpp: a waiting entrant's kind
+// wwe12_universe_mitb.h: a Universe match's third man who cashes in during it waits (kind 3)
+uint32_t Wwe12UniverseCashKind(const PPCContext &in, uint8_t *base, uint32_t setup, uint32_t place, uint32_t kind);
 extern "C" REX_FUNC(sub_82A36150) {
+  ctx.r5.u64 = Wwe12GauntletKind(ctx.r4.u32, ctx.r5.u32);  // (a Gauntlet Eliminator's places 2 and after: kind 3)
+  ctx.r5.u64 = Wwe12UniverseCashKind(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
   const bool ref_place = On() && g_arm && g_cur >= 0 && g_cur < int(g_rows.size()) &&
                          ctx.r4.u32 == g_rows[size_t(g_cur)].fighters && ctx.r5.u32 == 0;
   if (ref_place) {
@@ -650,16 +659,24 @@ bool RefPanel(u32 panel) {
          bd::mem::try_load<u32>(panel + 284) == g_rows[size_t(g_cur)].fighters;
 }
 }  // namespace
+bool Wwe12MysteryOpponentPanel(uint32_t place);  // wwe12_mystery_opponent.cpp: this place reads "???"
+thread_local bool t_mystery_label = false;
 extern "C" REX_FUNC(sub_82596848) {
   t_label = RefPanel(ctx.r3.u32);
+  t_mystery_label = !t_label && ctx.r3.u32 && Wwe12MysteryOpponentPanel(bd::mem::try_load<u32>(ctx.r3.u32 + 284));
   __imp__sub_82596848(ctx, base);
   t_label = false;
+  t_mystery_label = false;
 }
 extern "C" REX_FUNC(sub_825962D0) {
   t_label = RefPanel(ctx.r3.u32);
+  t_mystery_label = !t_label && ctx.r3.u32 && Wwe12MysteryOpponentPanel(bd::mem::try_load<u32>(ctx.r3.u32 + 284));
   __imp__sub_825962D0(ctx, base);
   t_label = false;
+  t_mystery_label = false;
 }
+// (MYSTERY OPPONENT: the opponent's place label "COM" / "2P"... reads "???")
+bool Wwe12MysteryLabel(uint32_t id) { return t_mystery_label && (id == 40355 || (id >= 40357 && id <= 40360)); }
 bool Wwe12SrefLabel(uint32_t id) { return t_label && (id == 40355 || (id >= 40357 && id <= 40360)); }
 
 // ---- 1 on 1: the referee in the middle (as WWE '13's select and match card; user, 2026-11-16) ----

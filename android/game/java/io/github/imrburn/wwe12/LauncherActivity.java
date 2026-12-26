@@ -38,6 +38,7 @@ public class LauncherActivity extends Activity {
     static final int PICK_DRIVER = 2;
     static final int PICK_DLC = 3;
     static final int PICK_DLC_FOLDER = 4;
+    static final int PICK_MUSIC = 5;
     static final int YELLOW = Ui.YELLOW;   // same accent as the PC launcher
     static final int BG = Ui.BG;
     static final int PANEL = Ui.SURFACE;
@@ -51,6 +52,7 @@ public class LauncherActivity extends Activity {
     LinearLayout updateArea;     // UPDATE AVAILABLE panel, shown when GitHub has a newer version
     LinearLayout dlcBox;         // DLC panel content, rebuilt after add / remove
     TextView dlcStatus;
+    MusicPage music;             // MUSIC page: the player's own entrance songs
     LinearLayout deviceBox;      // device warning + summary, filled by checkDevice()
     volatile DeviceCheck device;
     Button forget;
@@ -152,6 +154,12 @@ public class LauncherActivity extends Activity {
         p.addView(go);
         p.addView(status);
         updateArea.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (music != null) music.pause();
     }
 
     @Override
@@ -258,14 +266,15 @@ public class LauncherActivity extends Activity {
 
     View buildUi(File dir) {
         // One page per section; the side menu (or the tabs on a phone held upright) shows one at a time.
-        pageNames = new String[] {"PLAY", "DLC", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
+        pageNames = new String[] {"PLAY", "DLC", "MUSIC", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
         pageViews = new LinearLayout[pageNames.length];
         for (int i = 0; i < pageViews.length; i++) {
             pageViews[i] = new LinearLayout(this);
             pageViews[i].setOrientation(LinearLayout.VERTICAL);
         }
-        LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], settingsPage = pageViews[2],
-                controlsPage = pageViews[3], driverPage = pageViews[4], debugPage = pageViews[5];
+        LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], musicPage = pageViews[2],
+                settingsPage = pageViews[3], controlsPage = pageViews[4], driverPage = pageViews[5],
+                debugPage = pageViews[6];
 
         // Device warning: what will stop the game, or make it run badly, on this phone. Filled by
         // checkDevice() (the check needs a background thread): a small loading bar until then.
@@ -312,6 +321,10 @@ public class LauncherActivity extends Activity {
         // DLC: packages copied into dlc/, installed by the game at its next start (as on PC)
         dlcBox = panel(dlcPage, "YOUR DLC");
         buildDlcPanel();
+
+        // The player's own songs for Create an Entrance, copied into music/ (as on PC)
+        if (music != null) music.stop();
+        music = new MusicPage(this, panel(musicPage, "ENTRANCE MUSIC"));
 
         // Quick presets for phones that drop frames.
         LinearLayout presets = panel(settingsPage, "QUICK PRESETS");
@@ -375,6 +388,9 @@ public class LauncherActivity extends Activity {
         ctl.addView(prefChoice("On-screen buttons size", "touch_size",
                 new String[] {"Small (70 %)", "Medium (85 %)", "Normal (100 %)", "Large (110 %)"},
                 new int[] {70, 85, 100, 110}, 100));
+        ctl.addView(text("USB controller: plug it in BEFORE starting the game, and accept Android's USB permission "
+                + "request when it appears. Bluetooth controllers: pair them in Android first.", 12, Color.GRAY, false));
+        ctl.addView(prefToggle("Bigger LT / RT touch zones (easier to hit)", "touch_big_triggers", true));
         ctl.addView(prefToggle("Vibration when pressing a button", "touch_haptics", true));
         ctl.addView(prefToggle("Game vibration (rumble) on the phone", "touch_rumble", true));
         ctl.addView(prefChoice("Vibration strength", "touch_vib_strength",
@@ -406,6 +422,9 @@ public class LauncherActivity extends Activity {
         dbg.addView(toggle("Empty the game's cache at each start", "wwe12_fresh_cache", false));
         dbg.addView(toggle("Log the replay file's reads and writes", "replay_io_log", false));
         dbg.addView(toggle("Decode compressed textures on the CPU (Mali GPUs get it on their own)", "wwe12_bc_decode", false));
+        // Test (2.0): the game's heaps move to virtual memory, more room for graphics. OFF on Android until tested
+        // (the toml value overrides the built-in default, so no game code is involved). Needs a phone with 8 GB or more.
+        dbg.addView(toggle("Memory beyond 512 MB (test, phones with 8 GB or more)", "wwe12_mem_unbound", false));
         dbg.addView(text("Then play until the problem, and send the log with SHARE LAST LOG.",
                 12, Color.GRAY, false));
 
@@ -461,13 +480,19 @@ public class LauncherActivity extends Activity {
             sp.bottomMargin = Ui.dp(this, 18);
             sp.rightMargin = m16;
             side.addView(Ui.stripe(this, 5), sp);
+            // The sections scroll when the screen is too low for all of them; PLAY stays at the bottom.
+            LinearLayout nav = new LinearLayout(this);
+            nav.setOrientation(LinearLayout.VERTICAL);
             for (TextView n : navItems) {
                 LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 np.bottomMargin = Ui.dp(this, 7);
-                side.addView(n, np);
+                nav.addView(n, np);
             }
-            side.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));  // pushes PLAY down
+            ScrollView navScroll = new ScrollView(this);
+            navScroll.setVerticalScrollBarEnabled(false);
+            navScroll.addView(nav);
+            side.addView(navScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             pp.rightMargin = m16;
@@ -650,7 +675,7 @@ public class LauncherActivity extends Activity {
                     public void onCheckedChanged(CompoundButton b, boolean safe) {
                         config.set("svr_readback_defer_streak", safe ? "false" : "true");
                         config.set("svr_reuse_constant_blocks", safe ? "false" : "true");
-                        config.set("svr_geometry_sample_min", safe ? "32768" : "4096");
+                        config.set("svr_geometry_sample_min", "32768");  // same default both ways (4096 lost the blood, #78)
                         config.save();
                     }
                 });
@@ -986,6 +1011,10 @@ public class LauncherActivity extends Activity {
             if (result == RESULT_OK && data != null) addDlc(data, request == PICK_DLC_FOLDER);
             return;
         }
+        if (request == PICK_MUSIC) {
+            if (result == RESULT_OK && data != null) music.add(data);
+            return;
+        }
         if (request == PICK_DRIVER && result == RESULT_OK && data != null && data.getData() != null) {
             try {
                 String id = DriverManager.importZip(this, data.getData());
@@ -1126,14 +1155,28 @@ public class LauncherActivity extends Activity {
             Toast.makeText(this, "No log yet: play once first.", Toast.LENGTH_SHORT).show();
             return;
         }
-        // Shared as text, so it must stay small: the start of the log (phone, GPU, settings) and its
+        // 1.5: the .log file itself goes to the share sheet (a huge text made the sheet fail on many phones, #85).
+        try {
+            Uri uri = Uri.parse("content://" + LogProvider.AUTHORITY + "/" + Uri.encode(last.getName()));
+            Intent f = new Intent(Intent.ACTION_SEND);
+            f.setType("text/plain");
+            f.putExtra(Intent.EXTRA_SUBJECT, "WWE12 Android log " + last.getName());
+            f.putExtra(Intent.EXTRA_STREAM, uri);
+            f.setClipData(android.content.ClipData.newRawUri(last.getName(), uri));
+            f.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(f, "Share log"));
+            return;
+        } catch (Exception e) {
+            android.util.Log.w("WWE12", "sharing the log file failed, falling back to text: " + e);
+        }
+        // Fallback, shared as text, so it must stay small: the start of the log (phone, GPU, settings) and its
         // end (what happened last), without the pipeline detail lines that fill most of it.
         String body;
         try (java.io.BufferedReader r = new java.io.BufferedReader(
                 new java.io.InputStreamReader(new java.io.FileInputStream(last), "UTF-8"))) {
             StringBuilder head = new StringBuilder();
             java.util.ArrayDeque<String> tail = new java.util.ArrayDeque<>();
-            long tailSize = 0, max = 180 * 1024;
+            long tailSize = 0, max = 60 * 1024;
             int n = 0, dropped = 0;
             for (String l; (l = r.readLine()) != null; ) {
                 if (l.contains("SvR pipeline: element") || l.contains("vertex declaration 0x")
@@ -1154,7 +1197,18 @@ public class LauncherActivity extends Activity {
         i.setType("text/plain");
         i.putExtra(Intent.EXTRA_SUBJECT, "WWE12 Android log " + last.getName());
         i.putExtra(Intent.EXTRA_TEXT, body);
-        startActivity(Intent.createChooser(i, "Share log"));
+        // Also on the clipboard, so it can be pasted by hand if the share sheet fails.
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("WWE12 log", body));
+        } catch (Exception ignored) {
+        }
+        try {
+            startActivity(Intent.createChooser(i, "Share log"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open the share sheet. The log is copied: paste it in Discord or GitHub. "
+                    + "Or copy " + last.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---- wwe12.toml: "key = value" lines, edited in place like the PC launcher -----------------

@@ -32,6 +32,7 @@
 #include <cmath>
 #include <rex/cvar.h>
 #include "svr_resources.h"
+#include "wwe12_frame_interp.h"
 REXCVAR_DECLARE(bool, svr_match_guest_mips);
 #if defined(REBLUE_D3D12)
 REXCVAR_DEFINE_BOOL(svr_d3d12_depth_flip, true, "SvR",
@@ -364,6 +365,14 @@ ConstantAllocation UploadVertexShaderConstants(u32 device_guest) {
   alloc = Allocate(s, kConstantBlockBytes, kCBVAlignment);
   if (!alloc.memory)
     return {};
+#if defined(WWE12_FRAME_INTERP)
+  if (InterpActive()) {  // in-between frames: a copy the CPU can read back
+    alignas(16) static u8 block[kConstantBlockBytes];
+    CopyByteSwap32FlushNaN(block, src_va, kConstantBlockBytes);
+    std::memcpy(alloc.memory, block, kConstantBlockBytes);
+    InterpNoteVsBlock(alloc.gpuAddress, alloc.ref, block);
+  } else
+#endif
   CopyByteSwap32FlushNaN(alloc.memory, src_va, kConstantBlockBytes);
   RememberBlock(cache, s, raw, 0, alloc);
   return alloc;

@@ -49,8 +49,14 @@
 #include "gpu/output.h"
 #include "gpu/settings.h"
 #include "platform/platform.h"
+#if defined(SVR_NATIVE_RENDERER)
+#include "wwe12_frame_interp.h"
+#endif
 
 bool Wwe12LoadTurboSkipPresent();  // native/wwe12_load_turbo.cpp
+#if defined(WWE12_DEV_PROBES)
+void Wwe12ClockProbePresented();  // native/wwe12_clockprobe.cpp (Rendu 2.0, "two clocks")
+#endif
 
 // 1.3, the WWE 2K14 recomp's "late frame" idea: with V-sync, a frame that misses its vblank waits for
 // the next one (shown 33 ms after the one before: a visible hitch on PCs that sit just under 60). A late
@@ -77,8 +83,11 @@ struct GuestTexture;
 }
 void Wwe12RemoteOnPresent(bd::gpu::GuestTexture *front_buffer);  // wwe12_remote_pad.cpp
 void Wwe12BenchmarkFrame(double interval_ms, double work_ms, double gpu_wait_ms);  // wwe12_benchmark.cpp
+void Wwe12ThreadCpuReport(double frames);  // wwe12_thread_cpu.cpp: CPU per frame of each thread
+void Wwe12CameraProbePresent();  // wwe12_camera_probe.cpp (dev, off by default)
 float Wwe12GameGammaExponent();  // wwe12_gamma.cpp
 bool Wwe12ConsolePicture();      // wwe12_gamma.cpp
+void Wwe12MouseMenusPicture(int x, int y, int w, int h);  // wwe12_mouse_menus.cpp: the picture in the window
 #endif
 
 namespace bd::gpu {
@@ -167,12 +176,24 @@ void PaceFrame(bool idle = false) {
   }
 }
 
-void AbandonFrame(VideoState &s, std::unique_lock<std::mutex> &lock) {
+// Frame accounting (1.4.2, #70; Jarrod's v0.3.0 found a quarter of the drawn frames thrown away on
+// weak GPUs): every Present the game asks for ends here as shown or abandoned, with the reason, so
+// a player's log proves whether frames are lost. One "[perf] frames:" line every 10 s.
+enum AbandonReason { kAbandonTurbo, kAbandonNoFramebuffer, kAbandonAcquire, kAbandonNoTarget,
+                     kAbandonSkipped, kAbandonReasons };
+std::atomic<u32> g_present_calls{0}, g_present_repeated{0}, g_frames_shown{0};
+std::atomic<u32> g_abandoned[kAbandonReasons]{};
+
+void AbandonFrame(VideoState &s, std::unique_lock<std::mutex> &lock, AbandonReason why) {
+  g_abandoned[why].fetch_add(1, std::memory_order_relaxed);
   s.frame_present_committed = true;
   if (!s.command_list_open)
     return;
   SubmitOpenListLocked(s);
   AdvanceAndWaitReused(s);
+#if defined(WWE12_FRAME_INTERP)
+  InterpFrameEnd(s, false);
+#endif
   const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
   lock.unlock();
   DrainSlot(s, reclaimed);
@@ -360,6 +381,9 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
   i32 off_x = 0, off_y = 0;
   Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,
                           off_y);
+#if defined(SVR_NATIVE_RENDERER)
+  Wwe12MouseMenusPicture(off_x, off_y, int(fit_w), int(fit_h));
+#endif
   {
     static u64 logged = 0;
     const u64 key = (u64(swap_w) << 48) ^ (u64(swap_h) << 32) ^ (u64(fit_w) << 16) ^ fit_h;
@@ -428,6 +452,10 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
 
 } // namespace
 
+#if defined(WWE12_FRAME_INTERP)
+void InterpApplyVsync(VideoState &s) { ApplyVsync(s); }
+#endif
+
 #if defined(__ANDROID__)
 void NoteSwapChainWindow(plume::RenderWindow window) {
 #if !defined(REBLUE_D3D12)
@@ -477,7 +505,7 @@ struct FrameStats {
   double wait_ms = 0;  // waits since the last present
   double sum_interval = 0, max_interval = 0, sum_work = 0, max_work = 0, sum_gpu = 0,
          max_gpu = 0, sum_swap = 0;
-  u32 frames = 0, hitches = 0;
+  u32 frames = 0, hitches = 0, fence_waits = 0;
   double window_cpu_ms = -1;  // render thread CPU time at window start, -1 = unknown
   double window_process_ms = -1;
 };
@@ -541,8 +569,36 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
     fs.max_gpu = std::max(fs.max_gpu, gpu_wait_ms);
     fs.sum_swap += swap_ms;
     fs.hitches += interval > 25.0;
+    // 2026-12-05: each frame over 50 ms gets its own line (at most 10 per 10 s): where the render thread's time
+    // went in that frame, the rest being the game's own code or a wait for the game's next frame.
+    {
+      using namespace zones;
+      static u64 s_prev[kCount] = {};
+      u64 delta[kCount];
+      for (int i = 0; i < kCount; ++i) {
+        const u64 cur = g_ns[i].load(std::memory_order_relaxed);
+        delta[i] = cur >= s_prev[i] ? cur - s_prev[i] : cur;  // (the [perf] lines reset the totals)
+        s_prev[i] = cur;
+      }
+      static u32 s_logged = 0;
+      if (fs.frames == 0)
+        s_logged = 0;
+      if (interval > 50.0 && s_logged < 10) {
+        ++s_logged;
+        const auto ms = [&](Id id) { return delta[id] / 1e6; };
+        BD_INFO("[hitch] {:.0f} ms: work {:.0f} | gpu wait {:.1f} | swap {:.1f} | draws {:.1f} (constants {:.1f}) | "
+                "textures {:.1f} | geometry {:.1f} | present {:.1f} | game D3D {:.1f}",
+                interval, work, gpu_wait_ms, swap_ms, ms(kDraws), ms(kConstants), ms(kTextures), ms(kGeometry),
+                ms(kPresent), ms(kGuestD3D));
+      }
+    }
+    // kNumFrames = 2: the fence wait is for the frame before this one. Over ~0.5 ms means the CPU
+    // had to wait for the GPU to finish it (GPU bound, or a stall in the GPU queue).
+    if (gpu_wait_ms > 0.5)
+      ++fs.fence_waits;
 #if defined(SVR_NATIVE_RENDERER)
     Wwe12BenchmarkFrame(interval, work, gpu_wait_ms);
+    Wwe12CameraProbePresent();
 #endif
     ++fs.frames;
   } else {
@@ -562,6 +618,22 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
             fs.frames, fs.sum_interval / n, fs.max_interval, fs.sum_work / n, fs.max_work,
             fs.sum_gpu / n, fs.max_gpu, fs.sum_swap / n, fs.hitches, vram.used >> 20,
             vram.budget >> 20);
+    // Every Present the game asked for: shown, or abandoned and why (#70). "repeated" = a second
+    // Present in a frame already shown or abandoned (ignored).
+    {
+      const auto take = [](std::atomic<u32> &a) { return a.exchange(0, std::memory_order_relaxed); };
+      const u32 calls = take(g_present_calls), shown = take(g_frames_shown),
+                repeated = take(g_present_repeated), turbo = take(g_abandoned[kAbandonTurbo]),
+                no_fb = take(g_abandoned[kAbandonNoFramebuffer]),
+                acquire = take(g_abandoned[kAbandonAcquire]),
+                no_target = take(g_abandoned[kAbandonNoTarget]),
+                skipped = take(g_abandoned[kAbandonSkipped]);
+      BD_INFO("[perf] frames: game presents {} | shown {} | abandoned {} (loading turbo {}, no "
+              "window {}, swap chain {}, no picture {}, skipped {}) | repeated {} | waited for the "
+              "previous frame's GPU work {} of {} frames",
+              calls, shown, turbo + no_fb + acquire + no_target + skipped, turbo, no_fb, acquire,
+              no_target, skipped, repeated, fs.fence_waits, fs.frames);
+    }
     // Change checks of the game's memory (geometry and texture copies): MB hashed in full per
     // frame, and copies checked by sample instead.
     BD_INFO("[perf] hashed per frame: geometry {:.2f} MB ({:.2f} MB in buffers under 32 KiB, "
@@ -578,6 +650,9 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
               "{:.1f} ms | constant blocks {:.0f} uploaded, {:.0f} reused",
               (cpu_now - fs.window_cpu_ms) / n, fs.sum_work / n,
               (process_now - fs.window_process_ms) / n, blocks_uploaded / n, blocks_reused / n);
+#if defined(SVR_NATIVE_RENDERER)
+    Wwe12ThreadCpuReport(n);
+#endif
     {
       using namespace zones;
       const auto ms = [&](Id id) { return g_ns[id].exchange(0, std::memory_order_relaxed) / n / 1e6; };
@@ -590,6 +665,9 @@ void FrameStatsPresented(double gpu_wait_ms, double swap_ms) {
               "game D3D in hooks {:.1f} ms",
               draws, constants, textures, geometry, present, guest_d3d);
     }
+    const double report_ms = MsSince(now);
+    if (report_ms > 5.0)
+      BD_INFO("[perf] these lines took {:.1f} ms (render thread)", report_ms);
     fs = FrameStats{};
     fs.window_start = now;
     fs.last_present = now;
@@ -612,17 +690,48 @@ void Video::Present(GuestTexture *frontBuffer) {
   if (!s.ready || s.shutting_down.load(std::memory_order_acquire)) {
     return;
   }
+  g_present_calls.fetch_add(1, std::memory_order_relaxed);
   if (s.frame_present_committed) {
+    g_present_repeated.fetch_add(1, std::memory_order_relaxed);
     return;
   }
   // WWE '12 turbo loading screens (native/wwe12_load_turbo.cpp): most frames are not shown.
   if (Wwe12LoadTurboSkipPresent()) {
-    AbandonFrame(s, lock);
+    AbandonFrame(s, lock, kAbandonTurbo);
     return;
   }
 
   const bool resize_requested =
       s.resize_requested.exchange(false, std::memory_order_acq_rel);
+#if defined(WWE12_FRAME_INTERP)
+  // In-between frames (wwe12_frame_interp): a recorded frame is drawn into pictures that another thread shows. On
+  // any trouble (window resized, nothing to show), it goes on below like any frame, that thread idle.
+  if (InterpRecording() && s.swap_chain && !resize_requested && !s.framebuffers.empty() &&
+      !s.swap_chain->needsResize()) {
+    GuestTexture *shown = SelectPresentSource(s, frontBuffer);
+    if (shown && shown->texture && shown->descriptorIndex != kInvalidDescriptorIndex &&
+        shown->sampleCount == plume::RenderSampleCount::COUNT_1 && InterpPresent(s, shown, RecordPresentPass)) {
+      const auto fence_start = FrameStats::Clock::now();
+      AdvanceAndWaitReused(s);
+      const double gpu_wait_ms = MsSince(fence_start);
+      g_frames_shown.fetch_add(1, std::memory_order_relaxed);
+      const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
+      s.frame_present_committed = true;
+      InterpFrameEnd(s, true);
+      Video::SyncBackBufferSizeLocked();
+      lock.unlock();
+      DrainSlot(s, reclaimed);
+      const auto pace_start = FrameStats::Clock::now();
+      PaceFrame();
+      const double pace_ms = MsSince(pace_start);
+      g_frame_stats.wait_ms += gpu_wait_ms + pace_ms;
+      FrameStatsPresented(gpu_wait_ms, pace_ms);
+      return;
+    }
+  }
+  InterpDrain();
+  InterpFlushPlain(s);
+#endif
 #if defined(__ANDROID__) && !defined(REBLUE_D3D12)
   if (plume::RenderWindow window = NewAndroidWindow())
     RebuildSwapChain(s, window);
@@ -633,7 +742,7 @@ void Video::Present(GuestTexture *frontBuffer) {
   }
 
   if (s.framebuffers.empty()) {
-    AbandonFrame(s, lock);
+    AbandonFrame(s, lock, kAbandonNoFramebuffer);
     if (lock.owns_lock())
       lock.unlock();
     PaceFrame(true);
@@ -654,7 +763,7 @@ void Video::Present(GuestTexture *frontBuffer) {
                   .get(),
               &texture_index)) {
         CheckDeviceRemoved("swapchain acquire");
-        AbandonFrame(s, lock);
+        AbandonFrame(s, lock, kAbandonAcquire);
         return;
       }
     }
@@ -675,11 +784,14 @@ void Video::Present(GuestTexture *frontBuffer) {
     if (n < 5) {
       BD_ERROR("Present #{} skipped: no drawable RT", n);
     }
-    AbandonFrame(s, lock);
+    AbandonFrame(s, lock, kAbandonNoTarget);
     return;
   }
 
   BeginCommandList(s);
+#if defined(WWE12_FRAME_INTERP)
+  InterpFlushPlain(s);  // (a list opened just now)
+#endif
   RecordPresentPass(s, rt, back, back_fb);
 
   const u32 cur = s.frame.load(std::memory_order_relaxed);
@@ -715,6 +827,9 @@ void Video::Present(GuestTexture *frontBuffer) {
 #endif
     swap_ms += MsSince(present_start);
   }
+#if defined(WWE12_DEV_PROBES)
+  Wwe12ClockProbePresented();
+#endif
   double gpu_wait_ms = 0;
   {
     BD_CPU_ZONE("WaitFence");
@@ -722,8 +837,12 @@ void Video::Present(GuestTexture *frontBuffer) {
     AdvanceAndWaitReused(s);
     gpu_wait_ms = MsSince(fence_start);
   }
+  g_frames_shown.fetch_add(1, std::memory_order_relaxed);
   const u32 reclaimed = s.frame.load(std::memory_order_relaxed);
   s.frame_present_committed = true;
+#if defined(WWE12_FRAME_INTERP)
+  InterpFrameEnd(s, false);
+#endif
   BD_FRAME_MARK();
   Video::SyncBackBufferSizeLocked();
   lock.unlock();
@@ -750,7 +869,7 @@ void Video::SkipPresent() {
       s.frame_present_committed) {
     return;
   }
-  AbandonFrame(s, lock);
+  AbandonFrame(s, lock, kAbandonSkipped);
 }
 
 void Video::PresentOverlayFrame() {

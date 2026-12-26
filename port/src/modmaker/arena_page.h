@@ -30,14 +30,20 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "arena_edit.h"
 #include "mesh_import.h"
 #include "arena_view.h"
+#include "file_drop.h"
+#include "staff_pick.h"
 #include "port13.h"
 #include "port_svr_arena.h"
+#include "ps2_arena.h"
+#include "ps2_banner.h"
+#include "ps2_look.h"
 #include "strings2k.h"
 #include "game_disc.h"
 #include "game_discs.h"
@@ -89,11 +95,14 @@ inline void LaunchGame() {
 }
 
 // (kind / pattern: another kind of file, e.g. L"FBX", L"*.fbx")
+// A picture dropped on the button that asked (file_drop::OnItem) is returned without a dialog.
 inline fs::path PickOpen(bool fr, bool pac, const wchar_t *kind = nullptr, const wchar_t *pattern = nullptr) {
+  if (fs::path dropped; !pac && !kind && file_drop::UseTaken(dropped))
+    return dropped;
   IFileOpenDialog *dlg = nullptr;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
     return {};
-  const COMDLG_FILTERSPEC pics[] = {{fr ? L"Images" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff"},
+  const COMDLG_FILTERSPEC pics[] = {{fr ? L"Images" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp"},
                                     {L"*.*", L"*.*"}};
   const COMDLG_FILTERSPEC pacs[] = {{fr ? L"Arènes (*.pac)" : L"Arenas (*.pac)", L"*.pac"}, {L"*.*", L"*.*"}};
   const COMDLG_FILTERSPEC other[] = {{kind ? kind : L"", pattern ? pattern : L"*.*"}, {L"*.*", L"*.*"}};
@@ -179,6 +188,7 @@ class Page {
  public:
   void Draw(bool fr, ID3D11Device *device, const disc::GameDisc &disc, mods::Manager &mods) {
     device_ = device;
+    mods_ = &mods;
     disc_ = &disc;  // (the ports read the game's menus as soon as an arena is chosen)
     ImGui::TextWrapped("%s", fr ? "Choisissez une arène du jeu pour la retoucher ou l'éditer en 3D, ou faites-en une "
                                   "nouvelle à partir d'un autre jeu. Une arène ne doit jamais dépasser la taille de celle "
@@ -423,6 +433,8 @@ class Page {
   void DrawStart(bool fr, const disc::GameDisc &disc, const mods::Manager &mods) {
     ReadSlotBanners();
     ReadAdded(mods);
+    if (const char *pick = start_pick_ < 0 ? getenv("WWE12_MM_ARENA") : nullptr)  // (test aid: a tile picked, 1000 + n: an added one)
+      start_pick_ = atoi(pick);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.36f, 280.0f, 400.0f);
     const float h = std::max(220.0f, avail.y - 4);
@@ -522,6 +534,13 @@ class Page {
         ShellExecuteW(nullptr, L"explore", a.dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       if (base >= 0 && ImGui::Button(fr ? "Voir son arène de base" : "Show its base arena", button))
         start_pick_ = base;
+      ImGui::SeparatorText(fr ? "Son arbitre et son annonceur" : "Its referee and ring announcer");
+      if (!staff_pick::ForInstalled(fr, a.dir, mods, game::IsRunning()))
+        ImGui::TextColored(kRed, "%s", fr ? "Impossible d'écrire dans le mod de l'arène." : "Could not write into the arena's mod.");
+      if (game::IsRunning())
+        ImGui::TextColored(kRed, "%s", fr ? "Le jeu est lancé : fermez-le pour les changer."
+                                          : "The game is running: close it to change them.");
+      ImGui::Dummy(ImVec2(0, 4));
       ImGui::PushTextWrapPos(0);
       ImGui::TextDisabled("%s", fr ? "Pour la changer : refaites-la étape par étape, ou gérez-la dans VÉRIFIER / REGARDER."
                                    : "To change it: make it again step by step, or manage it in CHECK MODS / LOOK.");
@@ -532,6 +551,16 @@ class Page {
       ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
+  }
+
+  // The new arena's referee and ring announcer (staff_pick.h), written in its manifest.
+  void DrawStaff(bool fr) {
+    if (!mods_)
+      return;
+    ImGui::SeparatorText(fr ? "Son arbitre et son annonceur" : "Its referee and ring announcer");
+    for (int r = 0; r < 2; ++r)
+      staff_pick::Combo(fr, r, "", staff_[r], *mods_);
+    staff_pick::Hint(fr);
   }
 
   // ---- Details: the mod's name, author, version; added or replacing; its banner; what comes with a port.
@@ -591,6 +620,8 @@ class Page {
         ImGui::TextDisabled("%s", fr ? "(Ce qui vient avec l'arène, écran VS, plaques..., ne va qu'avec une nouvelle arène.)"
                                      : "(What comes with the arena, VS screen, plates..., goes with a new arena only.)");
     }
+    if (as_new_)
+      DrawStaff(fr);
   }
 
   // ---- VS screen: the pictures of the mod's VS screen (its own: card_mb_ for a port, my_mb_ else; none: the base
@@ -755,7 +786,7 @@ class Page {
       ImGui::TextUnformatted(vs_pics_[i].name.c_str());
       ImGui::TextDisabled("%d x %d", info.w, info.h);
       ImGui::PopTextWrapPos();
-      if (ImGui::Button(fr ? "Remplacer..." : "Replace...", ImVec2(box, 0)))
+      if (ImGui::Button(fr ? "Remplacer..." : "Replace...", ImVec2(box, 0)) || file_drop::OnItem(fr))
         VsReplace(fr, i);
       ImGui::PopID();
       ImGui::EndGroup();
@@ -877,8 +908,14 @@ class Page {
     ImGui::InputTextWithHint("##ed_filter", fr ? "Rechercher un objet" : "Search an object", ed_filter_, sizeof(ed_filter_));
     if (ed_models_.empty())
       ed_models_ = arena_.Models();
+    DrawLayers(fr);
+    const auto &groups = arena_.Groups();
     for (const auto &[id, name] : ed_models_) {
       if (id >= 950 && id < 1000)  // (the ring's pieces, 951-980: the game puts them in place itself; moved, they stay)
+        continue;
+      if (ed_layer_ >= 0 && (ed_layer_ >= int(groups.size()) ||
+                             std::find(groups[size_t(ed_layer_)].ids.begin(), groups[size_t(ed_layer_)].ids.end(), id) ==
+                                 groups[size_t(ed_layer_)].ids.end()))
         continue;
       std::string a = name, b = ed_filter_;
       for (auto *x : {&a, &b})
@@ -886,8 +923,12 @@ class Page {
       if (!b.empty() && a.find(b) == std::string::npos)
         continue;
       const bool moved = !arena_.MoveOf(id).None();
-      char label[96];
-      snprintf(label, sizeof(label), "%s%s%s##%u", name.c_str(), arena_.IsCopy(id) ? (fr ? " (copie)" : " (copy)") : "",
+      const int shown = arena_.ShownOf(id);
+      char label[112];
+      snprintf(label, sizeof(label), "%s%s%s%s##%u", name.c_str(), arena_.IsCopy(id) ? (fr ? " (copie)" : " (copy)") : "",
+               shown == arena_edit::Arena::kEntrance ? (fr ? "  [entrée]" : "  [entrance]")
+               : shown == arena_edit::Arena::kMatch  ? "  [match]"
+                                                     : "",
                moved ? "  *" : "", id);
       if (ImGui::Selectable(label, ed_pick_ == int(id))) {
         ed_pick_ = int(id);
@@ -914,6 +955,7 @@ class Page {
         arena_.SetMove(uint32_t(ed_pick_), ed_move_);
         view_stale_ = true;
       }
+      DrawObjectLayer(fr, uint32_t(ed_pick_));
       // Another one of it (a second barricade, screen, ladder...), placed beside it; a copy can be taken away again.
       if (ImGui::Button(fr ? "Dupliquer" : "Duplicate")) {
         if (const uint32_t id = arena_.AddCopy(uint32_t(ed_pick_))) {
@@ -973,6 +1015,123 @@ class Page {
     }
     Draw3D(fr);
     ImGui::EndChild();
+  }
+
+  // ---- Layers (docs/etude_outils_arene_2_0.md, 2026-12-06): the editor's named groups of objects (shown / hidden in
+  // the view, the list filtered to one), and when the game shows an object (always, entrances only, match only: the
+  // flag table's "e" / "g", arena_edit::Arena::SetShown).
+  void DrawLayers(bool fr) {
+    if (!ImGui::CollapsingHeader(fr ? "Calques###ed_layers" : "Layers###ed_layers", ImGuiTreeNodeFlags_DefaultOpen))
+      return;
+    std::vector<arena_edit::Arena::Group> groups = arena_.Groups();
+    if (ImGui::Selectable(fr ? "Tous les objets" : "All objects", ed_layer_ < 0))
+      ed_layer_ = -1;
+    for (int g = 0; g < int(groups.size()); ++g) {
+      ImGui::PushID(g);
+      bool visible = !ed_hidden_layers_.count(groups[size_t(g)].name);
+      if (ImGui::Checkbox("##vis", &visible)) {
+        if (visible)
+          ed_hidden_layers_.erase(groups[size_t(g)].name);
+        else
+          ed_hidden_layers_.insert(groups[size_t(g)].name);
+        UpdateHiddenLayers();
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", fr ? "Montrer / cacher ce calque dans la vue 3D (le jeu, lui, le montre toujours)."
+                                   : "Show / hide this layer in the 3D view (the game still shows it).");
+      ImGui::SameLine();
+      char label[80];
+      snprintf(label, sizeof(label), "%s (%zu)", groups[size_t(g)].name.c_str(), groups[size_t(g)].ids.size());
+      if (ImGui::Selectable(label, ed_layer_ == g))
+        ed_layer_ = g;
+      ImGui::PopID();
+    }
+    ImGui::SetNextItemWidth(160);
+    ImGui::InputTextWithHint("##ed_new_layer", fr ? "Nouveau calque" : "New layer", ed_new_layer_, sizeof(ed_new_layer_));
+    ImGui::SameLine();
+    const std::string name = arena_edit::Arena::LayerName(ed_new_layer_);
+    const bool exists = std::any_of(groups.begin(), groups.end(), [&](const auto &g) { return g.name == name; });
+    ImGui::BeginDisabled(name.empty() || exists);
+    if (ImGui::SmallButton(fr ? "Créer" : "Make")) {
+      groups.push_back({name, {}});
+      if (ed_pick_ >= 0)  // (the object picked goes in at once)
+        groups.back().ids.push_back(uint32_t(ed_pick_));
+      arena_.SetGroups(groups);
+      ed_layer_ = int(arena_.Groups().size()) - 1;
+      ed_new_layer_[0] = 0;
+      UpdateHiddenLayers();
+    }
+    ImGui::EndDisabled();
+    if (ed_layer_ >= 0 && ed_layer_ < int(groups.size())) {
+      if (ImGui::SmallButton(fr ? "Supprimer ce calque (pas ses objets)" : "Remove this layer (not its objects)")) {
+        ed_hidden_layers_.erase(groups[size_t(ed_layer_)].name);
+        groups.erase(groups.begin() + ed_layer_);
+        arena_.SetGroups(groups);
+        ed_layer_ = -1;
+        UpdateHiddenLayers();
+      }
+      ImGui::TextDisabled("%s", fr ? "Pour tout le calque :" : "For the whole layer:");
+      DrawShownChoice(fr, groups[size_t(ed_layer_)].ids, "##layer_shown");
+    }
+    ImGui::Separator();
+  }
+  // Always / entrances only / match only, for these objects (one object, or a layer's).
+  void DrawShownChoice(bool fr, const std::vector<uint32_t> &ids, const char *id) {
+    if (ids.empty())
+      return;
+    ImGui::PushID(id);
+    const int now = arena_.ShownOf(ids[0]);
+    bool same = true;
+    for (uint32_t i : ids)
+      same = same && arena_.ShownOf(i) == now;
+    const char *fr_k[] = {"Toujours", "Entrée seulement", "Match seulement"},
+               *en_k[] = {"Always", "Entrance only", "Match only"};
+    for (int k = 0; k < 3; ++k) {
+      if (k)
+        ImGui::SameLine();
+      if (ImGui::RadioButton(fr ? fr_k[k] : en_k[k], same && now == k)) {
+        for (uint32_t i : ids)
+          arena_.SetShown(i, k);
+        view_stale_ = true;
+      }
+    }
+    ImGui::PopID();
+  }
+  // The picked object: when the game shows it, its layers.
+  void DrawObjectLayer(bool fr, uint32_t id) {
+    ImGui::TextDisabled("%s", fr ? "Le jeu le montre :" : "The game shows it:");
+    ImGui::SameLine();
+    DrawShownChoice(fr, {id}, "##obj_shown");
+    std::vector<arena_edit::Arena::Group> groups = arena_.Groups();
+    std::string in;
+    for (const auto &g : groups)
+      if (std::find(g.ids.begin(), g.ids.end(), id) != g.ids.end())
+        in += (in.empty() ? "" : ", ") + g.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo(fr ? "Calques de l'objet" : "Object's layers", in.empty() ? (fr ? "aucun" : "none") : in.c_str())) {
+      if (groups.empty())
+        ImGui::TextDisabled("%s", fr ? "Créez un calque à gauche." : "Make a layer on the left.");
+      for (auto &g : groups) {
+        const auto at = std::find(g.ids.begin(), g.ids.end(), id);
+        bool member = at != g.ids.end();
+        if (ImGui::Checkbox(g.name.c_str(), &member)) {
+          if (member)
+            g.ids.push_back(id);
+          else
+            g.ids.erase(at);
+          arena_.SetGroups(groups);
+          UpdateHiddenLayers();
+          break;
+        }
+      }
+      ImGui::EndCombo();
+    }
+  }
+  void UpdateHiddenLayers() {
+    view_.hidden_models.clear();
+    for (const auto &g : arena_.Groups())
+      if (ed_hidden_layers_.count(g.name))
+        view_.hidden_models.insert(g.ids.begin(), g.ids.end());
   }
 
   void AddObjectFromFile(bool fr) {
@@ -1099,6 +1258,9 @@ class Page {
   void OpenSlot(bool fr, const disc::GameDisc &disc) {
     ed_models_.clear();
     ed_pick_ = -1;
+    ed_layer_ = -1;
+    ed_hidden_layers_.clear();
+    view_.hidden_models.clear();
     error_.clear();
     message_.clear();
     reduced_note_.clear();
@@ -1176,7 +1338,7 @@ class Page {
       ImGui::TextDisabled("%d x %d  %s%s", info.w, info.h, fmts[int(info.format)],
                           t.replaced ? (fr ? "  -  remplacée" : "  -  replaced") : "");
       DrawPicture(thumbs_[selected_], std::min(ImGui::GetContentRegionAvail().x, 360.0f));
-      if (ImGui::Button(fr ? "Remplacer par une image..." : "Replace with a picture..."))
+      if (ImGui::Button(fr ? "Remplacer par une image..." : "Replace with a picture...") || file_drop::OnItem(fr))
         ReplaceSelected(fr);
       ImGui::SameLine();
       if (ImGui::Button(fr ? "Exporter en PNG..." : "Export as PNG..."))
@@ -1327,7 +1489,8 @@ class Page {
       ImGui::TextColored(kRed, "%s", view_error_.c_str());
       return;
     }
-    if (ImGui::Checkbox(fr ? "Objets des entrées (scène, rampe)" : "Entrance objects (stage, ramp)",
+    if (ImGui::Checkbox(fr ? "Voir comme pendant l'entrée (objets « entrée seulement »)"
+                           : "Look as during the entrance (\"entrance only\" objects)",
                         &view_.show_entrance))
       ;
     ImGui::SameLine();
@@ -1483,7 +1646,10 @@ class Page {
     case 0: WizardStart(fr); break;
     case 1: WizardBase(fr, disc, mods); break;
     case 2: WizardName(fr); break;
-    case 3: WizardWith(fr); break;
+    case 3:
+      WizardWith(fr);
+      DrawStaff(fr);
+      break;
     case 4: WizardLook(fr); break;
     default: WizardFinish(fr, mods); break;
     }
@@ -1579,6 +1745,7 @@ class Page {
       svr_path_.clear();
       if (svr_year_ != 2011 || svr_game_ != svr || svr_list_.empty()) {
         svr_year_ = 2011;
+        svr_lowm_ = false;
         OpenSvr(fr, svr);
       }
       svr_file_.clear();
@@ -1635,30 +1802,71 @@ class Page {
     }
     // SvR 2010: its arena files are SvR 2011's kind (port_svr_arena::kArenasSvr10, after Kaiko's arena_port.py);
     // SvR 2009, 2008 and 2007: made SvR 2011's first (port_svr_arena::OldSvrArena; 2007's taken out of its many-arena
-    // files first, Svr07Stage).
+    // files first, Svr07Stage). Legends of WrestleMania: SvR 2009's files (its arenas bg201-216, the 2009 path; Kaiko's
+    // arena_port.py game "low"), told apart by svr_lowm_.
     static constexpr struct {
       uint32_t title;
       int year;
       const char *name;
     } kOldSvr[] = {{0x54510844, 2010, "SvR 2010"}, {0x54510826, 2009, "SvR 2009"}, {0x5451080B, 2008, "SvR 2008"},
-                   {0x545107E0, 2007, "SvR 2007"}};
-    for (int i = 0; i < 4; ++i) {
+                   {0x545107E0, 2007, "SvR 2007"}, {0x54510838, 2009, "Legends of WrestleMania"}};
+    for (int i = 0; i < int(std::size(kOldSvr)); ++i) {
       const fs::path p10 = discs_ ? discs_->PathOf(kOldSvr[i].title) : fs::path();
       const int year = kOldSvr[i].year;
-      if (i != 2)  // (three cards a row: 2K17, 2010, 2009; then 2008, 2007)
+      const bool lowm = kOldSvr[i].title == 0x54510838;
+      if (i != 2)  // (three cards a row: 2K17, 2010, 2009; then 2008, 2007, Legends)
         ImGui::SameLine();
-      if (ChoiceCard(7 + i, wiz_src_ == 0 && svr_year_ == year, !p10.empty(), kOldSvr[i].name,
+      if (ChoiceCard(7 + i, wiz_src_ == 0 && svr_year_ == year && svr_lowm_ == lowm, !p10.empty(), kOldSvr[i].name,
                      p10.empty() ? not_added : yours)) {
         wiz_src_ = 0;
         svr_path_.clear();
-        if (svr_year_ != year || svr_game_ != p10 || svr_list_.empty()) {
+        if (svr_year_ != year || svr_lowm_ != lowm || svr_game_ != p10 || svr_list_.empty()) {
           svr_year_ = year;
+          svr_lowm_ = lowm;
           OpenSvr(fr, p10);
         }
         svr_file_.clear();
         svr_pick_ = -1;
         port_ok_ = false;
         wiz_apron_ = {};
+      }
+    }
+    // The PS2 games (ps2_arena.h): made the old SvR kind, then as those. One card, the discs added in its list.
+    {
+      std::vector<const game_discs::Known *> ps2;
+      for (const auto &k : game_discs::kKnown)
+        if (k.ps2 && k.arenas == game_discs::Can::kYes && discs_ && !discs_->PathOf(k.title).empty())
+          ps2.push_back(&k);
+      const bool on = wiz_src_ == 0 && svr_ps2_ != 0;
+      const auto open = [&](uint32_t title) {
+        wiz_src_ = 0;
+        svr_path_.clear();
+        if (svr_ps2_ != title || svr_game_ != discs_->PathOf(title) || svr_list_.empty()) {
+          svr_year_ = kPs2Year;
+          svr_lowm_ = false;
+          OpenSvr(fr, discs_->PathOf(title), title);
+        }
+        svr_file_.clear();
+        svr_pick_ = -1;
+        port_ok_ = false;
+        wiz_apron_ = {};
+      };
+      if (ChoiceCard(12, on, !ps2.empty(), fr ? "Jeux PS2" : "PS2 games",
+                     ps2.empty() ? not_added : fr ? "pour vous seul" : "for your own use only") &&
+          !on)
+        open(ps2.front()->title);
+      if (on && ps2.size() > 1) {
+        ImGui::SetNextItemWidth(360);
+        const char *now = "";
+        for (const auto *k : ps2)
+          if (k->title == svr_ps2_)
+            now = k->name;
+        if (ImGui::BeginCombo("##ps2_game", now)) {
+          for (const auto *k : ps2)
+            if (ImGui::Selectable(k->name, k->title == svr_ps2_) && k->title != svr_ps2_)
+              open(k->title);
+          ImGui::EndCombo();
+        }
       }
     }
     // The games that can't bring arenas yet.
@@ -1681,7 +1889,7 @@ class Page {
         std::string label;
         if (wiz_src_ == 0) {
           char b[96];
-          snprintf(b, sizeof(b), "%s  (bg%02d)", SvrName(n).c_str(), n);
+          snprintf(b, sizeof(b), svr_ps2_ ? "%s##%d" : "%s  (bg%02d)", SvrName(n).c_str(), n);
           label = b;
         } else {
           label = Label13(n);
@@ -1920,6 +2128,25 @@ class Page {
   }
   // A SvR arena's file (SvR 2007: its arena out of bg<k>.pac, as SvR 2008's bgNN.pac).
   bool ReadSvrArena(int n, Bytes &out) {
+    if (svr_ps2_) {
+      // (WWE '12's own picture names, the ring's, the crowd's: the PS2 ones named the same are renamed)
+      Bytes bg01, bg00, bg19;
+      if (disc_) {
+        disc_->Read("pac/bg/bg01.pac", bg01);
+        disc_->Read("pac/bg/bg00.pac", bg00);
+        disc_->Read("pac/bg/bg19.pac", bg19);
+      }
+      std::string why;
+      ps2_arena::Info info;
+      const auto stage = ps2_disc_.Stage(svr_disc_, n);
+      // (its own aprons and mat, else its base arena's show)
+      const auto ring = ps2_look::Ring(svr_disc_, svr_ps2_, n, SvrName(n), ps2_arena::Pictures(stage), bg00, bg19);
+      const bool ok =
+          ps2_arena::Build(stage, svr_ps2_, ps2_arena::PictureNames(bg01), out, &why, &info, &ring);
+      if (!ok)
+        port_note_ = why;
+      return ok;
+    }
     if (svr_year_ != 2007)
       return svr_disc_.Read(RelSvr(n), out);
     Bytes bgk;
@@ -1927,8 +2154,15 @@ class Page {
     snprintf(b, sizeof(b), "pac/bg/bg%d.pac", n / 10);
     return svr_disc_.Read(b, bgk) && port_svr_arena::Svr07Stage(bgk, n, out);
   }
+  bool Ps2Port() const { return mode_ == 4 && svr_ps2_ && svr_pick_ >= 0; }
   // A SvR arena's name: its table's, else its DLC's.
   std::string SvrName(int n) const {
+    if (svr_ps2_) {
+      for (const auto &a : ps2_arena::Names(svr_ps2_))
+        if (a.stage == n)
+          return a.name;
+      return "PS2 arena";
+    }
     if (const auto *a = port_svr_arena::FindSvr(n, svr_year_))
       return a->name;
     const auto it = svr_dlc_names_.find(n);
@@ -1941,13 +2175,19 @@ class Page {
     return b;
   }
 
-  // SvR 2011's ISO (or folder): its arenas listed by name.
-  void OpenSvr(bool fr, const fs::path &p) {
+  // SvR 2011's ISO (or folder): its arenas listed by name. `ps2`: a PS2 game's (its title of ours).
+  void OpenSvr(bool fr, const fs::path &p, uint32_t ps2 = 0) {
+    svr_ps2_ = ps2;
     svr_list_.clear();
     svr_files_.clear();
     svr_dlc_names_.clear();
     svr_pick_ = -1;
-    if (svr_disc_.OpenPath(p)) {
+    if (ps2) {
+      if (svr_disc_.OpenPath(p) && ps2_disc_.Open(svr_disc_, ps2)) {
+        svr_game_ = p;
+        svr_list_ = ps2_disc_.Arenas();
+      }
+    } else if (svr_disc_.OpenPath(p)) {
       svr_game_ = p;
       // (SvR 2011's DLC arenas, bg50 on: named from its string table, the arena names' run, below)
       const auto dlc_names = svr_year_ == 2011 ? port_svr_arena::DlcArenaNames(svr_disc_) : std::map<int, std::string>();
@@ -2030,7 +2270,15 @@ class Page {
     Bytes select_pics;
     if (svr_pick_ >= 0)
       svr_disc_.Read("pac/menu/MatchHD.pac", matchhd);
-    if (svr_pick_ >= 0 &&
+    ps2_banner::Pieces ps2_pieces;
+    if (Ps2Port()) {
+      // (a PS2 game: its show's logo, poster or arena photo from its own disc, ps2_banner.h)
+      banner_custom_ = ps2_banner::Make(svr_disc_, svr_ps2_, svr_pick_, SvrName(svr_pick_), img, &ps2_pieces);
+      if (banner_custom_)
+        SetBanner(img);
+      else
+        LoadBaseBanner();
+    } else if (svr_pick_ >= 0 &&
         ((svr_year_ == 2008 && svr_disc_.Read("pac/menu/menuHD.pac", select_pics) &&
           port_svr_arena::Svr07Banner(select_pics, svr_pick_, img)) ||
          (svr_year_ == 2009 && svr_disc_.Read("pac/menu/ScrLayHD.pac", select_pics) &&
@@ -2064,8 +2312,13 @@ class Page {
       port_note_ += fr ? " Avec son écran VS." : " With its VS screen.";
     // (SvR 2007: its background and logo from menuHD.pac, port_svr_arena::Svr07CardPictures)
     std::vector<svrfmt::BundleTexture> vs07;
-    if (!menuhd07.empty() && disc_ && (!matchhd12.empty() || disc_->Read("pac/menu/MatchHD.pac", matchhd12)) &&
-        port_svr_arena::Svr07CardPictures(menuhd07, svr_pick_, vs07) &&
+    // (a PS2 arena: made from its banner's pictures, ps2_look.h)
+    const bool ps2_dress = Ps2Port() && banner_custom_;
+    if (ps2_dress)
+      vs07 = ps2_look::Vs(ps2_pieces, img);
+    if ((ps2_dress || !menuhd07.empty()) && disc_ &&
+        (!matchhd12.empty() || disc_->Read("pac/menu/MatchHD.pac", matchhd12)) &&
+        (ps2_dress || port_svr_arena::Svr07CardPictures(menuhd07, svr_pick_, vs07)) &&
         port_svr_arena::CardWearing(vs07, matchhd12, banner_, card_mb_, card_mf_))
       port_note_ += fr ? " Avec son écran VS." : " With its VS screen.";
     // ... or its own SvR 2011 VS screen (port_svr_arena::SvrCard, after Kaiko's notes; Breaking Point seen in the game)
@@ -2091,9 +2344,17 @@ class Page {
     Bytes evtgd12;
     port_svr_arena::Plate2K plate;
     std::vector<svrfmt::Image> transition;
-    if (old_svr && svr_disc_.Read(svr_year_ == 2007 ? "pac/evt/evt2dHD.pac" : "pac/evt/_EvtGdHD.pac", evtgd) &&
+    if (ps2_dress) {
+      const port_svr_arena::PlateText t = port_svr_arena::PlateTextFor(slot_ >= 0 ? kSlots[slot_].number : 2);
+      if (disc_ && disc_->Read("pac/evt/evtgdhd.pac", evtgd12) &&
+          port_svr_arena::EtexWearing(evtgd12, svrfmt::Image(), 3.4, svrfmt::Image(), etex_,
+                                      ps2_look::Plate(ps2_pieces, img, t.city_x, t.city_y, 260),
+                                      ps2_look::Plate(ps2_pieces, img, t.name_x, t.name_y, 340)))
+        port_note_ += fr ? " Avec des plaques d'entrée à son logo." : " With entrance plates wearing its logo.";
+    }
+    if (ps2_dress || (old_svr && svr_disc_.Read(svr_year_ == 2007 ? "pac/evt/evt2dHD.pac" : "pac/evt/_EvtGdHD.pac", evtgd) &&
         port_svr_arena::OldSvrPlates(evtgd, svr_pick_, svr_year_, slot_ >= 0 ? kSlots[slot_].number : 2, plate,
-                                     &transition)) {
+                                     &transition))) {
       if (!plate.img.rgba.empty() && disc_ && disc_->Read("pac/evt/evtgdhd.pac", evtgd12)) {
         const port_svr_arena::PlateText t = port_svr_arena::PlateTextFor(slot_ >= 0 ? kSlots[slot_].number : 2);
         // (SvR 2008: its plate where that game shows it, from OldSvrPlates; no city plate in that game)
@@ -2134,7 +2395,7 @@ class Page {
       }
       // (SvR 2007: none of its own, one made from its VS screen's background and logo)
       bool made = false;
-      if (transition.empty() && svr_year_ == 2007) {
+      if (transition.empty() && (svr_year_ == 2007 || ps2_dress)) {
         transition = port_svr_arena::Svr07Transition(vs07, banner_);
         made = !transition.empty();
       }
@@ -2227,7 +2488,12 @@ class Page {
         port13::TransitionVideo(evtmov, kSlots[slot_].number, movie_))
       port_note_ += fr ? " Avec la transition de son arène de base." : " With its base arena's transition.";
     const std::string stem = svr_pick_ >= 0 ? SvrName(svr_pick_) : media::Utf8(svr_path_.stem().wstring());
-    snprintf(name_, sizeof(name_), "%s (SvR %d)", stem.c_str(), svr_pick_ >= 0 ? svr_year_ : 2011);
+    if (svr_pick_ >= 0 && svr_ps2_)
+      snprintf(name_, sizeof(name_), "%s (%s)", stem.c_str(), ps2_arena::ShortName(svr_ps2_));
+    else if (svr_pick_ >= 0 && svr_lowm_)
+      snprintf(name_, sizeof(name_), "%s (Legends)", stem.c_str());
+    else
+      snprintf(name_, sizeof(name_), "%s (SvR %d)", stem.c_str(), svr_pick_ >= 0 ? svr_year_ : 2011);
     as_new_ = true;
   }
 
@@ -2792,7 +3058,7 @@ class Page {
                                   "choisie plus haut : son numéro, son éclairage, son écran VS."
                                 : "Its tile on the arena select screen (next pages, LB / RB). It plays as the arena "
                                   "chosen above: its number, its lights, its VS screen.");
-    if (ImGui::Button(fr ? "Choisir l'image de la bannière..." : "Choose the banner picture...")) {
+    if (ImGui::Button(fr ? "Choisir l'image de la bannière..." : "Choose the banner picture...") || file_drop::OnItem(fr)) {
       const fs::path p = PickOpen(fr, false);
       svrfmt::Image img;
       if (!p.empty() && wic_image::Load(p, img)) {
@@ -2873,6 +3139,13 @@ class Page {
   void Make(bool fr, mods::Manager &mods, const fs::path &to = {}) {
     message_ok_ = false;
     reduced_note_.clear();
+    if (Ps2Port() && !as_new_ && kSlots[slot_].number == 0) {  // (Kaiko's game hung before its menu, 2 of 2 runs)
+      message_ = fr ? "Une arène PS2 ne peut pas remplacer SmackDown (le jeu pourrait se bloquer avant le menu). "
+                      "Ajoutez-la comme nouvelle arène, ou remplacez-en une autre."
+                    : "A PS2 arena can't replace SmackDown (the game could hang before its menu). Add it as a new arena, or "
+                      "replace another one.";
+      return;
+    }
     arena_edit::Arena &a = mode_ == 1 || (mode_ >= 3 && mode_ != 5) ? other_ : arena_;
     a.SetStage(kSlots[slot_].number);
     Bytes out;
@@ -2900,10 +3173,16 @@ class Page {
     std::string manifest = "game=wwe12\ntype=arena\nid=" + id + "\nname=" + std::string(name_) + "\nversion=" + mod_version::Of(version_) + "\n";
     if (author_[0])
       manifest += std::string("author=") + author_ + "\n";
+    if (Ps2Port())  // (from a PS2 disc: for the player's own use, share_mod.h refuses it)
+      manifest += "private=1\n";
+    if (as_new_)
+      for (int r = 0; r < 2; ++r)
+        manifest += std::string(staff_pick::kRoles[r]) + "=" + (staff_[r].empty() ? "-" : staff_[r]) + "\n";
     if (as_new_)
       manifest += "slot=new\nbase=" + std::to_string(kSlots[slot_].number) + "\ndescription=" +
                   (mode_ == 3   ? std::string(name_) + ", ported from " + std::string(YukesGame()) + " (the player's own copy), playing as "
-                   : mode_ == 4 ? std::string(name_) + ", ported from SvR 2011 (the player's own file), playing as "
+                   : mode_ == 4 ? std::string(name_) + ", ported from " + (Ps2Port() ? "a PS2 game" : "SvR 2011") +
+                                      " (the player's own file), playing as "
                                 : std::string("A new arena playing as ")) +
                   kSlots[slot_].name + ", made with the WWE '12 Mod Maker.\n";
     else
@@ -3005,6 +3284,10 @@ class Page {
   disc::GameDisc svr_disc_;   // ... or the game's ISO / folder, and its arena chosen
   fs::path svr_game_;
   int svr_year_ = 2011;  // (SvR 2011, 2010, 2009, 2008 or 2007: its arena list)
+  static constexpr int kPs2Year = 2000;  // (svr_year_ of a PS2 game: none of the SvR years, their files not looked for)
+  uint32_t svr_ps2_ = 0;                 // (the PS2 game's title, game_discs.h: ps2_disc_ its stages)
+  ps2_arena::Disc ps2_disc_;
+  bool svr_lowm_ = false;  // (Legends of WrestleMania: svr_year_ 2009, its own arena list)
   std::vector<int> svr_list_;
   std::map<int, std::string> svr_files_, svr_dlc_names_;  // its arena files by number; its DLC arenas' names
   int svr_pick_ = -1;
@@ -3035,6 +3318,8 @@ class Page {
   std::vector<Added> added_;
   size_t added_count_ = size_t(-1);
   bool added_dirty_ = true;
+  const mods::Manager *mods_ = nullptr;
+  std::string staff_[2];  // the new arena's referee and ring announcer (staff_pick.h; empty: the game's)
   // VS screen: the one chosen for a mod that isn't a port (a port's is card_mb_ / card_mf_), WWE '12's MatchHD.pac,
   // the pictures shown (and what they were read from).
   Bytes my_mb_, my_mf_, matchhd12_, vs_key_;
@@ -3056,6 +3341,9 @@ class Page {
   float ed_focus_[4] = {};      // the object the 3D view is kept on (x, y, z, distance)
   bool ed_focus_on_ = false;
   char ed_filter_[64] = {};
+  int ed_layer_ = -1;                      // the layer the list shows (-1: all objects)
+  std::set<std::string> ed_hidden_layers_;  // layers hidden in the view
+  char ed_new_layer_[48] = {};
   float card_w_ = 250;
   Thumb wiz_apron_;  // the source arena's apron (step 1)  // (the start step's three choices share the width)
   int wiz_src_ = -1;  // 0 SvR 2011 (My game discs), 1 WWE '13 (My game discs), 2 one SvR 2011 arena file

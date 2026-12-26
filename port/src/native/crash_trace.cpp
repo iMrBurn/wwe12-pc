@@ -247,6 +247,23 @@ void DumpAllThreads() {
     CloseHandle(h);
   }
   CloseHandle(snap);
+  // The game's last file operations, kept by the SDK when io_log_all is on (rexglue-sdk-z-io-log-all.patch;
+  // looked up by name: an older rexruntime.dll without it just leaves this out).
+  using IoRecentFn = int (*)(char *, int);
+  if (HMODULE rt = GetModuleHandleA("rexruntime.dll")) {
+    if (auto io_recent = reinterpret_cast<IoRecentFn>(GetProcAddress(rt, "RexIoRecent"))) {
+      static char buf[128 * 230];
+      const int n = io_recent(buf, int(sizeof(buf)));
+      fprintf(f, "\nlast file operations and XAM events (io_log_all / xam_probe, oldest first):\n%.*s", n, buf);
+    }
+    // Every guest thread now waiting and whether its objects were signalled since (sync_probe,
+    // rexglue-sdk-z-sync-probe.patch).
+    if (auto wait_report = reinterpret_cast<IoRecentFn>(GetProcAddress(rt, "RexWaitReport"))) {
+      static char wbuf[256 * 1024];
+      const int n = wait_report(wbuf, int(sizeof(wbuf)));
+      fprintf(f, "\nguest waits now (sync_probe):\n%.*s", n, wbuf);
+    }
+  }
   fclose(f);
 }
 

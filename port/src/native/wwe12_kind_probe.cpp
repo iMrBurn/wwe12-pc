@@ -15,7 +15,7 @@
 
 // WWE12_DEV_PROBES recompiles the whole game; for a quick test, set this to 1 locally instead
 // (never commit it at 1).
-#define WWE12_KIND_PROBE_LOCAL 0
+#define WWE12_KIND_PROBE_LOCAL 0  // (also set it in wwe12_skip_replay.cpp)
 
 #if defined(WWE12_DEV_PROBES) || WWE12_KIND_PROBE_LOCAL
 
@@ -43,15 +43,13 @@ int g_wrestlers = 0;  // wrestlers created since the current match kind last cha
 }
 
 void Wwe12IQuitRules();  // wwe12_iquit.cpp: an I Quit match's rules, as EXTREME RULES', before anyone reads them
-REX_EXTERN(__imp__sub_8267CF38);
-extern "C" REX_FUNC(sub_8267CF38) {
-  __imp__sub_8267CF38(ctx, base);
+// (the hook of sub_8267CF38 itself is in wwe12_skip_replay.cpp, which calls this in DEV builds - 2026-12-15)
+void Wwe12KindProbeRecord(u32 record) {
   Wwe12IQuitRules();
   const int from = REXCVAR_GET(wwe12_kind_from);
   const int to = REXCVAR_GET(wwe12_kind_to);
   if (from < 0 || to < 0)
     return;
-  const u32 record = ctx.r3.u32;
   const int kind = bd::mem::load<u8>(record);
   if (kind == from) {
     bd::mem::store<u8>(record, u8(to));

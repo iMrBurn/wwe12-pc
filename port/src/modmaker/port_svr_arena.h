@@ -871,7 +871,20 @@ inline constexpr ArenaSvr kArenasSvr07[] = {
     {19, "Saturday Night's Main Event", ""},
 };
 
-// `year`: 2011, 2010, 2009, 2008 or 2007.
+// Legends of WrestleMania's (SvR 2009's files; after Kaiko's arena_port.py game "low"): bg201-215 WrestleMania I - XV,
+// bg216 Royal Rumble. Not listed: bg219, the Royal Rumble match's copy of bg216 (the same textures), and bg223 / 224 /
+// 225 / 250 (its Create Moves, prop check and approval stages). Their numbers aren't SvR 2009's (0-18): looked up with
+// year 2009 too.
+inline constexpr ArenaSvr kArenasLowm[] = {
+    {201, "WrestleMania I", ""},    {202, "WrestleMania II", ""},   {203, "WrestleMania III", ""},
+    {204, "WrestleMania IV", ""},   {205, "WrestleMania V", ""},    {206, "WrestleMania VI", ""},
+    {207, "WrestleMania VII", ""},  {208, "WrestleMania VIII", ""}, {209, "WrestleMania IX", ""},
+    {210, "WrestleMania X", ""},    {211, "WrestleMania XI", ""},   {212, "WrestleMania XII", ""},
+    {213, "WrestleMania 13", ""},   {214, "WrestleMania XIV", ""},  {215, "WrestleMania XV", ""},
+    {216, "Royal Rumble", ""},
+};
+
+// `year`: 2011, 2010, 2009 (and Legends of WrestleMania), 2008 or 2007.
 inline const ArenaSvr *FindSvr(int file, int year = 2011) {
   auto in = [&](const auto &table) -> const ArenaSvr * {
     for (const auto &a : table)
@@ -882,7 +895,7 @@ inline const ArenaSvr *FindSvr(int file, int year = 2011) {
   if (year == 2010)
     return in(kArenasSvr10);
   if (year == 2009)
-    return in(kArenasSvr09);
+    return file >= 200 ? in(kArenasLowm) : in(kArenasSvr09);
   if (year == 2008)
     return in(kArenasSvr08);
   if (year == 2007)
@@ -988,7 +1001,7 @@ inline bool Banner(const Bytes &matchhd, int file, svrfmt::Image &out, int year 
   // SvR 2008 / 2009: the biggest picture at least 256 wide of its VS screen (MENU/MnnI), as Kaiko's svr2008_convert.
   if (year < 2010) {
     char ni[8];
-    snprintf(ni, sizeof(ni), "M%02dI", file);
+    snprintf(ni, sizeof(ni), file > 99 ? "M%02XI" : "M%02dI", file);  // (Legends of WrestleMania: bg201 MC9I)
     int best = 0;
     for (auto &k : a.root.kids)
       if (k.group == "MENU" && k.name == ni)
@@ -3113,7 +3126,7 @@ inline bool Card(const Bytes &svr_matchhd, const Bytes &matchhd12, int file, con
     return false;
   // The arena's pictures.
   char ni[8];
-  snprintf(ni, sizeof(ni), "M%02dI", file);
+  snprintf(ni, sizeof(ni), file > 99 ? "M%02XI" : "M%02dI", file);  // (Legends of WrestleMania: bg201 MC9I)
   std::vector<svrfmt::BundleTexture> theirs;
   for (auto &k : s.root.kids)
     if (k.group == "MENU" && k.name == ni)
@@ -3366,7 +3379,7 @@ inline bool SvrCard(const Bytes &svr_matchhd, const Bytes &matchhd12, int file, 
     return fail("unreadable MatchHD.pac");
   char nl[8], ni[8], nf[8];
   snprintf(nl, sizeof(nl), "M%02dL", file);
-  snprintf(ni, sizeof(ni), "M%02dI", file);
+  snprintf(ni, sizeof(ni), file > 99 ? "M%02XI" : "M%02dI", file);  // (Legends of WrestleMania: bg201 MC9I)
   snprintf(nf, sizeof(nf), "M%02dF", file);
   svrfmt::ArcNode *sl = nullptr, *si = nullptr, *card = nullptr;
   mf.clear();
@@ -4027,6 +4040,52 @@ inline bool OldScreenLogo(const Bytes &svr_arena, svrfmt::Image &out) {
   return best > 0;
 }
 
+// A PS2 stage (ps2_arena.h, made an old SvR arena file: models, pictures, flags) has no lights, reflections, camera or
+// motion files WWE '12 can read: the base's, as they are (after the rest is scaled). Its models' light sets are other
+// numbers than WWE '12's: the ones the base lights most of its solid and of its glowing objects with (121 and 101).
+// True: such an arena (no light bank of its own).
+inline bool Ps2Lights(svrfmt::ArcNode &ga, const svrfmt::ArcNode &gb) {
+  using namespace detail;
+  if (std::any_of(ga.kids.begin(), ga.kids.end(), [](const svrfmt::ArcNode &k) { return k.id == 30000; }))
+    return false;
+  std::string solid = "l(121)", glow = "l(101)";
+  const auto light = [](const std::string &w) { return w.rfind("l(", 0) == 0; };
+  for (const auto &k : gb.kids)
+    if (k.id == 50001) {
+      std::map<std::string, int> n[2];
+      for (const auto &l : Lines(svrfmt::ArchiveData(k))) {
+        const auto w = Words(l);
+        if (w.empty() || !std::all_of(w[0].begin(), w[0].end(), ::isdigit))
+          continue;
+        const int add = std::find(w.begin(), w.end(), "a") != w.end();
+        for (const auto &x : w)
+          if (light(x))
+            ++n[add][x];
+      }
+      for (int i = 0; i < 2; ++i) {
+        int best = 0;
+        for (const auto &[x, c] : n[i])
+          if (c > best)
+            best = c, (i ? glow : solid) = x;
+      }
+    }
+  for (auto &k : ga.kids)
+    if (k.id == 50001) {
+      auto lines = Lines(svrfmt::ArchiveData(k));
+      for (auto &l : lines) {
+        const auto w = Words(l);
+        if (w.empty() || !std::all_of(w[0].begin(), w[0].end(), ::isdigit))
+          continue;
+        const bool add = std::find(w.begin(), w.end(), "a") != w.end();
+        l.clear();
+        for (const auto &x : w)
+          l += (l.empty() ? "" : " ") + (light(x) ? (add ? glow : solid) : x);
+      }
+      ReplaceLike(k, Join(lines));
+    }
+  return true;
+}
+
 struct PortInfo {
   int models = 0, models_left = 0;  // models converted, models not (unknown layout)
   int pictures_added = 0;           // ring and crowd pictures copied from the base
@@ -4061,6 +4120,7 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
   PortInfo pi;
   if (OldSvrArena(ga, gb, &pi.notes))
     pi.notes.insert(pi.notes.begin(), "SvR 2007 / 2008 / 2009 arena made as SvR 2011's");
+  const bool ps2 = Ps2Lights(ga, gb);
   // The reflections (401): WWE '12's items look theirs up by name, "cube_00" / "cube_01" (the ring steps: drawn white
   // in a SvR 2007 arena, 2026-11-01); SvR's arenas name theirs "cube00", "ar_ref": the base's added.
   {
@@ -4444,7 +4504,9 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
       }
     };
     for (auto &k : gb.kids)
-      if (from_base.count(k.id) || model_name(k).rfind("ar_fen", 0) == 0)  // (the ring, the crowd, the barricades)
+      // (the ring, the crowd, the barricades; a PS2 arena takes all from 20000 on from the base, below: the crowd's
+      // camera flashes, 31000, drawn green without their picture flash01, seen 2026-12-23)
+      if (from_base.count(k.id) || model_name(k).rfind("ar_fen", 0) == 0 || (ps2 && k.id >= 20000))
         wanted(wanted, k);
     // The light maps WWE '12's code looks up by name in every arena (no model names them; SvR 2011 has
     // aud_lightmap instead): without them the crowd stays dark.
@@ -4489,6 +4551,15 @@ inline bool Port(const Bytes &svr, const Bytes &base12, Bytes &out, std::string 
     }
     if (pi.pictures_added)
       ReplaceLike(*ta, pkg);
+  }
+  if (ps2) {
+    std::set<uint32_t> own;
+    for (const auto &k : ga.kids)
+      own.insert(k.id);
+    for (const auto &k : gb.kids)
+      if ((k.id == 401 || k.id == 402 || k.id >= 20000) && !own.count(k.id))
+        ga.kids.push_back(k);
+    pi.notes.push_back("lights, reflections and motions from the base (PS2 arena)");
   }
   pi.ramp_svr = port13::RampHeight(ga);
   pi.ramp12 = port13::RampHeight(gb);
@@ -4580,17 +4651,66 @@ inline bool StageCover(Bytes &arena, const svrfmt::Image &pic) {
       v0 = std::min(v0, uv[1]);
       v1 = std::max(v1, uv[1]);
     }
-    float dx = me.sphere[0], dz = me.sphere[2];
-    const float len = std::sqrt(dx * dx + dz * dz);
-    if (len > 1)
-      dx /= len, dz /= len;
-    else
-      dx = 0, dz = 1;
+    // The minitron (806): the picture laid flat as seen from the ring, u across the screen's width, v down its height
+    // (its upright faces). Along its own u, SvR 2011 ECW's wavy band showed it stretched and folded in pieces in the
+    // match (2026-12-24).
+    bool flat = false, flip_v = false;
+    float ax = 1, az = 0, a0 = 0, a1 = 0, y0 = 0, y1 = 0;
+    if (sid == 806 && me.uvs.size() >= vc) {
+      double cx = 0, cz = 0, n = 0;
+      for (size_t q = 0; q < vc; ++q)
+        if (std::fabs(me.verts[q].normal[1]) < 0.5f)
+          cx += me.verts[q].pos[0], cz += me.verts[q].pos[2], ++n;
+      const float cl = float(std::sqrt(cx * cx + cz * cz));
+      if (n >= 3 && cl > 1) {
+        ax = float(cz) / cl, az = float(-cx) / cl;  // (across: square to the way from the ring)
+        double su = 0, sv = 0, ss = 0, sy = 0, cu = 0, cv = 0;
+        for (size_t q = 0; q < vc; ++q)
+          if (std::fabs(me.verts[q].normal[1]) < 0.5f)
+            su += me.uvs[q][0], sv += me.uvs[q][1], ss += ax * me.verts[q].pos[0] + az * me.verts[q].pos[2],
+                sy += me.verts[q].pos[1];
+        su /= n, sv /= n, ss /= n, sy /= n;
+        for (size_t q = 0; q < vc; ++q)
+          if (std::fabs(me.verts[q].normal[1]) < 0.5f) {
+            cu += (me.uvs[q][0] - su) * (ax * me.verts[q].pos[0] + az * me.verts[q].pos[2] - ss);
+            cv += (me.uvs[q][1] - sv) * (me.verts[q].pos[1] - sy);
+          }
+        if (cu < 0)  // (the picture the way round its own u had it)
+          ax = -ax, az = -az;
+        flip_v = cv < 0;
+        a0 = y0 = 1e9f, a1 = y1 = -1e9f;
+        for (size_t q = 0; q < vc; ++q)
+          if (std::fabs(me.verts[q].normal[1]) < 0.5f) {
+            const float s = ax * me.verts[q].pos[0] + az * me.verts[q].pos[2];
+            a0 = std::min(a0, s), a1 = std::max(a1, s);
+            y0 = std::min(y0, me.verts[q].pos[1]), y1 = std::max(y1, me.verts[q].pos[1]);
+          }
+        flat = a1 > a0 && y1 > y0;
+      }
+    }
     for (size_t q = 0; q < vc; ++q) {
-      if (v1 > v0)
+      const auto &vx = me.verts[q];
+      if (flat && std::fabs(vx.normal[1]) < 0.5f) {
+        const float t = (vx.pos[1] - y0) / (y1 - y0);
+        svrfmt::PutBeF(&d[uvs + 8 * q], (ax * vx.pos[0] + az * vx.pos[2] - a0) / (a1 - a0));
+        svrfmt::PutBeF(&d[uvs + 8 * q + 4], flip_v ? 1 - t : t);
+      } else if (v1 > v0) {
         svrfmt::PutBeF(&d[uvs + 8 * q + 4], (me.uvs[q][1] - v0) / (v1 - v0));
-      svrfmt::PutBeF(&d[vd + 28 * q], me.verts[q].pos[0] + 3 * dx);
-      svrfmt::PutBeF(&d[vd + 28 * q + 8], me.verts[q].pos[2] + 3 * dz);
+      }
+      // 3 cm behind its face as seen from the ring at a camera's height: along its normal, away from there (y grows
+      // downwards). (Along the mesh's bounding sphere before: SvR 2011's have z = 0, ECW's covers went 3 cm sideways,
+      // level with the screens, and mixed with the movies in the entrances, 2026-12-24.)
+      const float ex = vx.pos[0], ey = vx.pos[1] + 150, ez = vx.pos[2];
+      float nx = vx.normal[0], ny = vx.normal[1], nz = vx.normal[2];
+      float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+      if (nl < 0.5f)
+        nx = ex, ny = ey, nz = ez, nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+      if (nl < 1e-3f)
+        continue;
+      const float k = (nx * ex + ny * ey + nz * ez < 0 ? -3 : 3) / nl;
+      svrfmt::PutBeF(&d[vd + 28 * q], vx.pos[0] + k * nx);
+      svrfmt::PutBeF(&d[vd + 28 * q + 4], vx.pos[1] + k * ny);
+      svrfmt::PutBeF(&d[vd + 28 * q + 8], vx.pos[2] + k * nz);
     }
     uint8_t *tn = &d[B + tptr + 16 * size_t(slot)];
     std::memset(tn, 0, 16);

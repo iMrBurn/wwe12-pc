@@ -29,3 +29,4 @@ manquantes*.toml
 capture_*.png
 # Listes d'adresses de travail
 apres_terminateur*.txt
+port/generated_android/

@@ -9,7 +9,40 @@
 setjmp_address = 0x82DF9300
 longjmp_address = 0x82DF8FE0
 
+# 2.0 régénération, palier 1 (docs/rendu_2_0.md) : CR, CTR, XER et la réservation lwarx/stwcx
+# deviennent des variables locales de chaque fonction au lieu de champs de ctx. Aucun de nos crochets
+# ne les lit (vérifié le 2026-11-20). ctx.lr reste écrit avant chaque appel (skip_lr absent).
+# Retour en arrière : supprimer ces lignes et remettre Documents\WWE12-PC\sauvegarde_generated_2_0_palier0.
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+# Palier 2 (non_argument_as_local) RETIRÉ le 2026-11-20, repris le 2026-11-22 plus bas : le jeu gelait au démarrage. Les fonctions
+# __savefpr / __restfpr / __savevmx / __restvmx reçoivent dans r12 l'adresse de leur zone de sauvegarde ;
+# r12 devenu local (0), elles écrivaient les flottants près de l'adresse 0 et relisaient des valeurs
+# fausses. 66 autres fonctions lisent aussi r11 / r12 de leur appelant. Le générateur ne supporte ce
+# réglage qu'avec non_volatile_as_local, qui supprime ces appels (docs/rendu_2_0.md, palier 2).
+
+# Palier 3 : r14-r31, f14-f31, v14-v31 et v64-v127 en locaux ; les appels __save* / __rest* disparaissent.
+# Les crochets qui lisaient r28-r31 de leur appelant prennent la valeur d'enregistreurs (wwe12_regen_check.h).
+non_volatile_as_local = true
+
+# Palier 4 : mémoire du jeu sans « volatile » (patch SDK rexglue-sdk-regen-2-0.patch). Le matériel (MMIO)
+# le garde ; une barrière du compilateur avant chaque saut en arrière (boucles d'attente d'un autre fil) et à
+# chaque sync / lwsync / eieio / db16cyc. Retour en arrière : supprimer cette ligne, régénérer (ou remettre
+# Documents\WWE12-PC\sauvegarde_generated_2_0_palier3).
+plain_memory = true
+
+# Palier 2 repris (2026-11-22) : r0, r2, r11, r12, f0, v32-v63 en locaux. Les __save* / __rest* ne sont plus
+# appelés (palier 3). Le patch SDK garde ces registres dans ctx pour les funclets SEH (58 lisent leur cadre
+# dans r12) et pour les fonctions « non_argument_in_ctx » ci-dessous (la sonde de pile, taille dans r12) ;
+# les appelants recopient leurs locaux autour de l'appel, et r0 / r2 / r11 / r12 avant chaque appel indirect.
+# Retour en arrière : supprimer cette ligne, régénérer (ou remettre sauvegarde_generated_2_0_palier4).
+non_argument_as_local = true
+
 [functions]
+# Palier 2 : fonctions qui prennent un registre « non argument » hors des règles d'appel.
+0x82A77A44 = { non_argument_in_ctx = true }  # sonde de pile (__chkstk) : taille du cadre dans r12
 # Fonctions sans entrée .pdata, atteintes seulement par un saut b (tail-call) :
 # signalées « UnresolvedCall » par le premier codegen, et retrouvées par tools/find_fptrs.py.
 0x823AC7F8 = {}  # b depuis 0x822DD24C

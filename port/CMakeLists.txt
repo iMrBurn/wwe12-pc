@@ -14,7 +14,13 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" WWE12_VERSION LIMIT_COUNT 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
 add_compile_definitions(WWE12_VERSION="${WWE12_VERSION}")
 
-include(generated/rexglue.cmake)
+# Android: code traduit à part (ancien réglage, avant la 2.0), voir docs/android_generated_separe_2_0.md.
+if(ANDROID AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated_android/rexglue.cmake")
+    message(STATUS "Android : code généré = generated_android (ancien réglage)")
+    include(generated_android/rexglue.cmake)
+else()
+    include(generated/rexglue.cmake)
+endif()
 
 # Sources
 set(WWE12_SOURCES
@@ -47,7 +53,7 @@ if(WIN32)
     configure_file(res/wwe12.rc.in "${CMAKE_CURRENT_BINARY_DIR}/wwe12.rc" @ONLY)
     list(APPEND WWE12_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/wwe12.rc")
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/wwe12.rc" PROPERTIES
-        OBJECT_DEPENDS "${WWE12_RES_DIR}/wwe12.ico;${WWE12_RES_DIR}/ps3_buttons.bin;${WWE12_RES_DIR}/iquit13.bin")
+        OBJECT_DEPENDS "${WWE12_RES_DIR}/wwe12.ico;${WWE12_RES_DIR}/ps3_buttons.bin;${WWE12_RES_DIR}/iquit13.bin;${WWE12_RES_DIR}/ecw_svr11.bin;${WWE12_RES_DIR}/mitb_2k25.bin;${WWE12_RES_DIR}/cashin_2k25.bin")
 endif()
 
 if(WIN32)

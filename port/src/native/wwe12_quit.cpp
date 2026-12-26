@@ -312,12 +312,18 @@ REX_EXTERN(__imp__sub_8253A028);
 // 45061, SHOP relabelled EXIT by wwe12_menu_patch.cpp, closes the game.
 void Wwe12DiscordDecide(const PPCContext &ctx, u8 *base);  // wwe12_discord.cpp: the mode for Discord
 void Wwe12MatchDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_match_modes.cpp: I QUIT chosen?
+void Wwe12MouseProbeTick(int kind, const PPCContext &ctx, u8 *base);  // wwe12_mouse_probe.cpp (dev)
+void Wwe12SuperstarSaveCopies(const PPCContext &ctx, u8 *base);  // wwe12_superstar_mods.cpp: the mods' moves in the save
 extern "C" REX_FUNC(sub_8253C3F0) {
+  Wwe12MouseProbeTick(5, ctx, base);
   Wwe12DiscordDecide(ctx, base);
   {
     PPCContext probe = ctx;
     __imp__sub_8253A028(probe, base);
     const u32 entry = probe.r3.u32;
+    // (a row the player chose: the menus' root, parent -1, is "chosen" by the game itself when they start)
+    if (entry && entry != 0xFFFFFFFFu && bd::mem::load<u32>(entry + 4) != 0xFFFFFFFFu)
+      Wwe12SuperstarSaveCopies(ctx, base);
     if (entry && entry != 0xFFFFFFFFu)
       Wwe12MatchDecide(bd::mem::load<u32>(entry), bd::mem::load<u32>(entry + 4), bd::mem::load<u32>(entry + 24));
   }

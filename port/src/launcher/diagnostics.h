@@ -31,6 +31,11 @@ inline std::string WindowsVersion() {
     return "unknown";
   char buf[64];
   snprintf(buf, sizeof(buf), "%lu.%lu build %lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+  // Windows 11 still reports 10.0; its builds start at 22000.
+  if (v.dwMajorVersion == 10 && v.dwBuildNumber >= 22000)
+    return std::string("Windows 11 (") + buf + ")";
+  if (v.dwMajorVersion == 10)
+    return std::string("Windows 10 (") + buf + ")";
   return buf;
 }
 

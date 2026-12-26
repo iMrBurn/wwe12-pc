@@ -27,9 +27,15 @@
 #include "native/wwe12_display.h"
 // I QUIT gauge (native/wwe12_iquit.cpp): the drawer and a way to the UI thread
 void Wwe12IQuitOverlayInit(rex::ui::ImGuiDrawer* drawer, std::function<void(std::function<void()>)> post);
+void Wwe12DisplaySetPoster(std::function<void(std::function<void()>)> post);  // wwe12_display.cpp: notices
+namespace rex::ui {
+class ImmediateDrawer;
+}
+void Wwe12OverlayPictures(rex::ui::ImmediateDrawer* drawer);  // to put pictures in the overlay (wwe12_looks_page.cpp)
 void Wwe12IQuitFonts(ImFontAtlas* atlas);  // WWE '13's own I Quit images in the overlay's atlas (wwe12_iquit.cpp)
 #include "native/wwe12_graphics_menu.h"
 #include "native/wwe12_jukebox.h"
+#include "native/wwe12_cpu_ai.h"
 #include <rex/input/input_system.h>
 #endif
 
@@ -59,7 +65,11 @@ void Wwe12NoModsRestore(const std::filesystem::path& user_root);
 void Wwe12NoModsHide(const std::filesystem::path& user_root);
 // Écran de choix des arènes (native/wwe12_arena_pages.cpp) : « LB  PAGE 1 / 2  RB » au-dessus de la grille.
 void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer* drawer, std::function<void(std::function<void()>)> post);
+// Paint Tool : 10 pages de 20 logos (native/wwe12_paint_pages.cpp), LB / RB dans la grille, « PAGE n / 10 ».
+void Wwe12PaintPagesInit(const std::filesystem::path& user_root, rex::ui::ImGuiDrawer* drawer,
+                         std::function<void(std::function<void()>)> post);
 #else
+inline void Wwe12PaintPagesInit(const std::filesystem::path&, rex::ui::ImGuiDrawer*, std::function<void(std::function<void()>)>) {}
 inline void Wwe12ArenaPagesInstallLabel(rex::ui::ImGuiDrawer*, std::function<void(std::function<void()>)>) {}
 inline void Wwe12NoModsRestore(const std::filesystem::path&) {}
 inline void Wwe12NoModsHide(const std::filesystem::path&) {}
@@ -87,6 +97,7 @@ bool Wwe12TryNextBackend();
 namespace rex::input { class InputSystem; }
 void Wwe12ButtonsSetInput(rex::input::InputSystem* input);  // wwe12_buttons.cpp
 void Wwe12KbdInit(rex::ui::Window* window);  // wwe12_kbd.cpp: keyboard typing in letter grids
+void Wwe12MouseMenusInit(rex::ui::Window* window);  // wwe12_mouse_menus.cpp: the mouse in the menus
 
 // Installe les DLC posés dans le dossier « dlc » à côté de l'exe (wwe12_dlc.cpp).
 void Wwe12InstallDlc(const std::filesystem::path& user_data_root);
@@ -98,6 +109,7 @@ void Wwe12DiscordStart();  // wwe12_discord.cpp (nothing outside Windows)
 void Wwe12ImportSaves(const std::filesystem::path& user_data_root);  // wwe12_saves.cpp
 #if defined(__ANDROID__)
 void Wwe12AndroidCaptureStderr();  // android/wwe12_android.cpp: plume's errors into the log
+void Wwe12AndroidJoystickLog();    // android/wwe12_joystick_log.cpp: pads without a mapping into the log (#87)
 #endif
 
 class Wwe12App : public rex::ReXApp {
@@ -115,6 +127,12 @@ class Wwe12App : public rex::ReXApp {
   void OnPreSetup(rex::RuntimeConfig& config) override {
 #if defined(__ANDROID__)
     Wwe12AndroidCaptureStderr();
+    // #87: SDL's controller database is read from the app's folder (the relative name of the SDK's default
+    // pointed at no file there), written at each start by WWE12Activity.prepareFolder.
+    if (const char* app_dir = std::getenv("REX_APP_DIR"); app_dir && *app_dir) {
+      rex::cvar::SetFlagByName("hid_mappings_file", std::string(app_dir) + "/gamecontrollerdb.txt");
+    }
+    Wwe12AndroidJoystickLog();
 #endif
     // Jouer sans mods : les mods restent sur le disque, ils ne sont simplement pas lus cette fois.
     if (REXCVAR_GET(wwe12_no_mods)) {
@@ -299,7 +317,9 @@ class Wwe12App : public rex::ReXApp {
 #if defined(SVR_NATIVE_RENDERER)
   // Le device plume dessine les overlays ImGui au moment du Present.
   std::unique_ptr<rex::ui::ImmediateDrawer> OnCreateImmediateDrawer() override {
-    return std::make_unique<bd::gpu::ImGuiOverlayDrawer>();
+    auto drawer = std::make_unique<bd::gpu::ImGuiOverlayDrawer>();
+    Wwe12OverlayPictures(drawer.get());
+    return drawer;
   }
 
   void OnPreLaunchModule() override {
@@ -338,10 +358,14 @@ class Wwe12App : public rex::ReXApp {
     // OPTIONS > GRAPHICS (wwe12_graphics_menu.cpp): the game's own option pages, saved here.
     Wwe12GraphicsMenuInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");
     Wwe12JukeboxInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");  // OPTIONS > JUKEBOX
+    Wwe12CpuAiInit(rex::filesystem::GetExecutableFolder() / "wwe12.toml");  // OPTIONS > GRAPHICS > CPU AI
     Wwe12DisplayInit(imgui_drawer());  // FPS counter (F2), CPU priority
+    Wwe12DisplaySetPoster([this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });
     Wwe12IQuitOverlayInit(imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // I QUIT gauge (wwe12_iquit.cpp)
     Wwe12ArenaPagesInstallLabel(imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // arena select: page label, LB / RB
+    Wwe12PaintPagesInit(user_data_root_, imgui_drawer(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // Paint Tool: logo pages
     Wwe12KbdInit(window());  // physical keyboard in the game's letter grids (Create a Story...)
+    Wwe12MouseMenusInit(window());  // the mouse in the menus (click A / B, wheel up / down)
     if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
       Wwe12ButtonsSetInput(input);
     }

@@ -6,6 +6,10 @@
 // block's number in their names). SvR 2011's scenes have cameras 60, 61 and 66: 66 is written as 62.
 //
 // svr_scene_convert <ymks bank> <template record, or Nyujyo0.pac> <act number> <out record> [act for the header]
+// [ramp=<source frame>,<camera down>,<role>,<role up>] (2K25 cash-in scene: ramp=126,170,2,30)
+// [case=<role>,<source frame>,<role after>[,<poses>]] (its briefcase, and its poses' file)
+// [arms=<role>,<file>] (some bones of a role: "bone_name frame rx ry rz", radians)
+// [shot=<from>,<to>,<right>,<down>]... (the camera moved, cm). The scene as shipped: docs/univers.md, section 57.
 // The template gives the record header and the body template (a WWE '12 act's first role block).
 #include <cstdio>
 #include <fstream>
@@ -80,6 +84,65 @@ int main(int argc, char **argv) {
       std::copy(h.begin(), h.begin() + 0x70, tpl_head.begin());
   }
   const int act = std::atoi(argv[3]);
+  // the scene's first shot, on the ramp (a WWE 2K25 scene: its ramp is higher than WWE '12's, SvR 2011's lower): until
+  // this frame of the source, the camera is moved down and the role up (cm)
+  int ramp_end = 0, ramp_role = -1;
+  double ramp_cam = 0, ramp_up = 0;
+  if (argc > 6 && std::sscanf(argv[6], "ramp=%d,%lf,%d,%lf", &ramp_end, &ramp_cam, &ramp_role, &ramp_up) != 4)
+    return std::fprintf(stderr, "ramp=<source frame>,<camera down>,<role>,<role up>\n"), 1;
+  // the Money in the Bank briefcase (track 6): held in the right hand by one person then another, and gone at a frame (the
+  // referee gives it over the ropes, out of the picture); frames of the source; the persons are WWE '12's
+  int case_first = -1, case_at = 0, case_then = 0;
+  if (argc > 7 && std::sscanf(argv[7], "case=%d,%d,%d", &case_first, &case_at, &case_then) != 3)
+    return std::fprintf(stderr, "case=<role>,<source frame>,<role after it>[,<poses>]\n"), 1;
+  // ... its poses in the hand (tools/dev/cash_in_case.py), when BryanCisf's single one isn't kept
+  std::vector<std::array<double, 7>> case_poses;
+  if (argc > 7) {
+    const std::string a = argv[7];
+    size_t at = 0;
+    for (int i = 0; i < 3 && at != std::string::npos; ++i)
+      at = a.find(',', at + 1);
+    if (at != std::string::npos) {
+      std::ifstream f(a.substr(at + 1));
+      std::array<double, 7> k;
+      while (f >> k[0] >> k[1] >> k[2] >> k[3] >> k[4] >> k[5] >> k[6])
+        case_poses.push_back(k);
+      if (case_poses.empty())
+        return std::fprintf(stderr, "no pose in %s\n", a.substr(at + 1).c_str()), 1;
+    }
+  }
+  // shots whose camera is moved: source frames [from, to), to its right and down (cm)
+  struct Shot {
+    int from, to;
+    double right, down;
+  };
+  std::vector<Shot> shots;
+  // bones of a role whose rotations are given (cash_in_case.py: the referee's arms, apart by the briefcase's width)
+  int arms_role = -1;
+  std::map<uint32_t, std::vector<RotKey>> arms;
+  for (int i = 8; i < argc; ++i) {
+    if (const std::string a = argv[i]; a.rfind("arms=", 0) == 0) {
+      const size_t comma = a.find(',');
+      arms_role = std::atoi(a.c_str() + 5);
+      std::ifstream f(comma == std::string::npos ? "" : a.substr(comma + 1));
+      std::string bone;
+      double t, r[3];
+      while (f >> bone >> t >> r[0] >> r[1] >> r[2]) {
+        for (size_t b = bone.find('_'); b != std::string::npos; b = bone.find('_'))
+          bone[b] = ' ';
+        arms[yanm::NameHash(bone)].push_back({int(t), {Wrap16(r[0] / kPi16), Wrap16(r[1] / kPi16), Wrap16(r[2] / kPi16)}});
+      }
+      if (arms.empty())
+        return std::fprintf(stderr, "arms=<role>,<file>\n"), 1;
+      for (auto &[h, keys] : arms)
+        keys = ReduceRot(keys, 0.1);
+      continue;
+    }
+    Shot sh;
+    if (std::sscanf(argv[i], "shot=%d,%d,%lf,%lf", &sh.from, &sh.to, &sh.right, &sh.down) != 4)
+      return std::fprintf(stderr, "shot=<from>,<to>,<right>,<down>\n"), 1;
+    shots.push_back(sh);
+  }
   Ctx ctx;
   std::vector<Motion> bank;
   Span T;
@@ -108,6 +171,37 @@ int main(int argc, char **argv) {
   std::vector<BlockOut> blocks;
   for (auto &[yx, m] : tracks) {
     const int y = yx.first, x = yx.second;
+    if (y == 6 && case_first >= 0) {
+      BlockOut b;
+      std::map<int, std::vector<Span>> fe;
+      const bool ok = PropBlock(m->data, T, 2 * int(m->frames) + 1, {{"bone01", {}}}, b.raw, fe, ctx, GripOf(2557));
+      if (!ok)
+        return std::fprintf(stderr, "briefcase: %s\n", ctx.why.c_str()), 1;
+      if (!case_poses.empty()) {  // (the root: position and rotation; the box, its bone, stays at its place in it)
+        std::vector<PosKey> pos;
+        std::vector<RotKey> rot;
+        for (const auto &k : case_poses) {
+          pos.push_back({int(k[0]), {k[1], k[2], k[3]}});
+          RotKey q{int(k[0]), {}};
+          for (size_t i = 0; i < 3; ++i)
+            q.e[i] = Wrap16(k[4 + i] / kPi16);
+          rot.push_back(q);
+        }
+        const int last = 2 * int(m->frames);
+        pos.push_back({last, pos.back().v}), rot.push_back({last, rot.back().e});
+        b.raw.tracks[0].c[kRot16].keys = RotKeys16(rot);
+        b.raw.tracks[0].c[kPos16] = Quant(pos, 0.05, 1e-6, true, ctx);
+      }
+      // (full size and always there: in a scene the game doesn't read a held prop's scale - test 36, 0.8 and the 0 of its
+      // end both unseen -, so the poses hide it under the floor)
+      const auto held = [](int role) { return std::vector<Cmd>{{180, 1, {uint8_t(role), 0, 0, 0}}, {167, 0, {}}}; };
+      b.events = {{0, held(case_first)}, {2 * case_at, held(case_then)}, {2 * int(m->frames), {{254, 0, {}}}}};
+      char name[16];
+      std::snprintf(name, sizeof(name), "%04d%04d", x, y);
+      b.name = name;
+      blocks.push_back(std::move(b));
+      continue;
+    }
     if (y >= 6 && y < 60) {  // an object (prop...): the game loads the objects of ITS act, not ours: left out
       std::printf("object track %d left out\n", y);
       continue;
@@ -118,11 +212,15 @@ int main(int argc, char **argv) {
       std::vector<BodyKey> keys;
       if (!BodyKeys(m->data, T, keys, ctx))
         return std::fprintf(stderr, "role %d: %s\n", y, ctx.why.c_str()), 1;
+      if (y == ramp_role)
+        for (auto &k : keys)
+          if (k.frame < ramp_end)
+            k.root[1] -= ramp_up / (10 * kRootUnit);
       std::map<int, std::vector<Span>> fe;
       for (auto &k : keys)
         for (auto &ev : k.events)
           fe[k.frame].push_back(ev);
-      if (!BodyBlock(tpl, keys, 2 * int(m->frames) + 1, {}, b.raw, ctx))
+      if (!BodyBlock(tpl, keys, 2 * int(m->frames) + 1, y == arms_role ? arms : decltype(arms){}, b.raw, ctx))
         return std::fprintf(stderr, "role %d body: %s\n", y, ctx.why.c_str()), 1;
       b.events = ConvertEvents(fe, kChar);
       std::snprintf(name, sizeof(name), "%04d%04d", x, y);
@@ -134,6 +232,15 @@ int main(int argc, char **argv) {
         return std::fprintf(stderr, "track %d (camera?): %s\n", y, ctx.why.c_str()), 1;
       if (keys.empty())
         continue;
+      for (auto &k : keys)
+        if (k.f + k.c < ramp_end)  // (the key's target frame: the cut itself is the next shot's)
+          k.eye[1] += ramp_cam;
+      for (auto &k : keys)
+        for (const auto &sh : shots)
+          if (k.f + k.c >= sh.from && k.f + k.c < sh.to) {
+            const double fx = k.R13[1], fz = k.R13[7], n = std::hypot(fx, fz);
+            k.eye[0] += sh.right * fz / n, k.eye[2] -= sh.right * fx / n, k.eye[1] += sh.down;
+          }
       if (!CameraBlock(keys, 2 * int(m->frames) + 1, pel, b.raw, ctx))
         return std::fprintf(stderr, "camera %d: %s\n", y, ctx.why.c_str()), 1;
       for (auto &t : b.raw.tracks)

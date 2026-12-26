@@ -58,6 +58,22 @@ public class WWE12Activity extends SDLActivity {
         if (dir == null) return;
         new File(dir, "game").mkdirs();
         copyAssetIfMissing(context, "wwe12.toml", new File(dir, "wwe12.toml"));
+        // Controller database (SDL_GameControllerDB, Android lines): rewritten at each start from the APK's copy
+        // plus the player's own lines (gamecontrollerdb_custom.txt, same folder). The game reads it (#87).
+        try (InputStream in = context.getAssets().open("gamecontrollerdb.txt");
+             OutputStream o = new FileOutputStream(new File(dir, "gamecontrollerdb.txt"))) {
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            File custom = new File(dir, "gamecontrollerdb_custom.txt");
+            if (custom.isFile()) {
+                o.write('\n');
+                try (InputStream c = new java.io.FileInputStream(custom)) {
+                    for (int n; (n = c.read(buf)) > 0; ) o.write(buf, 0, n);
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "cannot write gamecontrollerdb.txt", e);
+        }
         // Pipelines shipped with this version: replaced at each start, so an update brings its own.
         new File(dir, "pipelines_seed.w12p").delete();
         copyAssetIfMissing(context, "pipelines_seed.w12p", new File(dir, "pipelines_seed.w12p"));

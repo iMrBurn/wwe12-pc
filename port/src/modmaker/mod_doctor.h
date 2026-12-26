@@ -118,7 +118,7 @@ class Page {
     std::set<std::string> superstar_ids;
     std::map<std::string, std::string> attire_owner;  // "NNN/entry" -> the first mod giving it
     std::map<int, std::string> moves_owner;           // a superstar -> the last moves mod for him so far
-    int added_arenas = 0;
+    int added_arenas = 0, shows = 0;
     std::vector<fs::path> dirs;
     for (fs::directory_iterator k(root, ec), end; !ec && k != end; k.increment(ec))
       if (k->is_directory(ec) && k->path().filename() != "." )
@@ -147,9 +147,13 @@ class Page {
                   : "No manifest.txt: not a mod (the launcher doesn't see it).");
         continue;
       }
-      if (Value(text, "game") != "wwe12")
-        add(2, fr ? "Mod d'un autre jeu (game=wwe12 manque) : WWE '12 ne le lira pas comme il faut."
-                  : "A mod for another game (no game=wwe12): WWE '12 won't read it right.", off, disable());
+      // (a mod with no game= line is an old WWE '12 one made with our own tools: only a game that says another game is wrong)
+      if (const std::string game = Value(text, "game"); game.empty())
+        add(0, fr ? "Ancien format (pas de ligne game=wwe12) : il est lu comme un mod WWE '12, rien à faire."
+                  : "Old format (no game=wwe12 line): read as a WWE '12 mod, nothing to do.");
+      else if (game != "wwe12")
+        add(2, fr ? "Mod d'un autre jeu (game=" + game + ") : WWE '12 ne le lira pas comme il faut."
+                  : "A mod for another game (game=" + game + "): WWE '12 won't read it right.", off, disable());
       const bool on = !fs::exists(dir / "disabled", ec);
       if (!on) {
         add(0, fr ? "Désactivé : le jeu ne le voit pas." : "Turned off: the game doesn't see it.",
@@ -161,7 +165,11 @@ class Page {
       }
       const std::string type = Value(text, "type");
       if (type == "superstar") {
-        superstar_ids.insert(Value(text, "id").empty() ? id : Value(text, "id"));
+        const std::string sid = Value(text, "id").empty() ? id : Value(text, "id");
+        if (!superstar_ids.insert(sid).second)  // the same id twice: the two mods share one slot
+          add(1, (fr ? "Même identifiant (" : "The same id (") + sid +
+                     (fr ? ") qu'un autre catcheur ajouté : ils se disputent le même numéro. Retirez-en un."
+                         : ") as another added superstar: they fight for one number. Remove one."));
         CheckSuperstar(fr, disc, dir, text, add, off, disable());
       } else if (type == "attire" && fs::exists(dir / "attire" / "attire.pac", ec)) {
         const std::string key = Value(text, "superstar") + "/" + Value(text, "attire");
@@ -188,6 +196,20 @@ class Page {
             !fs::exists(dir / "superstar" / "theme.wem", ec) && !fs::exists(dir / "superstar" / "victory" / "EVP.bin", ec))
           add(1, fr ? "Il n'apporte rien au jeu (ni prises, ni entrée, ni scène de victoire, ni musique)."
                     : "It brings nothing to the game (no moves, entrance, victory scene or theme).");
+      } else if (type == "show") {
+        ++shows;
+        const std::string arena = Value(text, "arena_mod"), show = Value(text, "name");
+        if (show.empty() || show.size() > 31)
+          add(2, fr ? "Son nom manque ou dépasse 31 lettres : le jeu ne le proposera pas."
+                    : "Its name is missing or longer than 31 letters: the game won't offer it.",
+              off, disable());
+        std::error_code e2;
+        if (const fs::path a = dir.parent_path().parent_path() / "Arenas" / fs::path(std::u8string(arena.begin(), arena.end()));
+            !arena.empty() && (!fs::exists(a / "manifest.txt", e2) || fs::exists(a / "disabled", e2)))
+          add(1, (fr ? "Son arène ajoutée (" : "Its added arena (") + arena +
+                     (fr ? ") n'est pas installée ou est désactivée : il joue dans celle du jeu."
+                         : ") isn't installed or is turned off: it plays in the game's."),
+              off, disable());
       } else if (type == "arena" && Value(text, "slot") == "new") {
         ++added_arenas;
         CheckAddedArena(fr, dir, text, add, off, disable());
@@ -230,6 +252,11 @@ class Page {
     // (the game takes 35 added arenas at most - its banner pack has 35 free textures, two pages - and leaves the next
     // ones out; "[arena pages] arena mods: 35 added arenas at most, N ignored" in its log. A player saw only two pages,
     // 2026-11-10)
+    if (shows > 6)
+      problems_.push_back({1, fr ? "Shows de l'Univers" : "Universe shows",
+                           fr ? "Plus de 6 shows : le jeu n'a de la place que pour 6, et les images des suivants ne sont pas ajoutées."
+                              : "Over 6 shows: the game has room for 6, and the next ones' pictures aren't added.",
+                           "", {}});
     if (added_arenas > 35)
       problems_.push_back({2, fr ? "Arènes ajoutées" : "Added arenas",
                            fr ? "Plus de 35 arènes ajoutées (" + std::to_string(added_arenas) + ") : le jeu n'en prend "
@@ -257,6 +284,7 @@ class Page {
   }
 
   const std::vector<Problem> &Problems() const { return problems_; }
+  int Read() const { return read_; }  // how many mods the last Check read
 
  private:
   using Add = std::function<void(int, const std::string &, const std::string &, std::function<bool()>)>;
@@ -433,6 +461,18 @@ class Page {
       add(2, fr ? "Sa base n'est pas une arène du jeu (0 à 22) : elle ne sera pas ajoutée."
                 : "Its base isn't one of the game's arenas (0 to 22): it won't be added.",
           off, disable);
+    for (const char *role : {"referee", "ring_announcer"}) {  // (its staff mods: staff_pick.h)
+      const std::string who = Value(text, role);
+      std::error_code e2;
+      if (who.empty() || who == "-")
+        continue;
+      const fs::path staff = dir.parent_path().parent_path() / "Staff" / fs::path(std::u8string(who.begin(), who.end()));
+      if (!fs::exists(staff / "manifest.txt", e2) || fs::exists(staff / "disabled", e2))
+        add(1, (role[1] == 'e' ? (fr ? "Son arbitre (" : "Its referee (") : (fr ? "Son annonceur (" : "Its ring announcer (")) + who +
+                   (fr ? ") n'est pas installé ou est désactivé : le jeu garde le sien (page ARÈNES pour en choisir un autre)."
+                       : ") isn't installed or is turned off: the game keeps its own (ARENAS page to pick another)."),
+            off, disable);
+    }
     const fs::path a = dir / "arena";
     std::error_code ec;
     const Bytes pac = ReadBytes(a / "arena.pac");

@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -35,6 +36,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <memory>
@@ -56,10 +59,13 @@
 #include "svr_hook.h"
 
 #include "../modmaker/menu_pictures.h"
+#include "wwe12_show_banner.h"
+#include "wwe12_mod_merge.h"
 #include "../modmaker/superstar_pack.h"
 #include "../modmaker/svrfmt/jboy.h"
 
 REXCVAR_DECLARE(bool, wwe12_iquit);                // wwe12_match_modes.cpp
+REXCVAR_DECLARE(bool, wwe12_announcer_climb);
 REXCVAR_DECLARE(bool, wwe12_iquit_wwe13_motions);  // wwe12_iquit.cpp
 // WWE '13's I Quit files in the exe (wwe12_iquit.cpp): name, bytes
 const std::vector<std::pair<std::string, std::vector<uint8_t>>> &Wwe12IQuit13Files();
@@ -68,11 +74,19 @@ REXCVAR_DEFINE_BOOL(wwe12_superstar_mods, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_added_moves, false, "WWE12",
                     "Superstar and moves mods: their moves WWE '12 hasn't (from other games) added to the game. Off: "
                     "their slots keep the base superstar's moves (the added ones changed shared move data, 2026-11-10).");
+REXCVAR_DEFINE_BOOL(wwe12_mods_keep_edits, true, "WWE12",
+                    "A mod updated keeps the moves and entrance of its superstar edited in the game (only what "
+                    "the player changed; the rest is the mod's new one).");
 REXCVAR_DEFINE_BOOL(wwe12_belt_donor, true, "WWE12",
                     "Added superstars with their own model: the waist belt's fit of the game's superstar nearest in build.");
 
 // (wwe12_arena_pages.cpp) a ribbon / wall movie the game can play: 180 frames or more, 1.8 MB at most
 bool OwnScreenFits(const std::filesystem::path &p);
+void Wwe12DisplayNotice(std::string text, double seconds);  // wwe12_display.cpp: a text on screen
+// (wwe12_superstar_looks.cpp) SUPERSTAR LOOKS: a CAW part on a superstar's attire, made at startup
+void Wwe12SuperstarLooksAdd(const std::function<bool(const std::string &, svrfmt::Bytes &)> &read_game,
+                            const std::function<bool(const std::string &, uint32_t, svrfmt::Bytes &)> &read_head,
+                            const std::filesystem::path &user_root, std::vector<superstar_pack::Attire> &attires);
 
 namespace {
 
@@ -87,6 +101,11 @@ std::map<std::string, uint32_t> g_mod_movies;          // ... by its mod's folde
 std::set<uint32_t> g_mod_minitrons;  // video numbers whose titantron a VIDEOS mod replaced (sub_82A31538 below)
 std::set<std::pair<uint32_t, uint32_t>> g_own_screens;  // (kind: 1 ribbon, 2 wall; its video number) its mod has
 std::vector<std::pair<uint32_t, std::string>> g_themes;  // added superstars' own themes: music number, name
+// (2.0) an entrance per attire: added superstar -> [0] the entrance, [1] the music, [2] the video number of its attires
+// 1-4 (0: its own), from its mod's attire<N>_entrance= / _music= / _titantron= lines (Kaiko's idea, as the game does for
+// Cody Rhodes' second attire). Filled once at the start.
+using AttireNumbers = std::array<std::array<int, 4>, 3>;
+std::map<uint32_t, AttireNumbers> g_attire_entrance;
 fs::path g_menu_dir;                    // the dressed menu files of this start, "" = the game's
 // The menu pictures mods' layouts (menu_pictures.h), appended to the served MnLayHD.pac / MnLaySD.pac: directory name
 // -> {first 2 KB sector, size in 256 bytes} in that copy ([0] HD, [1] SD); answered by the file directory
@@ -94,6 +113,9 @@ fs::path g_menu_dir;                    // the dressed menu files of this start,
 std::map<std::string, std::pair<uint32_t, uint32_t>> g_menu_entries[2];
 // The added arenas' photos (1.4): arena mod folder -> {its picture's name "Uni_arena_Mnn", that name in guest memory}
 std::map<std::string, std::pair<std::string, uint32_t>> g_arena_pictures;
+// The show mods' pictures (2.0): show mod folder -> its logo, small logo and banner ("PPV_M00", "PPV_M002", "PPVbg_M00"),
+// each with its name in guest memory.
+std::map<std::string, std::array<std::pair<std::string, uint32_t>, 3>> g_show_pictures;
 std::map<uint32_t, Bytes> g_records;    // added superstar -> its record as the save keeps it (286 bytes)
 // The game's situation sets (m.pac ZMVM, "STAT", "RUN"...) the pack serves with the added moves, under lowercase names
 // (zmvm_add.h), and those names' paths in guest memory for the lookup hook (sub_827D98D8).
@@ -105,6 +127,8 @@ std::map<std::string, uint32_t> g_zmvm_path_at;
 fs::path g_relations_file;  // Documents/wwe12/relations_cleared.txt: the added superstars whose Universe relations went
 std::map<uint32_t, Bytes> g_moves;      // ... its moves and entrance (CHAR / PRO) as the save keeps them (1068 bytes)
 Bytes g_cena_moves;                     // John Cena's (139), as the save keeps them: where they are is checked on his
+std::map<uint32_t, Bytes> g_ref_moves;  // every superstar's (the same chEtc.pac's CHAR / PRO), for the check below when
+                                        // Cena's alone fails (wwe12_moves_place_check)
 // The superstars the moves mods are for (Documents\wwe12\moves_mods.txt, one number a line): this start's, and those
 // whose mod is gone since. The save keeps its own copy of their moves and entrance: a gone one's is put back to the
 // game's record once (else the save kept the mod's, its entrance a number nothing serves any more), then forgotten.
@@ -132,6 +156,15 @@ std::map<uint32_t, Bytes> g_originals;  // a moves mod's superstar -> the game's
 // Added superstars whose roster copy wasn't theirs (another name at +42) when RemakeAddedRecords made it again: their
 // moves copy, in the same place, is another's too (made again at the select screen, then forgotten).
 std::set<uint32_t> g_slot_was_another;
+
+// A mod updated after the player edited his moves or entrance in the game: the edits stay (wwe12_mods_keep_edits; on since the
+// user's test of 2026-12-23).
+// The mod's record as it was put in the save is kept in Documents\wwe12\mod_moves (NNN.bin, checked by its hash in
+// moves_applied.txt); NNN_before.bin, the one before, only until the game has saved after an update: closed unsaved,
+// the save still holds the copy from before the update, merged again from that one.
+fs::path MovesBase(uint32_t id, bool before) {
+  return g_applied_file.parent_path() / "mod_moves" / (std::to_string(id) + (before ? "_before.bin" : ".bin"));
+}
 
 void WriteAppliedFile() {
   std::string text;
@@ -593,6 +626,74 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
       adds.push_back(std::move(a));
     }
   }
+  // (the show mods' logo and banner, 2.0: mods\.svrmods\Shows\<id>\show\logo.dds, banner.dds, as new pictures beside
+  // the game's Add_01 / origin01; the Universe shows them by name, Wwe12ShowPictureName. Six at most: the game has room
+  // for six created shows, and every layout with those pictures grows)
+  g_show_pictures.clear();
+  {
+    std::vector<fs::path> shows;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Shows", ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_directory(ec) && !fs::exists(it->path() / "disabled", ec) &&
+          (fs::exists(it->path() / "show" / "logo.dds", ec) || fs::exists(it->path() / "show" / "banner.dds", ec)))
+        shows.push_back(it->path());
+    ec.clear();
+    std::sort(shows.begin(), shows.end());
+    if (shows.size() > 6) {
+      REXLOG_WARN("[menu pictures] {} show mods with pictures, 6 at most: the others keep their base show's", shows.size());
+      shows.resize(6);
+    }
+    for (size_t i = 0; i < shows.size(); ++i) {
+      const std::string nn = "M0" + std::to_string(i);
+      auto &names = g_show_pictures[rex::path_to_utf8(shows[i].filename())];
+      const auto add = [&](int which, const char *file, const std::string &name, const char *like, bool fill) {
+        menu_pictures::Added a{name, like, {}, fill};
+        if (!ReadHost(shows[i] / "show" / file, a.dds) || a.dds.empty())
+          return;
+        names[size_t(which)] = {name, 0};
+        adds.push_back(std::move(a));
+      };
+      add(0, "logo.dds", "PPV_" + nn, "Add_01", false);
+      add(1, "logo.dds", "PPV_" + nn + "2", "Add2_01", false);
+      add(2, "banner.dds", "PPVbg_" + nn, "PPVbg_origin01", true);
+    }
+  }
+  // (an ECW show in the Universe, "*ECW" in universe_show_mods.txt: its match-up picture, from the added ECW arena's
+  // banner, else drawn once from the game's logo)
+  if (Bytes list; ReadHost(user_root / "universe_show_mods.txt", list) &&
+                  std::string(list.begin(), list.end()).find(" *ECW") != std::string::npos) {
+    const fs::path kept = user_root / "menu_pictures" / "ecw_banner.dds";
+    menu_pictures::Added a{"PPVbg_ECW", "PPVbg_origin01", {}, true};
+    std::string arena;
+    for (fs::directory_iterator it(mods / ".svrmods" / "Arenas", ec), end; !ec && it != end; it.increment(ec)) {
+      const std::string id = rex::path_to_utf8(it->path().filename());
+      std::error_code e;
+      if (!fs::exists(it->path() / "disabled", e) && fs::exists(it->path() / "arena" / "banner.dds", e) &&
+          show_banner::ArenaRank(id) > (arena.empty() ? 0 : show_banner::ArenaRank(arena)))
+        arena = id;
+    }
+    ec.clear();
+    if (Bytes b; !arena.empty() && ReadHost(mods / ".svrmods" / "Arenas" / fs::path(arena) / "arena" / "banner.dds", b)) {
+      svrfmt::Image img;
+      if (svrfmt::DdsDecode(b, img))
+        if (const svrfmt::Image wide = show_banner::Widened(img); wide.w > 0)
+          a.dds = svrfmt::DdsEncode(wide, svrfmt::DxtFormat::kDxt5, false);
+      REXLOG_INFO("[menu pictures] ECW's match-up picture: {}'s banner{}", arena, a.dds.empty() ? ", not readable" : "");
+    }
+    if (a.dds.empty() && (!ReadHost(kept, a.dds) || a.dds.empty())) {
+      Bytes game;
+      svrfmt::Image logo;
+      if (ReadGame(vfs, "pac/menu/MnLayHD.pac", game) &&
+          svrfmt::DdsDecode(menu_pictures::Find(game, "PPV_ECW"), logo) && logo.w > 0) {
+        a.dds = svrfmt::DdsEncode(show_banner::Ecw(logo), svrfmt::DxtFormat::kDxt5, false);
+        WriteHost(kept, a.dds);
+      }
+      REXLOG_INFO("[menu pictures] ECW's match-up picture: {}", a.dds.empty() ? "no logo found" : "drawn");
+    }
+    if (!a.dds.empty()) {
+      g_show_pictures["*ECW"][2] = {a.name, 0};
+      adds.push_back(std::move(a));
+    }
+  }
   std::map<std::string, Bytes> pics;
   for (const auto &d : dirs)
     for (fs::directory_iterator it(d / "pictures", ec), end; !ec && it != end; it.increment(ec)) {
@@ -681,6 +782,14 @@ void MenuPictures(rex::filesystem::VirtualFileSystem *vfs, const fs::path &user_
     g_menu_dir = dir;
 }
 
+// A picture's name kept in guest memory for the whole game: its address, 0 if there is no room.
+uint32_t GuestName(const std::string &n) {
+  const uint32_t at = REX_KERNEL_MEMORY()->SystemHeapAlloc(uint32_t(n.size() + 1), 4);
+  for (size_t i = 0; at && i <= n.size(); ++i)
+    bd::mem::store<uint8_t>(at + uint32_t(i), uint8_t(i < n.size() ? n[i] : 0));
+  return at;
+}
+
 }  // namespace
 
 // (wwe12_universe.cpp, 1.4) the photo of added arena `id` (its mod's folder name, Wwe12ArenaId) in the Universe's
@@ -689,16 +798,21 @@ uint32_t Wwe12ArenaPictureName(const std::string &id) {
   const auto it = g_arena_pictures.find(id);
   if (it == g_arena_pictures.end() || g_menu_dir.empty())
     return 0;
-  if (!it->second.second) {
-    const std::string &n = it->second.first;
-    const uint32_t at = REX_KERNEL_MEMORY()->SystemHeapAlloc(uint32_t(n.size() + 1), 4);
-    if (!at)
-      return 0;
-    for (size_t i = 0; i <= n.size(); ++i)
-      bd::mem::store<uint8_t>(at + uint32_t(i), uint8_t(i < n.size() ? n[i] : 0));
-    it->second.second = at;
-  }
+  if (!it->second.second)
+    it->second.second = GuestName(it->second.first);
   return it->second.second;
+}
+
+// (wwe12_universe.cpp, 2.0) a picture of show mod `id` (its folder's name): the guest address of its name, 0 if none.
+// `which`: 0 its logo, 1 its small logo (the game's pairs), 2 its banner (the match-up picture).
+uint32_t Wwe12ShowPictureName(const std::string &id, int which) {
+  const auto it = g_show_pictures.find(id);
+  if (it == g_show_pictures.end() || g_menu_dir.empty() || which < 0 || which > 2)
+    return 0;
+  auto &[name, at] = it->second[size_t(which)];
+  if (!name.empty() && !at)
+    at = GuestName(name);
+  return at;
 }
 
 // (wwe12_arena_pages.cpp, the file directory) a menu pictures mod's layout of MnLayHD.pac / MnLaySD.pac ("/MLYE/USEI"):
@@ -892,6 +1006,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
     int entrance = 0;                         // entrance=NUMBER: that superstar's entrance, else the base's
     int own_entrance = 0;                     // entrance_own=NUMBER: its own (superstar/entrance/), else 0
     int champ_entrance = 0;                   // entrance_champ=NUMBER: its champion's (the same folder), else 0
+    AttireNumbers attire_entrance{};  // attire<N>_entrance= / _music= / _titantron=NUMBER: attire N's, else 0 (its own)
     std::vector<superstar_pack::NewMove> new_moves;  // superstar/moves/<number>.waze, _low.yanm, _high.yanm
     fs::path model, movie;
     fs::path theme;  // superstar/entrance/MUS_<own entrance>.bin: its own theme (a WWE '13 one), else empty
@@ -939,6 +1054,13 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
     mod.entrance = std::clamp(atoi(Value(text, "entrance").c_str()), 0, 372);
     mod.own_entrance = std::clamp(atoi(Value(text, "entrance_own").c_str()), 0, 999);
     mod.champ_entrance = std::clamp(atoi(Value(text, "entrance_champ").c_str()), 0, 999);
+    for (int k = 0; k < 3; ++k)
+      for (int n = 0; n < 4; ++n)
+        mod.attire_entrance[size_t(k)][size_t(n)] = std::clamp(
+            atoi(Value(text, ("attire" + std::to_string(n + 1) + (k == 0 ? "_entrance" : k == 1 ? "_music" : "_titantron"))
+                                 .c_str())
+                     .c_str()),
+            0, 999);
     if (mod.own_entrance > 0 &&
         fs::exists(d / "superstar" / "entrance" / ("MUS_" + std::to_string(mod.own_entrance) + ".bin"), ec))
       mod.theme = d / "superstar" / "entrance" / ("MUS_" + std::to_string(mod.own_entrance) + ".bin");
@@ -1030,6 +1152,8 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       const fs::path save = user_root / "B13EBABEBABEBABE" / "54510890" / "00000001" / "SaveData.dat" / "SaveData.Dat";
       if (!g_applied_before.empty() && fs::exists(save, e2) && fs::exists(g_applied_file, e2) &&
           fs::last_write_time(save, e2) > fs::last_write_time(g_applied_file, e2)) {
+        for (const auto &[id, h] : g_applied_before)  // (MovesBase: an update the game has saved)
+          fs::remove(MovesBase(id, true), e2);
         g_applied_before.clear();
         WriteAppliedFile();
         REXLOG_INFO("[superstar mods] the save was written after the moves copies were made: they are the save's now");
@@ -1097,6 +1221,10 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       attires.push_back(std::move(at));
     }
   }
+  // SUPERSTAR LOOKS (wwe12_superstar_looks.cpp, cvar wwe12_superstar_looks): one more attire made here.
+  Wwe12SuperstarLooksAdd([vfs](const std::string &rel, Bytes &out) { return ReadGame(vfs, rel, out); },
+                         [vfs](const std::string &rel, uint32_t size, Bytes &out) { return ReadGamePart(vfs, rel, 0, size, out); },
+                         user_root, attires);
   // The media mods' portraits of the game's superstars (media/portraits/NNN/SSFx_HD.dds, SSFx_SD.dds).
   std::vector<superstar_pack::MediaPortraits> media;
   {
@@ -1287,13 +1415,22 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   }
   // WWE '13's I Quit motions, in the exe (wwe12_iquit.cpp, resource 102): for every player, unless a motions mod
   // already brings a number or the option is off. Into the referee's group of the game's bank, as that mod.
-  if (REXCVAR_GET(wwe12_iquit) && REXCVAR_GET(wwe12_iquit_wwe13_motions)) {
-    size_t n = 0;
+  // (2.0, 2026-12-14, the user's decision: WWE '13's announcers' table climb - 1578 climb, 1581 stand, 1582 get down,
+  // WWE '13's 1400 / 1403 / 1401 - rides in the same resource, for every player with wwe12_announcer_climb, into
+  // CA07 group 9 as its motions mod had them; wwe12_announcer_table.cpp asks them ahead (Wwe12MotionReady) and does
+  // nothing when they are not there)
+  const bool iquit_motions = REXCVAR_GET(wwe12_iquit) && REXCVAR_GET(wwe12_iquit_wwe13_motions);
+  const bool climb_motions = REXCVAR_GET(wwe12_announcer_climb);
+  if (iquit_motions || climb_motions) {
+    size_t n = 0, climb = 0;
     for (const auto &[name, data] : Wwe12IQuit13Files()) {
       if (name.size() < 6 || name.find('/') != std::string::npos || name.substr(name.size() - 5) != ".high")
         continue;
       superstar_pack::ExtraMotion x;
       x.motion = atoi(name.c_str());
+      const bool is_climb = x.motion >= 1578 && x.motion <= 1584;  // (1583 / 1584: the fall, 2026-12-14)
+      if (is_climb ? !climb_motions : !iquit_motions)
+        continue;
       if (x.motion <= 0 || x.motion > 0xFFFF ||
           std::any_of(motions.begin(), motions.end(), [&](const auto &m) { return m.motion == x.motion; }))
         continue;
@@ -1303,12 +1440,14 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
         if (other == m3)
           x.m3 = rows;
       x.bank = "CA07";
-      x.group = 33;
+      x.group = is_climb ? 9 : 33;
       motions.push_back(std::move(x));
-      ++n;
+      ++(is_climb ? climb : n);
     }
     if (n)
       REXLOG_INFO("[superstar mods] I Quit: {} motion(s) of the exe into CA07 group 33", n);
+    if (climb)
+      REXLOG_INFO("[superstar mods] announcers' table climb: {} motion(s) of the exe into CA07 group 9", climb);
   }
   if (list.empty() && attires.empty() && media.empty() && signs.empty() && movesets.empty() && motions.empty()) {
     AddRestores(GameChEtc(vfs, content));
@@ -1414,6 +1553,19 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
         break;
       }
   }
+  // Their entrances per attire (read by the entrance getters' hooks below).
+  g_attire_entrance.clear();
+  for (size_t i = 0; i < stars.size(); ++i)
+    if (stars[i].slot && std::any_of(list[i].attire_entrance.begin(), list[i].attire_entrance.end(), [](const auto &k) {
+          return std::any_of(k.begin(), k.end(), [](int v) { return v > 0; });
+        })) {
+      g_attire_entrance[uint32_t(stars[i].slot)] = list[i].attire_entrance;
+      for (int k = 0; k < 3; ++k) {
+        const auto &a = list[i].attire_entrance[size_t(k)];
+        REXLOG_INFO("[superstar mods] {} (superstar {}): {} per attire {} / {} / {} / {} (0 = its own)", list[i].key,
+                    stars[i].slot, k == 0 ? "entrances" : k == 1 ? "musics" : "videos", a[0], a[1], a[2], a[3]);
+      }
+    }
   // Models: the mod's, else the base's (the disc's chNNN.pac, or a pack's chNN_dlcXX.pac).
   for (size_t i = 0; i < stars.size(); ++i) {
     auto &st = stars[i];
@@ -1547,6 +1699,14 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
                   list, kPackName);
       const std::string text = "missing=" + list + "\n";
       WriteHost(user_root / "mods_warning.txt", Bytes(text.begin(), text.end()));
+      // (on screen too: new superstar mods are not added and the added superstars' records not set while it lasts -
+      // a real cause of "my mod doesn't show", found in Main's test of 2026-12-20)
+      Wwe12DisplayNotice("Mods: " + list + " is gone but still in the pack - new superstar mods are not added. "
+                         "Fix it in the Mod Maker (CHECK MODS).",
+                         8.0);
+      for (const auto &at : attires)  // (SUPERSTAR LOOKS: its attire goes in only with a new pack)
+        if (at.key == "superstar_looks")
+          REXLOG_WARN("[looks] {} not served: the pack is kept as it was (superstar mod gone: {})", at.entry, list);
       g_records.clear();  // (the kept pack's records are the save's already; its videos keep their numbers)
       g_moves.clear();
       // The kept pack's motion banks are still ours to serve (user's test of 2026-11-15: a superstar mod taken out by
@@ -1682,6 +1842,9 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   }
   if (!why.empty())
     REXLOG_WARN("[superstar mods] {}", why);
+  for (const auto &at : attires)
+    if (at.key == "superstar_looks")
+      REXLOG_INFO("[looks] {} served: put in pack {} as superstar {}'s attire", at.entry, kPackName, at.superstar);
   if (!zmvm_log.empty())
     REXLOG_INFO("[superstar mods] added moves: {}", zmvm_log);
   // (the situation sets the pack serves, by their game names: the lookup hook below tries ours first)
@@ -1757,6 +1920,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
   g_records.clear();
   g_moves.clear();
   g_originals.clear();
+  g_ref_moves.clear();
   {
     svrfmt::Archive etc;
     if (svrfmt::ArchiveOpen(in.chetc, etc, nullptr))
@@ -1767,6 +1931,7 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
               continue;
             if (c.id == 139)
               g_cena_moves = SavedMoves(svrfmt::ArchiveData(c));
+            g_ref_moves[c.id] = SavedMoves(svrfmt::ArchiveData(c));
             if (std::any_of(movesets.begin(), movesets.end(), [&](const auto &mv) { return uint32_t(mv.superstar) == c.id; }))
               g_originals[c.id] = SavedMoves(svrfmt::ArchiveData(c));
           }
@@ -1917,6 +2082,58 @@ void Wwe12NoModsRestore(const fs::path &user_root) {
                  save = user_root / "B13EBABEBABEBABE" / "54510890",
                  ach = user_root / "achievements" / "54510890.toml";
   bool ok = true;
+  // What the game without mods saved is not kept in the save, but it is not thrown away either: if it differs from
+  // the copy made at the start, it goes to SaveBackups first (a manual backup, never pruned; the launcher's SAVES page
+  // lists it and can restore it).
+  {
+    std::error_code e;
+    auto same_tree = [](const fs::path &a, const fs::path &b) {
+      std::error_code e1;
+      size_t na = 0, nb = 0;
+      for (fs::recursive_directory_iterator it(a, e1), end; !e1 && it != end; it.increment(e1)) {
+        if (!it->is_regular_file(e1))
+          continue;
+        ++na;
+        const fs::path other = b / fs::relative(it->path(), a, e1);
+        if (e1 || !fs::is_regular_file(other, e1) || fs::file_size(other, e1) != it->file_size(e1))
+          return false;
+        std::ifstream fa(it->path(), std::ios::binary), fb(other, std::ios::binary);
+        if (!std::equal(std::istreambuf_iterator<char>(fa), std::istreambuf_iterator<char>(),
+                        std::istreambuf_iterator<char>(fb)))
+          return false;
+      }
+      for (fs::recursive_directory_iterator it(b, e1), end; !e1 && it != end; it.increment(e1))
+        if (it->is_regular_file(e1))
+          ++nb;
+      return !e1 && na == nb;
+    };
+    const bool has_now = fs::exists(save, e), had_before = fs::exists(session / "save", e);
+    if (has_now && (!had_before || !same_tree(save, session / "save"))) {
+      const std::time_t now = std::time(nullptr);
+      std::tm tm{};
+      localtime_s(&tm, &now);
+      char stamp[32];
+      std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", &tm);
+      std::string name = std::string(stamp) + "_nomods";
+      const fs::path dest = user_root / "SaveBackups" / name;
+      fs::create_directories(dest / "B13EBABEBABEBABE", e);
+      if (!e)
+        fs::copy(save, dest / "B13EBABEBABEBABE" / "54510890", fs::copy_options::recursive, e);
+      if (!e && fs::exists(ach)) {
+        fs::create_directories(dest / "achievements", e);
+        if (!e)
+          fs::copy_file(ach, dest / "achievements" / "54510890.toml", e);
+      }
+      if (!e) {
+        std::ofstream(dest / "backup.txt") << "manual\nWhat a game without mods saved (put aside before the save was put back)\n";
+        REXLOG_INFO("[no mods] what the game without mods saved was kept in SaveBackups\\{}", name);
+      } else {
+        REXLOG_WARN("[no mods] could not keep what the game without mods saved ({}): it is undone", e.message());
+        std::error_code ignore;
+        fs::remove_all(dest, ignore);
+      }
+    }
+  }
   auto put_back = [&](const fs::path &from, const fs::path &to) {
     std::error_code e;
     if (!fs::exists(from, e))
@@ -2013,6 +2230,92 @@ uint32_t Entering(const PPCContext &ctx, uint8_t *base) {
 
 // The superstar entering now (his number), 0 if none (wwe12_arena_pages.cpp: his waist belt).
 uint32_t Wwe12EnteringSuperstar(const PPCContext &ctx, uint8_t *base) { return Entering(ctx, base); }
+
+// ---- An entrance per attire (2.0, 2026-12-20; Kaiko's attire<N>_entrance=, MIT, credit in THIRD_PARTY.md) ----
+// The match's entrance block per place (read 2026-12-20): S = manager + 36 + place x 280, a copy of the superstar's
+// profile block (chEtc CHAR / PRO + 0x1D4: music, video, entrance, champion's, multi-title's; the defaults at S + 0..,
+// the values at S + 12..): S + 16 the entrance, S + 18 the champion's, S + 20 the multi-title's, S + 195 set = a
+// created entrance (its parts' numbers at S + 38 + part x 34). Getters: sub_828C82E8(manager, place, part) the entrance
+// (SvR 2011's sub_82756538), sub_828C9390 the champion's, sub_828C93E8 the multi-title's; sub_828C80C8(manager, place)
+// set = a team's entrance (the team's record answers instead). The game's own entrance per attire is code: Cody
+// Rhodes (205) in his second attire (attire digit 1) gets music and video 426 (sub_828CA448 / sub_828C83F0: the place's
+// superstar x 100 + attire x 10 + kind, sub_8267CD30(sub_823F8270(place)) + 16). Here: a place whose superstar is an
+// added one with an entrance for the attire he wears gets it from all three getters (so he walks out with it with or
+// without a title), unless his place has a created entrance or a team's. Music (S + 12, sub_828CA448) and video
+// (S + 14, sub_828C83F0) the same, but like Cody's only while the player left them as they were (value = default).
+REX_EXTERN(__imp__sub_828C82E8);
+REX_EXTERN(__imp__sub_828C9390);
+REX_EXTERN(__imp__sub_828C93E8);
+REX_EXTERN(__imp__sub_828C80C8);
+namespace {
+// what: 0 the entrance, 1 the music, 2 the video.
+int AttireEntrance(const PPCContext &ctx, uint8_t *base, uint32_t manager, uint32_t place, int what = 0) {
+  if (g_attire_entrance.empty() || !manager || place >= 16)
+    return 0;
+  const uint32_t s = manager + 36 + place * 280;
+  if (bd::mem::load<uint8_t>(s + 195))  // (a created entrance: the player's, left alone)
+    return 0;
+  if (what && bd::mem::load<uint16_t>(s + 12 + 2 * (what - 1)) != bd::mem::load<uint16_t>(s + 2 * (what - 1)))
+    return 0;  // (music / video changed by the player: his)
+  PPCContext x = ctx;
+  x.r3.u64 = manager;
+  x.r4.u64 = place;
+  __imp__sub_828C80C8(x, base);
+  if (x.r3.u32)  // (a team's entrance)
+    return 0;
+  x = ctx;
+  x.r3.u64 = place;
+  __imp__sub_823F8270(x, base);
+  __imp__sub_8267CD30(x, base);
+  if (!x.r3.u32)
+    return 0;
+  const uint32_t key = bd::mem::load<uint32_t>(x.r3.u32 + 16);
+  const auto it = g_attire_entrance.find(key / 100);
+  const uint32_t attire = (key % 100) / 10;
+  if (it == g_attire_entrance.end() || attire >= 4 || it->second[size_t(what)][attire] <= 0)
+    return 0;
+  const int n = it->second[size_t(what)][attire];
+  static std::atomic<uint32_t> logged[3][16];
+  const uint32_t mark = key * 1000 + uint32_t(n);
+  if (logged[what][place].exchange(mark) != mark)
+    REXLOG_INFO("[superstar mods] superstar {} attire {} (place {}): {} {}", key / 100, attire + 1, place,
+                what == 0 ? "entrance" : what == 1 ? "music" : "video", n);
+  return n;
+}
+}  // namespace
+extern "C" REX_FUNC(sub_828C82E8) {
+  const PPCContext in = ctx;
+  __imp__sub_828C82E8(ctx, base);
+  if (in.r5.u32 == 0)  // (part 0: the entrance; a created entrance's parts are left to the game)
+    if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+      ctx.r3.u64 = uint32_t(n);
+}
+extern "C" REX_FUNC(sub_828C9390) {
+  const PPCContext in = ctx;
+  __imp__sub_828C9390(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+    ctx.r3.u64 = uint32_t(n);
+}
+extern "C" REX_FUNC(sub_828C93E8) {
+  const PPCContext in = ctx;
+  __imp__sub_828C93E8(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32))
+    ctx.r3.u64 = uint32_t(n);
+}
+REX_EXTERN(__imp__sub_828CA448);
+REX_EXTERN(__imp__sub_828C83F0);
+extern "C" REX_FUNC(sub_828CA448) {  // (the music)
+  const PPCContext in = ctx;
+  __imp__sub_828CA448(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32, 1))
+    ctx.r3.u64 = uint32_t(n);
+}
+extern "C" REX_FUNC(sub_828C83F0) {  // (the video)
+  const PPCContext in = ctx;
+  __imp__sub_828C83F0(ctx, base);
+  if (const int n = AttireEntrance(in, base, in.r3.u32, in.r4.u32, 2))
+    ctx.r3.u64 = uint32_t(n);
+}
 
 
 // (wwe12_arena_pages.cpp: whether a media mod has a ribbon / wall for that video number)
@@ -2180,6 +2483,9 @@ extern "C" REX_FUNC(sub_827D98D8) {
   __imp__sub_827D98D8(ctx, base);
 }
 
+// A text of ours under a number no string.pac table has (the Story Designer's added scenes, wwe12_story_scenes.cpp).
+void Wwe12AddText(uint32_t number, const std::string &text) { g_attire_texts[number] = text; }
+
 // The game's texts by number: sub_827DB6D0(texts, table, number) -> the text (guest address) or 0, by a binary search
 // of each loaded string.pac table ({position, length, number, 0} rows); sub_827DB610, the same search, -> a byte of
 // the table it is in (255: none). The attires' own names (kAttireText...) are answered when no table has them.
@@ -2225,6 +2531,17 @@ REXCVAR_DEFINE_BOOL(wwe12_added_relations_reset, true, "WWE12",
 // player makes afterwards stay.
 // Called by the select screen (below) and by the Universe menu (wwe12_universe.cpp, sub_82545A70): a player going
 // straight to the Universe sees them empty too; the second call does nothing.
+// 2026-12-20, a player's report (1.5.0: Kurt Angle's and Cody Rhodes' front grapples made both men fall): the check
+// on John Cena's copy alone failed at +0x2E8 (a colour block, which the game changes: his own save, or a pack's
+// chEtc.pac other than the one his save was made with), so the added superstars got no moves at all. When Cena's fails,
+// the same place is checked on every superstar of the chEtc.pac, on the bytes nothing changes (0-5 and 0x1EC-0x2E7,
+// not 0x292 / 0x296), and taken when most agree; then looked for from those records; and if still nowhere, said on
+// screen. false = Cena's check only (before 2.0).
+REXCVAR_DEFINE_BOOL(wwe12_moves_place_check, true, "WWE12",
+                    "Added superstars: when the check of the save's moves place on John Cena alone fails, check it on "
+                    "every superstar (a player's report, 2026-12-20).");
+REXCVAR_DEFINE_BOOL(wwe12_moves_place_test, false, "WWE12",
+                    "Dev: the check on John Cena alone taken as failed, to try the check on every superstar.");
 REXCVAR_DEFINE_BOOL(wwe12_superstar_roster_fix, true, "WWE12",
                     "Added superstars: the save's copy of their record made again when it differs (unlocked).");
 // The added superstars' copies of their records made again when they differ, unlocked (the select screen's hook below
@@ -2359,8 +2676,10 @@ void Wwe12ForgetAddedRelations(const PPCContext &ctx, uint8_t *base) {
   }
 }
 
-REX_EXTERN(__imp__sub_828ADFB8);
-extern "C" REX_FUNC(sub_828ADFB8) {
+// The save's copies put right: called by the select screen (below) and, since 2026-12-23, at each row chosen in the menus
+// (wwe12_quit.cpp, sub_8253C3F0; the save is loaded by then): CREATE MODES > CUSTOM MOVE-SET opened before any match
+// showed the moves without the mod's (Randy Orton's RKO and Punt Kick, the user's test), and a mod's update wasn't there.
+void Wwe12SuperstarSaveCopies(const PPCContext &ctx, uint8_t *base) {
   {  // (once: the video numbers without a minitron, sub_82A31538's table, for the log)
     static bool told = false;
     const uint32_t table = bd::mem::load<uint32_t>(0x8324E254), count = bd::mem::load<uint32_t>(0x8324E264);
@@ -2393,11 +2712,12 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       off += bd::mem::load<uint8_t>(base_moves + index_of(139) * 1068 + k) != g_cena_moves[k];
     return off <= 8;
   };
-  bool found = cena_at(moves);
+  bool found = cena_at(moves) && !REXCVAR_GET(wwe12_moves_place_test);
   // (not there: John Cena's record looked for in the save's memory, from the roster on - the moves' place taken from
   // where his is, if his index puts it on a whole record. SvR 2007 Lita, added, had no entrance, the game went straight
   // to her opponent's: "not found where expected", 2026-11-07; what was there is logged, to see why)
-  if (moves && !found && !g_moves.empty() && g_cena_moves.size() == 1068 && index_of(139) < 373) {
+  if (moves && !found && !g_moves.empty() && g_cena_moves.size() == 1068 && index_of(139) < 373 &&
+      !REXCVAR_GET(wwe12_moves_place_test)) {
     static bool told = false;
     const uint32_t expected = moves + index_of(139) * 1068;
     uint32_t first_diff = 0xFFFFFFFF;
@@ -2425,6 +2745,77 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       found = true;
     }
   }
+  // (Cena's alone failed: every superstar's stable bytes, at the expected place, then looked for)
+  if (moves && !found && !g_moves.empty() && REXCVAR_GET(wwe12_moves_place_check)) {
+    const auto stable = [](uint32_t k) { return k < 6 || (k >= 0x1EC && k < 0x2E8 && k != 0x292 && k != 0x296); };
+    // (how many superstars, not a mod's, have their stable bytes at base + index * 1068: 2 bytes off at most each)
+    const auto agree = [&](uint32_t base_moves, int &checked) {
+      int ok = 0;
+      checked = 0;
+      for (const auto &[id, ref] : g_ref_moves) {
+        if (ref.size() != 1068 || index_of(id) >= 373 || g_moves.count(id) || g_moves_mods.count(id))
+          continue;
+        const uint32_t at = base_moves + index_of(id) * 1068;
+        if (!bd::mem::try_at<uint8_t>(at) || !bd::mem::try_at<uint8_t>(at + 1067))
+          continue;
+        ++checked;
+        int off = 0;
+        for (uint32_t k = 0; k < 1068 && off <= 2; ++k)
+          off += stable(k) && bd::mem::load<uint8_t>(at + k) != ref[k];
+        ok += off <= 2;
+      }
+      return ok;
+    };
+    const auto good = [](int ok, int checked) { return ok >= 5 && ok * 2 >= checked; };
+    int checked = 0;
+    int ok = agree(moves, checked);
+    std::string how;
+    if (good(ok, checked)) {
+      found = true;
+      how = "the expected place";
+    } else {
+      // (looked for: a few superstars' bytes 0x1EC-0x291 searched from the roster on, the place each gives scored)
+      const uint8_t *from = bd::mem::at<uint8_t>(roster), *to = from + 8 * 1024 * 1024;
+      int tried = 0;
+      for (const auto &[id, ref] : g_ref_moves) {
+        if (found || tried >= 12)
+          break;
+        if (ref.size() != 1068 || index_of(id) >= 373 || g_moves.count(id) || g_moves_mods.count(id))
+          continue;
+        ++tried;
+        const uint8_t *hit = std::search(from, to, ref.begin() + 0x1EC, ref.begin() + 0x292);
+        if (hit == to)
+          continue;
+        const uint32_t rec = roster + uint32_t(hit - from) - 0x1EC;
+        if (rec < index_of(id) * 1068)
+          continue;
+        int c2 = 0;
+        const int ok2 = agree(rec - index_of(id) * 1068, c2);
+        if (good(ok2, c2)) {
+          moves = rec - index_of(id) * 1068;
+          found = true;
+          ok = ok2;
+          checked = c2;
+          how = fmt::format("found from superstar {}'s ({:+} from the expected place)", id,
+                            int64_t(moves) - int64_t(roster - 0x1C + 324792));
+        }
+      }
+    }
+    if (found) {
+      REXLOG_INFO("[superstar mods] the save's moves place checked on every superstar: {} ({} of {} agree): added "
+                  "superstars' moves written",
+                  how, ok, checked);
+    } else {
+      static bool shown = false;
+      REXLOG_WARN("[superstar mods] the save's moves place not found on any superstar ({} of {} agree at the expected "
+                  "place): added superstars keep the moves the save has for their numbers (their grapples may fail)",
+                  ok, checked);
+      if (!shown) {
+        shown = true;
+        Wwe12DisplayNotice("Added superstars: their moves could not be set in this save (see the log)", 8.0);
+      }
+    }
+  }
   std::vector<uint32_t> restored;
   for (const auto &[id, mv] : g_moves) {
     if (!found || index_of(id) >= 373)
@@ -2443,6 +2834,8 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       now[k] = bd::mem::load<uint8_t>(at + k);
     const uint64_t now_h = Fnv(now, 0xCBF29CE484222325ull);
     std::string why_made;
+    Bytes put = mv;      // what the save's copy gets
+    Bytes merged_from;   // (MovesBase: the mod's record the player's edits were told from)
     if (!g_moves_restore.count(id)) {
       const auto applied = g_applied.find(id);
       // (past both entrance blocks, +0x1D4 and +0x1E0, 12 bytes each: from 0x1EC. It started at 486, inside the second
@@ -2472,13 +2865,36 @@ extern "C" REX_FUNC(sub_828ADFB8) {
       }
       const auto before = g_applied_before.find(id);
       const bool unsaved = before != g_applied_before.end() && before->second == now_h;
+      const bool keep_edits = REXCVAR_GET(wwe12_mods_keep_edits);
       if (applied != g_applied.end() && applied->second == h && !foreign && !original && !unsaved) {
+        if (keep_edits) {
+          static std::set<uint32_t> noted;  // (the mod's record as it is in the save, for its next update)
+          Bytes b;
+          if (noted.insert(id).second && (!ReadHost(MovesBase(id, false), b) || b != mv))
+            WriteHost(MovesBase(id, false), mv);
+        }
         // (the mod's, edited in the game since: kept. Its first byte off the mod's past the moves, if any, said once)
         static std::set<std::pair<uint32_t, uint64_t>> told;
         if (foreign_at && told.insert({id, now_h}).second)
           REXLOG_INFO("[superstar mods] superstar {}: the save's copy of its moves kept, edited in the game (+0x{:X} is "
                       "{:02X}, the mod's {:02X})",
                       id, foreign_at, bd::mem::load<uint8_t>(at + foreign_at), mv[foreign_at]);
+        // (its first 6 bytes - man / diva / created - put back all the same: the game never changes them, and a wrong
+        // kind there made the added superstar's front grapples fail, both falling: Kurt Angle, a player's save,
+        // 2026-12-20. Its moveset and entrances, edited in the game, stay)
+        bool head = true;
+        for (uint32_t k = 0; k < 6 && head; ++k)
+          head = bd::mem::load<uint8_t>(at + k) == mv[k];
+        if (!head) {
+          std::string was;
+          for (uint32_t k = 0; k < 6; ++k) {
+            was += fmt::format("{:02X}", bd::mem::load<uint8_t>(at + k));
+            bd::mem::store<uint8_t>(at + k, mv[k]);
+          }
+          REXLOG_INFO("[superstar mods] superstar {}: the save's copy kept (edited in the game), its kind bytes 0-5 "
+                      "put back ({} -> the mod's)",
+                      id, was);
+        }
         continue;
       }
       // (why, in the log: an entrance picked in the game came back as the mod's three times, 2026-11-09)
@@ -2500,9 +2916,46 @@ extern "C" REX_FUNC(sub_828ADFB8) {
         why_made += why_made.empty() ? "the game's own record" : "; the game's own record";
       if (unsaved)
         why_made += why_made.empty() ? "as before it was last made (not saved since)" : "; as before it was last made";
+      // The mod's own updated, on a copy that is his: the player's edits stay.
+      if (keep_edits && applied != g_applied.end() && !foreign && !original) {
+        Bytes old;
+        const bool known = ReadHost(MovesBase(id, unsaved), old) && old.size() == 1068 &&
+                           (unsaved || Fnv(old, 0xCBF29CE484222325ull) == applied->second);
+        if (known) {
+          auto m = Wwe12MergeMoves(old, now, mv);
+          put = std::move(m.record);
+          merged_from = std::move(old);
+          why_made += fmt::format("; the player's edits kept: {} number(s), {} from the mod", m.kept, m.updated);
+        } else if (!unsaved && now_h != applied->second) {
+          // (the mod's old record not kept - put in the save before this option -, but its hash says the copy isn't it
+          // any more: edited, kept whole, as Kaiko's SvR 2011 port does (own=, superstar_mods.cpp, MIT). Never edited:
+          // the mod's new one. The next update is told number by number)
+          put = now;
+          std::copy_n(mv.begin(), 6, put.begin());
+          merged_from = mv;
+          why_made += "; edited in the game, the mod's old record not known: kept whole";
+        }
+      }
+    }
+    if (REXCVAR_GET(wwe12_mods_keep_edits)) {
+      std::error_code ec;
+      if (g_moves_restore.count(id))
+        fs::remove(MovesBase(id, false), ec);
+      else
+        WriteHost(MovesBase(id, false), mv);
+      if (merged_from.empty() || put == now)
+        fs::remove(MovesBase(id, true), ec);
+      else
+        WriteHost(MovesBase(id, true), merged_from);
+    }
+    if (!merged_from.empty() && put == now) {  // (nothing of the update to write: the copy is the player's as it is)
+      g_applied[id] = h;
+      g_applied_before.erase(id);
+      WriteAppliedFile();
+      continue;
     }
     for (uint32_t k = 0; k < 1068; ++k)
-      bd::mem::store<uint8_t>(at + k, mv[k]);
+      bd::mem::store<uint8_t>(at + k, put[k]);
     REXLOG_INFO("[superstar mods] superstar {}: the save's copy of its moves and entrance made again ({})", id,
                 why_made.empty() ? "a mod gone: put back" : why_made);
     g_slot_was_another.erase(id);
@@ -2523,6 +2976,11 @@ extern "C" REX_FUNC(sub_828ADFB8) {
   }
   if (!restored.empty())
     WriteMovesFile();
+}
+
+REX_EXTERN(__imp__sub_828ADFB8);
+extern "C" REX_FUNC(sub_828ADFB8) {
+  Wwe12SuperstarSaveCopies(ctx, base);
   __imp__sub_828ADFB8(ctx, base);
 }
 

@@ -44,6 +44,15 @@ REXCVAR_DEFINE_BOOL(wwe12_mc_probe, false, "WWE12",
                     "Probe: log the Match Creator's option tables (restrictions by match type).");
 REXCVAR_DEFINE_BOOL(wwe12_mc_unlock, true, "WWE12",
                     "Match Creator: win conditions and rules a match type keeps fixed become the player's choice.");
+// wwe12_mc_unrestricted (2.0, the user's wish of 2026-12-06, off by default, with a warning in the launcher): every
+// greyed row of the three panels (ENVIRONMENT, WIN CONDITION, RULES) becomes the player's choice, for every match
+// type - including the ones wwe12_mc_unlock keeps closed (ENTRANCE / POST MATCH REPLAY, pinfalls in a ladder match,
+// RING TYPE...). Combinations the game was not made for may freeze or crash the match. The rows are opened right
+// before sub_82593BD0 greys them (every panel goes through it after it opens: ENVIRONMENT sub_82594188, WIN
+// CONDITION sub_825910F8, RULES sub_82591ED0), with the same "allowed" field as wwe12_mc_unlock (50 = free).
+REXCVAR_DEFINE_BOOL(wwe12_mc_unrestricted, false, "WWE12",
+                    "Match Creator without restrictions: every rule of every match type can be chosen "
+                    "(some combinations may freeze or crash the match).");
 
 REX_EXTERN(__imp__sub_825910F8);
 REX_EXTERN(__imp__sub_82591ED0);
@@ -231,6 +240,17 @@ extern "C" REX_FUNC(sub_825910F8) {
 // sub_82593BD0(panel): greys the panel's rows. Every panel goes through it.
 extern "C" REX_FUNC(sub_82593BD0) {
   const u32 panel = ctx.r3.u32;
+  if (REXCVAR_GET(wwe12_mc_unrestricted)) {
+    const u32 rows = bd::mem::try_field<u32>(panel, 176);
+    std::string opened;
+    for (u32 r = 0; r < rows && r < 16; ++r)
+      if (Open(panel, r))
+        opened += fmt::format(" {}", r);
+    static std::set<std::pair<u32, u32>> s_logged;
+    if (!opened.empty() && s_logged.insert({bd::mem::try_field<u32>(panel, 0), bd::mem::try_field<u32>(panel, 24)}).second)
+      BD_INFO("[mc] sans restriction : type {} panneau {:08X} : lignes{} ouvertes", bd::mem::try_field<u32>(panel, 24),
+              bd::mem::try_field<u32>(panel, 0), opened);
+  }
   __imp__sub_82593BD0(ctx, base);
   if (!REXCVAR_GET(wwe12_mc_probe))
     return;

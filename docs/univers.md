@@ -72,8 +72,8 @@ rien n'a été supprimé. Les numéros de partie (§) ne changent pas.
   alliés / rivaux vides pour les catcheurs ajoutés (`Wwe12UniverseForgetRelations`, appelée par Mods à l'écran de
   sélection et par nous à l'entrée de l'Univers, une fois par ajouté et par mod).
 
-**Pas encore testé en jeu** : un PPV à une seule marque (SCHEDULE > HOST SHOW > RAW : la carte n'a-t-elle que des
-catcheurs de RAW ?) ; essai à l'aveugle le 2026-11-04 raté (écran éteint).
+**PPV à une seule marque** : validé en jeu le 2026-12-14 (Hell in a Cell organisé par RAW : 4 matchs, que des RAW) ;
+voir la section « 2.0 : idées de Kaiko » en fin de fichier.
 
 **Abandonné / retiré** : enchaînement automatique après un match (§33, archivé) ; qualifications du Royal Rumble ;
 « MOVE » (changer l'ordre des matchs) : malentendu, le joueur voulait des catcheurs animés dans les écrans de choix et
@@ -104,9 +104,9 @@ tester sur une COPIE de la sauvegarde, dans le seul dossier de test `Documents\w
 index = u16 [0x8307B5E0 + numéro × 2], soit numéro − 50, sur 323 fiches (`sub_82683878`). Le numéro est écrit dans la
 fiche, en u16 big-endian à +0x28 : ne jamais le lire sur le seul octet +41. +24..+27 = marque, mais l'Univers lit et
 écrit SEULEMENT +27 (`sub_826CEC60`, `sub_826D3DC0`, transferts `sub_8258A830` / `sub_8258B5F0`, et le résultat de
-match `sub_826CEF28`, qui met un catcheur hors RAW / SmackDown dans la plus petite des deux). +24..+26 servent aux
-autres modes. Valeurs : 0 RAW, 1 SmackDown, 6 sans marque (Mod Maker), 4 et 2 = autres marques acceptées par le jeu,
-sens inconnu. Effectif d'une émission = catcheurs dont la marque +27 est cochée dans la fiche d'émission
+match `sub_826CEF28`, qui met le vainqueur du Royal Rumble hors RAW / SmackDown dans la plus petite des deux). +24..+26 servent aux
+autres modes. Valeurs : 0 RAW, 1 SmackDown, 2 NXT, 3 Diva, 4 LEGENDS, 5 WCW, 6 FREE AGENT, 7-12 vides
+à créer dans EDIT BRAND (table des marques à U + 0xC348, voir `etude_3e_marque_et_arenes_story_2_0.md` § 2.6). Effectif d'une émission = catcheurs dont la marque +27 est cochée dans la fiche d'émission
 (U + 27360 + k × 984, +929 + marque, `sub_826CC0B8`) : il n'y a pas d'autre copie de la marque.
 
 ## Sommaire
@@ -1497,3 +1497,687 @@ que pendant un tournoi ouvert. Tournoi abandonné (42 jours) : un nouveau si 4 s
 titre reste vacant.
 
 **Défauts 1.4 (2026-11-17, décision de l'utilisateur)** : news de rivalité, retours surprise et clause de revanche actifs dans le jeu de base (`wwe12_universe_rivalry_news`, `_surprise_returns`, `_rematches` = 1), sans l'Univers imprévisible ; le reste (en-tête RIVALRY MATCH, titre vacant / tournoi, choix de l'interférence, booking) suit toujours son niveau.
+
+**Idée pour plus tard (utilisateur, 2026-11-20)** : choisir le mois de départ de l'Univers. Piste : question dans
+EDIT UNIVERSE à la remise à zéro, compteur de jours U + 0xDDC4 mis à mois × 28 (mois = jour / 28 % 12) **avant** la
+génération des cartes du premier mois (sinon celles de janvier restent) ; une partie en cours ne change pas. Pas commencé.
+
+**SmackDown à 0-1 match (1.5, 2026-11-20, demandé par l'utilisateur)** : avec le nombre de matchs du jeu (MATCHES PER
+SHOW non réglé), SmackDown avait souvent 0 à 2 matchs (journal 2.0 : RAW 4/4, Superstars 2-3, SmackDown absent ou
+« 1/2 »). Cause : la règle de repos du jeu (§42, catcheurs d'une carte des 7 derniers jours) vide la petite équipe
+SmackDown, et notre réparation (un reposé revient pour un match sur le point d'être jeté) n'était active qu'avec un
+nombre réglé. Correctif : réparation pour toutes les cartes de la semaine, `wwe12_universe_rested_repair` (true ;
+false = avant 1.5). Ligne de journal par carte « card of …: x of n valid » maintenant toujours écrite. Compilé
+plus tard, pas encore vu en jeu.
+Test du 2026-11-20 (copie wwe12_test) : la réparation ne suffit pas, SmackDown reste à 0-1 match sur 4 alors que ses
+26 catcheurs ne sont presque pas au repos (les reposés de sa carte sont des catcheurs de RAW). Cause trouvée : dans
+cette copie, le World Heavyweight (titre majeur de SmackDown) a été laissé vacant le 2026-11-17 (« title 1 left vacant
+by the player », test du titre vacant) ; le jeu vide le classement d'un titre sans champion (déjà vu pour RAW au §48),
+donc les modèles et la réparation de SmackDown ne trouvent personne. Le journal de chaque carte donne maintenant les
+marques des reposés et de l'effectif (« resting: a/b/c RAW/SD/other; roster … »).
+**LAISSER VACANT retiré (2026-11-20, décision de l'utilisateur)** : un titre de show n'est plus jamais laissé vacant.
+VACATE TITLE sur un titre simple d'un show (Univers imprévisible) n'est accepté que si un tournoi à 4 est possible
+(4 prétendants libres, sans le champion ; sinon le message « une émission utilise ce titre ») ; au retour sur le menu
+de l'Univers, le tournoi est lancé directement avec le message « Le %s est vacant. Un tournoi à 4 désignera le
+prochain champion. » (plus de question). `UltimateBeforeVacate` refuse aussi de vider le titre s'il y a moins de 4
+prétendants. Reste : un tournoi abandonné (42 jours) sans 4 libres laisse encore le titre vacant (rare). La copie de
+test garde son World Heavyweight vacant du 2026-11-17 : le redonner dans EDIT TITLES.
+Vu le 2026-11-20 (copie de test) : World Heavyweight redonné dans EDIT TITLES (512 → 103) → SmackDown « 4 of 4 valid »
+dès la semaine suivante (avant : 0 à 2 sur 4). Cause confirmée.
+
+## Histoires d'une seule marque (1.6, issue #89, 2026-11-22, écrit, pas compilé)
+
+Demande d'un joueur : plus de rivalités entre RAW et SmackDown. Une rivalité vient d'une histoire (STYT) et des
+relations. Les rôles d'une histoire (CastA-F) sont donnés par `sub_826E86D0(this, rôle, conditions, cast)` : liste de
+candidats par rôle (this + rôle × 1496, 374 au plus, nombre à +1492), pour chacun `sub_826E7808(this, id, conditions +
+rôle × 8, cast)` (conditions de relation), `sub_826E7310` (déjà pris ?), `sub_826E7370` (placé), puis rôle suivant ;
+128 distributions gardées au plus (this + 12048, 24 octets), une tirée par `sub_826E9338`. Rien ne lit la marque.
+Réglage `wwe12_universe_same_brand_stories` (false par défaut) + 6e ligne de UNIVERSE OPTIONS (HISTOIRES D'UNE SEULE
+MARQUE) : le crochet de `sub_826E7808` refuse un candidat RAW / SmackDown si un rôle déjà placé (cast : 6 × 4 octets,
+u16, 512 = vide) est de l'autre marque ; les catcheurs sans marque restent permis. Journal : « same-brand stories: ».
+À voir en jeu : la boîte à 6 lignes (deux colonnes de 3 ; les lignes longues en anglais peuvent se chevaucher), des
+histoires qui démarrent encore. Plus tard (option séparée) : mélanger les listes de candidats (probable : les 128
+premières distributions reprennent toujours les premiers de chaque liste, d'où « toujours les mêmes »).
+
+Note #85 (sans priorité, la Main a vu que le mode d'images est juste à chaque match sur Android) : pistes gardées. (a)
+une promo d'avant-match au 30 du jeu puis l'entrée sans « retour à 60 » entre les deux : `t_scene_script` n'est remis
+qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y est déjà. (b) une scène pendant le match
+(moment 2) qui reviendrait par SetFrameRate(60) seul (pas +36 laissé à l'ancienne valeur).
+
+## 2.0 : participants mystères du Royal Rumble, équipes minimum, options en groupes (2026-11-29)
+
+- **PARTICIPANTS MYSTÈRES DU ROYAL RUMBLE** (`wwe12_universe_rumble_mystery`, 0-30, **0 = jeu d'origine**) :
+  UNIVERSE OPTIONS > SUPERSTARS ET ROYAL RUMBLE. N entrants du Rumble encore à jouer s'affichent « ??? » (nom) et en
+  silhouette « ? » (render) jusqu'au match. La composition est celle du jeu ; **rien n'est écrit dans les fiches ni dans
+  la sauvegarde**. Validé en jeu (option à 30 : 30 silhouettes, « nickel »).
+  - Choix : d'abord ceux d'aucun show, puis ordre fixe par année. Le choix est refait à l'écran du Rumble, car le jeu
+    remplace une partie des entrants entre la carte et cet écran (19 sur 30 au test).
+  - Renders : requêtes de sub_825721D0 → sub_828B0BF0 (appel 825723EC), {id, 2, 10} devient {373, 2, 1}, comme le jeu
+    pour ses places mystère (sub_82555A38).
+  - Liste CHANGE PARTICIPANTS (écran sub_825A9140) : noms par sub_82697120 (appels 825A81F4 / 825A9894) → « ??? » ; à 30,
+    toutes les lignes.
+  - Sélection : les 6 places de la sélection tenant un mystère reçoivent sub_828AAFC8(setup, place, 0) (silhouettes vues).
+  - Rumble joué validé (2026-11-29, « ça marche nickel », entrants 1 et 2 vus, aucun souci).
+  - Pas encore vérifié : liste CHANGE PARTICIPANTS dans le dernier build, Rumble simulé, sauvegarde après le Rumble.
+  - Remplace l'essai « Légendes du Rumble » (abandonné le même jour : la composition ne change plus).
+- **ÉQUIPES MINIMUM** (`wwe12_universe_min_teams`, 0-6, 0 = jeu d'origine) : voir `docs/etude_equipes_univers_2_0.md`.
+  Les nouvelles équipes démarrent alliées (+3), sinon le jeu les dissout après un match (sub_826E4170). Validé au
+  journal.
+- **UNIVERSE OPTIONS en 3 groupes** (MATCHS ET TITRES / SUPERSTARS ET ROYAL RUMBLE / HISTOIRES) : une boîte de 7 lignes
+  se chevauchait.
+- **Mois de départ** au RESET UNIVERSE : validé (« marche nickel »).
+- **Show d'une autre marque** (`wwe12_universe_third_brand`, active par défaut, validée en jeu le 2026-12-23) :
+  CREATE A SHOW propose aussi NXT, WCW et les marques du joueur (ECW...) ; seuls leurs membres y combattent (8 au moins).
+  Dans son SHOW EDIT, X sur CHAMPIONSHIPS vide une case de titre et RAW n'est plus montré (validé en jeu le
+  2026-12-23). Détails : `docs/etude_3e_marque_et_arenes_story_2_0.md` § 2.7 et 2.8.
+- **Titres des shows** (2.0, `wwe12_universe_title_setup`, active par défaut, validée en jeu le 2026-12-24 ; idées
+  de BryanCisf ; étape A sur 3 : premier champion + titres par équipes séparés) :
+  - 23 titres fixes ; par équipes : 12 Unified, 2 WWE Tag, 3 World Tag ; féminins : 7 Women's, 11 Divas ;
+  - un titre d'un show sans champion valable (512, ou un catcheur absent de l'Univers : les légendes des vieux titres) :
+    au menu de l'Univers, CHOISIR LE CHAMPION / LAISSER VACANT / TOURNOI (si actif et 4 prétendants) ; aussi pour un titre
+    qu'aucun show n'avait, donné dans SHOW EDIT et tenu par quelqu'un d'une autre marque ; « titlevacant titre jour » ;
+  - **pourquoi un titre vacant vidait le show** : `sub_826CFDA8` rend une liste vide si le champion n'est pas un catcheur
+    en service (`sub_826D3218`, retour 0x826CFE94). On y répond oui pour « personne » : classement sans champion (l'écran RANKINGS garde la liste vide, il dessine le 1er en champion) ;
+  - EDIT CALENDAR > TAG TEAM TITLES : un titre pour les deux, ou WWE Tag à RAW et World Tag à SmackDown (shows créés selon
+    leur base) ; les champions Unified gardent le titre de leur marque, l'autre est demandé ;
+  - le classement par équipes (`sub_826D18E8`) ne regarde jamais la marque : filtré quand le titre est à une seule marque ;
+  - PPV : le booker prend les 4 titres de RAW ou de SmackDown un mois sur deux (`sub_826F1DC0`), genre 15 = titre par équipes
+    (+12) ; presque toutes les cartes de PPV ne sont que des matchs de titre : un PPV des deux marques dont la carte a un
+    genre 15 reçoit donc un match de plus (7, avant le main event), celui de l'autre titre par équipes (`sub_826F1EF8`,
+    `sub_826EA960`, `sub_826EA830`) ; un PPV d'une marque a le sien ;
+  - cartes des PPV (MTDT, 1re carte, la seule prise d'office) sans titre par équipes : Royal Rumble, Elimination Chamber,
+    Capitol Punishment ; les autres en ont un ;
+  - 1er essai (2026-12-23) : la séparation et la question marchent ; la sauvegarde n'avait qu'une équipe par marque, donc pas
+    de prétendants. Ajoutés : GARDER LE CHAMPION, CRÉER UNE ÉQUIPE (`sub_826E7AD0`, relations à +3), avertissement sous
+    2 équipes par marque ;
+  - 2e essai (2026-12-24) : équipe créée et championne, SummerSlam à 7 matchs avec les deux titres (capture) ;
+  - **étape B, titres vacants** (`wwe12_universe_vacant_titles`, active par défaut, validée en jeu le 2026-12-24) :
+    TITLE MANAGEMENT > X libère aussi le titre d'un show, par équipes compris (refusé avant, ou tournoi imposé) ; de retour
+    au menu, la question du champion est posée (choisir / équipe / tournoi / laisser vacant). Laissé vacant, sans tournoi et
+    avec 2 prétendants : au prochain PPV de sa marque, 1er contre 2e du classement. Si la carte n'a pas ce titre, un match de
+    plus (8 au plus, avant le main event, `sub_826F1EF8` / `sub_826EA960` / `sub_826EA830`) ; si elle l'a à plus de deux, le
+    même match simple (sauf Elimination Chamber). Le jeu couronne déjà le gagnant d'un titre vacant (`sub_826D4030`) ;
+  - **places d'un match pour un titre vacant** : la place du champion (code 0, rang 1) vient des détenteurs (règle 4 du
+    booker, `sub_826EEC10`), et la règle 5 (`sub_826EF468`) saute le rang 1 : elle restait vide et la règle 22 en faisait un
+    match ordinaire. Le crochet de la règle 4 remplit donc toutes les places du classement d'un titre vacant ;
+  - LAISSER VACANT demande le match du prochain PPV : premier contre deuxième, ou COMPOSER LE MATCH (idée de
+    l'utilisateur) : 2 à 6 Superstars (formats 1, 8, 9, 14, 13 ; par équipes : 2 équipes, format 4), un des types que le jeu
+    permet à ce format (listes 0x8203DC18), les meilleurs du classement ou des catcheurs choisis. Ligne « vacantmatch
+    titre format type jour n catcheurs » ; type posé après `sub_826DC758` (retour 0x826F1FA4) ; un catcheur choisi mais
+    pris ou blessé est remplacé par le premier du classement qui est libre ;
+  - **étape C, titres par marque et partagés** (validée en jeu le 2026-12-24 : WWE Championship à RAW et SmackDown, une seule
+    fois sur la carte d'Elimination Chamber, plus un match de prétendants ; dès le partage, des Superstars de chaque marque
+    luttent aussi dans l'autre show, champion compris : gardé, choix de l'utilisateur) : la page existe dans le jeu, SHOW EDIT >
+    CHAMPIONSHIPS (A sur un genre, grille des 23 ceintures) ; elle ne retire jamais un titre à l'autre show (lu dans
+    `sub_825883E0`), donc un titre peut être à RAW et à SmackDown, son classement prend alors les deux marques. Mais une carte
+    de PPV a un match majeur et un mineur par marque (genres 9/12, 11/14) : même titre deux fois en jeu. Le premier des deux
+    devient un match de prétendants (genre 1 ou 3 de la semaine, sans titre, rangs suivants du classement) ; pareil pour le
+    2e match féminin de l'option WOMEN'S MATCHES quand le titre Divas est commun.
+- **Titres d'une troisième marque** (2.0, `wwe12_universe_brand_titles`, active par défaut, validée en jeu le 2026-12-24 ;
+  RANKINGS, titres aux PPV et news vus en jeu ; reste à essayer : le PPV d'une marque seule) : pour un show créé qui a sa propre marque (ECW, NXT...) :
+  - `sub_826CFDA8` (classement d'un titre) ne regarde que les shows 0-3 : le titre d'un show créé n'avait personne. Filtre
+    `sub_826E1968` (retour 0x826CFEF4) : les membres des marques du titre (`TitleBrands`) ;
+  - RANKINGS n'a que 2 pages (R+2352, inversé par LB et RB, `sub_82553848`, cases 10 et 13 de la vtable 0x82023240). Les pages
+    de plus gardent R+2352 = 1 et changent le show demandé (`sub_826CCB88` aux retours 0x82551F84 / 0x82552088 / 0x82553624,
+    `sub_82551320` pour le logo) ;
+    Une ligne sans titre montrait le catcheur 0 (le titre 23 est lu après la table) : vidée dans `sub_82552048` ;
+  - **marques d'un PPV** : +929 + marque de sa fiche, **les 13 cochées d'origine** ; le joueur les choisit par
+    HOST SHOW d'EDIT CALENDAR (RAW, SmackDown, les deux, chaque marque à lui, toutes) : SHOW EDIT grise ROSTERS et
+    CHAMPIONSHIPS pour un PPV. Titres d'ECW en jeu
+    (champion contre 1er, plus ancienne défense d'abord, 8 matchs au plus, `sub_826EEC10`) si ECW est cochée. Ni RAW ni
+    SmackDown : c'est le PPV de la marque, carte refaite avec ses membres et tous ses titres (`RecastBrandNight`) ;
+  - soirée de la marque : pas de défense obligatoire (choix de l'utilisateur) ; un titre seulement s'il n'a pas été
+    défendu depuis 8 semaines, ou 4 si la marque n'est cochée sur aucun PPV (lu dans les résultats, lignes « match » d'universe_stats.txt) ;
+  - carte refaite après chaque match : le jeu pose lui-même le champion, nous le prétendant (`sub_826EEC10`), jamais
+    quelqu'un qui a déjà lutté ce jour, qui est sur un autre match de la carte ou qui tient un autre titre de la marque ;
+  - **news « New Champion »** (type 7, titre en +4) : le jeu ne l'écrit que si un champion présent perd (MATCH CARDS +208,
+    6 = aucun ; `sub_826D3418`, 5 participants au plus) : rien pour un titre vacant, quel que soit le titre. Écrite par nous
+    dans ce cas, après `sub_826C8690` ;
+    Match simulé : le titre change après `sub_826C8690`, donc annoncé au match suivant ou dans les menus (`AnnounceChampions`).
+    Vu en jeu le 2026-12-24 (ECW et Hardcore à Elimination Chamber) ;
+  - **piège** : le texte 27059 (notre NO TITLE de SHOW EDIT) est aussi celui des bandeaux de NEWS (« NEWS #%d ») : à nous
+    seulement quand cette barre est affichée ;
+  - question du champion : KEEP THE CHAMPION le fait entrer dans la marque (« KEEP THE CHAMPION (ECW) »), sinon son
+    titre n'était jamais en jeu ; pas proposé s'il a un titre ailleurs ;
+  - **piège** : le travail du planificateur (`sub_826EB510`) pose « fini » (+10580) à sa fin, et le jeu peut alors le
+    détruire. Notre refonte passait après (cartes « 0 of 4 valid », objet 8203E7AC). Elle passe maintenant au début de sa
+    dernière boucle (`sub_826EAAF8`, retour 0x826EBBE0) ;
+  - fiche d'un Superstar (EDIT SUPERSTARS) : son show était cherché avec son numéro au lieu de sa marque (toujours RAW ou
+    presque), corrigé, option coupée comprise.
+- **Shows du Mod Maker** (page Show, `wwe12_universe_show_mods`, active par défaut, validée en jeu le
+  2026-12-23) :
+  - `mods\.svrmods\Shows\<id>\manifest.txt` : type=show, name= (31 lettres sans accent), base=, arena= (numéro de scène du
+    jeu) ou arena_mod=, day= ; `show\logo.dds`, `show\banner.dds`. CREATE A SHOW les liste en premier (« (MOD) ») ; base et
+    day ne sont que la première ligne des deux questions suivantes ;
+  - images sans prendre de numéro : Mods les ajoute aux layouts sous leurs propres noms (`Wwe12ShowPictureName`), nous les
+    donnons quand le jeu cherche l'image d'un numéro : `sub_82550D60` / `sub_82550C70` (logo, 1er et 2e nom),
+    `sub_82550BE8` (bannière). Le show est celui dont le numéro vient d'être lu (`sub_826CBF18` / `sub_826CBF88`) ou celui
+    de SHOW EDIT ; les grilles de choix gardent les images du jeu ;
+  - vérifié dans le code : `sub_82550B68` prend toujours l'image dans la mise en page de la case 22 (+220 du gestionnaire
+    0x8324DEF4), chargée à l'entrée de l'Univers par `sub_82891C98` : c'est USEI, la seule où Mods ajoute les images ;
+  - `universe_show_mods.txt` à côté de la sauvegarde (« show n id logo bannière » ; `universe_shows.txt` est déjà pris par
+    le nombre de matchs et les thèmes des PPV) : si la fiche change de numéro (SHOW EDIT),
+    le choix du joueur gagne ; mod retiré : images du show de base ;
+  - écran VS : hors de tout cela (MatchHD.pac, choisi par +897 ; 21-30 donne un numéro à part, `sub_828C2950`) ;
+  - corrigé au passage : DELETE A SHOW laissait l'arène ajoutée du show à celui créé ensuite à sa place.
+- **Plantage : jour en cours sans show** (2026-12-23, ECW supprimé le jour de sa soirée ; correction validée en jeu) :
+  le jeu ne se trouve jamais sur un jour vide ; `sub_82558EA0` lit alors 8 matchs dont `sub_826D0930` rend l'adresse 0.
+  Valait aussi pour déplacer ou retirer le show du jour (EDIT CALENDAR, SCHEDULE > Y, PPV compris). Désormais refusé,
+  avec un message : jouer ou passer la journée d'abord (`TodayEmptied`).
+- **CREATE A SHOW / DELETE A SHOW** (EDIT CALENDAR, 2.0, 2026-11-30, commit 9c76117 ; « pas trop mal » au 1er test,
+  sauvegarde / rechargement pas encore confirmés) :
+  - jusqu'à 6 émissions créées, dans les fiches cachées 4-9 du jeu (vides : nom '', +927 = 255, aucune marque) ;
+  - nom dans une liste (ECW, WCW NITRO, MAIN EVENT, HEAT, VELOCITY, SATURDAY NIGHT'S MAIN EVENT, THUNDER, SUPERSTARS
+    EXTRA), catcheurs de RAW / SmackDown / les deux, jour du lundi au samedi ;
+  - la fiche de RAW, SmackDown ou Superstars est copiée entière (marques, titres, modèles +900/+902, logo +896,
+    drapeaux +928), puis +927 = son numéro et +832 = son nom ;
+  - booker : la fabrique `sub_826EB218` lit le show par `sub_826D0840(vue)` (0 et 3-9 RAW, 1 SmackDown, 2 Superstars,
+    PPV si `sub_826D2830`) ; pendant cet appel, notre crochet de `sub_826D0840` répond le show de base ;
+  - supprimer : retiré de la semaine type, fiche remise vide (+927 = 255, nom, marques, +928) ;
+  - limites : le nombre de matchs et le logo sont ceux du show de base.
+- **Thème des PPV** (codé et allumé depuis e042d769 : EDIT CALENDAR > PPV > THEME ; étude de départ :) : le booker des PPV (`sub_826F1F00`) ne prend les modèles de la fiche (+900 table,
+  +902 groupe, `sub_826EA960` → `sub_826D6800` / `sub_826DC6E8`) que si +928 a le bit 0x40 (`sub_826CBE50`, posé par
+  `sub_826CBE70`, « modifié par SHOW EDIT ») ; sinon ceux du mois. Un journal relève une fois par session les +900 /
+  +902 / +928 des 23 fiches (« show records … »), pour choisir les bonnes valeurs avant de coder.
+
+## 2.0 : idées de Kaiko (SvR 2011) pour l'Univers, SCHEDULE et UNIVERSE OPTIONS (2026-12-14, validé en jeu)
+
+- **Survivor Series en 3 contre 3** (`wwe12_universe_survivor_teams`, **ON par défaut** depuis la validation) : les
+  groupes 1 et 2 de la table 11 (PPV 21) ouvrent sur RAW contre SmackDown à 3 contre 3 (type 5, catégorie 16, format 7 :
+  code 9 rangs 3-5 contre code 13 rangs 3-5) ; le groupe 0 ne l'a pas. Les fiches des PPV restent au groupe 0 (seules
+  celles de la semaine avancent, `sub_826CC020`) : le jeu ne le faisait jamais. Le réglage donne le groupe 1 ou 2 (selon
+  l'année) dans `sub_826EA960`, et ce match devient le **main event** (le match i de la carte prend le modèle i + 1, le
+  dernier le modèle 0 ; souhait de l'utilisateur). Notre news « Teams Finalized » sort avec. Journal : « survivor: ».
+- **PPV d'une seule marque** (`wwe12_universe_ppv_one_brand`, **ON par défaut**) : le HOST d'EDIT CALENDAR écrit
+  +929 / +930 de la fiche du PPV, mais le jeu ne les lit que pour le Royal Rumble (règle 21, `sub_826EFBA0` →
+  `sub_826D0598`) et les histoires (`sub_826E9338`). Pour un PPV d'une seule marque : `sub_826F1EF8` (nombre de matchs)
+  ne garde que les modèles sans les titres de l'autre marque (types 9-11 RAW, 12-14 SmackDown) ni le type 5 (RAW contre
+  SmackDown), et `sub_826EA960` donne au match i le i-ème gardé. Carte plus courte ; histoires et matchs spéciaux
+  gardés ; le réglage des matchs de femmes ne s'y ajoute pas. Journal : « one brand: » (une fois par carte).
+- **Adversaire mystère pour un titre** (`wwe12_universe_mystery_titles`, **0 = coupé**, retiré des notes 2.0) : **pas
+  propre**. La place « ??? » (+28 = 1 du record) n'est pas un catcheur caché : c'est le mystère du jeu, **tiré au hasard
+  au moment du match dans tout le roster** (test : 176 marqué, 101 a gagné le titre 5 ; un homme a pris le titre Divas),
+  et la carte du PPV n'a pas montré de « ??? ». **Piste future** : trouver la fonction qui tire le mystère au moment du
+  match et la limiter (même sexe, même marque que le champion), puis voir pourquoi MATCH CARDS n'affiche pas le « ??? »
+  d'un match pour un titre.
+- **UNIVERSE OPTIONS en pages** : une boîte de plus de 3 lignes passe dans notre mise en page à 2 colonnes, où les
+  longues lignes se chevauchent (MATCHES AND TITLES à 4 réglages + BACK). Chaque groupe s'affiche maintenant par pages de
+  3 lignes au plus : 2 réglages + MORE..., la dernière page jusqu'à 3 réglages.
+- **SCHEDULE** :
+  - changement de mois (`sub_8255B198` suivant, `sub_8255B278` précédent) : depuis un dimanche, il allait au prochain
+    dimanche avec un PPV dans un autre mois, donc sautait un mois sans PPV (possible depuis MOVE / REMOVE). Notre réponse
+    254 de `sub_826CE6C0` (jour vide où l'on s'arrête) vaut aussi pour 0x8255B198-0x8255B3C0 ;
+  - cases vides : le jeu ne dessine une case que si son jour a un show et règle lui-même la visibilité (+180) après
+    `sub_8255BFD8`. Une case vide gardait le logo de la même case du mois d'avant : après `sub_8255C0D8` (une case) et
+    `sub_8255C408` (les 28), les images d'un jour vide (+0..+3 et l'image du jour choisi) sont cachées, et leur +180
+    d'origine est remis quand le jour a un show ;
+  - la bannière du haut montre le mois **actuel** de l'Univers (normal, ne pas y toucher).
+
+## 2.0 : MATCH OPTIONS sur LB dans MATCH CARDS, mystère choisi par match (2026-12-14, validé en jeu)
+
+- **LB sur un match à jouer** (hors Royal Rumble) ouvre MATCH OPTIONS : TITLE AT STAKE (notre choix du titre, avant seul
+  sur LB) / MYSTERY / BACK. LB est lu par notre code à chaque image (`sub_824D20A0` → CardButtons, écran + 64 & 0x100),
+  avant le jeu. Y = l'intervention du jeu (case +32 de la vtable 0x82023358), X = notre choix du vainqueur, RB = EDIT.
+- **MYSTERY** : une ligne par catcheur du match (jusqu'à 6), « NOM » ou « NOM: ??? ». Le mystère = octet +6 de la place
+  dans la carte (liste du jour `sub_826CCC38(vue, show)` + 4, 104 octets par match, places à +16 + 12 p), écrit aussi
+  dans la copie de l'écran (C + 3248 + ligne × 104) pour la silhouette immédiate. Effets : silhouette dans MATCH CARDS
+  (`sub_82555A38`), « ??? » à la sélection et au VS (`sub_826BE900` → `sub_828AAFC8(M, p, 0)`), révélé à l'entrée,
+  nos news l'écartent. **Jamais** +28 (bit 0x40 : `sub_826E26A8` tire au hasard dans tout le roster) ni +12 (tirage au
+  chargement). Gardé après EDIT > SAVE pour les catcheurs restés. Validé (« nickel », BATISTA VS. ???).
+- **Barre de boutons** : MATCH CARDS demande le jeu 521 (513 si `sub_82555DD0`, 517 sans match à jouer, 6 joué) ;
+  521 / 513 sont UN seul texte (45415 / 45413, toute la barre avec ses icônes), complété par « [LB] MATCH OPTIONS »
+  (textes 27057 / 27058). Validé.
+- `wwe12_universe_mystery_titles` (0) reste un forçage de dev : même +6, challenger du jeu.
+- **Plus tard (détail)** : la boîte MATCH OPTIONS montre « EDIT UNIVERSE » au-dessus de son titre (en-tête de la boîte
+  du jeu, comme nos autres boîtes) ; à retirer ou remplacer si c'est simple.
+
+## 2.0 : MATCH OPTIONS > #1 CONTENDER, tous les titres, main event compris (2026-12-15, validé en jeu)
+
+Suggestion d'un joueur (« #1 contender matches for any title, divas and tag team too »). Le jeu ne faisait des matchs
+d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_826EA830`).
+- **Mécanisme du jeu réutilisé** : un match d'aspirant = fiche de carte +6 = 10 (« #1 CONTENDER'S MATCH ») et +1 = le
+  titre, sans drapeau de titre (+4 bit 0, `sub_826D4DC8`). Après le match, `sub_826C8690` (0x826C8A14) écrit lui-même
+  les vainqueurs (place +5 = victoire) dans la table des aspirants U + 0xC750 (`sub_826CCB48` → `sub_826D5118`, 2 places
+  par titre : une équipe = places 0 et 1). La table n'est écrite qu'après un match et à une blessure (`sub_826CEA88`),
+  jamais recalculée chaque semaine. Notre news « X is officially the new #1 Contender » (ContenderWonNews) suit.
+- **LB > MATCH OPTIONS > « #1 CONTENDER: <titre / NONE> »** : les titres du show qui vont au match (simples : un
+  catcheur par camp, 2 à 4 camps ; équipes : 2 contre 2), puis NONE. TITLE AT STAKE et #1 CONTENDER s'excluent.
+  Journal « [univers] contender match: show … match … -> title … ».
+- **Main event** : l'en-tête 9 « MAIN EVENT » n'est qu'une étiquette (dessin `sub_825569B8` ; aucun code de l'Univers ne
+  teste 9 ; le main event = le dernier match). Il passe à 10 ; NONE rend l'étiquette d'avant (gardée pendant la
+  session, sinon 9 pour le dernier match de la carte, le numéro pour les autres).
+- **EDIT > SAVE** (`sub_826C63D8`) garde +1 mais remet +6 au numéro du match : un match d'aspirant (le nôtre ou celui
+  du jeu) perdait son statut. Notre crochet `sub_82548F80` remet +6 = 10 et le titre, sauf si l'édition en a fait un
+  match de titre (« kept after SAVE »).
+
+
+## 2.0 : menu Univers court et écran UNIVERSE OPTIONS (2026-12-20, validé en jeu ; Univers ensuite en pause)
+
+- **Menu court** (`wwe12_universe_short_menu`, activé par défaut) : 6 lignes comme WWE '13 : MATCH CARDS, SCHEDULE,
+  RANKINGS, NEWS, EDIT SUPERSTARS, EDIT UNIVERSE. Méthode de Kaiko (port SvR 2011, MIT, crédité) : après chaque mise à
+  jour du menu, l'enregistrement qui le dessine (+112 liste de sprites, +76 nombre) pointe sur une copie plus longue de
+  ses sprites ; on reporte ce que le jeu y écrit et on le remet **seulement avant la mise à jour du menu lui-même**
+  (pas celle des autres écrans du layout, sinon la copie n'est jamais dessinée). Layout à [S+4]+0x184. La ligne 5
+  reçoit le texte EDIT SUPERSTARS, la 6 le texte d'EDIT TEAM devenu EDIT UNIVERSE, la 7 (EDIT BRAND) est cachée et
+  sautée (bas sur 6 → 0, haut sur 0 → 6). A sur 4 : action du jeu directe (éditeur). A sur 5 : boîte EDIT UNIVERSE
+  (EDIT TEAM / EDIT BRAND = écrans du jeu via le curseur 5 / 6 et leur panneau, puis titres, calendrier, matchs,
+  UNIVERSE OPTIONS, tournois, reset). Le panneau de droite sous EDIT UNIVERSE reste celui d'EDIT TEAM (accepté).
+  Barres rouges : une ligne plus bas que leur texte. Couleur de texte : copiée d'une ligne du jeu (+184, 12 octets).
+- **UNIVERSE OPTIONS** (`wwe12_universe_options_panel_v2`, activé ; à false, la boîte d'avant) : panneau RANKINGS
+  avec notre tableau, 4 catégories (MATCHES AND TITLES, SUPERSTARS, TAG TEAMS, STORIES), une par page (LB / RB),
+  haut / bas, gauche / droite ou A change la valeur (enregistrée tout de suite), B sort. Mise en page validée :
+  logo de marque caché (éléments 894-896), titre 897 et sous-titre 898 à x 155 (colonne des noms), valeurs à x 337,
+  y−11, taille 0,8, largeur de case +20 passée de 18 à 70 (sinon le texte est comprimé ; +20 ne déplace pas
+  l'élément), « < valeur > » sur la ligne choisie, flèches 900 / 901 cachées ; tout est remis en sortant.
+  Échelle mesurée : 1 unité ≈ 3,55 px sur un écran de 1920 (x 96 ≈ 555 px).
+- **RIVALRIES** (`wwe12_universe_rivalries`, ON) : OFF fait rendre 0 à `sub_826E9338` (histoire du jour). Pas encore
+  testé en vraie partie par l'utilisateur, comme TAG TEAM FORMATION / SPLITS.
+- **Retiré** : la page RELATIONS (laide et redondante, selon l'utilisateur).
+- **En réserve** : l'écran OPTIONS du jeu lui-même (il faudrait un dump de son layout) ; idées de BryanCisf et
+  MITB / Chamber : voir docs/feuille_de_route_2_0.md, état au 2026-12-20.
+
+## 49. Night of Champions, tous les titres (2.0, validé en jeu par l'utilisateur le 2026-12-24)
+
+**Night of Champions** (`wwe12_universe_night_of_champions`, allumé par défaut) : quand la fiche du PPV a la table de cartes
+8 (Night of Champions, ou un autre PPV avec ce THEME), chaque match est un match de titre.
+- `ChampionsCard` : tous les titres des marques qui participent. 8 matchs au plus : les titres majeurs d'abord, puis ceux
+  défendus il y a le plus longtemps. Les majeurs passent en dernier, le main event du jeu reste le dernier match.
+- Un titre vacant est remis en jeu. Un champion de deux titres défend le plus important.
+- La carte est refaite après chaque match : la même liste est gardée toute la soirée, même si un champion change.
+- Un PPV d'une marque à nous seule (ni RAW ni SmackDown) garde l'ancienne façon.
+- Journal : `[univers] night of champions: ... titles ...; left out: ...`.
+
+**Nom d'un PPV** : le jeu le fait déjà. SCHEDULE > X EDIT > SHOW NAME ouvre son propre clavier à l'écran (20 lettres), puis SAVE
+(vu par l'utilisateur le 2026-12-24). La lecture du code (`sub_825823A0`) avait fait croire à une ligne vide : une ligne NAME à nous
+a été écrite puis retirée le même jour.
+
+## 50. Le show ECW a son affiche et son arène (2.0, 2026-12-24 ; affiche validée en jeu ; écran VS et intro codés, à voir en jeu)
+
+Option `wwe12_universe_ecw_show`, allumée par défaut (demande de l'utilisateur). Concerne un show créé dont le nom est ECW (ou
+commence par « ECW »). Fonction `EcwLook`, appelée à la création et sur le menu Univers.
+- **Logo** : celui d'ECW que le jeu a déjà (`PPV_ECW`, n° 21), si le show a encore le logo d'un show de la semaine.
+- **Affiche (MATCH-UP SCREEN)** : le jeu n'en a pas pour ECW. Elle est faite au démarrage sur le PC du joueur
+  (`wwe12_show_banner.h`), aucune image de jeu dans le dépôt :
+  - arène ECW ajoutée : son image `arena\banner.dds` (pour SvR 2011 c'est `arena_ECW` de MatchHD.pac, MENU/MASI, 256 x 128,
+    **choisie par l'utilisateur**), entière au milieu, ses deux bords prolongés jusqu'à 512 x 128 (`Widened`) ;
+  - sinon : le logo pris dans le jeu du joueur sur un fond à nous (`Ecw`), gardé dans `menu_pictures\ecw_banner.dds`.
+  Ajoutée aux menus sous le nom `PPVbg_ECW`. **Visible au démarrage suivant** la création du show.
+- **Arène** : une arène ajoutée (Mod Maker) dont le dossier contient « ECW » : 2011, puis 2010, puis une autre, One Night Stand en
+  dernier. Celle de SvR 2011 vient de `wwe12_ecw_arena` (`docs/donnees_autorisees.md`). Sans arène installée, celle du show reste.
+- Un choix fait dans SHOW EDIT passe avant. L'état est dans `universe_show_mods.txt` : `*ECW`, puis `*ECW+` une fois l'arène réglée.
+- Vérifié hors du jeu : l'image entre dans `MLYE/USEI`, en HD et en SD.
+
+**Écran VS et intro du match** (2026-12-24, commit 5788f07d, **validé en jeu** : « nickel ! sauf la transition qui est encore NXT »). L'utilisateur avait l'écran VS de NXT (numéro
+d'affiche 3 du show) et le titre + les pyros de Fatal 4-Way (scène 5, base de l'arène).
+- `sub_826D2B58` / `sub_826D2B90` donnent, à partir du numéro d'affiche, l'écran (`MLYE/MBnn`, `LOAD/90nn`) et ses lettres
+  (`MENU/MnnF`) : table 0x8203D8A8, 31 x 12 octets. Pour le match du show ECW dans son arène, on répond la base de l'arène, que le
+  crochet du répertoire sert avec son propre écran.
+- `LOAD/90nn` (avant le match) contient les mêmes fichiers que `MLYE/MBnn` : 2, 3, 4 = 7000, 7001, 7002 (identiques pour toutes les
+  arènes sauf 12, 18 et 19, qui ont là l'écran général). Une arène ajoutée qui a un écran VS sans `load_hd.pac` en reçoit donc un fait avec
+  lui au démarrage (`wwe12_prematch_card.h`). Cela vaut pour toutes les arènes ajoutées, pas seulement ECW.
+- `sub_826D2BC8` donne le 3e nombre de la même table (0x8203D8A8, trois mots par affiche) : la scène dont la **transition**
+  (`/MOVT/M0NN`) passe entre le match et ses ralentis ; `misc.pac` fait scène → vidéo (5 → 5, 200 → 21, le logo WWE). ECW : la
+  sienne (`arena\transition.bik`), sinon la neutre. Son bruitage (`sub_8270B548`) : celui de la neutre. Journal du 2026-12-24 : `/MOVT/M005` répondu par celle de l'arène.
+- L'intro aux pyros ne joue qu'avant le **premier match de la soirée** (`sub_826BB090`, demandé par `sub_826AC5A8` ; vu : match 0
+  avec, match 1 sans). C'est la règle du jeu, pas un défaut.
+- `sub_826BB500(…, show en r5)` choisit la vidéo d'intro d'après la scène (table dans la fonction ; 24 = arène créée, 51 = aucune) ;
+  ses pyros = numéro + 23. Pour ECW : 24 et 47 (`loading_car`, `loading_car_pyro`), sans nom de show. La musique est peut-être restée
+  celle de Fatal 4-Way : son choix n'est pas connu (`docs/etude_musique_pyro_2_0.md`).
+- **La vraie ouverture d'ECW** existe dans SvR 2011 : scène 3D « Show-Intro_ECW » (`pac/evt/RSC2.pac`, EVPW, bibliothèque de Create a
+  Story ; WWE '12 n'en a pas). En Univers le jeu ne joue que des vidéos à cet endroit, et les siennes sont déjà des enregistrements de ces
+  scènes : on fait pareil (idée de l'utilisateur).
+  1. Enregistrer la scène dans SvR 2011 (Win+Alt+R).
+  2. `tools\dev\intro_bik.ps1 -Video <mp4> -Out <mod d'arène>\arena\intro.bik -Start <s> -Seconds <s, 23 au plus>`. Bink 1, 1024 x 512,
+     30 images/s, sans son. L'encodeur (`tools/dev/intro_bik.c`) écrit aussi les blocs DCT, que celui du Mod Maker n'a pas : essai
+     sur `loading_raw_pyro.bik`, 43 dB au lieu de 26 au même poids (26 Ko par image, 59 au plus).
+  3. Le jeu sert `arena\intro.bik` sous `movies\season\intro_NN.bik` et le joue à la place de la vidéo 47 (`sub_821A9AC0`,
+     `wwe12_intros.cpp`). Gardé quand l'arène fournie avec le jeu est mise à jour.
+  Le fichier reste sur le PC du joueur, rien dans le dépôt. **Pas encore vu en jeu** (enregistrement à faire).
+- **Arène 1.3** (8a6e1ad4, à voir en jeu), d'après deux photos de l'utilisateur :
+  - ring blanc, foule rouge : les lumières de match de SvR 2011 inondent le ring. Jeux 10-14, 100 et 200-202 des banques 30000 /
+    31010 repris de WWE '12. Sa carte `aud_lightmap` monte à 255, WWE '12 double la sienne (maximum 128) : ramenée à ce niveau, 40 % moins rouge ;
+  - arc sombre au pied du minitron : un trou. Les bandes de faux reflet au sol (modèles 214, 234, 806, 807, presque transparentes)
+    empêchaient sans doute le sol d'être dessiné dessous. Repliées ;
+  - flashs blancs du minitron pendant l'entrée d'Evan Bourne : sa propre vidéo (`titantron/265.bik`), pas un défaut.
+
+## 51. PPV du samedi (2.0, validé en jeu par l'utilisateur le 2026-12-24)
+
+Option `wwe12_universe_ppv_saturday`, **activée** par défaut depuis la validation. Sans action du joueur, tous les PPV restent le dimanche, comme dans le jeu.
+- **Pour le joueur** : SCHEDULE > Y sur un samedi propose « METTRE UN PPV ICI », ou « <PPV> : PASSER AU SAMEDI » si la semaine en a
+  déjà un. Y sur un PPV, ou EDIT CALENDAR > PPV : ligne « PASSER AU SAMEDI » / « PASSER AU DIMANCHE ».
+- **Principe** : le PPV garde sa semaine dans `U + 0xDDD0`, donc tout ce qui cherche « le PPV de la semaine » reste juste. Seul
+  `sub_826CCCD8(vue, jour)` répond autrement : le PPV le samedi, rien le dimanche (le jeu saute seul un jour vide). La
+  sauvegarde ne change pas : lignes `ppvday <ppv> 5` de `universe_shows.txt`, effacées par RESET UNIVERSE.
+- **Limites** : un seul PPV par semaine (samedi ou dimanche). Une émission du samedi saute cette semaine-là. Le show du jour ne peut
+  pas être échangé contre un PPV : il faut d'abord jouer ou passer la journée.
+- **Piège évité** : ACCEPT de SHOW EDIT réécrit le show dans la semaine type (`sub_826CCFC8`, `U + 0xDE00` + jour). Sans danger le
+  dimanche (octet jamais lu), mais un PPV modifié un samedi serait passé tous les samedis : il est écrit dans l'octet du dimanche.
+- La case du samedi n'a que des éléments vides dans SCHEDULE : elle reçoit de vraies images, comme pour une émission.
+- Vu au journal (test_titres17) : WrestleMania joué au jour 82 (un samedi), 8 matchs avec leurs titres, puis le RAW du lundi avec sa
+  carte et la revanche. Matchs simulés : pas encore vu en le jouant. Le retour au dimanche et l'ACCEPT de SHOW EDIT un samedi non plus.
+
+## 52. Matchs spéciaux des PPV, hommes et femmes, et mallettes (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Demandes de l'utilisateur des 2026-12-24 et 25. Page **MATCHS SPÉCIAUX** de UNIVERSE OPTIONS, tout au réglage du jeu par défaut. Une clé
+n'entre dans `wwe12.toml` que lorsqu'on change la valeur.
+
+| Ligne | Clé | Valeurs |
+|---|---|---|
+| Money in the Bank, hommes / femmes | `wwe12_universe_mitb_briefcases` / `_mitb_women` | 0-2 / 0-2 |
+| Elimination Chamber, hommes / femmes | `_chamber_men` / `_chamber_women` | jeu, 0-4 / 0-4 |
+| Royal Rumble, hommes / femmes | `_rumble_men` / `_rumble_women` | 0-1 / 0-1 |
+| Mallette encaissée sur | `wwe12_universe_cash_in_all` | titres mondiaux / tous les titres |
+
+Au moins 1 match, 4 au plus (2 pour le Rumble) : le panneau ne propose que les valeurs permises par l'autre ligne (`ModelOf`).
+- **Carte** (`MakeSpecialMatches`, au match 0 du hook de `sub_826EAEB0`) : chaque match en plus copie la fiche de celui du jeu. Il prend un
+  match ajouté pour lui (`sub_826F1EF8`) tant que la carte en a moins de 8. Sinon il remplace un match ordinaire, jamais ceux des titres WWE et World
+  Heavyweight. Moins de matchs masculins que le jeu : la place va aux femmes, sinon elle devient un match simple.
+- **Money in the Bank** : 6 participants. La gagnante tient une mallette **blanche** (lignes `wmitb` / `wmitbclear`). `U + 51004` reste au
+  porteur masculin. Les copies blanches (`wwe12_arena_pages.cpp`) sont faites au démarrage : relancer le jeu après avoir réglé les femmes.
+- **Elimination Chamber** (type 39) : un titre en jeu, sa championne ou son champion contre les 5 premiers libres du classement. Remplace le
+  match de ce titre s'il est sur la carte. Plus de titre disponible : Chamber sans titre.
+- **Royal Rumble féminin** : 30, 20 ou 10 femmes (types 22 / 21 / 20) selon l'effectif. La gagnante ne va pas dans `U + 51000` (hook de
+  `sub_826CCA20`) : ligne `wrumble`, une nouvelle, et un match pour un titre féminin au WrestleMania suivant (250 jours au plus).
+- **Encaissement** : `sub_82554460` demande au jeu pour chaque porteur, puis `HolderMayCashIn` (un ou deux participants, champion du même
+  sexe, titre simple utilisé par un show). Un NON passe au porteur suivant (`g_offers`).
+- **Piège** : après le OUI, `sub_826C9128` recherche le champion parmi les seuls titres 0, 1, 5 et 4 pour créer le match. Pour un autre
+  titre, sa première recherche (`sub_82A39FC8`, retour 0x826C9220) et `sub_826EB3B0` reçoivent le titre proposé.
+- Pas de scène de victoire du King of the Ring (choix de l'utilisateur).
+- **Noms** : « INTERPROMOTIONAL MATCH » (en-tête 13 de la fiche) devient « MONEY IN THE BANK », « WOMEN'S MONEY IN THE BANK », « RAW /
+  SMACKDOWN MONEY IN THE BANK »... sur MATCH CARDS (`sub_825569B8`) et avant le match (`sub_824FF9A0`). Un match de titre garde le nom du titre.
+- **Premier essai (test_titres19, 2026-12-25)** : carte avec les 2 matchs masculins et 1 féminin. Le 2e féminin manquait parce que les titres
+  d'ECW avaient pris les 2 dernières places : les matchs spéciaux passent maintenant avant eux. Les trois mallettes ont été attribuées.
+- Un seul match masculin : « MEN'S MONEY IN THE BANK » si les femmes ont aussi le leur, sinon le nom seul (idem Chamber, Rumble).
+- **News** : celles du jeu pour un Royal Rumble / Money in the Bank gagné (types 11 / 12, textes 27083-27086) sont écrites pour un homme :
+  `WomanNewsText` les met au féminin pendant le dessin. Encaissement féminin vu en jeu (mallette blanche, titre 11, test_titres19).
+- **2e essai (test_titres20)** : Royal Rumble de 10 femmes (13 disponibles) et Chamber féminine pour le titre 11 faits en jeu, les masculins aussi.
+  La gagnante du Rumble n'avait pas son match à WrestleMania : le titre féminin y était à trois, seul un match à deux était accepté. Corrigé
+  (elle prend la place d'une aspirante) ; pas encore revu en jeu.
+- « 10-WOMAN ROYAL RUMBLE » sous l'image de MATCH CARDS (le jeu écrit « 10-MAN » dans toutes les langues).
+- **RANKINGS, une barre par marque** (demande du 2026-12-25) : la mise en page (`MnLayHD.pac`, bloc YXMLBIN 0x58A82C) a deux barres « tab »
+  (éléments 827 / 828). Les suivantes (deux au plus) empruntent les éléments 835 / 836 (listes de prétendants, cachées sur cette page) et sont
+  rendues avant chaque passage de `sub_82551CB8`, seule à les montrer. RB (829) et le nom (830) sont décalés.
+- Lire une mise en page hors du jeu : bloc zlib « YXMLBIN VER0003 », +16 groupes, éléments, images (petit-boutiste) ; images de 76 octets dès +48 ;
+  puis éléments de 132 octets (type, x, y, échelle x / y, largeur, hauteur ; +76 image, +92 nom), 4 octets devant chaque groupe ; l'élément 0 est « Zero ».
+- **3e essai (test_titres21, 2026-12-25)** : la gagnante du Rumble (62) est dans le match à trois du titre 11 à WrestleMania ; 3e barre posée dans
+  RANKINGS sur les 3 pages. Les deux confirmés à l'écran par l'utilisateur (photos).
+- **Défauts (décision de l'utilisateur, 2026-12-25)** : tout reste comme le jeu d'origine ; chacun active ce qu'il veut dans SPECIAL MATCHES.
+
+## 53. Booking des PPV : fini les 4-way ladder à répétition (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Remarque de l'utilisateur : deux 4-WAY LADDER au même Elimination Chamber.
+- **Cause (sûre, lue dans le code)** : aucun modèle de PPV du jeu n'a de 4-way ladder. Quand un match du modèle n'a plus ses catcheurs (les deux
+  Chambers prennent les meilleurs de chaque marque), il est invalide et la règle 22 (`sub_826F09D0`) le refait. En PPV (`sub_826D2830`), elle tire
+  le type au hasard, à chances égales, parmi 7 : 0 simple, 43 Falls Count Anywhere, 59 Last Man Standing, 13 Triple Threat, 62 triple Steel Cage,
+  58 4-WAY LADDER, 34 battle royal. Ni le thème du PPV ni le reste de la carte ne comptent. En semaine : toujours un simple.
+- **`wwe12_universe_smart_booking`** (false = le jeu) : `SmartRepair` refait ce match à la place. Rivaux libres d'abord (niveau 2 ou plus, le plus
+  fort), avec une stipulation du thème du PPV ; sinon simple normal 45 %, une stipulation 20 %, match à trois ou quatre 15 %, par équipes 20 %.
+  Jamais deux fois le même genre de stipulation sur une carte, un seul match à trois ou quatre, une seule stipulation sans titre (hors rivaux),
+  plutôt pas celles du dernier PPV, plutôt pas un simple déjà vu en 4 semaines, gentil contre méchant si possible, la marque qui a le moins de
+  matchs d'abord. Rien de possible : la réparation du jeu. Les échelles ne restent qu'aux thèmes Extreme Rules et TLC (`ThemeFamilies`).
+- En semaine, les stipulations de l'Univers imprévisible ne donnent plus deux fois le même genre sur une carte (même réglage).
+- Fiche d'un match par équipes : +4 de chaque place = équipe (0, 0, 1, 1) ; table 0x8203DC98 (96 octets par format, 16 par place).
+- Modèles MTDT hors du jeu : dans `wuniData.pac` non compressé, « WMT », nombre de groupes, puis groupes de 508 octets (+2 nombre, fiches dès +4).
+- Journal : « smart booking: ».
+
+## 54. Nombre de matchs PPV par PPV (2.0, codé le 2026-12-25, pas encore vu en jeu)
+
+Demande de l'utilisateur : choisir le nombre de matchs de chaque PPV, « entre 6 et 14 comme sur les nouveaux 2K ».
+- **1 à 8** : EDIT CALENDAR > PPV > un PPV (ou Y sur un PPV dans SCHEDULE) > NOMBRE DE MATCHS ; MATCHES PER SHOW > UN SEUL PPV ; Y dans SHOW EDIT
+  sur un PPV. Gardé dans `universe_shows.txt` (« ppvmatches <ppv> <n> »). Sans choix : le nombre de TOUS LES PPV, sinon celui du jeu (6, plus nos titres).
+- Le nombre choisi est celui de **toute la carte** (avant, nos matchs de titre s'ajoutaient en plus). Moins que le modèle (`PpvCount`) : restent le main
+  event, les matchs spéciaux du PPV, les titres majeurs, puis les autres titres (avant, les derniers modèles sautaient, donc le main event). Plus :
+  nos titres et matchs spéciaux, puis des simples sans titre (`PlainMatchTemplate`, rangs 3 et suivants des titres mineurs, RAW et SmackDown en alternance).
+  Night of Champions : que des titres, donc moins de matchs s'il n'y a pas assez de titres.
+- **Limite de 8 (sûre, lue dans le code)** : la fiche d'un show (984 octets, dans la sauvegarde) contient 8 entrées de carte de 104 octets, puis le nom à
+  +832. Le booker a aussi 8 fiches de 1320 octets, et `sub_826CB8B0` refuse le n° 8 et plus. Agrandir la carte n'est donc pas possible sans changer
+  la sauvegarde et des dizaines de fonctions.
+- **9 à 14 matchs (codé le 2026-12-25 ; Extreme Rules à 14 sur un soir (test 23) et le PPV
+  suivant sur samedi + dimanche, 7 + 7 (test 24), joués en entier)** : la carte est faite de deux moitiés. Le booking du jeu et le nôtre, inchangés, font la
+  principale (main event, titres, matchs spéciaux). Une fois écrite (`sub_826C8120`), `MakeOpening` fait l'ouverture (1 à 6 matchs sans titre : rivaux,
+  équipes, femmes, un contre un, trois ou quatre) avec ceux qui ne sont ni sur l'autre moitié, ni champions, ni blessés ;
+  les équipes et les matchs à trois ou quatre des PPV des six dernières semaines passent après les autres, et deux rivaux pas plus de deux fois en quatre semaines. Une moitié est dans la fiche du
+  show, l'autre chez nous et dans `universe_big_ppv.txt` ; après un rechargement, la carte est comparée aux deux moitiés pour savoir laquelle c'est.
+  - **Fin de soirée** : `sub_826D1078` (jour suivant) met l'autre moitié à la place tant qu'elle a des matchs à jouer. Au choix par PPV quand le nombre
+    dépasse 8 : **le même soir** (les numéros continuent, MATCH #7...) ou **samedi + dimanche** (« ppvnights <ppv> 2 », 0 = tous les PPV) : deux
+    soirs de même taille, l'autre titre majeur en main event du samedi ; `sub_826CCCD8` répond alors le PPV les deux jours.
+  - **MATCH CARDS** : gauche / droite montre l'autre moitié (barre du bas : « < > AUTRES MATCHS »). `sub_82555190` laisse l'état du panneau
+    (carte + 4164) à 7, ce qui le ferme (`sub_825572C8`) : le remettre à 0. B remet l'ouverture en premier.
+  - Le planificateur n'écrit plus sur une carte en deux moitiés (`sub_826CD4C0` répond 0), sauf si tout est refait avant le premier match. Titre
+    changé de mains entre les deux : le nouveau champion prend la place de l'ancien. News de l'ouverture gardées (`sub_826C4778`), pas de perte de
+    momentum pour ceux de l'ouverture (`sub_826E3160`).
+  - Night of Champions au-delà de 8 : l'ouverture est faite de matchs sans titre.
+- Fiche du booker, match par équipes : places 0 et 1 = équipe 0, places 2 et 3 = équipe 1 (+4), puis l'entrée de carte les alterne.
+
+## 55. Encyclopédie de l'Univers (2.0, codé le 2026-12-25 ; toutes les pages ouvertes en jeu, version avec images à voir)
+
+Demande de l'utilisateur (image « UNIVERSE ENCYCLOPEDIA »). Tout est dans les tableaux de statistiques existants, sans nouvel écran :
+CLASSEMENTS > Y, et la fiche d'un catcheur > STATISTIQUES. Le calcul est dans `port/src/native/wwe12_universe_history.h` (aucun appel au
+jeu), le branchement dans `wwe12_universe.cpp` (`LoadHistory`, `BuildGlobal`, `GlobalStatsButtons`, `AppendLastMatches`, `HistoryWeek`).
+
+- **Ligne ENCYCLOPÉDIE du menu Univers** (`wwe12_universe_encyclopedia`, activée depuis sa validation du 2026-12-25 ; demandée par
+  l'utilisateur le 2026-12-25) : c'est la 7e ligne du jeu (EDIT BRAND), cachée par le menu court ; le jeu y gère lui-même son curseur et sa barre
+  rouge. Panneau de droite = notre tableau (`OptionsPanel`), boutons lus sur le menu Univers (`EncyclopediaButtons`). Trois catégories avec
+  LB / RB : SHOWS, TITRES, CATCHEURS (dont FICHE D'UN CATCHEUR, au choix). A entre dans la liste puis ouvre la page, B revient d'un niveau.
+  Fermer notre panneau **avant** que le jeu déplace son curseur, sinon il cache le mauvais panneau. Retour de l'écran EDIT BRAND : curseur 6,
+  renvoyé sur EDIT UNIVERSE (`g_enc.brand`). CLASSEMENTS > Y ouvre toujours les mêmes pages.
+- **Pages avec images** (choix de l'utilisateur le 2026-12-25, « Panneau avec images » ; même option `wwe12_universe_encyclopedia`, sans elle
+  les pages restent en lignes) : un **bandeau** (portraits, ceinture ou logo du show) au-dessus des lignes, ou un bandeau et **quatre cartes**,
+  comme la page des prétendants du jeu. `g_pages.art` (numéro de page → images), rempli par `AddCards` / `AddRowsUnder` avec les `Item` de
+  `wwe12_universe_history.h` ; `ShowArt` donne les numéros au jeu à chaque page, `ApplyArt` place tout à chaque image.
+  - Portraits : R+8848 = un titre par équipe, dix numéros à R+8900 + 4 i (512 = personne) ; le jeu les charge tout seul un par un. Éléments
+    922 et 925 (bandeau), 963 + 6 k et 960 + 6 k (cartes), trois éléments chacun ; le jeu affiche celui qui est chargé.
+  - Ceintures et logos : objets image du panneau, R+640 (bandeau) et R+976 + k * 336 (les ceintures de la vue d'ensemble, que le jeu remet
+    seul). Référence par `sub_82550E60` (ceinture), `sub_82550D60` (logo par numéro), `sub_82550F58` (logo dessiné par le joueur, 40),
+    `sub_82550B68` (par nom, logo d'un mod), posée par `sub_828366A8` ; un élément la montre par son +204.
+  - Un élément est coupé d'avance (rectangle en pixels de l'image) : 925 montre tout le portrait (bon pour une personne seule), 922 est coupé à
+    droite (bord du cadre), 960 montre toute l'image (logos), 932 et 963 perdent 14 pixels de chaque côté.
+  - Mesures sur une photo 1920 x 1080 : 1 unité = 3 pixels. Un texte ancré à gauche a son milieu 10,6 unités x échelle sous son y ; un texte
+    centré l'a sur son y. Une lettre fait 7,5 unités (police des noms) ou 9,5. +20 = largeur de la boîte, un texte plus long est écrasé.
+  - Tout est gardé et remis en quittant une page (`Keep` garde aussi +204 ; les dix numéros et R+8848 par `RestoreTableLayout`).
+- **Fiche d'un catcheur** : les titres étaient vides quand elle était ouverte depuis l'ENCYCLOPÉDIE (ceux de son show n'étaient pas lus) ; ils
+  le sont, et tout autre titre qu'il a tenu est ajouté.
+- **CLASSEMENTS > Y, 14 pages** (LB / RB ; X = aller à une page) :
+  - ANCIENS SHOWS (remplace DERNIERS MATCHS) : une carte complète par page, 40 shows à la fois. A : tous / PPV / un show, puis jusqu'à quel mois.
+  - LES GRANDES NEWS : les 60 derniers événements (titres, cash-in, Rumble, MITB, roi, fin de série de 8 ou plus, règne record, titre vacant).
+  - HISTORIQUE DES TITRES (remplace ANCIENS CHAMPIONS) : tous les règnes, avec le show, la date, les jours et les défenses.
+  - RECORDS : neuf top 10 après les records d'avant.
+  - FACE À FACE : les duels les plus fréquents ; A : choisir deux catcheurs (B : retour).
+  - SLAMMY AWARDS : 8 prix par année, l'année en cours « en tête pour l'instant ». A sur une année finie : le joueur choisit le gagnant.
+- **Fiche du catcheur > STATISTIQUES** : séries, carrière, place dans les classements et historique, règnes, tous ses matchs, tous ses
+  adversaires. A : un adversaire, leurs matchs (B : retour).
+- **Lignes ajoutées à `universe_stats.txt`** : « rank <titre> <jour> <ids> » (10 premiers, au plus une fois par semaine et si le classement a
+  changé : l'historique commence avec cette version) et « slammy <année> <prix> <a> <b> <jour> » (choix du joueur). News des Slammy dans les
+  quatre premières semaines de l'année suivante (« news slammy... »).
+- **Sauvegarde rechargée** : le fichier garde les lignes du futur abandonné. Une ligne « match » d'un jour plus ancien efface ce qui vient après
+  (10 retours en arrière dans la partie d'essai). `LoadReigns`, utilisé pour les cartes, n'a pas changé.
+- **Gel en fermant la fenêtre** (essai du 2026-12-25) : ce n'était pas l'encyclopédie mais le SDK (clavier et fenêtre s'attendaient),
+  prouvé par `hang_trace.txt`, corrigé par Rendu (7a42e4b3).
+- **Limites** : seul le vainqueur d'un Royal Rumble est connu ; rien avant le début des statistiques ; l'écran « My WWE » du jeu n'est pas
+  refait, ces chiffres sont dans la fiche du catcheur.
+- **Vérifié hors du jeu** avec `tools/dev/universe_history_test.cpp` sur la partie d'essai (1169 matchs, 66 règnes) : 5 langues, 6 dates, fichier
+  vide, aucune ligne trop longue ; duels, rivalités et main events recomptés à part, mêmes chiffres.
+
+## 56. Plus de façons de jouer (2.0, image « 06 MORE WAYS TO PLAY » du 2026-12-25)
+
+Code : `port/src/native/wwe12_universe_extras.h` (inclus à la fin de `wwe12_universe.cpp`). Option `wwe12_universe_extras`, **activée par défaut**
+depuis le 2026-12-25 (accord de l'utilisateur après l'essai 27), et `wwe12_universe_fatigue` (0 par défaut), réglable dans UNIVERSE OPTIONS > SUPERSTARS.
+
+**Déjà faits avant** : blessures du jeu (ON / OFF), mois de départ (RESET UNIVERSE). **Pas faits** : « Own launcher » (refusé par
+l'utilisateur, le Mod Maker a déjà ces réglages), entrées enregistrées des annonceurs (il faudrait des voix, que l'on ne peut pas livrer ;
+plutôt le sujet du Mod Maker), matchs à 8 et 10 (en pause, branche `huit-catcheurs`).
+
+- **Enjeux** (MATCH CARDS > LB > STAKES), pour deux camps face à face seulement, choix du joueur (l'IA n'en met jamais) :
+  - le perdant change de marque (`sub_826CEC60`, comme le Draft) ; le perdant s'en va ou titre contre carrière (marque 6 = FREE AGENT, là où
+    EDIT BRAND met un catcheur retiré, `sub_826D3DC0` ; EDIT BRAND peut le faire revenir) ;
+  - le gagnant prend tout (deux champions : les titres du perdant vont au gagnant) ; dernière chance (le challenger battu n'est plus classé pour
+    ce titre tant que ce champion le tient, crochet de `sub_82A39EF8`) ; l'équipe perdante se sépare (`sub_826E7B88`).
+  - Un champion d'un autre titre que celui du match, ou un détenteur de mallette, ne peut pas partir : l'enjeu n'est pas proposé.
+  - Ligne « stake <jour> <genre> <catcheurs> » : liée aux catcheurs du match et au jour. Changer les catcheurs annule l'enjeu.
+  - Les effets passent après `sub_826C8690`. **Ordre du jeu pour un match simulé** (`sub_826C9050`) : résultat (`sub_826CEF28`), puis
+    `sub_826C8690`, puis seulement le changement de champion (`sub_826C44E0` -> `sub_826D4030`). À ce moment l'ancien champion a donc encore son
+    titre.
+  - L'enjeu remplace l'en-tête du match (liste de MATCH CARDS, carte, écran d'avant match).
+- **Défi ouvert** (LB > OPEN CHALLENGE, match à deux) : le champion choisi prend la première place, la seconde va à un catcheur libre au hasard de
+  la même marque, affiché ??? ; match pour le titre. L'ancienne scène et la rivalité du match sont enlevées (+8, +12, bits 1, 4, 5, 8 de +4).
+- **Trois Univers** (EDIT UNIVERSE > UNIVERSE SLOTS) : `Documents\wwe12\universe_slots\slot<n>\` = `universe.bin` (bloc U de 0x100FC octets,
+  table des champions, 70 équipes = bloc 1 + 0x168DC, octets +24 à +27 de chaque catcheur), nos fichiers texte et `info.txt`. L'Univers en cours
+  reste dans la sauvegarde ; son dossier est écrit au moment de changer (l'ancien devient `slot<n>_before`, comme un Univers supprimé). Copie
+  de la sauvegarde avant chaque changement (page SAVES du launcher). Les catcheurs créés sont communs. `ExtrasUniverseChanged` vide tout ce que
+  nous gardons en mémoire : **y ajouter toute nouvelle valeur gardée par Univers**. Restaurer une vieille copie depuis le launcher ne change
+  pas le numéro d'Univers en cours (`current.txt`).
+- **Année de départ** : demandée après le mois (RESET UNIVERSE ou nouvel Univers), ANNÉE 1 ou une vraie année (« startyear 2012 »). Une
+  étiquette seulement : SCHEDULE (`sub_8255B4C8`, `sub_8255B5E8`, table des mois 0x82023954) et nos pages (`hist::YearNum`).
+- **Fatigue** : matchs des quatre dernières semaines (lignes « match »). À partir de 10 / 8 / 6 (RARE / NORMAL / OFTEN), 10 % de risque par match,
+  +10 % par match de plus, 40 % au plus ; 2 à 4 semaines d'absence. Une blessure de n semaines = une blessure du jeu commencée il y a
+  168 - 7 n jours : le jeu fait revenir le catcheur lui-même (`sub_826C3388`, 168 jours). Jamais un champion, un détenteur de mallette, un
+  catcheur en tournoi, dans un match de rivalité ou encore au programme du soir, ni quand sa marque manque de monde.
+
+Vu en jeu le 2026-12-25 (essai 27) : LOSER LEAVES TOWN (match simulé, news, catcheur devenu agent libre), défi ouvert (carte et news),
+nouvel Univers en 2 puis retour à l'Univers 1 (même jour, mêmes champions, mêmes effectifs ; les deux dossiers sont bien séparés). Pas encore vus :
+les autres enjeux, un défi ouvert joué, une vraie année de départ (l'essai a pris ANNÉE 1), une blessure de fatigue.
+Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve était Divas Champion et le message ne le disait pas).
+
+## 57. Money in the Bank, Elimination Chamber et tournois au choix (2.0, liste du 2026-12-25)
+
+Code : `port/src/native/wwe12_universe_mitb.h` (inclus à la fin de `wwe12_universe.cpp`, après les extras) ; mallette violette dans
+`wwe12_arena_pages.cpp`. Idées du mod Univers de BryanCisf pour SvR 2011, avec son accord ; code écrit pour WWE '12, rien repris de ses fichiers.
+**Tournoi en poules (essai 28) et encaissement avant un match (essai 29) vus en jeu ; le reste compilé, pas encore vu.** Options :
+
+| Option | Effet | Où |
+|---|---|---|
+| `wwe12_universe_events` (true depuis le 2026-12-26, décision de l'utilisateur) | lignes de MATCH OPTIONS et tournois en plus | pas de ligne de menu |
+| `wwe12_universe_cash_in_ai` (false) | l'IA encaisse seule | UNIVERSE OPTIONS > SPECIAL MATCHES |
+| `wwe12_universe_chamber_shot` (false) | enjeu de la Chamber : un match de titre à WrestleMania | UNIVERSE OPTIONS > SPECIAL MATCHES |
+| `wwe12_universe_mitb_briefcases` = 3 | une mallette par marque, la 3e marque comprise | UNIVERSE OPTIONS > SPECIAL MATCHES |
+
+**Déjà là avant** : une ou deux mallettes, mallette sur tous les titres ou seulement les titres mondiaux, encaissement après un match, nombre de
+Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu, deux ceintures en jeu (WINNER TAKES ALL).
+
+- **Matchs de qualification choisis** (MATCH CARDS > LB > QUALIFYING MATCH, match simple sans titre, tant que le PPV de l'année est à venir) :
+  pour quel événement, puis les deux catcheurs du match ou deux autres au choix. Mêmes lignes que les qualifications automatiques
+  (« qualifier », « qualdone », « qualified »), plus « qualcancel » quand le joueur change d'avis ou modifie le match (EDIT > SAVE : la
+  qualification suit les nouveaux catcheurs). Hommes et femmes. `PlaceQualified` place les qualifiés du sexe du match ; une seule Chamber sur
+  la carte prend les qualifiés de toutes les marques.
+- **Page QUALIFYING MATCHES** (encyclopédie, page 14) : par événement, qualifiés, matchs à venir, éliminés.
+- **Encaisser avant un match** (LB > CASH IN, quand un champion du match peut être visé par un détenteur) : un match de titre est ajouté juste avant
+  (copie de ce que fait `sub_826EB3B0` ; il faut la 8e place libre), ou le détenteur entre dans le match de titre (type 13, Triple Threat). Ligne
+  « cashplan ». Le résultat vide la mallette (`UseBriefcase`) et, si le titre change, le match de titre suivant de la carte prend le nouveau champion.
+- **L'IA encaisse** : après un match de MATCH CARDS, 20 % de chance quand quelqu'un le peut (`sub_82554460`) ; la boîte devient une annonce
+  (`sub_82554670`), et sa fermeture vaut OUI (type de boîte 2, +72 = 0). Émissions simulées depuis le calendrier : 6 % par match, 80 % de réussite.
+- **Chamber pour WrestleMania** : l'en-tête 10 (#1 CONTENDER) sur une Chamber à 84 jours au plus de WrestleMania ; le champion en sort et défend son
+  titre dans un match simple. Lignes « chambershot » / « chambershotdone ». À WrestleMania, le vainqueur prend la place du challenger ; si c'est celle
+  du vainqueur du Royal Rumble, le match devient un Triple Threat. Un vainqueur de tournoi ne prend pas ces places-là (`ManiaChallenger`).
+- **Tournois** (EDIT UNIVERSE > TOURNAMENTS) : TITLE SHOT (genre 2, le vainqueur a un match pour le titre choisi, ligne « kotrshot »), titre vacant
+  (genre 0), PRESTIGE CUP (genre 3, ligne « cup », page TOURNOIS). 4, 8 ou 16, hommes ou femmes, les mieux classés, au hasard ou au choix ; tours sur
+  une émission au choix. **Une émission créée est faite par le « booker » de sa base** : `CardShow` / `CardHasTitle` retrouvent la vraie émission,
+  et `BrandNightBracket` place ces matchs sur la soirée d'une marque.
+- **Tournoi en poules** (ROUND ROBIN, genre 4, `Bracket::League` ; idée de TheCreature sur Discord, 2026-12-23, comme le G1 Climax ou le
+  Continental Classic) : une poule de 4 ou 6, ou deux poules de 4 ou 6. Chacun affronte une fois toute sa poule : 2 points par victoire, 1 par match
+  nul. Égalité : le match entre les deux si exactement deux sont à égalité, puis les victoires, puis l'ordre de départ. Finale : les deux vainqueurs
+  de poule, ou les deux premiers d'une poule unique. Le vainqueur gagne la gloire ou un match pour un titre (« kotrshot »).
+  - Lignes : « bracket <jour> 4 ... » comme les autres, puis « rwin <jour> 4 <a> <b> <vainqueur, 512 = nul> <1 = finale> ».
+  - Un match est prêt quand c'est le premier restant des deux catcheurs : jamais deux fois le même sur une carte, et une carte qui manque de
+    place ne bloque pas les autres. La finale peut opposer deux catcheurs déjà rencontrés : son « bdue » est noté avec 512 ajouté à chaque numéro.
+  - 6 par poule : abandon après 24 semaines au lieu de 16 (`LastDay`) ; un match prêt depuis 5 semaines (3 pour les autres
+    tournois) est décidé au hasard. Logique vérifiée hors du jeu (8000 tournois simulés).
+  - Vu en jeu le 2026-12-25 (essai 28, « tout marche ») : une poule de 4 sur SmackDown, 6 matchs, finale et vainqueur en 4 semaines, tous simulés.
+    Les points étaient écrasés : la colonne de droite des pages (`kRowHeld`) fait 18 de large, pour un nombre. `WidenValue` l'élargit vers la
+    gauche pour tout texte de 5 lettres ou plus, dans toutes les pages.
+- **Finale en PPV** : seuls les PPV avant la limite du tournoi sont proposés (avant, on pouvait en choisir un trop loin, et le tournoi
+  s'arrêtait sans finale ; King of the Ring compris).
+- **Limite connue** : l'arbre d'un tournoi est reconnu par son jour et son genre, donc jamais deux du même genre créés le même jour.
+
+- **Partie quittée sans sauvegarder** (essais 28 et 29) : `universe_stats.txt` n'est jamais raccourci, il garde donc un futur qui n'a pas eu
+  lieu. `LiveStats(jour)` / `LiveLines` le laissent de côté : les lignes d'un jour à venir sont cachées, et un match d'un jour plus ancien que le
+  précédent efface ce qui était noté pour après. **À utiliser à la place de `std::ifstream f(StatsFile())`** ; fait pour les mallettes, tournois,
+  matchs pour un titre gagnés, qualifications et page MONEY IN THE BANK ; les autres lecteurs restent comme avant. « bwin », « rwin » et « bend »
+  finissent maintenant par le jour. Limite : le même jour rejoué garde ce qui était noté.
+- **Encaissement avant un match vu en jeu** (essai 29 : Kane bat le champion, titre 1). Corrigé après : le nouveau champion restait dans le match
+  pour devenir challenger n°1 de son propre titre ; l'ancien champion y prend sa place (`EventsResult`). La page montre tous les détenteurs.
+
+- **Encaisser pendant le match** (2026-12-25, pas encore vu en jeu) : LB > CASH IN sur le match de titre du champion à un contre un, puis DURING
+  THE MATCH: LB + BACK (au moment voulu) ou BY SURPRISE (entre 45 et 120 s, dès que le champion est au sol, sinon 90 s plus tard).
+  - Le match est un Triple Threat (type 13) dès le départ, mais la 3e place est mise en genre 3 (`sub_82A36150`), « attend son entrée », comme le
+    jeu le fait pour un intervenant de l'Univers (`sub_826C1578`) et pour les cabines de l'Elimination Chamber (`sub_828AD3A0`, règle 38).
+  - **La tâche d'entrée `sub_823FA310` amène un catcheur de rôle 3 dans toutes les règles** (en gauntlet seulement, elle regarde +998) : il part
+    quand l'horloge du match dépasse son temps d'entrée (fiche du participant +36, en secondes ; 0 = jamais). Nous mettons 1 au bon moment,
+    puis rôle 0 et +998 = 0 dès que +3140 passe à 1 : c'est un combattant comme les autres.
+  - **Piège** : hors Royal Rumble, `sub_82386168` en fait un intervenant (+998 = 3, +2205 = 1) que `sub_8297B8C0` fait repartir « battu »
+    (+999 = 8, +998 = 4), et son équipe (+2508) n'est pas remise. Nous faisons comme pour les entrants du Rumble : +998, rôle et +2205 à 0,
+    et l'équipe notée avant.
+  - Avant son arrivée, un tombé finit le match (`sub_82263440` compte ceux dont +998 vaut 0). La carte redevient alors un match à deux avant que le
+    résultat soit noté (`LateCashResult`) : il garde sa mallette et n'a pas de défaite.
+  - Match simulé : compté comme un Triple Threat, la mallette est utilisée. Ligne « cashlate <détenteur> <titre> <comment> <type> <jour> ».
+  - Le match perd sa stipulation, et les règles du Triple Threat valent dès le début.
+- **La scène d'encaissement du mod** : UNVS 1097 et 1098 sont l'acte 32239 (573 et 352 images, rôles 0 à 3 = champion, détenteur, challenger, arbitre,
+  objets 6 et 16, caméra 66). `tools/dev/svr_scene_convert.cpp` les convertit (sans leurs objets). Reste à trouver comment lancer un acte en
+  plein match.
+
+- **Case MITB ENTRANCE** (2026-12-26, vu en jeu à l'essai 30 : choix enregistrés, Goldust entre avec sa mallette ; `wwe12_universe_mitb_entrance.h`, option `wwe12_universe_mitb_entrance`, allumée
+  par défaut depuis le 2026-12-26, accord de l'utilisateur) : une 7e ligne dans CREATE AN ENTRANCE (EASY), entre MULTI-TITLE ENTRANCE et MOVIE, pour les Superstars (pas les équipes).
+  - Choix : AUTOMATIC, affiché « AUTO: <son nom> » (celle à son nom, sinon une générique femme / méchant / gentil), USUAL ENTRANCE, puis les entrées installées dont le nom
+    contient « MITB ». Gardé par nom dans `mitb_entrances.txt`, à côté de la sauvegarde, jamais dedans.
+  - Au début d'un match de l'Univers (`sub_828C7EC0`), tout détenteur d'une mallette prend cette entrée ; aucune installée = la sienne.
+  - Écran : valeur sous le curseur à screen + 92 (0 MOTION à 5 SAVE, 6 la nôtre) ; place et valeur sont indépendantes. Une 7e ligne tient parce
+    que les éléments de l'écran des équipes (enregistrement 56, 179-193) suivent en mémoire ceux des Superstars (55, 156-178) : le
+    compte de 55 est agrandi, un cadre, un curseur, un nom et une valeur de 56 deviennent la ligne, les suivantes descendent de 40. Tout est
+    remis quand l'écran se ferme. Position d'un élément : x à +4, y à +8 (240 octets par élément).
+
+**Les 17 entrées sont dans l'exe** (2026-12-26, ressource 104, `port/res/mitb_2k25.bin`, `tools/pack_mitb_entrances.py`) : `InstallMitbEntrances`
+(`wwe12_arena_pages.cpp`) les écrit une fois dans `mods\.svrmods\Entrances`, compressées, sous des numéros de 373 à 393 (libres, au-dessus de ceux des catcheurs), ou un autre libre si un mod l'a déjà
+(les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
+17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
+
+**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; début de la scène et fin du match validés à l'essai 34 ; caméra dans le ring, mallette et sa couleur corrigées après l'essai 35, scène validée à l'essai 37, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
+D'après le mod de BryanCisf : la ligne apparaît dans un match de titre en un contre un quand un détenteur de mallette peut viser ce titre. OUI arrête
+le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) passe au début, puis chacun reste où elle le laisse.
+  - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
+    compte à page + 44 et [page + 36] + 32. La ligne 9 (NEXT MOMENT) sert ; confirmation = celle de NEXT MATCH (`sub_825119B8`, textes 27910-27912).
+  - Rejouer le match : manager = [0x83231548] ; + 5048 (match suivant) caché pendant `sub_826C95E0`, sinon le match arrêté est simulé ; `sub_826BAF28` rend le même match.
+  - Un match changé par EDIT puis joué n'est pas écrit dans la carte avant sa fin (essai 31, ligne absente) : le vrai match se lit dans
+    ses réglages (`*0x8324E3A4` : +0 combattants, +4 = 1 titre en jeu, +12 type, place de 2244 octets : +680 manette, +688 = 1 ordinateur, +716 et
+    +717 titre apporté, +724 catcheur ;
+    pas avec `sub_826C1C38`, qui lit le résultat, vide avant la fin). La tâche entre deux matchs (`sub_82546700`) simule celui qu'on quitte s'il n'est pas noté
+    (`sub_826C9050`, sautée) et charge le suivant (`sub_826BFFB0(manager, n°, 1)` ; 0 = ce match-là, utilisé ici).
+  - Scène : celle du jeu (WCID liste 1 n 42, acte 32239) demandée par manager + 5020 = 1 pendant `sub_826C1578` seulement ; distribution et 4e rôle
+    (l'adversaire, à terre) à nous ; mouvements remplacés à la lecture de l'acte (ressource 105) ; mallette et cordes du jeu, recalées sur 1146 images.
+    État après la scène = 2e octet du rôle (2 à terre, 8 champion affaibli), posé par le jeu (`sub_826E9ED8`).
+  - Caméra « trop haute » (essai 33) : le premier plan, sur la rampe (images 0-251) :
+    la caméra passait 1,70 m trop haut (le toit seul à l'image à la fin du plan), et le porteur marchait 30 cm trop bas (chevilles à y 120 ; 90 dans l'acte
+    d'origine). Reconverti avec `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <sortie> "" ramp=126,170,2,30` ; les autres plans sont inchangés.
+    Vérifié hors du jeu en plaçant les têtes avec un vrai squelette : le porteur reste au centre, comme dans la scène d'origine.
+  - Caméra encore trop haute dans le ring (essai 34, d'environ 1,70 m) : dans une arène à rampe surélevée (RAW : 1,80 m), le jeu relève la caméra des scènes
+    sur la rampe (`sub_826D2968` : -180 au-delà de z 2380, 0 avant 900). La commande **338** des blocs caméra le fait à chaque changement de plan
+    (`sub_824B1C18` : caméra + 1220 = -10 x la valeur ; 18 sur la rampe, 0 dans le ring) ; tous les actes du jeu l'ont, pas ceux que nous convertissons,
+    et la hauteur de la rampe restait dans le ring. Notre crochet de `sub_8236CEC8` laisse le plan de la rampe tel quel et met les autres à la hauteur du
+    ring (y -120). Le journal écrit les deux hauteurs. D'autres scènes converties pourraient avoir le même défaut dans ces arènes.
+  - Retour de l'essai 35 (caméra « à peu près bien », mallette de Kane rouge, arbitre qui la garde à la fin), corrigé d'après une vidéo de WWE 2K25 fournie
+    par l'utilisateur : squelettes de la scène superposés à la vidéo, plan par plan.
+    - Caméra : gros plan du champion 13 cm plus bas et 8 cm à droite, entrée dans le ring 8 cm plus bas et 22 cm à droite, arbitre qui brandit la mallette
+      11 cm à droite. Les autres plans collaient déjà.
+    - Mallette : l'animation du jeu ne suivait pas ces gestes. `tools/dev/cash_in_case.py` calcule sa pose toutes les 2 images à partir des mains
+      (`tools/dev/act_hands.cpp`) : au poing, poussée devant lui, à plat sur le tapis (images 484-536), au poing, donnée (600-630), tenue par les côtés par
+      l'arbitre, retirée à l'image 880 (il l'a passée par-dessus les cordes, hors champ). Dans un bloc YANM, les clés d'échelle sont en images absolues.
+    - Couleur : elle dépendait du nombre de mallettes réglé (remis à 1). Elle suit maintenant celle gagnée : plusieurs lignes `mitb` du même jour = une par
+      marque (`g_mitb_several`), et c'est le détenteur de la scène ou du match qui compte. Copies bleue et violette faites dès que
+      `wwe12_universe_events` est allumé (`Wwe12MitbCopies`).
+  - Retour de l'essai 36 (mallette à côté de la main de l'arbitre, encore là au dernier plan, pyros du show rejoués avant la scène) ; corrigé et validé en jeu le
+    2026-12-26 (essai 37, « ca marche nickel ») :
+    - **Dans une scène (un acte), un objet tenu suit les axes propres de l'os de la main**, sans le demi-tour autour de x des entrées
+      (`svr11_entrance.h`). Preuve : l'acte 32239 du jeu met ainsi les deux mains de l'arbitre sur les côtés de la mallette.
+    - **Dans une scène, le jeu ne lit pas l'échelle d'un objet tenu** : la mallette reste à sa taille (56 cm) et une échelle 0 ne la cache pas. Elle
+      passe donc 9 m sous le sol à partir de l'image 880.
+    - Chez 2K25 elle fait 80 % de la nôtre : `cash_in_case.py` ouvre les bras de l'arbitre depuis les épaules (poignets à 60 cm au lieu de 48), sinon
+      ses mains entraient dans la mallette. Ses mains gardent leur orientation.
+    - L'ouverture du show (vidéo et pyros, environ 8 s) passe avant le premier match de la soirée : `sub_826BB090` rend 1 si aucun match n'est joué et
+      que c'est le match 0. Un premier match rejoué pour l'encaissement la relançait ; notre crochet rend 0 dans ce cas.
+    - Le jeu écarte les personnages plus que l'acte (essai 37 : le détenteur jusqu'à 1 m plus loin en z, l'arbitre 0,8 m) ; cause non cherchée, l'utilisateur
+      trouve la scène bonne.
+  - Essai 37 : « P2 » au-dessus du champion, et la manette 1 sans personne dans le match rejoué. +717 était lu comme la manette alors que c'est le titre
+    (titre 1 = manette 2). La manette vient maintenant des catcheurs eux-mêmes (+1760), sinon de +680. À voir en jeu.
+    - Conversion : une première fois `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <acte> "" ramp=126,170,2,30 case=2,315,1` (la pose de départ), puis
+      `act_hands <acte> ch100.pac 00000060 2 > mains.txt`, `cash_in_case.py mains.txt poses.txt bras.txt`, et enfin `svr_scene_convert <1097>
+      <Nyujyo0.pac> 32239 <sortie> "" ramp=126,170,2,30 case=2,315,1,poses.txt arms=1,bras.txt shot=126,217,8,13 shot=217,283,22,8 shot=353,441,11,0`.
+  - Quitter avant la fin : le match redevient un contre un, la mallette est gardée.
+  - À voir en jeu : si les entrées passent avant ou après la scène.

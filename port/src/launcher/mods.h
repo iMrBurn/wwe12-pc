@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -107,6 +108,16 @@ class Manager {
 
   // Installs a .svrmod made by the launcher itself (the entrance movie maker); the result shows in the list.
   void InstallFile(bool french, const fs::path &zip) { Install(french ? kFrench : kEnglish, zip); }
+  // A .svrmod downloaded from a community repository (DISCOVERY): same install, plus the checks for a file from outside:
+  // refused if its manifest says private=1 (made from the player's own disc), if it holds a program or script (.exe, .dll,
+  // .bat, .ps1...) or a game file (.xex, .xexp, .iso), or if it unpacks to more than 1 GiB.
+  bool InstallDownloaded(bool french, const fs::path &zip) {
+    untrusted_ = true;
+    Install(french ? kFrench : kEnglish, zip);
+    untrusted_ = false;
+    return message_ok_;
+  }
+  bool LastInstallOk() const { return message_ok_; }
   const std::string &Message() const { return message_; }
   const std::vector<Mod> &List() const { return list_; }
 
@@ -308,6 +319,9 @@ class Manager {
         {"textures", "Textures"}, {"files", "Files"},  // (files: ours, the Mod Maker's GAME FILES page)
         {"menupics", "MenuPictures"},  // (ours: the Universe's logos / match-up screens / arena photos)
         {"entrance", "Entrances"},     // (ours: an entrance alone, for CREATE AN ENTRANCE: the Mod Maker, 2026-11-12)
+        {"staff", "Staff"},            // (an added arena's referee / ring announcer: the Mod Maker, 2026-12-22)
+        {"show", "Shows"},             // (a show for WWE Universe: the Mod Maker, 2026-12-23)
+        {"scenes", "Scenes"},          // (ours: Story Designer scenes of another game, the Mod Maker, 2026-12-22)
         {"belt", "Belts"}};            // (ours: a title belt of another game, the Mod Maker's BELTS & WEAPONS, 2026-11-18)
     const auto it = kinds.find(Lower(type));
     return it == kinds.end() ? std::string() : it->second;
@@ -342,6 +356,8 @@ class Manager {
   static uint32_t U32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (uint32_t(p[3]) << 24); }
   static uint16_t U16(const uint8_t *p) { return uint16_t(p[0] | (p[1] << 8)); }
 
+  bool untrusted_ = false;  // Install() of a file from a community repository: extra refusals
+
   struct Entry {
     std::string name;  // '/'-separated, relative
     std::vector<uint8_t> bytes;
@@ -375,6 +391,10 @@ class Manager {
       const uint32_t crc = U32(&zip[cd + 16]), csize = U32(&zip[cd + 20]), usize = U32(&zip[cd + 24]);
       const uint16_t nlen = U16(&zip[cd + 28]), xlen = U16(&zip[cd + 30]), clen = U16(&zip[cd + 32]);
       const uint32_t local = U32(&zip[cd + 42]);
+      if (usize > (1u << 30)) {  // a zip bomb must not fill the memory before any check
+        err = "an entry is too big";
+        return false;
+      }
       if (cd + 46 + nlen > zip.size()) {
         err = "zip directory damaged";
         return false;
@@ -613,6 +633,27 @@ class Manager {
       message_ = t.not_wwe12;
       return;
     }
+    if (untrusted_) {
+      uint64_t total = 0;
+      for (const Entry &e : entries) {
+        total += e.bytes.size();
+        const std::string n = Lower(e.name);
+        for (const char *bad : {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".lnk", ".scr", ".com", ".msi",
+                                ".xex", ".xexp", ".iso"})
+          if (n.size() > std::strlen(bad) && n.compare(n.size() - std::strlen(bad), std::strlen(bad), bad) == 0) {
+            message_ = std::string("Refused: the mod holds a file that is not allowed (") + bad + "): " + e.name;
+            return;
+          }
+      }
+      if (Value(text, "private") == "1") {
+        message_ = "Refused: this mod was made from a game disc (private=1) and is never shared.";
+        return;
+      }
+      if (total > (1ull << 30)) {
+        message_ = "Refused: the mod unpacks to more than 1 GiB.";
+        return;
+      }
+    }
     const std::string type = Value(text, "type"), kind = KindOf(type);
     if (kind.empty()) {
       message_ = std::string(t.bad_type) + " \"" + type + "\".";
@@ -623,7 +664,8 @@ class Manager {
           return n.rfind("files/", 0) == 0 || n.rfind("textures/", 0) == 0 || n.rfind("arena/", 0) == 0 ||
                  n.rfind("superstar/", 0) == 0 || n.rfind("attire/", 0) == 0 || n.rfind("signs/", 0) == 0 ||
                  n.rfind("backgrounds/", 0) == 0 || n.rfind("media/", 0) == 0 || n.rfind("matchtype/", 0) == 0 ||
-                 n.rfind("pictures/", 0) == 0 || n.rfind("belt/", 0) == 0;
+                 n.rfind("pictures/", 0) == 0 || n.rfind("belt/", 0) == 0 ||
+                 n.rfind("scenes/", 0) == 0 || n.rfind("staff/", 0) == 0 || n.rfind("show/", 0) == 0;
         })) {
       message_ = t.no_files;
       return;

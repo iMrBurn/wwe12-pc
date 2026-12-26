@@ -1,0 +1,13 @@
+# Essai SUPERSTAR LOOKS (copie dans Documents\wwe12_test par lancer_test_looks.bat). Une ligne par piece.
+# John Cena, tenue 1 : chemise a fleurs rouge et lunettes
+superstar=139 attire=1 part=22:60 colour=a02020
+superstar=139 attire=1 part=18:0 colour=404040
+# John Cena, tenue 2 : veste bleue a capuche et casquette
+superstar=139 attire=2 part=24:0 colour=203060,c0c0c0
+superstar=139 attire=2 part=16:3 colour=a02020,f0f0f0
+# John Cena, tenue 3 : T-shirt rouge fonce et pantalon noir
+superstar=139 attire=3 part=22:0 colour=802020
+superstar=139 attire=3 part=31:37 colour=323232,d2c8b4
+# Cody Rhodes, tenue 1 : costume a rayures
+superstar=205 attire=1 part=24:20 colour=303030,a0a0a0,ffffff
+superstar=205 attire=1 part=31:46 colour=303030,a0a0a0,ffffff

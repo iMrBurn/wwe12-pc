@@ -35,6 +35,7 @@
 #include "svrfmt/jboy.h"
 #include "svrfmt/xcompress.h"
 #include "svr_old_entrance.h"
+#include "ps2_old_entrance.h"
 
 namespace svr_scenes {
 
@@ -299,8 +300,17 @@ inline int Free12(const disc::GameDisc &w12) {
 // the player has that disc.
 inline bool Old(const disc::GameDisc &svr, uint32_t title, int scene, bool victory, int as, const disc::GameDisc *svr11,
                 Bytes &evp, Bytes &evt, std::string *why) {
+  if (ps2_old_entrance::Handles(title)) {  // (a PS2 game before SvR 2006: its own converter, no victory scenes)
+    if (victory) {
+      if (why)
+        *why = "no victory scenes in its game";
+      return false;
+    }
+    return ps2_old_entrance::Convert(svr, title, scene, as, evp, evt, why);
+  }
   svr_old_entrance::Stock11 stock;
-  if (svr11 && (title == svr_old_entrance::kSvr09 || title == svr_old_entrance::kSvr10))
+  if (svr11 && (title == svr_old_entrance::kSvr09 || title == svr_old_entrance::kSvr10 ||
+                title == svr_old_entrance::kLowm))
     stock = svr_old_entrance::ReadStock11(*svr11);
   return svr_old_entrance::Convert(svr, title, scene, victory, as, stock.found ? &stock : nullptr, evp, evt, why);
 }

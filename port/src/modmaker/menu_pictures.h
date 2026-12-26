@@ -312,11 +312,12 @@ inline Bytes ZlibEntry(const Bytes &raw) {
 
 }  // namespace detail
 
-// A picture added under a new name (the tables are full: the added arenas' photos, 2026-11-12): put in every bundle
-// that has `like` (Uni_arena_CAR), in its size and format.
+// A picture added under a new name (the tables are full: the added arenas' photos, 2026-11-12; the show mods' logos and
+// banners, 2026-12-23): put in every bundle that has `like` (Uni_arena_CAR), in its size and format.
 struct Added {
   std::string name, like;
   Bytes dds;
+  bool fill = true;  // cut to its proportions; else whole, clear around (logos)
 };
 
 // A layout of MnLayHD.pac / MnLaySD.pac wearing the player's pictures: its directory name and its new bytes (the
@@ -387,7 +388,7 @@ inline std::vector<Dressed> Dress(const Bytes &mnlay, const std::map<std::string
         if (like == t.end() || !added.count(a.name) ||
             std::any_of(t.begin(), t.end(), [&](const auto &x) { return x.name == a.name; }))
           continue;
-        Bytes d = Like(like->data, added[a.name], true);
+        Bytes d = Like(like->data, added[a.name], a.fill);
         if (d.empty())
           continue;
         svrfmt::BundleTexture nt;

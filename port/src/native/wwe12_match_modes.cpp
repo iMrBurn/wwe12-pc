@@ -66,6 +66,11 @@ void Wwe12PinProbeStart();         // below
 void Wwe12PinTrapStart();          // wwe12_pin_trap.cpp (dev)
 u32 Wwe12SelectScene(int place);
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base);  // wwe12_iquit.cpp
+void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base);  // wwe12_tag_switch.cpp
+void Wwe12GauntletTick(const PPCContext &ctx, u8 *base);   // wwe12_gauntlet_eliminator.cpp
+void Wwe12UniverseCashTick(const PPCContext &ctx, uint8_t *base);  // wwe12_universe_mitb.h: a cash-in during a match
+void Wwe12ThreeStagesTick(const PPCContext &ctx, u8 *base);  // wwe12_three_stages.cpp
+void Wwe12AnnouncerTableTick(const PPCContext &ctx, u8 *base);  // wwe12_announcer_table.cpp
 
 REX_EXTERN(__imp__sub_82684910);  // a superstar's record (roster id)
 REX_EXTERN(__imp__sub_82A339B0);  // a record's overall
@@ -321,8 +326,16 @@ extern "C" REX_FUNC(sub_82246DE0) {
     g_obj[i] = obj;
     Wwe12PinProbeStart();
     Wwe12PinTrapStart();
-    if (i == 0)
+    if (i == 0) {
       Wwe12IQuitTick(ctx, base);  // (the I QUIT mini-game, once per frame)
+    }
+    Wwe12TagSwitchTick(ctx, base);  // (BACK: the next superstar, wwe12_tag_switch.cpp; any star's update, once a frame)
+    // (the gauntlets' entries: from any superstar's update, once a frame - star 0 is not updated any more once he is
+    // out of the match, user's test of 2026-12-08: the next one never came; wwe12_gauntlet_eliminator.cpp)
+    Wwe12GauntletTick(ctx, base);
+    Wwe12UniverseCashTick(ctx, base);
+    Wwe12ThreeStagesTick(ctx, base);  // (a Three Stages of Hell's start: fall 1's options)
+    Wwe12AnnouncerTableTick(ctx, base);  // (the objects' log, the announcers' table's test: both off by default)
     if (Probe())
       std::call_once(g_probe_started, [] {
         std::thread(Poll).detach();
@@ -526,6 +539,11 @@ bool IQuitText(u32 id) {
 }
 thread_local bool g_iquit_text = false;   // the text being completed is an I QUIT one
 thread_local bool g_iquit_check = false;  // (any text, in an I Quit match: "SUBMISSION" becomes "I QUIT")
+const char *Wwe12TornadoText(uint32_t id);  // wwe12_tornado.cpp: our rows' labels (nullptr: not ours)
+const char *Wwe12GauntletText(uint32_t id);  // wwe12_gauntlet_eliminator.cpp: the same for GAUNTLET ELIMINATOR's rows
+const char *Wwe12ThreeStagesText(uint32_t id);  // wwe12_three_stages.cpp: 3 STAGES OF HELL's rows, its match's name
+const char *Wwe12MysteryOpponentText(uint32_t id);  // wwe12_mystery_opponent.cpp: the MYSTERY OPPONENT row's label
+thread_local const char *g_tornado_text = nullptr;
 
 std::string Wwe12DamagePageText(uint32_t id);  // wwe12_damage_page.cpp: BALANCING > DAMAGE's labels
 thread_local std::string g_damage_text;      // the label being served
@@ -533,6 +551,7 @@ thread_local u32 g_damage_id = 0;
 bool Wwe12DamagePageOpen();                   // our DAMAGE page is being set up
 
 bool Wwe12SrefLabel(uint32_t id);  // wwe12_sref.cpp: this text is the label of the referee's place being set now
+bool Wwe12MysteryLabel(uint32_t id);  // wwe12_sref.cpp: this text is the MYSTERY OPPONENT place's label
 u32 Wwe12MatchModesGameText(u32 id) {
   g_iquit_text = false;
   g_iquit_check = false;
@@ -553,8 +572,17 @@ u32 Wwe12MatchModesGameText(u32 id) {
     g_asked = id;
     return 40775;
   }
+  if (Wwe12MysteryLabel(id)) {  // (MYSTERY OPPONENT: the opponent's place reads "???", wwe12_sref.cpp's panel hooks)
+    g_tornado_text = "???";
+    return id;
+  }
   if (IQuitText(id)) {
     g_iquit_text = true;
+    return id;
+  }
+  if (const char *t = Wwe12TornadoText(id); t || (t = Wwe12GauntletText(id)) || (t = Wwe12ThreeStagesText(id)) ||
+                                              (t = Wwe12MysteryOpponentText(id))) {  // (the tornado / gauntlet rows' labels of ours)
+    g_tornado_text = t;
     return id;
   }
   // An I Quit match chosen: every text of the game reading "SUBMISSION" (the match card, the result's "BY WAY OF"
@@ -602,6 +630,31 @@ u32 Wwe12MatchModesText(u32 game) {
     std::memcpy(bd::mem::at<char>(slot), g_damage_text.data(), std::min<size_t>(g_damage_text.size(), 63));
     g_damage_text.clear();
     return slot;
+  }
+  if (g_tornado_text) {
+    const char *t = g_tornado_text;
+    g_tornado_text = nullptr;
+    // (one buffer per label - the tornado's and GAUNTLET ELIMINATOR's: each text is a string literal of its own; the
+    // first letter alone gave GAUNTLET ELIMINATOR the buffer of TWO ON THREE TORNADO, user's capture of 2026-12-07)
+    static std::vector<std::pair<const char *, u32>> s_bufs;
+    u32 *found = nullptr;
+    for (auto &e : s_bufs)
+      if (e.first == t || std::strcmp(e.first, t) == 0)
+        found = &e.second;
+    if (!found) {
+      s_bufs.emplace_back(t, 0u);
+      found = &s_bufs.back().second;
+    }
+    // (copied at each read: the Slobber Knocker's name carries its count, wwe12_gauntlet_eliminator.cpp)
+    u32 &buf = *found;
+    if (!buf)
+      buf = REX_KERNEL_MEMORY()->SystemHeapAlloc(64, 0x10);
+    if (buf) {
+      const size_t len = std::min<size_t>(std::strlen(t), 63);
+      std::memcpy(bd::mem::at<char>(buf), t, len);
+      bd::mem::at<char>(buf)[len] = 0;
+    }
+    return buf ? buf : game;
   }
   if (g_iquit_check) {
     g_iquit_check = false;
@@ -711,8 +764,20 @@ extern "C" REX_FUNC(sub_828942C0) {
 // From the XInputGetState hook (wwe12_intros.cpp), every pad: buttons and triggers (0-255).
 u16 Wwe12IQuitPad(u32 user, u16 buttons);  // wwe12_iquit.cpp: the buttons it hides from the game
 
+u16 Wwe12TagSwitchPad(u32 user, u16 buttons);  // wwe12_tag_switch.cpp: BACK in a match
+u16 Wwe12AnnouncerTablePad(u32 user, u16 buttons);  // wwe12_announcer_table.cpp: LB by the table
+
+u16 Wwe12PaintProbePad(u32 user, u16 buttons);  // wwe12_paint_probe.cpp: Paint Tool probe (hides nothing)
+u16 Wwe12PaintPagesPad(u32 user, u16 buttons);  // wwe12_paint_pages.cpp: LB / RB in the logo grid (hides nothing)
+
+uint16_t Wwe12UniverseCashPad(uint32_t user, uint16_t buttons);  // wwe12_universe_mitb.h: LB + BACK, a cash-in
+
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt) {
-  const u16 hide = Wwe12IQuitPad(user, buttons);
+  const u16 cash = Wwe12UniverseCashPad(user, buttons);  // (LB + BACK: not the superstars' switch of BACK)
+  buttons = u16(buttons & ~cash);
+  const u16 hide = u16(cash | Wwe12IQuitPad(user, buttons) | Wwe12TagSwitchPad(user, buttons) |
+                       Wwe12AnnouncerTablePad(user, buttons) | Wwe12PaintProbePad(user, buttons) |
+                       Wwe12PaintPagesPad(user, buttons));
   static u8 s_down[4] = {};
   static u16 s_buttons[4] = {};
   if (user >= 4)
@@ -931,72 +996,160 @@ constexpr u32 kLabel = 0x00, kPage = 0x18, kId = 0x1C, kParent = 0x38, kKind = 0
 std::atomic<bool> g_iquit{false};   // the match being set up is an I Quit
 std::atomic<int> g_iquit_row{-1};   // the I QUIT row's index in its menu, once known
 int g_submission_row = -1;          // SUBMISSION's index among the ONE ON ONE rows
+// MYSTERY OPPONENT rows (one per list of PLAY): the page, the list (parent), the row's rank, its model's rank
+struct MysteryRow {
+  u32 page, parent;
+  int row, model;
+};
+std::mutex g_mystery_lock;
+std::vector<MysteryRow> g_mystery_rows;
+std::atomic<u32> g_mystery_parent{0};  // the list whose MYSTERY OPPONENT row was last chosen (0: none)
 }  // namespace
+bool Wwe12MysteryOpponentOn();                      // wwe12_mystery_opponent.cpp
+uint32_t Wwe12MysteryOpponentLabel();               // its row's label
+void Wwe12MysteryOpponentChosen(bool mystery);      // a match chosen (its row or another)
 
-void Wwe12SrefMenu(PPCContext &ctx);  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
+void Wwe12SrefMenu(PPCContext &ctx);
+void Wwe12TornadoMenu(PPCContext &ctx);                              // wwe12_tornado.cpp
+void Wwe12GauntletMenu(PPCContext &ctx);                             // wwe12_gauntlet_eliminator.cpp
+void Wwe12LooksMenu(PPCContext &ctx);  // wwe12_looks_page.cpp: CREATE MODES > SUPERSTAR > SUPERSTAR LOOKS
+void Wwe12GauntletDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_gauntlet_eliminator.cpp
+void Wwe12ThreeStagesDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_three_stages.cpp
+void Wwe12TornadoDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_tornado.cpp  // wwe12_sref.cpp: SPECIALTY > SPECIAL REFEREE (the table handed on may be a longer copy)
 bool Wwe12SrefDecide(uint32_t id, uint32_t parent, uint32_t label);  // wwe12_sref.cpp: a row of it chosen?
 bool Wwe12SrefOn();                   // wwe12_sref.cpp: the mode is on (cvar wwe12_sref)
 
+void Wwe12CpuAiBalancingMenu(PPCContext &ctx);  // wwe12_cpu_ai.cpp: BALANCING > CPU AI
+void Wwe12SpecialtyMenu(PPCContext &ctx);  // wwe12_specialty_rows.cpp: SPECIALTY > SLOBBER KNOCKER / 3 STAGES OF HELL
+
 extern "C" REX_FUNC(sub_82DE92F8) {
+  Wwe12LooksMenu(ctx);  // wwe12_looks_page.cpp: a hidden row of the game used, no id shifted
+  Wwe12CpuAiBalancingMenu(ctx);  // wwe12_cpu_ai.cpp: BALANCING > CPU AI, appended (before the shifts below)
+  Wwe12SpecialtyMenu(ctx);  // (first: the ids after SPECIALTY shifted, the others read the table as it is then)
   Wwe12SrefMenu(ctx);
+  Wwe12TornadoMenu(ctx);  // wwe12_tornado.cpp: 6-MAN / HANDICAP's tornado rows
+  Wwe12GauntletMenu(ctx);  // wwe12_gauntlet_eliminator.cpp: HANDICAP > GAUNTLET ELIMINATOR > 4 / 5 / 6 SUPERSTARS
   const u32 table = ctx.r4.u32, size = ctx.r5.u32;
   const u32 total = table ? bd::mem::try_load<u32>(table + 4) : 0, shown = table ? bd::mem::try_load<u32>(table + 8) : 0;
-  if (REXCVAR_GET(wwe12_iquit))
+  const bool iq_on = REXCVAR_GET(wwe12_iquit), my_on = Wwe12MysteryOpponentOn();
+  if (iq_on)
     BD_INFO("[iquit] table des menus {:08X} : {} lignes, {} affichees, {} octets", table, total, shown, size);
   // (only the shown records are read: the header's total may run past the table's end)
-  if (!REXCVAR_GET(wwe12_iquit) || !table || shown == 0 || shown > total || size < kHeader + shown * kRecord) {
+  if ((!iq_on && !my_on) || !table || shown == 0 || shown > total || size < kHeader + shown * kRecord) {
     __imp__sub_82DE92F8(ctx, base);
     return;
   }
   auto rec = [&](u32 i) { return table + kHeader + i * kRecord; };
-  int sub = -1, last = -1, row = 0, sub_row = -1;
-  u32 max_id = 0;
+  auto ld = [&](u32 i, u32 f) { return bd::mem::try_load<u32>(rec(i) + f); };
+  // Each list of PLAY (parents 8 ONE ON ONE ... 14): its rows in order (their rank = what sub_82449898 gets), its last
+  // match row (no sub-menu after it may hold a match: the game turns a row into a match by its page and rank), its
+  // first match row (the model of MYSTERY OPPONENT) and, in ONE ON ONE, SUBMISSION (I QUIT's model).
+  struct Page {
+    int last = -1, last_rank = -1, first = -1, first_rank = -1, sub = -1, sub_rank = -1, rows = 0;
+  };
+  Page pages[15];
   for (u32 i = 0; i < shown; ++i) {
-    const u32 r = rec(i);
-    max_id = std::max(max_id, bd::mem::try_load<u32>(r + kId));
-    if (bd::mem::try_load<u32>(r + kParent) != 8 || bd::mem::try_load<u32>(r + kLink) != 0x7D0)
+    const u32 parent = ld(i, kParent);
+    if (parent < 8 || parent > 14)
       continue;
-    if (bd::mem::try_load<u32>(r + kLabel) == 41049) {
-      sub = int(i);
-      sub_row = row;
+    Page &pg = pages[parent];
+    const int rank = parent == 8 ? -1 : pg.rows++;  // (ONE ON ONE: ranks among its matches, as I QUIT always did)
+    if (ld(i, kLink) != 0x7D0)
+      continue;
+    const int r = parent == 8 ? pg.rows++ : rank;
+    if (parent == 8 && ld(i, kLabel) == 41049) {
+      pg.sub = int(i);
+      pg.sub_rank = r;
     }
-    last = int(i);
-    ++row;
+    if (pg.first < 0) {
+      pg.first = int(i);
+      pg.first_rank = r;
+    }
+    pg.last = int(i);
+    pg.last_rank = r;
   }
-  if (sub < 0 || last < 0) {
-    BD_INFO("[iquit] ONE ON ONE / SUBMISSION introuvables : rien ajoute");
+  // The rows to add, each after its list's last match row: I QUIT (a copy of SUBMISSION's record) and MYSTERY OPPONENT
+  // (a copy of the list's first match, wwe12_mystery_opponent.cpp) in ONE ON ONE, MYSTERY OPPONENT in the others.
+  struct Add {
+    int after, from;
+    u32 label, parent;
+  };
+  std::vector<Add> adds;
+  if (iq_on && pages[8].sub >= 0 && pages[8].last >= 0)
+    adds.push_back({pages[8].last, pages[8].sub, kIQuitLabel, 8});
+  else if (iq_on)
+    BD_INFO("[iquit] ONE ON ONE / SUBMISSION introuvables : I QUIT pas ajoute");
+  if (my_on)
+    for (u32 parent = 8; parent <= 14; ++parent)
+      if (pages[parent].first >= 0 && pages[parent].last >= 0)
+        adds.push_back({pages[parent].last, pages[parent].first, Wwe12MysteryOpponentLabel(), parent});
+  if (adds.empty()) {
     __imp__sub_82DE92F8(ctx, base);
     return;
   }
-  const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(size + kRecord, 0x10);
+  std::stable_sort(adds.begin(), adds.end(), [](const Add &x, const Add &y) { return x.after < y.after; });
+  const u32 extra = u32(adds.size()) * kRecord;
+  const u32 copy = REX_KERNEL_MEMORY()->SystemHeapAlloc(size + extra, 0x10);
   if (!copy) {
     __imp__sub_82DE92F8(ctx, base);
     return;
   }
-  const u32 at = kHeader + u32(last + 1) * kRecord;  // the new record's offset
-  std::memcpy(bd::mem::at<u8>(copy), bd::mem::at<u8>(table), at);
-  std::memcpy(bd::mem::at<u8>(copy + at), bd::mem::at<u8>(rec(u32(sub))), kRecord);
-  std::memcpy(bd::mem::at<u8>(copy + at + kRecord), bd::mem::at<u8>(table + at), size - at);
-  const u32 added = copy + at;
-  bd::mem::store<u32>(added + kLabel, kIQuitLabel);
   // The game finds an entry from its id by a binary search: the ids must go up along the table. A new id here,
   // in the table's middle, hides the entries after it from that search: with I QUIT's first id (the shown ones'
   // max + 1) B did not go back from TWO ON TWO > TORNADO TAG or ELIMINATION TAG (ids 47 to 52 were not found;
-  // simulated on the game's table, then seen by the user on 2026-11-16). So I QUIT takes the id of the row before
-  // it (the page's last match, a row with no sub-menu): the search finds one of the two, on the same page.
-  // (Seen by the user the same day: B goes back again, I QUIT is still in ONE ON ONE. I QUIT is known by its text.)
-  const u32 iquit_id = bd::mem::try_load<u32>(rec(u32(last)) + kId);
-  bd::mem::store<u32>(added + kId, iquit_id);
-  bd::mem::store<u32>(added + kKind, 7);                                 // the page's last choice now
-  bd::mem::store<u32>(copy + kHeader + u32(last) * kRecord + kKind, 5);  // (the old last one: a choice)
-  bd::mem::store<u32>(copy + 4, total + 1);
-  bd::mem::store<u32>(copy + 8, shown + 1);
-  g_iquit_row = row;  // (after the page's last match)
-  g_submission_row = sub_row;
-  BD_INFO("[iquit] ligne I QUIT ajoutee (ligne {} de ONE ON ONE, SUBMISSION = ligne {}, id {} comme la ligne d'avant)", row,
-          sub_row, iquit_id);
+  // simulated on the game's table, then seen by the user on 2026-11-16). So an added row takes the id of the row
+  // before it (its list's last match, a row with no sub-menu): the search finds one of them, on the same page.
+  // (Seen by the user the same day: B goes back again, I QUIT is still in ONE ON ONE. Our rows are known by their text.)
+  // The "page's last" bit (kind 2) goes from that row to the last row added after it.
+  g_iquit_row = -1;
+  g_submission_row = pages[8].sub_rank;
+  std::vector<MysteryRow> mystery;
+  u32 out = 0;
+  size_t k = 0;
+  std::string log;
+  for (u32 i = 0; i <= shown; ++i) {
+    if (i == shown) {  // the records past the shown ones, as they were
+      std::memcpy(bd::mem::at<u8>(copy + kHeader + out * kRecord), bd::mem::at<u8>(rec(i)),
+                  size - (kHeader + i * kRecord));
+      break;
+    }
+    if (i == 0)
+      std::memcpy(bd::mem::at<u8>(copy), bd::mem::at<u8>(table), kHeader);
+    std::memcpy(bd::mem::at<u8>(copy + kHeader + out * kRecord), bd::mem::at<u8>(rec(i)), kRecord);
+    const u32 row_at = copy + kHeader + out * kRecord;
+    ++out;
+    int n = 0;
+    for (; k < adds.size() && adds[k].after == int(i); ++k, ++n) {
+      const Add &ad = adds[k];
+      const u32 added = copy + kHeader + out * kRecord;
+      std::memcpy(bd::mem::at<u8>(added), bd::mem::at<u8>(rec(u32(ad.from))), kRecord);
+      bd::mem::store<u32>(added + kLabel, ad.label);
+      bd::mem::store<u32>(added + kId, ld(i, kId));
+      const u32 kind = ld(i, kKind);
+      const bool more = k + 1 < adds.size() && adds[k + 1].after == int(i);
+      bd::mem::store<u32>(added + kKind, more ? (kind & ~2u) : kind);
+      bd::mem::store<u32>(row_at + kKind, kind & ~2u);  // (the row before: not the page's last any more)
+      const Page &pg = pages[ad.parent];
+      const int rank = pg.last_rank + 1 + n;
+      if (ad.label == kIQuitLabel)
+        g_iquit_row = rank;
+      else
+        mystery.push_back({ld(i, kPage), ad.parent, rank, pg.first_rank});
+      log += fmt::format(" | parent {} page {} : {} ligne {} (modele ligne {})", ad.parent, ld(i, kPage),
+                         ad.label == kIQuitLabel ? "I QUIT" : "MYSTERY OPPONENT", rank,
+                         ad.label == kIQuitLabel ? pg.sub_rank : pg.first_rank);
+      ++out;
+    }
+  }
+  bd::mem::store<u32>(copy + 4, total + u32(adds.size()));
+  bd::mem::store<u32>(copy + 8, shown + u32(adds.size()));
+  {
+    std::lock_guard<std::mutex> l(g_mystery_lock);
+    g_mystery_rows = mystery;
+  }
+  BD_INFO("[iquit] {} lignes ajoutees{}", adds.size(), log);
   ctx.r4.u64 = copy;
-  ctx.r5.u64 = size + kRecord;
+  ctx.r5.u64 = size + extra;
   __imp__sub_82DE92F8(ctx, base);
 }
 
@@ -1020,7 +1173,33 @@ extern "C" REX_FUNC(sub_82449898) {
   const int iq = g_iquit_row.load();
   // The I QUIT row has no case of its own: when this row gives nothing and SUBMISSION's row gives a match on the
   // same page (ONE ON ONE), the SUBMISSION match is used, marked as an I Quit.
-  bool asked_iquit = false;
+  bool asked_iquit = false, asked_mystery = false;
+  {
+    // a MYSTERY OPPONENT row: found by its page ([menu + 48]), else by the list its row was chosen in; it has no case
+    // of its own, so its model's row (the list's first match) is asked instead
+    const u32 page = bd::mem::try_load<u32>(menu + 48), parent = g_mystery_parent.load();
+    int model = -1;
+    {
+      std::lock_guard<std::mutex> l(g_mystery_lock);
+      for (const auto &m : g_mystery_rows)
+        if (m.row == int(row) && m.page == page)
+          model = m.model;
+      if (model < 0)
+        for (const auto &m : g_mystery_rows)
+          if (m.row == int(row) && m.parent == parent)
+            model = m.model;
+    }
+    if (model >= 0) {
+      u32 a = 0, b = 0, na = 0, nb = 0;
+      RowMatch(ctx, base, row, a, b);
+      RowMatch(ctx, base, u32(model), na, nb);
+      if (a == 128 && b == 0xFFFFFFFF && !(na == 128 && nb == 0xFFFFFFFF)) {
+        asked_mystery = true;
+        ctx.r4.u64 = u32(model);
+        BD_INFO("[mystery opponent] page {} ligne {} : le match de la ligne {} ({} / {})", page, row, model, na, nb);
+      }
+    }
+  }
   if (iq >= 0 && int(row) == iq && g_submission_row >= 0) {
     u32 a = 0, b = 0, sa = 0, sb = 0;
     RowMatch(ctx, base, row, a, b);
@@ -1034,7 +1213,7 @@ extern "C" REX_FUNC(sub_82449898) {
   const u32 a = out_a ? bd::mem::try_load<u32>(out_a) : 0, b = out_b ? bd::mem::try_load<u32>(out_b) : 0;
   if (Probe())
     BD_INFO("[iquit] ligne de menu : page {} ligne {}{} -> {} / {} (appel {:08X})", bd::mem::try_load<u32>(menu + 48),
-            row, asked_iquit ? " (I QUIT)" : "", a, b, from);
+            row, asked_iquit ? " (I QUIT)" : asked_mystery ? " (MYSTERY OPPONENT)" : "", a, b, from);
   if (asked_iquit)
     g_iquit = true;
   else if (out_a || out_b)
@@ -1056,9 +1235,19 @@ bool Wwe12IQuitMatch() { return g_iquit.load() && bd::mem::try_load<u8>(0x8317C8
 // The menus' "decide" (wwe12_quit.cpp, sub_8253C3F0): the chosen entry's id, parent and label. A choice among PLAY's
 // match lists (ONE ON ONE = parent 8, the others 9-14) says whether the match set up is an I Quit.
 void Wwe12MatchDecide(uint32_t id, uint32_t parent, uint32_t label) {
+  Wwe12TornadoDecide(id, parent, label);  // wwe12_tornado.cpp: one of its rows or another match
+  Wwe12GauntletDecide(id, parent, label);  // wwe12_gauntlet_eliminator.cpp: the same
+  Wwe12ThreeStagesDecide(id, parent, label);  // wwe12_three_stages.cpp: the same
   if (Wwe12SrefDecide(id, parent, label)) {  // (a refereed match: not an I Quit one, whatever was chosen before)
     g_iquit = false;
+    Wwe12MysteryOpponentChosen(false);
     return;
+  }
+  if (parent <= 14)  // (PLAY's match lists, or a higher menu: no mystery opponent)
+  {
+    const bool my = parent >= 8 && label == Wwe12MysteryOpponentLabel();
+    g_mystery_parent = my ? parent : 0;
+    Wwe12MysteryOpponentChosen(my);
   }
   // a choice in a higher menu (PLAY, the main menu: Universe, Road to WrestleMania...): no I Quit match any more (else
   // a submission match of the Universe after an I Quit exhibition would be one)

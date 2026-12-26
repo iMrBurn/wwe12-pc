@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,6 +100,7 @@ class View {
   bool show_entrance = false;  // entrance-only models (stage, ramp lights...) instead of match-only ones
   bool keep_skin = false;      // (before Load) keep what SetPose needs: the skeletons, the bind-pose vertices
   bool show_others = true;     // the superstars added with Add drawn
+  std::set<uint32_t> hidden_models;  // models not drawn (the 3D editor's hidden layers)
   // (before Add) Models drawn elsewhere than where they're stored, once per place (none: not drawn): the ring's
   // pieces, one rope or one turnbuckle the game puts again and again. Turned by `yaw` about y, then moved by `t`.
   struct Place {
@@ -316,6 +318,8 @@ class View {
         if (d.skel >= 0 && skels_[size_t(d.skel)].person != 0 && !show_others)
           continue;
         if (show_entrance ? d.flags.match_only : d.flags.entrance_only)
+          continue;
+        if (d.skel < 0 && hidden_models.count(d.model))
           continue;
         ID3D11ShaderResourceView *pic = d.tex;
         if (!pic && d.skel < 0)  // (a screen: its movie; null: not drawn, its twin is)

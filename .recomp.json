@@ -1,0 +1,11 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "WWE '12",
+  "wikidata": "Q1191816",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "status": "released",
+  "targets": ["Windows", "Android"],
+  "toolchain": "Rexglue",
+  "maintainers": ["iMrBurn"]
+}

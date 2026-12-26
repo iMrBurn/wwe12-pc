@@ -36,6 +36,8 @@
 #include "game_process.h"
 #include "keybinds.h"
 #include "mods.h"
+#include "discovery.h"
+#include "mod_check.h"
 #include "dlc_add.h"
 #include "benchmark_run.h"
 #include "machine_profile.h"
@@ -91,15 +93,10 @@ bool CreateDevice(HWND hwnd) {
   return true;
 }
 
-// Embedded PNG resource (the logo) -> shader resource view, through WIC.
-ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
+// Picture bytes (PNG, JPG...) -> shader resource view, through WIC. max_side > 0 refuses a picture bigger than that
+// (a picture from outside must not fill the memory).
+ComPtr<ID3D11ShaderResourceView> SrvFromBytes(const void *bytes, DWORD size, int &w, int &h, UINT max_side = 0) {
   ComPtr<ID3D11ShaderResourceView> srv;
-  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
-  if (!res)
-    return srv;
-  HGLOBAL data = LoadResource(nullptr, res);
-  const void *bytes = LockResource(data);
-  const DWORD size = SizeofResource(nullptr, res);
   ComPtr<IWICImagingFactory> wic;
   if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&wic))))
@@ -112,13 +109,17 @@ ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
                                           &decoder)))
     return srv;
   ComPtr<IWICBitmapFrameDecode> frame;
-  decoder->GetFrame(0, &frame);
+  if (FAILED(decoder->GetFrame(0, &frame)))
+    return srv;
   ComPtr<IWICFormatConverter> conv;
-  wic->CreateFormatConverter(&conv);
-  conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
-                   WICBitmapPaletteTypeCustom);
+  if (FAILED(wic->CreateFormatConverter(&conv)) ||
+      FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
+                              WICBitmapPaletteTypeCustom)))
+    return srv;
   UINT uw = 0, uh = 0;
   conv->GetSize(&uw, &uh);
+  if (uw == 0 || uh == 0 || (max_side && (uw > max_side || uh > max_side)))
+    return srv;
   std::vector<BYTE> pixels(size_t(uw) * uh * 4);
   conv->CopyPixels(nullptr, uw * 4, UINT(pixels.size()), pixels.data());
   D3D11_TEXTURE2D_DESC td{};
@@ -139,6 +140,15 @@ ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
   return srv;
 }
 
+// Embedded PNG resource (the logo) -> shader resource view.
+ComPtr<ID3D11ShaderResourceView> LoadPngResource(int id, int &w, int &h) {
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
+  if (!res)
+    return {};
+  HGLOBAL data = LoadResource(nullptr, res);
+  return SrvFromBytes(LockResource(data), SizeofResource(nullptr, res), w, h);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Paths and helpers
 fs::path ExeDir() {
@@ -154,6 +164,49 @@ fs::path DocumentsDir() {
     out = p;
   CoTaskMemFree(p);
   return out;
+}
+
+// The game's newest log (Documents\wwe12\logs or the logs folder next to the exe): when it says "graphics device lost on
+// '<card>'", the graphics driver stopped last time. Returns the card ("?" if unnamed), or "" when there is no such line.
+// Read once when the launcher starts: a later run without the crash writes a newer log, so the banner goes away.
+std::string LastGraphicsCrash() {
+  static bool done = false;
+  static std::string card;
+  if (done)
+    return card;
+  done = true;
+  try {
+    std::error_code ec;
+    fs::path newest;
+    fs::file_time_type when{};
+    for (const fs::path &dir : {DocumentsDir() / "wwe12" / "logs", ExeDir() / "logs"})
+      for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != L".log")
+          continue;
+        const auto t = it->last_write_time(ec);
+        if (!ec && (newest.empty() || t > when)) {
+          newest = it->path();
+          when = t;
+        }
+      }
+    if (newest.empty())
+      return card;
+    std::ifstream f(newest, std::ios::binary | std::ios::ate);
+    if (!f)
+      return card;
+    const std::streamoff size = f.tellg(), want = std::min<std::streamoff>(size, 16 << 20);  // the last 16 MB
+    f.seekg(size - want);
+    std::string text(size_t(want), '\0');
+    f.read(text.data(), want);
+    const std::string key = "graphics device lost on '";
+    const size_t at = text.rfind(key);
+    if (at != std::string::npos) {
+      const size_t from = at + key.size(), to = text.find('\'', from);
+      card = to == std::string::npos || to == from ? "?" : text.substr(from, std::min<size_t>(to - from, 80));
+    }
+  } catch (...) {
+  }
+  return card;
 }
 
 void OpenFolder(const fs::path &p) {
@@ -540,6 +593,13 @@ struct Settings {
   bool exit_entry = true;
   bool console_picture = false;  // wwe12_console_picture (Xbox 360 TV correction; false = PC picture)
   bool discord = false;  // wwe12_discord (Discord Rich Presence, opt-in)
+  int match_camera = 0;           // wwe12_match_camera: 0 normal, 1 ramp view
+  bool live_screen = false;       // wwe12_live_screen: the match's "mirror" on the big screen (off = the show's logo)
+  bool titantron_logo = true;     // wwe12_titantron_logo: the show's logo on the big screen during matches
+  bool skip_replay = false;       // wwe12_skip_replay: skip the instant replay after matches
+  bool wine_replay = false;       // wwe12_wine_replay: keep the replay under Wine / CrossOver (it is skipped there by default)
+  bool mc_unrestricted = false;   // wwe12_mc_unrestricted: Match Creator without restrictions
+  bool match_timer = false;       // wwe12_match_timer: m:ss timer at the top of the screen in matches
   bool keyboard = true;
   int keyboard_player = 1;  // 1..4: the player the keyboard plays as (2 = separate from pad 1)
   char binds[std::size(kBinds)][64] = {};
@@ -588,6 +648,13 @@ void LoadSettings() {
   g_s.exit_entry = g_toml.GetBool("wwe12_quit_entry", true);
   g_s.discord = g_toml.GetBool("wwe12_discord", false);
   g_s.console_picture = g_toml.GetBool("wwe12_console_picture", false);
+  g_s.match_camera = std::clamp(g_toml.GetInt("wwe12_match_camera", 0), 0, 1);
+  g_s.live_screen = g_toml.GetBool("wwe12_live_screen", false);
+  g_s.titantron_logo = g_toml.GetBool("wwe12_titantron_logo", true);
+  g_s.skip_replay = g_toml.GetBool("wwe12_skip_replay", false);
+  g_s.wine_replay = g_toml.GetBool("wwe12_wine_replay", false);
+  g_s.mc_unrestricted = g_toml.GetBool("wwe12_mc_unrestricted", false);
+  g_s.match_timer = g_toml.GetBool("wwe12_match_timer", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
   g_s.keyboard_player = std::clamp(g_toml.GetInt("mnk_player", 1), 1, 4);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -624,6 +691,14 @@ void SaveSettings() {
   g_toml.SetBool("wwe12_quit_entry", g_s.exit_entry);
   g_toml.SetBool("wwe12_discord", g_s.discord);
   g_toml.SetBool("wwe12_console_picture", g_s.console_picture);
+  g_toml.SetInt("wwe12_match_camera", g_s.match_camera);
+  g_toml.SetBool("wwe12_live_screen", g_s.live_screen);
+  g_toml.SetBool("wwe12_titantron_logo", g_s.titantron_logo);
+  g_toml.SetBool("wwe12_skip_replay", g_s.skip_replay);
+  if (g_s.wine_replay || g_toml.Raw("wwe12_wine_replay"))  // (not shipped: written only once ticked, false only if the key exists)
+    g_toml.SetBool("wwe12_wine_replay", g_s.wine_replay);
+  g_toml.SetBool("wwe12_mc_unrestricted", g_s.mc_unrestricted);
+  g_toml.SetBool("wwe12_match_timer", g_s.match_timer);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
   g_toml.SetInt("mnk_player", g_s.keyboard_player);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -644,6 +719,8 @@ saves::Manager g_saves;
 dlcadd::Adder g_dlc_add;
 bench::Runner g_bench;
 mods::Manager g_mods;
+discovery::Browser g_discovery;                          // MODS > Discovery (community repositories)
+std::vector<ComPtr<ID3D11ShaderResourceView>> g_discovery_textures;  // alive for the whole run
 bool g_launch = false;
 bool g_launch_no_mods = false;  // PLAY WITHOUT MODS: --wwe12_no_mods=true for this game only
 int g_play_note = 0;  // 1 game already running, 2 something is busy
@@ -652,6 +729,10 @@ VulkanCheck g_vulkan;
 std::string g_changelog;  // CHANGELOG.md next to the exe (the notes of this version), prepared
 
 std::string BuildDiagnostics();  // (defined with the ABOUT page)
+void DrawModLight(bool fr);      // the traffic light on PLAY (defined after BuildDiagnostics)
+void DrawModsCrashBanner(bool fr);
+void DrawModsReportButton(bool fr);
+void ModCheckTick();
 int g_diag_msg = 0;              // 1 copied, 2 failed
 bool g_deck = false;             // Steam Deck (SteamDeck=1): bigger controls, window kept inside the screen
 
@@ -709,6 +790,20 @@ void PagePlay() {
     else
       ImGui::TextDisabled(fr ? "API graphique : %s" : "Graphics API: %s", api);
   }
+  if (const std::string crashed = LastGraphicsCrash(); !crashed.empty()) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f),
+                       fr ? "La dernière fois, le pilote graphique s'est arrêté (%s). Essayez : mettre à jour le pilote, une autre API "
+                            "graphique, une résolution interne plus basse ; sur un portable, le brancher et choisir la carte dédiée. "
+                            "Le bouton « Copier les infos de diagnostic » (À PROPOS) aide pour un rapport."
+                          : "Last time, the graphics driver stopped (%s). Try: update the driver, another GRAPHICS API, a lower "
+                            "INTERNAL RESOLUTION; on a laptop, plug it in and pick the dedicated card. \"Copy diagnostic "
+                            "info\" (ABOUT) helps for a report.",
+                       crashed.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 4));
+  }
+  DrawModsCrashBanner(fr);
   switch (g_vulkan.GetState()) {
   case VulkanCheck::State::Ok:
     {
@@ -737,6 +832,7 @@ void PagePlay() {
   default:
     break;
   }
+  DrawModLight(fr);
   ImGui::Dummy(ImVec2(0, 20));
   if (BigButton(t.play_button, ImVec2(340, 90), kGold, IM_COL32(20, 20, 20, 255)))
     g_launch = true;
@@ -748,11 +844,13 @@ void PagePlay() {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", fr ? "Une partie sans aucun mod (dossier mods, arènes, packs de textures, catcheurs "
                                    "ajoutés), pour savoir si un problème vient d'un mod. Rien n'est supprimé. Ce que "
-                                   "cette partie sauvegarde ne compte pas : votre sauvegarde est remise comme avant au "
-                                   "lancement suivant."
+                                   "cette partie sauvegarde n'est PAS gardée dans votre sauvegarde : elle est remise "
+                                   "comme avant au lancement suivant, et ce qui a été fait est mis de côté dans "
+                                   "SaveBackups (page SAUVEGARDES)."
                                  : "One game without any mod (mods folder, arenas, texture packs, added superstars), to "
                                    "find out whether a problem comes from a mod. Nothing is deleted. What this game "
-                                   "saves doesn't count: your save is put back as it was at the next start.");
+                                   "saves is NOT kept in your save: it is put back as it was at the next start, and "
+                                   "what was done is saved apart in SaveBackups (SAVES page).");
   }
   {
     // The program the PLAY button would start (same choice as LaunchGame, without its message).
@@ -885,6 +983,33 @@ void UndoLowEndPreset() {
   SaveSettings();
 }
 
+// The small-PC / Steam Deck profile for this machine (machine_profile.h), looked at once the graphics check has
+// answered. kind None = a normal PC (nothing to suggest). Used by the start-up offer and by the SETTINGS line.
+const machine::Profile *SuggestedProfile() {
+  static int state = 0;  // 0 not looked at yet, 1 done
+  static machine::Profile prof;
+  if (state == 0) {
+    if (g_vulkan.GetState() == VulkanCheck::State::Checking)
+      return nullptr;
+    state = 1;
+    const auto used = g_vulkan.UsedDevice(g_s.gpu);
+    prof = machine::Choose(machine::Detect(), used.name, used.kind);
+  }
+  return &prof;
+}
+
+Preset PresetOf(const machine::Profile &prof) {
+  Preset p;
+  p.scale = prof.scale;
+  p.crowd = prof.crowd;
+  p.shadows = prof.shadows;
+  p.dof = prof.dof;
+  p.set_widescreen = true;
+  p.widescreen = prof.widescreen;
+  p.api = prof.api;
+  return p;
+}
+
 // "Apply the advised settings" after the performance test (benchmark_run.h): only on the player's click. The values from
 // before go to benchmark_advice_backup.txt (next to the launcher), the button "Undo" puts them back. cpu = 30 fps in
 // matches (experimental) + no crowd; gpu = a lower resolution. On the Steam Deck / small-PC profile the 30 fps is never
@@ -995,6 +1120,24 @@ void PageSettings() {
   ImGui::TextDisabled("%s", t.lowend_hint);
   if (LowEndBackupExists())
     ImGui::TextDisabled("%s", t.lowend_undo_hint);
+  // "Your PC looks limited": the same profile as the start-up offer, shown here for good (the offer can be dismissed).
+  if (const machine::Profile *sp = SuggestedProfile(); sp && sp->kind != machine::Kind::None && !LowEndBackupExists()) {
+    const bool fr_ = g_s.language == 4;
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+                       fr_ ? (sp->kind == machine::Kind::Deck ? "Votre appareil ressemble à un Steam Deck : appliquer le profil recommandé ?"
+                                                              : "Votre PC semble limité : appliquer le profil « petit PC » ?")
+                           : (sp->kind == machine::Kind::Deck ? "Your device looks like a Steam Deck: apply the recommended profile?"
+                                                              : "Your PC looks limited: apply the small-PC profile?"));
+    if (ImGui::Button(fr_ ? "Appliquer le profil recommandé" : "Apply the recommended profile")) {
+      ApplyPreset(PresetOf(*sp));
+      changed = true;
+    }
+    ImGui::TextDisabled("%s", fr_ ? "720p au plus, sans foule, ombres ni flou. « Annuler le préréglage » remet tout comme avant. "
+                                    "Le 30 images/s en match reste un choix à part (ADVANCED)."
+                                  : "720p at most, no crowd, shadows or depth of field. \"Undo the preset\" puts everything back. "
+                                    "30 fps in matches stays a separate choice (ADVANCED).");
+  }
   ImGui::PopTextWrapPos();
   ImGui::Dummy(ImVec2(0, 4));
 
@@ -1164,6 +1307,24 @@ void PageSettings() {
         ImGui::TextDisabled("%s", fr_ ? "Applique la correction TV de la Xbox 360 (image plus sombre et plus contrastée). Défaut : image PC."
                                       : "Applies the Xbox 360's TV correction (darker, more contrasted picture). Default: PC picture.");
       }
+      {
+        const bool fr_ = g_s.language == 4;
+        ImGui::Dummy(ImVec2(0, 6));
+        const char *cams[] = {fr_ ? "Normale" : "Normal", fr_ ? "Rampe (façon Royal Rumble)" : "Ramp (Royal Rumble style)"};
+        ImGui::SetNextItemWidth(320);
+        changed |= ImGui::Combo(fr_ ? "Caméra de match" : "Match camera", &g_s.match_camera, cams, 2);
+        changed |= ImGui::Checkbox(fr_ ? "Logo de l'émission sur le grand écran pendant les matchs"
+                                       : "Show's logo on the big screen during matches",
+                                   &g_s.titantron_logo);
+        changed |= ImGui::Checkbox(fr_ ? "Image en direct sur le grand écran" : "Live picture on the big screen",
+                                   &g_s.live_screen);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Image en direct : le « miroir » du match du jeu ; décoché, le grand écran montre le logo de l'émission."
+                                      : "Live picture: the game's \"mirror\" of the match; off = the show's logo.");
+        ImGui::TextDisabled("%s", fr_ ? "En match : F5 caméra de match, F6 caméra libre (F6 encore : la garder là et jouer), F7 cacher l'interface, F8 pause."
+                                      : "In a match: F5 match camera, F6 free camera (F6 again: keep it there and play), F7 hide HUD, F8 pause.");
+        ImGui::PopTextWrapPos();
+      }
       ImGui::Dummy(ImVec2(0, 8));
       ImGui::TextDisabled("%s", t.more_graphics);
       ImGui::EndTabItem();
@@ -1231,6 +1392,44 @@ void PageSettings() {
         changed |= ImGui::Checkbox(t.mc_unlock, &g_s.mc_unlock);
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", t.mc_unlock_hint);
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        const bool fr_ = g_s.language == 4;
+        changed |= ImGui::Checkbox(fr_ ? "Sauter le replay après les matchs" : "Skip the instant replay after matches",
+                                   &g_s.skip_replay);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Le replay qui suit un match n'est pas montré : on passe directement à la suite."
+                                      : "The replay shown after a match is skipped: the game goes straight on.");
+        ImGui::PopTextWrapPos();
+        static const bool under_wine = machine::Detect().wine;  // (same test as the game: wine_get_version in ntdll.dll)
+        if (under_wine) {
+          ImGui::Dummy(ImVec2(0, 4));
+          ImGui::BeginDisabled(g_s.skip_replay);  // (skipping everything already: nothing to keep)
+          changed |= ImGui::Checkbox(fr_ ? "Garder le replay (peut figer le jeu sous CrossOver / Wine)"
+                                         : "Keep the instant replay (may freeze the game under CrossOver / Wine)",
+                                     &g_s.wine_replay);
+          ImGui::EndDisabled();
+          ImGui::PushTextWrapPos(0);
+          ImGui::TextDisabled("%s", fr_ ? "Sous Wine / CrossOver le replay est sauté par défaut, car il peut figer le jeu. Cochez pour le garder."
+                                        : "Under Wine / CrossOver the replay is skipped by default because it can freeze the game. Tick to keep it.");
+          ImGui::PopTextWrapPos();
+        }
+        ImGui::Dummy(ImVec2(0, 4));
+        changed |= ImGui::Checkbox(fr_ ? "Match Creator sans restrictions" : "Match Creator without restrictions",
+                                   &g_s.mc_unrestricted);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
+                           fr_ ? "Toutes les règles de tous les types de match peuvent être choisies. ATTENTION : des combinaisons "
+                                 "pour lesquelles le jeu n'a pas été conçu peuvent figer ou faire planter le match."
+                               : "Every rule of every match type can be chosen. WARNING: combinations the game was not made "
+                                 "for may freeze or crash the match.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        changed |= ImGui::Checkbox(fr_ ? "Afficher un chronomètre de match (croissant)" : "Show a match timer (counts up)",
+                                   &g_s.match_timer);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Un petit chronomètre m:ss en haut de l'écran dans chaque match."
+                                      : "A small m:ss timer at the top of the screen in every match.");
         ImGui::PopTextWrapPos();
       }
       ImGui::EndTabItem();
@@ -1411,6 +1610,7 @@ void PageMods() {
                                                                                    "textures...");
   if (!g_modmaker_error.empty())
     ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", g_modmaker_error.c_str());
+  DrawModsReportButton(fr);
   if (!ImGui::BeginTabBar("modtabs"))
     return;
   if (ImGui::BeginTabItem(fr ? "Mods installés" : "Installed mods")) {
@@ -1418,6 +1618,11 @@ void PageMods() {
     g_mods.Draw(fr);
     ImGui::Dummy(ImVec2(0, 10));
     PageModsFolder(t);
+    ImGui::EndTabItem();
+  }
+  if (ImGui::BeginTabItem(fr ? "Découvrir" : "Discovery")) {
+    ImGui::Dummy(ImVec2(0, 4));
+    g_discovery.Draw(fr);
     ImGui::EndTabItem();
   }
   if (ImGui::BeginTabItem("Textures")) {
@@ -1624,17 +1829,25 @@ std::string BuildDiagnostics() {
   }
   r += "\n";
   std::error_code ec;
-  int mods = 0, dlc = 0;
-  for (auto it = fs::recursive_directory_iterator(ExeDir() / "mods", ec); it != fs::recursive_directory_iterator();
+  int loose = 0, dlc = 0;  // loose: files the player put in the mods folder by hand
+  const fs::path mods_dir = ExeDir() / "mods";
+  for (auto it = fs::recursive_directory_iterator(mods_dir, ec); it != fs::recursive_directory_iterator();
        it.increment(ec)) {
     if (ec)
       break;
-    if (it->is_regular_file(ec) && it->path().filename() != "HOW_TO_USE_MODS.txt")
-      ++mods;
+    if (!it->is_regular_file(ec) || it->path().filename() == "HOW_TO_USE_MODS.txt")
+      continue;
+    const std::u8string rel8 = fs::relative(it->path(), mods_dir, ec).generic_u8string();
+    const std::string rel(rel8.begin(), rel8.end());
+    if (rel.rfind(".svrmods/", 0) == 0 || g_mods.IsDeployed(rel))
+      continue;  // an installed .svrmod's own files, or what the launcher put there for one
+    ++loose;
   }
+  // The game's real DLC packs: our own superstar pack (WWE12PCMODS) is not DLC.
   for (const auto &e : fs::directory_iterator(DocumentsDir() / "wwe12" / "0000000000000000" / "54510890" / "00000002", ec))
-    if (e.is_directory(ec))
+    if (e.is_directory(ec) && e.path().filename().string().find("WWE12PCMODS") == std::string::npos)
       ++dlc;
+  const int mods = int(g_mods.List().size());
   {
     std::error_code e2;
     const bool d3d12_present = fs::exists(ExeDir() / L"wwe12_d3d12.exe", e2);
@@ -1658,8 +1871,183 @@ std::string BuildDiagnostics() {
     if (!used.name.empty())
       r += "Game will use: " + used.name + (used.kind == 1 ? " (dedicated)" : used.kind == 2 ? " (integrated)" : "") + "\n";
   }
-  r += "Mod files: " + std::to_string(mods) + ", DLC installed: " + std::to_string(dlc) + "\n";
+  r += "Mods installed: " + std::to_string(mods) + (loose ? " (+" + std::to_string(loose) + " loose files in mods)" : std::string()) +
+       ", DLC installed: " + std::to_string(dlc) + "\n";
   return r;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The traffic light on PLAY, the "game stopped with mods" banner, and the mods report (docs/etude_mods_sans_problemes_launcher_2_0.md).
+modcheck::Runner g_modcheck;
+std::string g_modcheck_sig;     // the installed mods (ids, on / off, versions) the last check was started for
+ULONGLONG g_modcheck_changed = 0;
+bool g_modcheck_dirty = false, g_modcheck_open = false;
+int g_modreport_msg = 0;        // 1 copied, 2 failed
+
+// Runs a check a moment after the mods changed (and once at start when there are mods). Never while the game runs.
+void ModCheckTick() {
+  std::string sig;
+  for (const auto &m : g_mods.List())
+    sig += m.id + (m.on ? "+" : "-") + m.version + ";";
+  if (sig != g_modcheck_sig) {
+    g_modcheck_sig = sig;
+    g_modcheck_changed = GetTickCount64();
+    g_modcheck_dirty = true;
+  }
+  if (!g_modcheck_dirty || g_modcheck.Running() || GetTickCount64() - g_modcheck_changed < 1500)
+    return;
+  if (sig.empty() || !g_modcheck.Available(ExeDir()) || game::IsRunning()) {
+    if (sig.empty() || !g_modcheck.Available(ExeDir()))
+      g_modcheck_dirty = false;
+    return;
+  }
+  g_modcheck_dirty = false;
+  g_modcheck.Start(ExeDir(), g_s.language == 4);
+}
+
+std::string BuildModsReport() {
+  std::string r = BuildDiagnostics() + "\nInstalled mods:\n";
+  for (const auto &m : g_mods.List())
+    r += (m.on ? "  on   " : "  off  ") + m.type + "  " + m.name + "  (" + m.id + " v" + m.version + ", " + m.author + ", " +
+         std::to_string(m.files) + " files)\n";
+  if (g_mods.List().empty())
+    r += "  none\n";
+  r += "\n" + modcheck::Runner::AsText(g_modcheck.Get());
+  return r;
+}
+
+void DrawModsReportButton(bool fr) {
+  if (ImGui::Button(fr ? "Copier le rapport des mods" : "Copy mods report"))
+    g_modreport_msg = diag::CopyToClipboard(BuildModsReport()) ? 1 : 2;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", fr ? "Copie les infos de diagnostic, la liste des mods et les avertissements du contrôle, à coller dans un ticket GitHub ou sur Discord."
+                               : "Copies the diagnostic info, the list of mods and the mod check's warnings, to paste in a GitHub issue or on Discord.");
+  if (g_modreport_msg == 1)
+    ImGui::SameLine(), ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "%s", fr ? "Copié. Collez-le dans votre message." : "Copied. Paste it in your message.");
+  else if (g_modreport_msg == 2)
+    ImGui::SameLine(), ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", fr ? "Impossible de copier." : "Could not copy.");
+}
+
+void DrawModLight(bool fr) {
+  const modcheck::Snapshot s = g_modcheck.Get();
+  if (g_mods.List().empty() || (s.state == modcheck::Snapshot::Unavailable && !g_modcheck.Running()))
+    return;  // no mods (nothing to say), or the check cannot run (no Mod Maker next to the launcher)
+  const ImVec4 red(1.0f, 0.45f, 0.35f, 1.0f), orange(1.0f, 0.65f, 0.2f, 1.0f), green(0.45f, 0.85f, 0.45f, 1.0f),
+      grey(0.6f, 0.6f, 0.65f, 1.0f);
+  const int bad = s.Count(2), maybe = s.Count(1);
+  const bool running = g_modcheck.Running() || s.state == modcheck::Snapshot::Running;
+  const ImVec4 col = running ? grey : bad ? red : maybe ? orange : green;
+  ImGui::Dummy(ImVec2(0, 4));
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float r = ImGui::GetTextLineHeight() * 0.45f;
+  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + r, p.y + ImGui::GetTextLineHeight() * 0.5f), r, ImGui::GetColorU32(col));
+  ImGui::Dummy(ImVec2(r * 2.0f + 4.0f, ImGui::GetTextLineHeight()));
+  ImGui::SameLine();
+  std::string text;
+  if (running)
+    text = fr ? "Contrôle des mods..." : "Checking your mods...";
+  else if (bad)
+    text = fr ? std::to_string(bad) + " problème(s) dans vos mods : le jeu risque de mal marcher ou de planter"
+              : std::to_string(bad) + " problem(s) in your mods: the game may misbehave or crash";
+  else if (maybe)
+    text = fr ? std::to_string(maybe) + " avertissement(s) sur vos mods" : std::to_string(maybe) + " warning(s) about your mods";
+  else
+    text = fr ? std::to_string(s.mods) + " mod(s) : rien à signaler" : std::to_string(s.mods) + " mod(s): all good";
+  ImGui::TextColored(col, "%s", text.c_str());
+  if (!running && (bad || maybe || s.Count(0))) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton(g_modcheck_open ? (fr ? "Masquer" : "Hide") : (fr ? "Détails" : "Details")))
+      g_modcheck_open = !g_modcheck_open;
+  }
+  if (!running && g_modcheck_open) {
+    ImGui::Dummy(ImVec2(0, 2));
+    ImGui::BeginChild("modcheck_list", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * float(std::min<size_t>(s.items.size() + 2, 9))),
+                      ImGuiChildFlags_Borders);
+    std::string last;
+    for (const modcheck::Item &i : s.items) {
+      if (i.mod != last) {
+        ImGui::TextUnformatted(i.mod.c_str());
+        last = i.mod;
+      }
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(i.level == 2 ? red : i.level == 1 ? orange : grey, "   - %s", i.text.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::EndChild();
+    if (ImGui::Button(fr ? "Ouvrir VÉRIFIER LES MODS (réparer)" : "Open CHECK MODS (fix)")) {
+      std::wstring cmd = L"\"" + (ExeDir() / L"WWE12 Mod Maker.exe").wstring() + L"\" --page=check";
+      STARTUPINFOW si{sizeof(si)};
+      PROCESS_INFORMATION pi{};
+      if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, ExeDir().wstring().c_str(), &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(fr ? "Contrôler de nouveau" : "Check again"))
+      g_modcheck.Start(ExeDir(), fr);
+    ImGui::SameLine();
+    DrawModsReportButton(fr);
+    if (bad || maybe) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextDisabled("%s", fr ? "Pour savoir si un mod est la cause d'un problème : « Jouer sans mods » (votre sauvegarde est remise comme avant)."
+                                   : "To find out whether a mod is the cause of a problem: \"Play without mods\" (your save is put back as it was).");
+      ImGui::PopTextWrapPos();
+    }
+  }
+}
+
+// The game stopped last time (a crash or hang trace newer than the one already seen) and mods are on: offer the check once.
+long long NewestTraceTime() {
+  long long newest = 0;
+  for (const char *name : {"crash_trace.txt", "hang_trace.txt"}) {
+    std::error_code ec;
+    const fs::path p = DocumentsDir() / "wwe12" / "logs" / name;
+    if (fs::exists(p, ec))
+      newest = std::max<long long>(newest, fs::last_write_time(p, ec).time_since_epoch().count());
+  }
+  return newest;
+}
+long long g_trace_time = -1;  // read once at start
+long long g_trace_seen = 0;   // the trace already handled (mods_crash_seen.txt next to the launcher: not a wwe12.toml key)
+
+void DrawModsCrashBanner(bool fr) {
+  const fs::path flag = ExeDir() / "mods_crash_seen.txt";
+  if (g_trace_time < 0) {
+    g_trace_time = NewestTraceTime();
+    std::ifstream in(flag);
+    if (!(in >> g_trace_seen)) {
+      g_trace_seen = g_trace_time;  // first run with this feature: an old trace is not news
+      std::ofstream(flag, std::ios::trunc) << g_trace_seen << "\n";
+    }
+  }
+  if (g_trace_time <= g_trace_seen)
+    return;
+  bool any_on = false;
+  for (const auto &m : g_mods.List())
+    any_on |= m.on;
+  if (!any_on)
+    return;
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
+                     fr ? "La dernière fois, le jeu s'est arrêté alors que des mods étaient actifs. Lancer le contrôle des mods ?"
+                        : "The game stopped last time with mods on. Run the mod check?");
+  ImGui::PopTextWrapPos();
+  auto done = [&] {
+    g_trace_seen = g_trace_time;
+    std::ofstream(flag, std::ios::trunc) << g_trace_seen << "\n";
+  };
+  if (ImGui::Button(fr ? "Contrôler mes mods" : "Check my mods")) {
+    g_modcheck_open = true;
+    g_modcheck.Start(ExeDir(), fr);
+    done();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(fr ? "Non merci" : "No thanks"))
+    done();
+  ImGui::SameLine();
+  ImGui::TextDisabled("%s", fr ? "(ou « Jouer sans mods » pour voir si un mod est en cause)" : "(or \"Play without mods\" to see if a mod is the cause)");
+  ImGui::Dummy(ImVec2(0, 4));
 }
 
 // REPORT A PROBLEM: one zip on the Desktop with what a bug report needs: the machine and settings (the diagnostics
@@ -1819,15 +2207,7 @@ void DrawProfileOffer() {
   ImGui::PopTextWrapPos();
   ImGui::Dummy(ImVec2(0, 6));
   if (ImGui::Button(t.prof_apply)) {
-    Preset p;
-    p.scale = prof.scale;
-    p.crowd = prof.crowd;
-    p.shadows = prof.shadows;
-    p.dof = prof.dof;
-    p.set_widescreen = true;
-    p.widescreen = prof.widescreen;
-    p.api = prof.api;
-    ApplyPreset(p);
+    ApplyPreset(PresetOf(prof));
     WriteProfileOfferMarker();
     state = 1;
     ImGui::CloseCurrentPopup();
@@ -1902,6 +2282,7 @@ void DrawUi() {
     g_capture_idx = -1;  // never keep waiting for a key on another page
   ImGui::SetCursorPos(ImVec2(kSide + 40, 30));
   ImGui::BeginChild("page", ImVec2(W - kSide - 70, H - 60), ImGuiChildFlags_NavFlattened);  // (flattened: the pad can reach its buttons)
+  ModCheckTick();
   switch (g_page) {
   case kPlay: PagePlay(); break;
   case kSettings: PageSettings(); break;
@@ -1979,6 +2360,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   LoadSettings();
   g_saves.Init(DocumentsDir() / "wwe12", ExeDir());
   g_mods.Init(ExeDir() / "mods");
+  {
+    discovery::Hooks hooks;
+    hooks.make_texture = [](const std::vector<uint8_t> &bytes, intptr_t &tex, int &w, int &h) {
+      if (!g_device || bytes.empty())
+        return false;
+      ComPtr<ID3D11ShaderResourceView> srv = SrvFromBytes(bytes.data(), DWORD(bytes.size()), w, h, 4096);
+      if (!srv)
+        return false;
+      tex = reinterpret_cast<intptr_t>(srv.Get());
+      g_discovery_textures.push_back(std::move(srv));
+      return true;
+    };
+    hooks.install = [](const fs::path &file, std::string &message) {
+      const bool ok = g_mods.InstallDownloaded(g_s.language == 4, file);
+      message = g_mods.Message();
+      return ok;
+    };
+    hooks.game_running = [] { return game::IsRunning(); };
+    hooks.installed = [](const std::string &id) {
+      for (const auto &m : g_mods.List())
+        if (m.id == id)
+          return true;
+      return false;
+    };
+    g_discovery.Init(ExeDir(), std::move(hooks));
+  }
   g_vulkan.Start();
   g_updater.Start(ExeDir());
   {

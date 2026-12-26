@@ -1,0 +1,121 @@
+--- a/src/system/xam/content_manager.cpp
++++ b/src/system/xam/content_manager.cpp
+@@ -16,6 +16,14 @@
+ 
+ #include <fmt/format.h>
+ 
++#include <cctype>
++#include <chrono>
++#include <ctime>
++#include <fstream>
++#include <vector>
++
++#include <rex/cvar.h>
++#include <rex/logging.h>
+ #include <rex/filesystem.h>
+ #include <rex/filesystem/devices/host_path_device.h>
+ #include <rex/filesystem/devices/stfs_container_device.h>
+@@ -34,6 +42,87 @@
+ 
+ static const char* kGameUserContentDirName = "profile";
+ 
++// WWE12 PC (issue #100): a package written with CREATE_ALWAYS is deleted first (remove_all of its folder). Files the
++// player put in that folder (a renamed copy of the save, "SaveData.bak") were lost. They are moved first to
++// <user data>\SaveBackups\<date>_rescued\<content type>\<package>\ - NOT under the profile's own path, so the
++// launcher's "restore" never takes that folder for a save. The game's own files (content_rescue_keep, the
++// runtime's thumbnail) are deleted as before.
++REXCVAR_DEFINE_STRING(content_rescue_keep, "SaveData.Dat", "Content",
++                      "WWE12 PC: the file names a game writes in its packages (comma-separated, case ignored); any "
++                      "other file found in a package folder about to be deleted is moved to SaveBackups.");
++namespace {
++bool SameNameNoCase(const std::string& a, const std::string& b) {
++  if (a.size() != b.size())
++    return false;
++  for (size_t i = 0; i < a.size(); ++i)
++    if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
++      return false;
++  return true;
++}
++bool GameOwnFile(const std::string& name) {
++  if (SameNameNoCase(name, kThumbnailFileName))
++    return true;
++  const std::string keep = REXCVAR_GET(content_rescue_keep);
++  for (size_t at = 0; at <= keep.size();) {
++    size_t comma = keep.find(',', at);
++    if (comma == std::string::npos)
++      comma = keep.size();
++    std::string one = keep.substr(at, comma - at);
++    while (!one.empty() && one.front() == ' ')
++      one.erase(one.begin());
++    while (!one.empty() && one.back() == ' ')
++      one.pop_back();
++    if (!one.empty() && SameNameNoCase(name, one))
++      return true;
++    at = comma + 1;
++  }
++  return false;
++}
++// Moves the foreign files of a package folder (recursively) out of the way before it is deleted.
++void RescueForeignFiles(const std::filesystem::path& root, const std::filesystem::path& package_path) {
++  namespace fs = std::filesystem;
++  std::error_code ec;
++  if (!fs::is_directory(package_path, ec))
++    return;
++  std::vector<fs::path> foreign;
++  for (auto it = fs::recursive_directory_iterator(package_path, ec); !ec && it != fs::recursive_directory_iterator();
++       it.increment(ec)) {
++    std::error_code e2;
++    if (it->is_regular_file(e2) && !GameOwnFile(rex::path_to_utf8(it->path().filename())))
++      foreign.push_back(it->path());
++  }
++  if (foreign.empty())
++    return;
++  const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
++  std::tm tm{};
++  localtime_s(&tm, &now);
++  char stamp[32];
++  std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &tm);
++  const fs::path dest_root = root / "SaveBackups" / (std::string(stamp) + "_rescued");
++  const fs::path dest = dest_root / package_path.parent_path().filename() / package_path.filename();
++  for (const fs::path& f : foreign) {
++    const fs::path to = dest / fs::relative(f, package_path, ec);
++    std::error_code e2;
++    fs::create_directories(to.parent_path(), e2);
++    fs::rename(f, to, e2);
++    if (e2) {  // (another drive: copy, then remove)
++      e2.clear();
++      if (fs::copy_file(f, to, fs::copy_options::overwrite_existing, e2) && !e2)
++        fs::remove(f, e2);
++    }
++    if (e2)
++      REXLOG_WARN("[saves] could not move {} out of the package folder ({}): it will be deleted",
++                  rex::path_to_utf8(f), e2.message());
++    else
++      REXLOG_WARN("[saves] {} is not the game's: moved to {} before the package is rewritten",
++                  rex::path_to_utf8(f), rex::path_to_utf8(to));
++  }
++  std::error_code e3;
++  if (fs::is_directory(dest_root, e3))
++    std::ofstream(dest_root / "backup.txt") << "manual\nFiles rescued from the save folder (not a save)\n";
++}
++}  // namespace
++
+ static const char* kGameContentHeaderDirName = "Headers";
+ 
+ static int content_device_id_ = 0;
+@@ -373,6 +462,7 @@
+   }
+ 
+   auto package_path = ResolvePackagePath(xuid, data);
++  RescueForeignFiles(root_path_, package_path);
+   std::error_code ec;
+   auto dir_removed = std::filesystem::remove_all(package_path, ec);
+   if (ec) {
+@@ -425,6 +515,7 @@
+   auto header_path =
+       ResolvePackageHeaderPath(data.file_name(), used_xuid, data.title_id, data.content_type);
+ 
++  RescueForeignFiles(root_path_, package_path);
+   std::error_code ec;
+   auto dir_removed = std::filesystem::remove_all(package_path, ec);
+   if (ec) {

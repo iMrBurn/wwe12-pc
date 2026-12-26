@@ -23,6 +23,9 @@ values' texts are a base id per row + the value (the themes' row
 has as many values as the game has themes, its maximum comes from the exe):
   title 43103, label of row r 43400 + r, value v of row r JUKEBOX_VALUES[r] + v
 
+The OPTIONS > GRAPHICS > CPU AI page (wwe12_cpu_ai.cpp, 2.0), the same way: 4 rows,
+  title 43104, label of row r 43440 + r, value v of row r CPU_AI_VALUES[r] + v
+
 Usage: python -I tools/graphics_pages.py <luac_wwe12.exe>
 """
 import os
@@ -34,6 +37,9 @@ OUT_DIR = os.path.join(HERE, '..', 'port', 'src', 'native', 'graphics_pages')
 INC = os.path.join(HERE, '..', 'port', 'src', 'native', 'wwe12_graphics_pages.inc')
 JUKEBOX_INC = os.path.join(HERE, '..', 'port', 'src', 'native', 'wwe12_jukebox_page.inc')
 JUKEBOX_VALUES = [43410, 43420, 44000, 43430]  # JUKEBOX off/on, ORDER, THEME, GAME MENU MUSIC no/yes
+CPU_AI_INC = os.path.join(HERE, '..', 'port', 'src', 'native', 'wwe12_cpu_ai_page.inc')
+LOOKS_INC = os.path.join(HERE, '..', 'port', 'src', 'native', 'wwe12_looks_page.inc')
+CPU_AI_VALUES = [43460, 43470, 43480, 43490]  # REVERSAL CHANCE, REVERSAL WINDOW, KICK-OUTS, PIN BAR (10 ids each)
 
 # Number of values of each row, per tab (DISPLAY, GRAPHICS, ADVANCED), in BuildSettings() order.
 TABS = [
@@ -41,6 +47,10 @@ TABS = [
     [2, 5, 2, 2, 2],  # picture format, texture sharpness, crowd, shadows, depth of field
     [4, 3, 3, 2, 2],  # graphics API, CPU priority, frame rate (original/30/60), EXIT entry, FPS counter
 ]
+
+# The rows each frame of the option screens' layout holds (ScrLayHD.pac, LOPN, read 2026-12-23): a name it hasn't
+# crashes the page when it opens (write to guest 0x28). DrawHUDXbox has 4 rows, only DrawHUDPS3 the game's 6.
+FRAME_ROWS = {'DrawIngameOptions': 4, 'DrawRTWMOptions': 5, 'DrawHUDXbox': 4, 'DrawHUDPS3': 6}
 
 TEMPLATE = r'''
 local inst, pad = -1, -1
@@ -281,6 +291,120 @@ def jukebox_source():
             ('if MAXV[c] < val[c] then val[c] = 0 end', 'if mx[c] < val[c] then val[c] = 0 end')):
         assert old in src, old
         src = src.replace(old, new)
+    # (2.0) MY PLAYLIST: the page's extra buttons open the exe's own screen (wwe12_jukebox.cpp) through
+    # InitInGameOptions(104-106), one number per handler so the log says which button it is (FromSub2's
+    # "undo the changes" of the other pages is not kept here)
+    cut = src.index('function FromSub2()')
+    src = src[:cut] + ''.join(
+        'function FromSub%d()\n  yOption.InitInGameOptions(%d)\nend\n\n' % (k, 103 + k) for k in (1, 2, 3))
+    return src
+
+
+def cpu_ai_source():
+    """The CPU AI page (2.0): values' texts = base id + value, maxima from the exe."""
+    n = len(CPU_AI_VALUES)
+    src = TEMPLATE % {
+        'frame': 'DrawIngameOptions',
+        'n': n,
+        'lbl': ', '.join('"font001_R0%d"' % (r + 1) for r in range(n)),
+        'val': ', '.join('"font001_L0%d"' % (r + 1) for r in range(n)),
+        'line': ', '.join('"option_line01_0%d"' % (r + 1) for r in range(n)),
+        'cur': ', '.join('"CorsorSet07_0%d"' % (r + 1) for r in range(n)),
+        'maxv': ', '.join('0' for _ in range(n)),
+        'title': 43104,
+        'labels': ', '.join(str(43440 + r) for r in range(n)),
+        'texts': ', '.join(str(b) for b in CPU_AI_VALUES),
+        'page': 108,
+    }
+    for old, new in (
+            ('local TEXTS = {', 'local VBASE = {'),
+            ('TEXTS[c][val[c] + 1]', 'VBASE[c] + val[c]'),
+            ('TEXTS[i][val[i] + 1]', 'VBASE[i] + val[i]'),
+            ('if val[c] < 0 then val[c] = MAXV[c] end', 'if val[c] < 0 then val[c] = mx[c] end'),
+            ('if MAXV[c] < val[c] then val[c] = 0 end', 'if mx[c] < val[c] then val[c] = 0 end')):
+        assert old in src, old
+        src = src.replace(old, new)
+    assert 'TEXTS' not in src
+    return src
+
+
+def looks_source():
+    """The SUPERSTAR LOOKS page (2.0, wwe12_looks_page.cpp): 6 rows, on the PS3 frame of the game's HUD page (the
+    Xbox one has 4: the page crashed when it opened, the user's test of 2026-12-23). The rows
+    depend on each other, so the exe is asked after each change (UpdateInGameOptions(PAGE + 1), word 3N = the row
+    changed) and every row is read again; one text id per row. Word 3N + 1: something isn't saved yet."""
+    n = 6
+    assert n <= FRAME_ROWS['DrawHUDPS3']
+    src = TEMPLATE % {
+        'frame': 'DrawHUDPS3',
+        'n': n,
+        'lbl': ', '.join('"font001_R0%d"' % (r + 1) for r in range(n)),
+        'val': ', '.join('"font001_L0%d"' % (r + 1) for r in range(n)),
+        'line': ', '.join('"option_line01_0%d"' % (r + 1) for r in range(n)),
+        'cur': ', '.join('"CorsorSet12_0%d"' % (r + 1) for r in range(n)),
+        'maxv': ', '.join('0' for _ in range(n)),
+        'title': 43500,
+        'labels': ', '.join(str(43501 + r) for r in range(n)),
+        'texts': ', '.join(str(43510 + r) for r in range(n)),
+        'page': 120,
+    }
+    refresh = """local function Refresh()
+  for i = 1, N do
+    val[i] = yFrame.Get32BitArray(i - 1)
+    en[i] = yFrame.Get32BitArray(i - 1 + N)
+    mx[i] = yFrame.Get32BitArray(i - 1 + N * 2)
+    yFrame.SetLayoutStr(NAME, VAL[i], VTEXT[i])
+    yFrame.SetLayoutColor(NAME, LBL[i], en[i] == 0 and 2 or 0)
+  end
+end
+
+local function Send(page)
+  for i = 1, N do
+    yFrame.Set32BitArray(i - 1, val[i])
+  end
+  yOption.UpdateInGameOptions(page)
+  Refresh()
+end
+
+local function Cross()
+"""
+    compare = """  for i = 1, N do
+    if val[i] ~= bak[i] then
+      changed = true
+      break
+    end
+  end
+"""
+    for old, new in (
+            ('local TEXTS = {', 'local VTEXT = {'),
+            ('local function Cross()\n', refresh),
+            ('  if l or r then\n    local c = yFrame.GetCursorV() + 1\n',
+             '  local c = yFrame.GetCursorV() + 1\n  if (l or r) and en[c] ~= 0 then\n'),
+            ('if val[c] < 0 then val[c] = MAXV[c] end', 'if val[c] < 0 then val[c] = mx[c] end'),
+            ('if MAXV[c] < val[c] then val[c] = 0 end', 'if mx[c] < val[c] then val[c] = 0 end'),
+            ('    yFrame.SetLayoutStr(NAME, VAL[c], TEXTS[c][val[c] + 1])\n',
+             '    yFrame.Set32BitArray(N * 3, c)\n    Send(PAGE + 1)\n'),
+            ('    yFrame.SetLayoutStr(NAME, VAL[i], TEXTS[i][val[i] + 1])\n  end\n  yFrame.ResetSeFlag',
+             '    yFrame.SetLayoutStr(NAME, VAL[i], VTEXT[i])\n  end\n  yFrame.ResetSeFlag'),
+            (compare, '  if yFrame.Get32BitArray(N * 3 + 1) ~= 0 then changed = true end\n'),
+            ("""  local changed = false
+  for i = 1, N do
+    if val[i] ~= bak[i] then changed = true end
+    val[i] = bak[i]
+    yFrame.SetLayoutStr(NAME, VAL[i], TEXTS[i][val[i] + 1])
+  end
+""", """  local changed = yFrame.Get32BitArray(N * 3 + 1) ~= 0
+  Send(PAGE + 2)
+"""),
+            # the frame's own subtitle ("HUD") replaced, and a word to the exe each frame (the part's picture)
+            ('  yFrame.SetLayoutStr(WIN, FONT0, TITLE)\n',
+             '  yFrame.SetLayoutStr(WIN, FONT0, TITLE)\n  yFrame.SetLayoutStr(NAME, FONT0, 43520)\n'),
+            ('  yFrame.SetBlinkAlpha(0, NAME, CUR[c])\n',
+             '  yFrame.SetBlinkAlpha(0, NAME, CUR[c])\n'
+             '  if state == ST_RUN then yOption.UpdateInGameOptions(PAGE + 3) end\n')):
+        assert src.count(old) == 1, old
+        src = src.replace(old, new)
+    assert 'TEXTS' not in src
     return src
 
 
@@ -333,6 +457,23 @@ def main():
     with open(JUKEBOX_INC, 'w', newline='\n') as f:
         f.write('\n'.join(out))
     print('wrote', os.path.normpath(JUKEBOX_INC))
+    data = compile_lua(luac, os.path.join(OUT_DIR, 'cpu_ai.lua'), cpu_ai_source())
+    out = ['// Generated by tools/graphics_pages.py: the OPTIONS > GRAPHICS > CPU AI page script (compiled Lua',
+           '// 5.1, float numbers), our own code. Do not edit; edit and rerun the script instead.', '']
+    out += byte_lines('kCpuAiPage', data)
+    out.append('constexpr int kCpuAiPageRows = %d;' % len(CPU_AI_VALUES))
+    out.append('')
+    with open(CPU_AI_INC, 'w', newline='\n') as f:
+        f.write('\n'.join(out))
+    print('wrote', os.path.normpath(CPU_AI_INC))
+    data = compile_lua(luac, os.path.join(OUT_DIR, 'looks.lua'), looks_source())
+    out = ['// Generated by tools/graphics_pages.py: the SUPERSTAR LOOKS page script (compiled Lua 5.1, float',
+           '// numbers), our own code. Do not edit; edit and rerun the script instead.', '']
+    out += byte_lines('kLooksPage', data)
+    out.append('')
+    with open(LOOKS_INC, 'w', newline='\n') as f:
+        f.write('\n'.join(out))
+    print('wrote', os.path.normpath(LOOKS_INC))
 
 
 if __name__ == '__main__':

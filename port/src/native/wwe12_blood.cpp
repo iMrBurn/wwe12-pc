@@ -27,6 +27,10 @@
 
 #include "core/logging.h"
 #include "core/memory_helpers.h"
+#include "svr_hook.h"
+
+#include <mutex>
+#include <set>
 
 
 namespace {
@@ -151,3 +155,29 @@ struct TrapStarter {
   }
 } g_trap_starter;
 }  // namespace
+
+// ---- Step 3 (2.0, 2026-12-05): the blood component ----
+// sub_822D0618 (the character maker) gives a character the blood component 'BBLD' (sub_82310D28: the textures
+// bloodface / bloodbody / bloodhand of the shared face parts, pac\edit\edNN.pac) only when its role isn't 4 and its
+// vtable slot 20 says yes: sub_82210DB0(actor) = sub_82A33158([actor + 80]) ("id <= 4999"), the same method for the
+// superstars' class 0x82004220 and the commentators' 0x8200B4A0. Every model has the blood shader parameters
+// (g_f2BloodSpecLv / Pw, men and women). Logged once per id: which characters pass; with wwe12_dev_diva_blood (test,
+// off) every character passes.
+REXCVAR_DEFINE_BOOL(wwe12_dev_diva_blood, false, "WWE12",
+                    "Dev test: give every character the blood component (female wrestlers too).");
+
+REX_EXTERN(__imp__sub_82210DB0);
+extern "C" REX_FUNC(sub_82210DB0) {
+  const u32 actor = ctx.r3.u32;
+  const u32 id = actor ? bd::mem::try_load<u32>(actor + 80) : 0;
+  __imp__sub_82210DB0(ctx, base);
+  const u32 game = ctx.r3.u32;
+  if (!REXCVAR_GET(wwe12_dev_diva_blood))
+    return;
+  ctx.r3.u64 = 1;
+  static std::mutex s_mu;
+  static std::set<u32> s_seen;
+  std::lock_guard lock(s_mu);
+  if (s_seen.size() < 64 && s_seen.insert(id).second)
+    BD_INFO("[sang] composant sang : acteur {:08X} id {} -> jeu {} (force a 1)", actor, id, game);
+}

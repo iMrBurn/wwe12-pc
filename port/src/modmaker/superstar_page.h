@@ -151,7 +151,7 @@ class Page {
       ImGui::SameLine();
       ImGui::TextDisabled("%d x %d", info.w, info.h);
       ImGui::SameLine();
-      if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace..."))
+      if (ImGui::SmallButton(fr ? "Remplacer..." : "Replace...") || file_drop::OnItem(fr))
         Replace(fr);
       ImGui::SameLine();
       if (ImGui::SmallButton(fr ? "Exporter en PNG..." : "Export as PNG..."))
@@ -211,7 +211,7 @@ class Page {
     ImGui::InputTextWithHint("##attire_label", fr ? "Nom de la tenue (facultatif)" : "Attire name (optional)",
                              attire_label_, sizeof(attire_label_));
     ImGui::SameLine();
-    if (ImGui::Button(fr ? "Son render (une image)..." : "Its render (a picture)...")) {
+    if (ImGui::Button(fr ? "Son render (une image)..." : "Its render (a picture)...") || file_drop::OnItem(fr)) {
       const fs::path p = arena_page::PickOpen(fr, false);
       svrfmt::Image img;
       if (!p.empty() && wic_image::Load(p, img) && img.w > 0 && img.h > 0) {
@@ -1093,8 +1093,8 @@ class Page {
   }
 
   static constexpr std::pair<uint32_t, const char *> kGames[] = {
-      {0x5451085D, "SvR 2011"}, {0x54510844, "SvR 2010"}, {0x54510826, "SvR 2009"}, {0x5451080B, "SvR 2008"},
-      {0x545107E0, "SvR 2007"}, {0x545108B4, "WWE '13"},  {0x545408B2, "WWE 2K14"}, {0x545408B6, "WWE 2K15"},
+      {0x5451085D, "SvR 2011"}, {0x54510844, "SvR 2010"}, {0x54510826, "SvR 2009"}, {0x54510838, "Legends of WM"},
+      {0x5451080B, "SvR 2008"}, {0x545107E0, "SvR 2007"}, {0x545108B4, "WWE '13"},  {0x545408B2, "WWE 2K14"}, {0x545408B6, "WWE 2K15"},
       {0x315A07D2, "WWE 2K16"}, {0x545408BA, "WWE 2K17"}};
   static const char *GameName(uint32_t title) {
     for (const auto &[t, name] : kGames)
@@ -1190,7 +1190,7 @@ class Page {
     message_ok_ = false;
     reduced_note_.clear();
     Bytes out;
-    const auto reduced = edit_.Fit(budget_, out, true);
+    const auto reduced = edit_.Fit(budget_, out, true, true);
     if (edit_.SectionSize() > budget_) {
       message_ = fr ? "Impossible de faire tenir la tenue dans sa taille d'origine, même en réduisant ses images."
                     : "The attire can't be made to fit its shipped size, even with its pictures reduced.";
@@ -1250,7 +1250,7 @@ class Page {
       if (!shipped.Load(file_, &e, oi) || !copy.Load(own_outfit ? outfit_src_ : out, &e, from)) {
         outfit_note = e;
       } else {
-        const auto halved = copy.Fit(shipped.SectionSize(), fitted, true);
+        const auto halved = copy.Fit(shipped.SectionSize(), fitted, true, true);
         if (copy.SectionSize() > shipped.SectionSize())
           outfit_note = fr ? "trop grande pour la place de la tenue d'entrée" : "too big for the entrance outfit's place";
         else if (!attire_mod::OneAttire(fitted, attires_[size_t(from)], alone, &e) || !svrfmt::ArchiveOpen(alone, o, &e) ||

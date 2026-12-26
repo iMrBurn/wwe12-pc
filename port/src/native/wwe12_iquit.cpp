@@ -79,6 +79,8 @@ REXCVAR_DECLARE(uint32_t, user_language);
 bool Wwe12IQuitMatch();  // wwe12_match_modes.cpp: an I Quit match is set up
 bool IQuitMatch();       // wwe12_match_modes.cpp: I QUIT was the match chosen in the menu (true while it loads too)
 bool Wwe12SrefCommitted();  // wwe12_sref.cpp: a Special Referee match is set up (true while it loads too)
+void Wwe12MotionGuardActor(const PPCContext &ctx, uint8_t *base, uint32_t actor);  // wwe12_motion_guard.cpp
+void Wwe12MotionGuardDirectoryMade();                                              // (the same)
 
 REX_EXTERN(__imp__sub_8247AD18);  // play an animation on an actor
 REX_EXTERN(__imp__sub_82261320);  // the end of a match for a superstar (victim, reason, winner)
@@ -742,7 +744,9 @@ void Wwe12IQuitRules() {
 
 // Once per game frame during a match (wwe12_match_modes.cpp, from the gauge hook of the first superstar).
 void Wwe12SrefTick(const PPCContext &ctx, u8 *base);  // wwe12_sref.cpp
+void Wwe12MatchTimerTick();  // wwe12_match_timer.cpp: the counting-up match timer (option, off by default)
 void Wwe12IQuitTick(const PPCContext &ctx, u8 *base) {
+  Wwe12MatchTimerTick();
   Wwe12SrefTick(ctx, base);
   if (!REXCVAR_GET(wwe12_iquit_ask) || !Wwe12IQuitMatch()) {
     g_phase = kIdle;
@@ -1159,13 +1163,18 @@ void AskMic(const char *where) {
           before);
 }
 }  // namespace
+void Wwe12TitleBeltList(u32 list);                               // wwe12_title_belt.cpp: the belt in the list?
+void Wwe12TitleBeltPlace(const PPCContext &ctx, u8 *base);       // wwe12_title_belt.cpp: the belt by the bell
 extern "C" REX_FUNC(sub_821F5B70) {
   AskMic("liste des modeles");
+  const u32 list = ctx.r3.u32;
   __imp__sub_821F5B70(ctx, base);
+  Wwe12TitleBeltList(list);
 }
 extern "C" REX_FUNC(sub_822EE080) {
   AskMic("objets du match");
   __imp__sub_822EE080(ctx, base);
+  Wwe12TitleBeltPlace(ctx, base);
   if (IQuitMatch())
     BD_INFO("[iquit] micro : apres la creation des objets, objet {:08X}", Mic());
 }
@@ -1190,8 +1199,10 @@ bool Wwe12SrefWalkWord(u32 actor, u32 *word);  // wwe12_sref.cpp: the Special Gu
 void Wwe12SrefPadStudy(u32 actor, u32 word, u32 lr);  // wwe12_sref.cpp: study of the computer's pad words
 extern "C" REX_FUNC(sub_8225C4D8) {
   const u32 pad = ctx.r3.u32;
-  if (pad)
+  if (pad) {
     Wwe12SrefActorFrame(ctx, base, bd::mem::try_load<u32>(pad + 116));
+    Wwe12MotionGuardActor(ctx, base, bd::mem::try_load<u32>(pad + 116));  // (1.4.2 safety net, off by default)
+  }
   if (g_ref_walk.load() && pad) {
     const u32 ref = Actor(kReferee);
     if (ref && bd::mem::try_load<u32>(pad + 116) == ref) {
@@ -1234,7 +1245,9 @@ extern "C" REX_FUNC(sub_8225C4D8) {
 }
 
 // ---- study: who gives the referee his motions (the callers of "play a motion" for him, in an I Quit match) ----
+void Wwe12DiveTraceMotion(const PPCContext &ctx);  // wwe12_announcer_table.cpp (dev: the dive's study)
 extern "C" REX_FUNC(sub_8247AD18) {
+  Wwe12DiveTraceMotion(ctx);
   if (Wwe12IQuitMatch() && ctx.r3.u32 && ctx.r3.u32 == Actor(kReferee)) {
     static std::atomic<int> s_lines{0};
     if (s_lines.fetch_add(1) < 500)
@@ -1247,6 +1260,8 @@ extern "C" REX_FUNC(sub_8247AD18) {
 // The match's end for a superstar is sub_82261320(victim, reason, winner); reason 7 is the referee's five count, the
 // disqualification (the judge sub_82263440 makes it the end "by way of DQ"). An I Quit match only ends when a man
 // says it: chairs and the rest are fair (user, 2026-11-15). The referee may still count; his count ends nothing.
+void Wwe12MatchTimerEnd(bool victory_scene);  // wwe12_match_timer.cpp
+void Wwe12TagSwitchEnd(u32 victim, bool victory_scene);  // wwe12_tag_switch.cpp
 extern "C" REX_FUNC(sub_82261320) {
   if (ctx.r4.u32 == 7 && Wwe12IQuitMatch()) {
     static std::atomic<int> s_logged{0};
@@ -1254,6 +1269,8 @@ extern "C" REX_FUNC(sub_82261320) {
       BD_INFO("[iquit] disqualification ignoree (match I QUIT)");
     return;
   }
+  Wwe12TagSwitchEnd(ctx.r3.u32, false);  // (the superstar switch: he is out; the match over unless an elimination)
+  Wwe12MatchTimerEnd(false);  // (the counting-up timer stops, unless it is only an elimination)
   __imp__sub_82261320(ctx, base);
 }
 
@@ -1302,8 +1319,13 @@ extern "C" REX_FUNC(sub_82967DA8) {
 REXCVAR_DEFINE_BOOL(wwe12_iquit_added_motions, false, "WWE12",
                     "I Quit match: let the game load motions 13115-13199 added by a motions mod (WWE '13's, test).");
 REX_EXTERN(__imp__sub_8246E3B0);
+void Wwe12AnnouncerTableDirectory(u32 bitmap);  // wwe12_announcer_table.cpp
 extern "C" REX_FUNC(sub_8246E3B0) {
   const u32 bitmap = ctx.r4.u32, slot = ctx.r5.u32;
+  if (slot == 1)
+    Wwe12MotionGuardDirectoryMade();  // (wwe12_motion_guard.cpp: the last match's missing numbers forgotten)
+  if (bitmap && slot == 1 && bd::mem::try_load<u32>(ctx.r3.u32 + (slot + 188) * 4) == 0)
+    Wwe12AnnouncerTableDirectory(bitmap);  // (wwe12_announcer_table.cpp: the climb's motions, when it is on)
   if (REXCVAR_GET(wwe12_iquit_added_motions) || REXCVAR_GET(wwe12_iquit_wwe13_motions)) {
     const bool made = bd::mem::try_load<u32>(ctx.r3.u32 + (slot + 188) * 4) != 0;
     static std::atomic<int> s_calls{0};

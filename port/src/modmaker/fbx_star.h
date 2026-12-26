@@ -592,6 +592,34 @@ inline std::string GuessKind(const std::string &node_name, const std::string &ma
   return "skin";
 }
 
+// A model to import, whatever its file (an FBX: LoadFbx; a PS2 disc's: ps2_star.h): its bones in their bind pose
+// (world matrices, y up, 10 cm units) and SvR 2011 names, its meshes with each vertex's influences (the bone, its
+// weight, the vertex's bind-pose place and normal by that bone), its pictures by key. SourceToAttire builds the attire.
+struct SrcInfl {
+  int bone = -1;  // (-1: the hips, root)
+  double w = 1;
+  V3 p{0, 0, 0}, n{0, 1, 0};
+};
+struct SrcMesh {
+  std::string name, kind, texture_key;  // kind: "skin", "gear", "hair", "eye", "eye?" (an eye when it's small)
+  std::vector<std::vector<SrcInfl>> infl;
+  std::vector<std::array<double, 2>> uv;  // (v down)
+  std::vector<std::array<int, 3>> tris;   // (counter-clockwise seen from outside)
+};
+struct SrcPicture {
+  svrfmt::Image color, normal;
+  bool has_normal = false;
+};
+struct Source {
+  std::vector<std::string> names, targets;  // targets: the SvR 2011 bone each maps to, "" none (folds up)
+  std::vector<int> parent;
+  std::vector<M> bind;
+  std::vector<bool> skinned;
+  std::vector<SrcMesh> meshes;
+  std::map<std::string, SrcPicture> pictures;
+  std::set<std::string> no_aim;  // (bones not turned to the base's direction: kAimPairs' first names)
+};
+
 }  // namespace detail
 
 // The meshes of an FBX as the import sees them: one per mesh node and material ("node / material").
@@ -634,10 +662,214 @@ inline bool ListMeshes(const fs::path &fbx, std::vector<MeshInfo> &out, std::str
   return true;
 }
 
-// The FBX's model into the base attire's EMD node (expanded or not): its model (entry 0), colour (12), normal map
-// (10), Superstar Threads masks (13-15); its hair and eyelashes (10000, 20000) left out.
-inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Options &opts, Report &rep,
-                        std::string *why) {
+// An FBX into a Source: its bones (rig_map.cpp names SvR 2011's), its visible meshes (one per mesh node and material)
+// and their pictures.
+inline bool LoadFbx(const fs::path &fbx, const Options &opts, Report &rep, detail::Source &src, std::string *why) {
+  using namespace detail;
+  auto fail = [&](const std::string &w) {
+    if (why)
+      *why = w;
+    return false;
+  };
+  ufbx_load_opts lo = {};
+  lo.target_axes = ufbx_axes_right_handed_y_up;
+  lo.target_unit_meters = 0.1f;
+  lo.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
+  ufbx_error ue;
+  const auto u8 = fbx.u8string();
+  ufbx_scene *scene = ufbx_load_file(std::string(u8.begin(), u8.end()).c_str(), &lo, &ue);
+  if (!scene)
+    return fail("the FBX can't be read (" + Str(ue.description) + ")");
+  struct Free {
+    ufbx_scene *s;
+    ~Free() { ufbx_free_scene(s); }
+  } free_scene{scene};
+
+  // The FBX's bones: skeleton nodes and the ones a skin uses; their SvR 2011 names (rig_map.cpp).
+  std::set<const ufbx_node *> skinned;
+  for (size_t i = 0; i < scene->skin_clusters.count; ++i)
+    if (scene->skin_clusters.data[i]->bone_node)
+      skinned.insert(scene->skin_clusters.data[i]->bone_node);
+  std::vector<const ufbx_node *> nodes;
+  std::map<const ufbx_node *, int> index;
+  for (size_t i = 0; i < scene->nodes.count; ++i) {
+    const ufbx_node *n = scene->nodes.data[i];
+    if (!n->bone && !skinned.count(n))
+      continue;
+    index[n] = int(nodes.size());
+    nodes.push_back(n);
+  }
+  const size_t nb = nodes.size();
+  if (!nb)
+    return fail("the FBX has no skeleton (no bones, no skin)");
+  std::vector<int> parent(nb, -1);
+  for (size_t i = 0; i < nb; ++i)
+    for (const ufbx_node *p = nodes[i]->parent; p; p = p->parent)
+      if (const auto it = index.find(p); it != index.end()) {
+        parent[i] = it->second;
+        break;
+      }
+  std::vector<mm::RigBone> rig(nb);
+  for (size_t i = 0; i < nb; ++i)
+    rig[i] = {Str(nodes[i]->name), parent[i]};
+  src.targets = mm::MapRig(rig);
+  rep.rig = mm::DetectRig(rig);
+  rep.bones = int(nb);
+  // bind world matrices: a skin cluster's bind, else the parent's bind times the node's local
+  std::vector<M> bind(nb);
+  std::vector<bool> has_bind(nb);
+  for (size_t i = 0; i < scene->skin_clusters.count; ++i) {
+    const ufbx_skin_cluster *c = scene->skin_clusters.data[i];
+    if (const auto it = index.find(c->bone_node); it != index.end() && !has_bind[size_t(it->second)])
+      bind[size_t(it->second)] = FromUfbx(c->bind_to_world), has_bind[size_t(it->second)] = true;
+  }
+  std::function<void(size_t)> fill = [&](size_t i) {
+    if (has_bind[i])
+      return;
+    has_bind[i] = true;
+    if (parent[i] >= 0)
+      fill(size_t(parent[i])), bind[i] = Mul(bind[size_t(parent[i])], FromUfbx(nodes[i]->node_to_parent));
+    else
+      bind[i] = FromUfbx(nodes[i]->node_to_world);
+  };
+  for (size_t i = 0; i < nb; ++i)
+    fill(i);
+  src.parent = parent;
+  src.bind = bind;
+  src.names.resize(nb);
+  src.skinned.resize(nb);
+  for (size_t i = 0; i < nb; ++i)
+    src.names[i] = Str(nodes[i]->name), src.skinned[i] = skinned.count(nodes[i]) > 0;
+
+  // Meshes: one per mesh node and material, each vertex with its weights' bind-pose places.
+  const fs::path fbx_dir = fbx.parent_path();
+  std::map<std::string, const ufbx_material *> tex_material;
+  std::vector<uint32_t> tri(64);
+  for (size_t ni = 0; ni < scene->nodes.count; ++ni) {
+    const ufbx_node *node = scene->nodes.data[ni];
+    const ufbx_mesh *mesh = node->mesh;
+    if (!mesh || !mesh->num_faces)
+      continue;
+    const ufbx_skin_deformer *sk = mesh->skin_deformers.count ? mesh->skin_deformers.data[0] : nullptr;
+    int rigid = -1;  // a mesh without a skin rides on its nearest bone parent (or the hips)
+    if (!sk)
+      for (const ufbx_node *p = node->parent; p && rigid < 0; p = p->parent)
+        if (const auto it = index.find(p); it != index.end())
+          rigid = it->second;
+    const M geo_world = FromUfbx(node->geometry_to_world);
+    const size_t parts = std::max<size_t>(1, mesh->material_parts.count);
+    for (size_t pi = 0; pi < parts; ++pi) {
+      const ufbx_mesh_part *part = mesh->material_parts.count ? &mesh->material_parts.data[pi] : nullptr;
+      if (part && !part->num_triangles)
+        continue;
+      const ufbx_material *mat = part && pi < mesh->materials.count ? mesh->materials.data[pi] : nullptr;
+      SrcMesh om;
+      const std::string node_name = Str(node->name), mat_name = mat ? Str(mat->name) : "";
+      om.name = node_name + (mat_name.empty() ? "" : " / " + mat_name);
+      if (const auto on = opts.include.find(om.name); on != opts.include.end() ? !on->second : !node->visible)
+        continue;
+      om.kind = GuessKind(node_name, mat_name);
+      if (const auto k = opts.kind.find(om.name); k != opts.kind.end() && !k->second.empty())
+        om.kind = k->second;
+      const ufbx_texture *ct = MaterialTexture(mat, false);
+      om.texture_key = !ct ? "" : ct->filename.length ? Lower(Str(ct->filename)) : "embedded|" + std::to_string(ct->element_id);
+      if (!om.texture_key.empty())
+        tex_material.emplace(om.texture_key, mat);
+      std::map<std::array<uint32_t, 6>, int> verts;  // (position index, normal and uv values) -> output vertex
+      auto vertex = [&](uint32_t ix) {
+        const uint32_t vi = mesh->vertex_indices.data[ix];
+        const uint32_t nidx = mesh->vertex_normal.exists ? mesh->vertex_normal.indices.data[ix] : 0;
+        const uint32_t uidx = mesh->vertex_uv.exists ? mesh->vertex_uv.indices.data[ix] : 0;
+        auto bits = [](double v) {
+          const float f = float(v);
+          uint32_t u;
+          std::memcpy(&u, &f, 4);
+          return u;
+        };
+        std::array<uint32_t, 6> key{vi, 0, 0, 0, 0, 0};
+        if (mesh->vertex_normal.exists) {
+          const ufbx_vec3 qn = mesh->vertex_normal.values.data[nidx];
+          key[1] = bits(qn.x), key[2] = bits(qn.y), key[3] = bits(qn.z);
+        }
+        if (mesh->vertex_uv.exists) {
+          const ufbx_vec2 qu = mesh->vertex_uv.values.data[uidx];
+          key[4] = bits(qu.x), key[5] = bits(qu.y);
+        }
+        if (const auto it = verts.find(key); it != verts.end())
+          return it->second;
+        const ufbx_vec3 gp = mesh->vertices.data[vi];
+        const V3 g{gp.x, gp.y, gp.z};
+        V3 n{0, 1, 0};
+        if (mesh->vertex_normal.exists) {
+          const ufbx_vec3 gn = mesh->vertex_normal.values.data[nidx];
+          n = {gn.x, gn.y, gn.z};
+        }
+        std::vector<SrcInfl> inf;
+        if (sk && vi < sk->vertices.count) {
+          const ufbx_skin_vertex sv = sk->vertices.data[vi];
+          for (uint32_t k = 0; k < sv.num_weights; ++k) {
+            const ufbx_skin_weight sw = sk->weights.data[sv.weight_begin + k];
+            const ufbx_skin_cluster *c = sk->clusters.data[sw.cluster_index];
+            const auto it = index.find(c->bone_node);
+            if (it == index.end() || sw.weight <= 0)
+              continue;
+            const M g2w = Mul(bind[size_t(it->second)], FromUfbx(c->geometry_to_bone));
+            inf.push_back({it->second, sw.weight, Apply(g2w, g), ApplyDir(g2w, n)});
+          }
+        }
+        if (inf.empty())  // (no weights: rides on its node's bone)
+          inf.push_back({rigid, 1.0, Apply(geo_world, g), ApplyDir(geo_world, n)});
+        om.infl.push_back(std::move(inf));
+        std::array<double, 2> uv{0, 0};
+        if (mesh->vertex_uv.exists) {
+          const ufbx_vec2 u = mesh->vertex_uv.values.data[uidx];
+          uv = {u.x, 1.0 - u.y};  // (v down)
+        }
+        om.uv.push_back(uv);
+        const int id = int(om.uv.size()) - 1;
+        verts.emplace(key, id);
+        return id;
+      };
+      auto faces = [&](uint32_t f) {
+        const ufbx_face face = mesh->faces.data[f];
+        if (face.num_indices < 3)
+          return;
+        if (tri.size() < size_t(face.num_indices) * 3)
+          tri.resize(size_t(face.num_indices) * 3);
+        const uint32_t n = ufbx_triangulate_face(tri.data(), tri.size(), mesh, face);
+        for (uint32_t t = 0; t < n; ++t)
+          om.tris.push_back({vertex(tri[t * 3]), vertex(tri[t * 3 + 1]), vertex(tri[t * 3 + 2])});
+      };
+      if (part)
+        for (size_t k = 0; k < part->face_indices.count; ++k)
+          faces(part->face_indices.data[k]);
+      else
+        for (uint32_t f = 0; f < mesh->num_faces; ++f)
+          faces(f);
+      if (om.tris.empty())
+        continue;
+      src.meshes.push_back(std::move(om));
+    }
+  }
+  if (src.meshes.empty())
+    return fail("the FBX has no visible meshes");
+  for (const auto &[key, mat] : tex_material) {
+    SrcPicture s;
+    if (!LoadFbxTexture(MaterialTexture(mat, false), fbx_dir, s.color)) {
+      rep.warnings.push_back("texture not found: " + key + " (plain grey)");
+      continue;
+    }
+    s.has_normal = LoadFbxTexture(MaterialTexture(mat, true), fbx_dir, s.normal);
+    ++rep.textures;
+    src.pictures.emplace(key, std::move(s));
+  }
+  return true;
+}
+
+// A Source made into a WWE '12 attire over the base attire's EMD node (expanded or not): its model (entry 0), colour
+// (12), normal map (10), Superstar Threads masks (13-15); its hair and eyelashes (10000, 20000) left out.
+inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const Options &opts, Report &rep,
+                           std::string *why) {
   using namespace detail;
   auto fail = [&](const std::string &w) {
     if (why)
@@ -685,79 +917,22 @@ inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Opti
     for (const auto &v : m.verts)
       tfloor = std::max(tfloor, double(v.pos[1]));
 
-  ufbx_load_opts lo = {};
-  lo.target_axes = ufbx_axes_right_handed_y_up;
-  lo.target_unit_meters = 0.1f;
-  lo.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
-  ufbx_error ue;
-  const auto u8 = fbx.u8string();
-  ufbx_scene *scene = ufbx_load_file(std::string(u8.begin(), u8.end()).c_str(), &lo, &ue);
-  if (!scene)
-    return fail("the FBX can't be read (" + Str(ue.description) + ")");
-  struct Free {
-    ufbx_scene *s;
-    ~Free() { ufbx_free_scene(s); }
-  } free_scene{scene};
-
-  // The FBX's bones: skeleton nodes and the ones a skin uses; their SvR 2011 names (rig_map.cpp).
-  std::set<const ufbx_node *> skinned;
-  for (size_t i = 0; i < scene->skin_clusters.count; ++i)
-    if (scene->skin_clusters.data[i]->bone_node)
-      skinned.insert(scene->skin_clusters.data[i]->bone_node);
-  std::vector<const ufbx_node *> nodes;
-  std::map<const ufbx_node *, int> index;
-  for (size_t i = 0; i < scene->nodes.count; ++i) {
-    const ufbx_node *n = scene->nodes.data[i];
-    if (!n->bone && !skinned.count(n))
-      continue;
-    index[n] = int(nodes.size());
-    nodes.push_back(n);
-  }
-  const size_t nb = nodes.size();
-  if (!nb)
-    return fail("the FBX has no skeleton (no bones, no skin)");
-  std::vector<int> parent(nb, -1);
-  for (size_t i = 0; i < nb; ++i)
-    for (const ufbx_node *p = nodes[i]->parent; p; p = p->parent)
-      if (const auto it = index.find(p); it != index.end()) {
-        parent[i] = it->second;
-        break;
-      }
-  std::vector<mm::RigBone> rig(nb);
-  for (size_t i = 0; i < nb; ++i)
-    rig[i] = {Str(nodes[i]->name), parent[i]};
-  const std::vector<std::string> targets = mm::MapRig(rig);
-  rep.rig = mm::DetectRig(rig);
-  rep.bones = int(nb);
-  // bind world matrices: a skin cluster's bind, else the parent's bind times the node's local
-  std::vector<M> bind(nb);
-  std::vector<bool> has_bind(nb);
-  for (size_t i = 0; i < scene->skin_clusters.count; ++i) {
-    const ufbx_skin_cluster *c = scene->skin_clusters.data[i];
-    if (const auto it = index.find(c->bone_node); it != index.end() && !has_bind[size_t(it->second)])
-      bind[size_t(it->second)] = FromUfbx(c->bind_to_world), has_bind[size_t(it->second)] = true;
-  }
-  std::function<void(size_t)> fill = [&](size_t i) {
-    if (has_bind[i])
-      return;
-    has_bind[i] = true;
-    if (parent[i] >= 0)
-      fill(size_t(parent[i])), bind[i] = Mul(bind[size_t(parent[i])], FromUfbx(nodes[i]->node_to_parent));
-    else
-      bind[i] = FromUfbx(nodes[i]->node_to_world);
-  };
-  for (size_t i = 0; i < nb; ++i)
-    fill(i);
+  const size_t nb = src.bind.size();
+  if (!nb || src.parent.size() != nb || src.targets.size() != nb)
+    return fail("the model has no skeleton");
+  const std::vector<int> &parent = src.parent;
+  const std::vector<std::string> &targets = src.targets;
+  const std::vector<M> &bind = src.bind;
   auto origin = [](const M &m) { return V3{m.t[0], m.t[1], m.t[2]}; };
   std::vector<int> depth(nb);
   for (size_t i = 0; i < nb; ++i)
     for (int p = parent[i]; p >= 0 && depth[i] <= int(nb); p = parent[size_t(p)])
       ++depth[i];
-  std::map<std::string, int> src_of;  // SvR 2011 bone -> its FBX bone (the one with weights, else the topmost)
+  std::map<std::string, int> src_of;  // SvR 2011 bone -> its source bone (the one with weights, else the topmost)
   for (size_t i = 0; i < nb; ++i)
     if (!targets[i].empty()) {
       auto [it, fresh] = src_of.emplace(targets[i], int(i));
-      const bool w_new = skinned.count(nodes[i]) > 0, w_old = skinned.count(nodes[size_t(it->second)]) > 0;
+      const bool w_new = src.skinned[i], w_old = src.skinned[size_t(it->second)];
       if (!fresh && (w_new != w_old ? w_new : depth[i] < depth[size_t(it->second)]))
         it->second = int(i);
     }
@@ -817,6 +992,8 @@ inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Opti
     turn(te->second, rot);
   };
   for (const auto &pr : kAimPairs) {
+    if (src.no_aim.count(pr[0]))
+      continue;
     const auto a = src_of.find(pr[0]), b = src_of.find(pr[1]);
     V3 ta, tb;
     if (a == src_of.end() || b == src_of.end() || !tpl_pos(pr[0], ta) || !tpl_pos(pr[1], tb))
@@ -861,149 +1038,52 @@ inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Opti
   std::vector<M> skin(nb);
   for (size_t i = 0; i < nb; ++i)
     skin[i] = Mul(posed[i], InvAffine(bind[i]));
-  const fs::path fbx_dir = fbx.parent_path();
   std::vector<OutMesh> meshes;
-  std::map<std::string, const ufbx_material *> tex_material;
-  std::vector<uint32_t> tri(64);
-  for (size_t ni = 0; ni < scene->nodes.count; ++ni) {
-    const ufbx_node *node = scene->nodes.data[ni];
-    const ufbx_mesh *mesh = node->mesh;
-    if (!mesh || !mesh->num_faces)
-      continue;
-    const ufbx_skin_deformer *sk = mesh->skin_deformers.count ? mesh->skin_deformers.data[0] : nullptr;
-    int rigid = -1;  // a mesh without a skin rides on its nearest bone parent (or the hips)
-    if (!sk)
-      for (const ufbx_node *p = node->parent; p && rigid < 0; p = p->parent)
-        if (const auto it = index.find(p); it != index.end())
-          rigid = it->second;
-    if (!sk && rigid < 0)
-      rigid = src_of["root"];
-    const M geo_world = FromUfbx(node->geometry_to_world);
-    const size_t parts = std::max<size_t>(1, mesh->material_parts.count);
-    for (size_t pi = 0; pi < parts; ++pi) {
-      const ufbx_mesh_part *part = mesh->material_parts.count ? &mesh->material_parts.data[pi] : nullptr;
-      if (part && !part->num_triangles)
-        continue;
-      const ufbx_material *mat = part && pi < mesh->materials.count ? mesh->materials.data[pi] : nullptr;
-      OutMesh om;
-      const std::string node_name = Str(node->name), mat_name = mat ? Str(mat->name) : "";
-      om.name = node_name + (mat_name.empty() ? "" : " / " + mat_name);
-      if (const auto on = opts.include.find(om.name); on != opts.include.end() ? !on->second : !node->visible)
-        continue;
-      om.kind = GuessKind(node_name, mat_name);
-      if (const auto k = opts.kind.find(om.name); k != opts.kind.end() && !k->second.empty())
-        om.kind = k->second;
-      const ufbx_texture *ct = MaterialTexture(mat, false);
-      om.texture_key = !ct ? "" : ct->filename.length ? Lower(Str(ct->filename)) : "embedded|" + std::to_string(ct->element_id);
-      if (!om.texture_key.empty())
-        tex_material.emplace(om.texture_key, mat);
-      std::map<std::array<uint32_t, 6>, int> verts;  // (position index, normal and uv values) -> output vertex
-      auto vertex = [&](uint32_t ix) {
-        const uint32_t vi = mesh->vertex_indices.data[ix];
-        const uint32_t nidx = mesh->vertex_normal.exists ? mesh->vertex_normal.indices.data[ix] : 0;
-        const uint32_t uidx = mesh->vertex_uv.exists ? mesh->vertex_uv.indices.data[ix] : 0;
-        auto bits = [](double v) {
-          const float f = float(v);
-          uint32_t u;
-          std::memcpy(&u, &f, 4);
-          return u;
-        };
-        std::array<uint32_t, 6> key{vi, 0, 0, 0, 0, 0};
-        if (mesh->vertex_normal.exists) {
-          const ufbx_vec3 qn = mesh->vertex_normal.values.data[nidx];
-          key[1] = bits(qn.x), key[2] = bits(qn.y), key[3] = bits(qn.z);
-        }
-        if (mesh->vertex_uv.exists) {
-          const ufbx_vec2 qu = mesh->vertex_uv.values.data[uidx];
-          key[4] = bits(qu.x), key[5] = bits(qu.y);
-        }
-        if (const auto it = verts.find(key); it != verts.end())
-          return it->second;
-        const ufbx_vec3 gp = mesh->vertices.data[vi];
-        const V3 g{gp.x, gp.y, gp.z};
-        V3 n{0, 1, 0};
-        if (mesh->vertex_normal.exists) {
-          const ufbx_vec3 gn = mesh->vertex_normal.values.data[nidx];
-          n = {gn.x, gn.y, gn.z};
-        }
-        V3 p{0, 0, 0}, nn{0, 0, 0};
-        std::map<int, double> wout;
-        double sum = 0;
-        auto add = [&](int b, double w, const V3 &wp, const V3 &wn) {
-          const V3 q = Apply(skin[size_t(b)], wp), qn = ApplyDir(skin[size_t(b)], wn);
-          for (int k = 0; k < 3; ++k)
-            p[k] += w * q[k], nn[k] += w * qn[k];
-          wout[bone_id(wbone[size_t(b)])] += w;
-          sum += w;
-        };
-        if (sk && vi < sk->vertices.count) {
-          const ufbx_skin_vertex sv = sk->vertices.data[vi];
-          for (uint32_t k = 0; k < sv.num_weights; ++k) {
-            const ufbx_skin_weight sw = sk->weights.data[sv.weight_begin + k];
-            const ufbx_skin_cluster *c = sk->clusters.data[sw.cluster_index];
-            const auto it = index.find(c->bone_node);
-            if (it == index.end() || sw.weight <= 0)
-              continue;
-            const M g2w = Mul(bind[size_t(it->second)], FromUfbx(c->geometry_to_bone));
-            add(it->second, sw.weight, Apply(g2w, g), ApplyDir(g2w, n));
-          }
-        }
-        if (sum <= 0)  // (no weights: rides on its node's bone)
-          add(rigid >= 0 ? rigid : src_of["root"], 1.0, Apply(geo_world, g), ApplyDir(geo_world, n));
+  for (const auto &sm : src.meshes) {
+    OutMesh om;
+    om.name = sm.name, om.kind = sm.kind, om.texture_key = sm.texture_key;
+    om.uv = sm.uv;
+    om.tris = sm.tris;
+    for (const auto &inf : sm.infl) {
+      V3 p{0, 0, 0}, nn{0, 0, 0};
+      std::map<int, double> wout;
+      double sum = 0;
+      for (const auto &in : inf) {
+        const int b = in.bone >= 0 && size_t(in.bone) < nb ? in.bone : src_of["root"];
+        const V3 q = Apply(skin[size_t(b)], in.p), qn = ApplyDir(skin[size_t(b)], in.n);
         for (int k = 0; k < 3; ++k)
-          p[k] /= sum;
-        om.pos.push_back(game(p));
-        om.nrm.push_back(Norm(ApplyDir(axes, nn)));
-        std::array<double, 2> uv{0, 0};
-        if (mesh->vertex_uv.exists) {
-          const ufbx_vec2 u = mesh->vertex_uv.values.data[uidx];
-          uv = {u.x, 1.0 - u.y};  // (v down)
-        }
-        om.uv.push_back(uv);
-        std::vector<std::pair<int, double>> wl;
-        for (const auto &[b, w] : wout)
-          wl.push_back({b, w / sum});
-        om.w.push_back(std::move(wl));
-        const int id = int(om.pos.size()) - 1;
-        verts.emplace(key, id);
-        return id;
-      };
-      auto faces = [&](uint32_t f) {
-        const ufbx_face face = mesh->faces.data[f];
-        if (face.num_indices < 3)
-          return;
-        if (tri.size() < size_t(face.num_indices) * 3)
-          tri.resize(size_t(face.num_indices) * 3);
-        const uint32_t n = ufbx_triangulate_face(tri.data(), tri.size(), mesh, face);
-        for (uint32_t t = 0; t < n; ++t)
-          om.tris.push_back({vertex(tri[t * 3]), vertex(tri[t * 3 + 1]), vertex(tri[t * 3 + 2])});
-      };
-      if (part)
-        for (size_t k = 0; k < part->face_indices.count; ++k)
-          faces(part->face_indices.data[k]);
-      else
-        for (uint32_t f = 0; f < mesh->num_faces; ++f)
-          faces(f);
-      if (om.tris.empty())
-        continue;
-      // The game's faces are turned over (its normals and winding point in: Kaiko's finding in SvR 2011, the same
-      // engine): turned to it.
-      for (auto &nv : om.nrm)
-        nv = {-nv[0], -nv[1], -nv[2]};
-      for (auto &t : om.tris)
-        std::swap(t[1], t[2]);
-      if (om.kind == "eye?") {  // (an eye fits in 8 cm; a whole model named "eye" doesn't)
-        V3 lo3{1e30, 1e30, 1e30}, hi3{-1e30, -1e30, -1e30};
-        for (const auto &p : om.pos)
-          for (int k = 0; k < 3; ++k)
-            lo3[k] = std::min(lo3[k], p[k]), hi3[k] = std::max(hi3[k], p[k]);
-        om.kind = Len(Sub(hi3, lo3)) < 0.8 ? "eye" : "skin";
+          p[k] += in.w * q[k], nn[k] += in.w * qn[k];
+        wout[bone_id(wbone[size_t(b)])] += in.w;
+        sum += in.w;
       }
-      meshes.push_back(std::move(om));
+      if (sum <= 0)
+        sum = 1;
+      for (int k = 0; k < 3; ++k)
+        p[k] /= sum;
+      om.pos.push_back(game(p));
+      om.nrm.push_back(Norm(ApplyDir(axes, nn)));
+      std::vector<std::pair<int, double>> wl;
+      for (const auto &[b, w] : wout)
+        wl.push_back({b, w / sum});
+      om.w.push_back(std::move(wl));
     }
+    // The game's faces are turned over (its normals and winding point in: Kaiko's finding in SvR 2011, the same
+    // engine): turned to it.
+    for (auto &nv : om.nrm)
+      nv = {-nv[0], -nv[1], -nv[2]};
+    for (auto &t : om.tris)
+      std::swap(t[1], t[2]);
+    if (om.kind == "eye?") {  // (an eye fits in 8 cm; a whole model named "eye" doesn't)
+      V3 lo3{1e30, 1e30, 1e30}, hi3{-1e30, -1e30, -1e30};
+      for (const auto &p : om.pos)
+        for (int k = 0; k < 3; ++k)
+          lo3[k] = std::min(lo3[k], p[k]), hi3[k] = std::max(hi3[k], p[k]);
+      om.kind = Len(Sub(hi3, lo3)) < 0.8 ? "eye" : "skin";
+    }
+    meshes.push_back(std::move(om));
   }
   if (meshes.empty())
-    return fail("the FBX has no visible meshes");
+    return fail("the model has no meshes");
 
   // Scale: the soles as far below the hips as the base's; then the base's units and place (cm, the hips at Bip).
   double sole = -1e30;
@@ -1132,14 +1212,11 @@ inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Opti
     int x = 0, y = 0, w = 0, h = 0;
   };
   std::map<std::string, Sheet> sheets;
-  for (const auto &[key, mat] : tex_material) {
+  for (auto &[key, pic] : src.pictures) {
     Sheet s;
-    if (!LoadFbxTexture(MaterialTexture(mat, false), fbx_dir, s.color)) {
-      rep.warnings.push_back("texture not found: " + key + " (plain grey)");
-      continue;
-    }
-    s.has_normal = LoadFbxTexture(MaterialTexture(mat, true), fbx_dir, s.normal);
-    ++rep.textures;
+    s.color = std::move(pic.color);
+    s.normal = std::move(pic.normal);
+    s.has_normal = pic.has_normal;
     sheets.emplace(key, std::move(s));
   }
   bool any_plain = false;
@@ -1438,6 +1515,13 @@ inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Opti
       }
   svrfmt::ArchiveTouch(attire);
   return true;
+}
+
+// The FBX's model into the base attire's EMD node (SourceToAttire).
+inline bool FbxToAttire(const fs::path &fbx, svrfmt::ArcNode &attire, const Options &opts, Report &rep,
+                        std::string *why) {
+  detail::Source src;
+  return LoadFbx(fbx, opts, rep, src, why) && SourceToAttire(src, attire, opts, rep, why);
 }
 
 }  // namespace fbx_star

@@ -18,6 +18,10 @@ wwe12_graphics_menu = true
 # Skip the start-up videos (logos and opening) to reach the title screen faster.
 wwe12_skip_intros = true
 
+# Skip the instant replay after matches (the victory scene comes right after the bell).
+# MATCH HIGHLIGHTS still works. false = the original replay.
+wwe12_skip_replay = false
+
 # Discord Rich Presence: your Discord status shows that you play WWE '12 PC (in the menus, in a match,
 # Universe mode). Windows only; needs the Discord app open on this PC. Off by default.
 wwe12_discord = false
@@ -91,6 +95,12 @@ wwe12_fps_limit = 0
 # CPU priority of the game: 0 normal, 1 above normal, 2 high (may slow your other programs).
 wwe12_cpu_priority = 0
 
+# Since 1.4.2, the superstars' skinning (wwe12_native_skin) and its half-float packing (wwe12_native_vmx) run as
+# PC code instead of the recompiled Xbox code: the same bytes (checked on whole matches, Elimination Chamber
+# included), about 1.5 ms less CPU per frame on small PCs. false = the game's own code, as before.
+wwe12_native_skin = true
+wwe12_native_vmx = true
+
 # ---------------------------------------------------------------------------------------------
 # Universe mode
 # ---------------------------------------------------------------------------------------------
@@ -105,6 +115,13 @@ wwe12_universe_qualifiers = false
 # Extended Match Creator: unlocks a few rules a match type keeps fixed (time limit everywhere, KO and
 # Last Man Standing in Cage/Hell in a Cell, Over the Top Rope and Elimination with 3+ Superstars).
 wwe12_mc_unlock = true
+
+# Match Creator without restrictions: every rule of every match type can be chosen (ring type, entrance, win
+# conditions, pinfalls in any match...). WARNING: combinations the game was not made for may freeze or crash the match.
+wwe12_mc_unrestricted = false
+
+# A small match timer that counts up (m:ss, top of the screen) in every match. Off by default.
+wwe12_match_timer = false
 
 # ---------------------------------------------------------------------------------------------
 # Controls
@@ -157,10 +174,11 @@ keybind_back = "Tab,Backspace"
 # Advanced (leave as is)
 # ---------------------------------------------------------------------------------------------
 
-# Extra memory for the game's internal heaps, "heap:KB,heap:KB" (the default adds 16 MB to heap 12 and 4 MB
-# to heap 15). It leaves room for many added superstars (Mod Maker); without it a match with about 50 of them
-# can run out of memory while loading. Empty = the game's own sizes. Leave as is unless you know why.
-wwe12_heap_grow = "12:16384,15:4096"
+# Extra memory for the game's internal heaps, "heap:KB@from,..." (the default adds 4 MB to heap 15 from 25 added
+# superstars on and 16 MB to heap 12 from 45 on). It leaves room for many added superstars (Mod Maker); without it
+# a match with about 50 of them can run out of memory while loading. Empty = the game's own sizes. Leave as is
+# unless you know why.
+wwe12_heap_grow = "12:16384@45,15:4096@25"
 
 # Milliseconds of loading per loading-screen frame (the original game: 0 to 1, paced for the DVD
 # drive). 12 loads matches about twice as fast; 0 keeps the original pace.
