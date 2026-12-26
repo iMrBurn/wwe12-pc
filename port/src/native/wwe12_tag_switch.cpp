@@ -261,7 +261,12 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
     if (a && bd::mem::try_load<u32>(a + 1760) == user && Method(ctx, base, a, 92) == 0)
       me = i;
   }
-  if (me < 0 && !g_nobody[user].load()) {
+  // (a pad that plays no one: after "nobody", or in a match where it never had anyone - 2026-12-26 -; another pad than
+  // the first only when no pad plays, not to give a second pad left plugged in someone in a match played alone)
+  bool pads = false;
+  for (int i = 0; i < 6; ++i)
+    pads = pads || (Actor(i) && bd::mem::try_load<u32>(Actor(i) + 1760) < 4);
+  if (me < 0 && !g_nobody[user].load() && user != 0 && pads) {
     BD_INFO("[relais] manette {} : aucun catcheur a elle, rien", user);
     return false;
   }

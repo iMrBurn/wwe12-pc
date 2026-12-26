@@ -191,6 +191,8 @@ dans `wwe12_match_modes.cpp`, `wwe12_iquit.cpp` (sub_82261320) et `wwe12_match_t
   est alors gardé 1,5 s et l'échange se fait dès que c'est fini.
 - **Quand la touche ne marche pas :** hors du match, en pause, pendant les entrées, après la fin du match et pendant
   la scène de victoire.
+- **Une manette sans catcheur** (2026-12-26, à voir en jeu) : BACK lui en donne un, même si elle n'est pas passée par
+  « personne ». La manette 1 toujours ; les autres seulement si aucune manette ne joue.
 - **La direction du stick.** Elle était fausse après un échange, parce que l'angle caméra des infos d'IA
   ([[+3384]+76] +160/+162) n'était plus tenu à jour. La correction remet cet angle à jour à chaque image sur le
   catcheur pris, avec la formule de sub_82978F38.
