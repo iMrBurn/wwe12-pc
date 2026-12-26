@@ -15,6 +15,9 @@
 // The 17 Money in the Bank briefcase entrances (tools/pack_mitb_entrances.py, native/wwe12_arena_pages.cpp).
 104 RCDATA "@WWE12_RES_DIR@/mitb_2k25.bin"
 
+// The Money in the Bank cash-in scene (tools/pack_cash_in_scene.py, native/wwe12_universe_cash_pause.h).
+105 RCDATA "@WWE12_RES_DIR@/cashin_2k25.bin"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0
 PRODUCTVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0

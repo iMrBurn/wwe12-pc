@@ -121,6 +121,8 @@ Projets dont ce portage s'inspire :
   Title Shot et Prestige Cup ; et (2026-12-26, `port/src/native/wwe12_universe_mitb_entrance.h`) la case MITB ENTRANCE
   de CREATE AN ENTRANCE, jouée pour qui a la mallette. Pour tout cela, l'idée seulement : code écrit pour WWE '12.
   Repris de ses fichiers : ses 17 entrées avec mallette (de WWE 2K25), converties pour WWE '12 (`port/res/mitb_2k25.bin`, 2026-12-26).
+  Aussi (2026-12-26) la ligne CASH IN du menu pause (`port/src/native/wwe12_universe_cash_pause.h`) : son idée et son
+  déroulement, code écrit pour WWE '12 ; et sa scène d'encaissement (de WWE 2K25), convertie (`port/res/cashin_2k25.bin`).
   Accord écrit de BryanCisf (Discord, 2026-12-19) pour reprendre du code et des idées de son travail, avec crédit.
 - [wwe2k14-recomp](https://github.com/Jarrodfeng/wwe2k14-recomp) (recomp de WWE 2K14, Jarrodfeng) :
   licence BSD 3 clauses (vérifiée sur le dépôt le 2026-10-31) ; accord oral de l'auteur (Discord, 2026-10-31) pour s'inspirer de ses mises à
