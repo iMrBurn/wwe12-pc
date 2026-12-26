@@ -3039,6 +3039,9 @@ extern "C" REX_FUNC(sub_8246E1D0) {
 // items of 24 bytes, +0 the value). A mod's own entrance isn't there: the editor showed the list's first item for it
 // (ALBERTO DEL RIO) and SAVE made that his entrance (2026-11-03). The lists that hold John Cena's (139) get the mods'
 // own entrances too, under their names.
+// the mods' own entrances: number, name shown (CREATE AN ENTRANCE's MITB ENTRANCE row, wwe12_universe_mitb_entrance.h)
+const std::vector<std::pair<int, std::string>> &Wwe12ModEntrances() { return g_mod_entrances; }
+
 REX_EXTERN(__imp__sub_829F9F90);
 REX_EXTERN(__imp__sub_829FEB48);
 

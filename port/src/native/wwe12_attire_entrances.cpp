@@ -578,9 +578,12 @@ extern "C" REX_FUNC(sub_829F04F0) {
   __imp__sub_829F04F0(ctx, base);
 }
 
+void Wwe12MitbEntranceSave(uint32_t screen);  // wwe12_universe_mitb_entrance.h: its row's choice, in its own file
 extern "C" REX_FUNC(sub_829F14C8) {
+  const uint32_t screen = ctx.r3.u32;
   REXLOG_INFO("[attire entrances] EASY edit written to superstar {}'s profile", bd::mem::load<uint32_t>(ctx.r3.u32 + 84));
   __imp__sub_829F14C8(ctx, base);
+  Wwe12MitbEntranceSave(screen);
   EndSwap(true, "edit saved");
 }
 
@@ -594,14 +597,9 @@ REX_EXTERN(__imp__sub_828C7EC0);
 REX_EXTERN(__imp__sub_823F8270);
 REX_EXTERN(__imp__sub_8267CD30);
 
-extern "C" REX_FUNC(sub_828C7EC0) {
-  const PPCContext in = ctx;
-  Recover(in, base);
-  __imp__sub_828C7EC0(ctx, base);
-  const uint32_t manager = in.r3.u32;
-  const uint32_t mode = bd::mem::load<uint32_t>(0x8317C850u + 12460);
-  if (!manager || mode == 6 || mode == 2 || bd::mem::load<uint32_t>(manager + 4))
-    return;  // (CREATE AN ENTRANCE's preview, the defaults mode: the game's)
+namespace {
+// each place's block, for a superstar whose attire has its own entrance
+void PutAttireBlocks(const PPCContext &in, uint8_t *base, uint32_t manager) {
   const fs::path path = File();
   if (path.empty())
     return;
@@ -645,4 +643,20 @@ extern "C" REX_FUNC(sub_828C7EC0) {
   }
   if (changed && !Save(path, records))
     REXLOG_WARN("[attire entrances] {} not written", path.string());
+}
+}  // namespace
+
+// wwe12_universe_mitb_entrance.h: in Universe mode, the entrance with the briefcase of its holders
+void Wwe12MitbEntrances(const PPCContext &in, uint8_t *base, uint32_t blocks);
+
+extern "C" REX_FUNC(sub_828C7EC0) {
+  const PPCContext in = ctx;
+  Recover(in, base);
+  __imp__sub_828C7EC0(ctx, base);
+  const uint32_t manager = in.r3.u32;
+  const uint32_t mode = bd::mem::load<uint32_t>(0x8317C850u + 12460);
+  if (!manager || mode == 6 || mode == 2 || bd::mem::load<uint32_t>(manager + 4))
+    return;  // (CREATE AN ENTRANCE's preview, the defaults mode: the game's)
+  PutAttireBlocks(in, base, manager);
+  Wwe12MitbEntrances(in, base, manager + 36);
 }

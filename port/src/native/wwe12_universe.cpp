@@ -21275,3 +21275,4 @@ REX_EXTERN(__imp__sub_826D3D48);  // bits: set (at, bytes, bit, on)
 REX_EXTERN(__imp__sub_826D5088);  // #1 contenders: read (table, title, place)
 #include "wwe12_universe_extras.h"
 #include "wwe12_universe_mitb.h"
+#include "wwe12_universe_mitb_entrance.h"
