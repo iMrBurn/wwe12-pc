@@ -19,12 +19,23 @@
 // In a strike or a hold (both superstars share a motion of 1000 or more: test of 2026-12-07), the press waits up to
 // 1.5 s and the switch is made at its end. The superstar taken gets his AI info's camera angle kept fresh (the stick's
 // directions). A marker "P1".."P4" over each pad's superstar (ImGui: the game has none).
+//
+// As WWE 2K22 and later (wwe12_tag_switch_2k, 2026-12-26, the user's wish: "s'inspirer des nouveaux jeux, ou faire un mélange des
+// 2"): there View shows the target and takes the tag partner. Here BACK pressed shortly takes the partner in the ring,
+// else the next superstar (never "nobody"); BACK held shows the names over the heads, a stick or the D-pad chooses (left / right as on
+// screen, down: the computer plays everyone) and letting go takes the one chosen. The sticks don't move the superstar
+// meanwhile. In a strike or a hold the choice waits for its end, 10 s at most, shown over the one to come.
 
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
                     "BACK (keyboard Tab) in a match: control the next superstar in the ring (opponents too), the computer "
                     "takes the one you leave.");
+
+REXCVAR_DEFINE_BOOL(wwe12_tag_switch_2k, false, "WWE12",
+                    "The switch as in the recent WWE 2K games: BACK takes the partner (else the next superstar), BACK "
+                    "held shows the names and a stick chooses.");
+REXCVAR_DECLARE(uint32_t, user_language);
 
 #include <atomic>
 #include <chrono>
@@ -33,7 +44,9 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
 #include <cfloat>
 #include <cmath>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 #include <rex/ui/imgui_dialog.h>
@@ -47,6 +60,8 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
 
 REX_EXTERN(__imp__sub_8225C4D8);  // an actor's pad word delivered (pad object, word)
 REX_EXTERN(__imp__sub_82257EB0);  // the match clock (frames)
+REX_EXTERN(__imp__sub_8267CD30);  // a participant's record from its number (+ 16: superstar x 100 + attire)
+REX_EXTERN(__imp__sub_82A32618);  // a superstar's name
 REX_EXTERN(__imp__sub_82520B90);  // a world point to the screen (float[4] in and out), the game's own
 
 rex::ui::ImGuiDrawer *Wwe12OverlayDrawer();      // wwe12_iquit.cpp
@@ -56,7 +71,7 @@ namespace {
 constexpr u32 kActors = 0x8317B770;  // the 6 superstars (+ the referee at 6)
 constexpr u32 kPhase = 0x8317B7BC;   // 1 menus / loadings / the match, 5 the entrances
 constexpr u32 kMatchInfo = 0x8317C850, kRulesPtr = 0x8324E238, kRuleSize = 108;
-constexpr u16 kPadBack = 0x0020;
+constexpr u16 kPadBack = 0x0020, kPadUp = 0x0001, kPadDown = 0x0002, kPadLeft = 0x0004, kPadRight = 0x0008, kPadCross = 0x000F;
 
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -78,6 +93,28 @@ int64_t g_switched_ms = 0;
 // user's wish of 2026-12-07: let the computer play everyone, to watch). The game itself plays matches with no human
 // (CPU against CPU exhibitions); the pause menu is the pads' own, not a superstar's.
 std::atomic<bool> g_nobody[4];             // the last switch made (a 1 on 1 shows the markers 2 s after it)
+
+// The 2K way: what the pad asks (its hook), read by the match frame.
+struct PadPick {
+  std::atomic<int64_t> down{0};      // BACK held since
+  std::atomic<bool> open{false};     // held long enough: the names are shown
+  std::atomic<int> across{0}, down_up{0};  // stick / D-pad steps not read yet (right +, down +)
+  std::atomic<int> asked{0};         // let go: 1 a short press, 2 the choice made
+  std::atomic<int> side{0}, tilt{0};  // the stick's side now
+};
+PadPick g_pick[4];
+constexpr int kNoOne = 6;            // (a choice: the computer plays everyone)
+struct NameTag {
+  float x, y;
+  std::string name;
+  int pad;
+  bool chosen, waits;
+};
+std::mutex g_tags_mu;
+std::vector<NameTag> g_tags;         // the names to draw
+int g_tags_help = -1;                // the pad choosing, for the line at the bottom (-1: none)
+bool g_tags_no_one = false;
+std::atomic<bool> g_tags_on{false};
 
 bool InMatch() { return NowMs() - g_tick_ms.load() <= 250; }
 
@@ -168,10 +205,12 @@ class MarkOverlay final : public rex::ui::ImGuiDialog {
       Close();
       return;
     }
-    if (idle > 250 || !g_marks_on.load())
-      return;  // (the pause menu, a loading, the entrances, the victory scene)
-    static const ImU32 kColour[4] = {IM_COL32(230, 40, 40, 235), IM_COL32(40, 110, 240, 235), IM_COL32(40, 190, 70, 235),
-                                     IM_COL32(240, 200, 30, 235)};
+    if (idle > 250)
+      return;  // (the pause menu, a loading)
+    if (g_tags_on.load())
+      DrawTags(io);
+    if (!g_marks_on.load())
+      return;  // (the entrances, the victory scene)
     const float k = std::max(0.6f, io.DisplaySize.y / 1080.0f);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
@@ -191,6 +230,66 @@ class MarkOverlay final : public rex::ui::ImGuiDialog {
       dl->AddText(font, size, ImVec2(at.x + 1.5f * k, at.y + 1.5f * k), IM_COL32(0, 0, 0, 200), text);
       dl->AddText(font, size, at, kColour[p], text);
     }
+  }
+
+ private:
+  static constexpr ImU32 kColour[4] = {IM_COL32(230, 40, 40, 235), IM_COL32(40, 110, 240, 235), IM_COL32(40, 190, 70, 235),
+                                       IM_COL32(240, 200, 30, 235)};
+  // BACK held: the names over the heads, the one chosen in the pad's colour; a line at the bottom says how.
+  void DrawTags(ImGuiIO &io) {
+    std::vector<NameTag> tags;
+    int help;
+    bool no_one;
+    {
+      std::lock_guard lock(g_tags_mu);
+      tags = g_tags, help = g_tags_help, no_one = g_tags_no_one;
+    }
+    const float k = std::max(0.6f, io.DisplaySize.y / 1080.0f);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *font = ImGui::GetFont();
+    const auto box = [&](float cx, float bottom, float size, const std::string &text, ImU32 fill, ImU32 edge) {
+      const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.f, text.c_str());
+      const float w = sz.x + 20 * k, h = sz.y + 8 * k;
+      const float x = std::clamp(cx - w / 2, 8 * k, std::max(8 * k, io.DisplaySize.x - w - 8 * k));
+      const float y = std::clamp(bottom - h, 8 * k, io.DisplaySize.y - h - 8 * k);
+      dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), fill, 5 * k);
+      dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), edge, 5 * k, 0, 2 * k);
+      dl->AddText(font, size, ImVec2(x + 10 * k, y + 4 * k), IM_COL32(255, 255, 255, 255), text.c_str());
+    };
+    // (above the "P1" markers; two heads side by side: the second name goes above the first)
+    std::vector<ImVec4> used;
+    for (const NameTag &t : tags) {
+      const float size = (t.chosen ? 28.f : 22.f) * k;
+      const std::string text = t.waits ? t.name + " ..." : t.name;
+      const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.f, text.c_str());
+      const float cx = t.x * io.DisplaySize.x, w = sz.x + 24 * k, h = sz.y + 12 * k;
+      float bottom = t.y * io.DisplaySize.y - 46 * k;
+      for (size_t i = 0; i < used.size(); ++i)
+        if (cx - w / 2 < used[i].z && cx + w / 2 > used[i].x && bottom - h < used[i].w && bottom > used[i].y)
+          bottom = used[i].y - 2 * k, i = size_t(-1);
+      used.push_back(ImVec4(cx - w / 2, bottom - h, cx + w / 2, bottom));
+      const ImU32 colour = kColour[t.pad & 3];
+      box(cx, bottom, size, text, t.chosen ? colour : IM_COL32(12, 12, 16, 200),
+          t.chosen ? IM_COL32(255, 255, 255, 235) : IM_COL32(150, 150, 160, 200));
+    }
+    if (help < 0)
+      return;
+    struct Words {
+      const char *how, *no_one;
+    };
+    static const Words kWords[5] = {
+        {"LEFT / RIGHT: CHOOSE     LET GO: TAKE CONTROL     DOWN: THE COMPUTER PLAYS EVERYONE", "THE COMPUTER PLAYS EVERYONE"},
+        {"GAUCHE / DROITE : CHOISIR     REL\xC3\x82" "CHER : PRENDRE     BAS : L'ORDINATEUR JOUE TOUT LE MONDE",
+         "L'ORDINATEUR JOUE TOUT LE MONDE"},
+        {"LINKS / RECHTS: W\xC3\x84HLEN     LOSLASSEN: STEUERN     UNTEN: DER COMPUTER SPIELT ALLE", "DER COMPUTER SPIELT ALLE"},
+        {"IZQUIERDA / DERECHA: ELEGIR     SOLTAR: CONTROLAR     ABAJO: LA CPU JUEGA CON TODOS", "LA CPU JUEGA CON TODOS"},
+        {"SINISTRA / DESTRA: SCEGLI     RILASCIA: CONTROLLA     GI\xC3\x99: LA CPU GIOCA CON TUTTI", "LA CPU GIOCA CON TUTTI"}};
+    const u32 lang = REXCVAR_GET(user_language);
+    const Words &w = kWords[lang == 4 ? 1 : lang == 3 ? 2 : lang == 5 ? 3 : lang == 6 ? 4 : 0];
+    const float cx = io.DisplaySize.x / 2, bottom = io.DisplaySize.y * 0.94f;
+    box(cx, bottom, 20 * k, w.how, IM_COL32(12, 12, 16, 210), IM_COL32(150, 150, 160, 200));
+    if (no_one)
+      box(cx, bottom - 44 * k, 28 * k, w.no_one, kColour[help & 3], IM_COL32(255, 255, 255, 235));
   }
 };
 
@@ -242,6 +341,196 @@ u8 PlaceTeam(int i) {
   return bd::mem::try_load<u8>(rules + rule * kRuleSize + 3 + 3 * u32(i));
 }
 
+// The pad's change of superstar, from me to i (the tag's swap, sub_8232BF20: out = mine, in = a). me < 0: the pad had no one;
+// i < 0: "nobody", the computer takes mine (his pad number 6 and the computer's flag, as the computer's own superstars
+// have them - logs of 2026-12-07), and the pad plays no one until its next press.
+void Take(const PPCContext &ctx, u8 *base, u32 user, int me, int i) {
+  const u32 mine = me >= 0 ? Actor(me) : 0, a = i >= 0 ? Actor(i) : 0;
+  const u32 pad_a = a ? bd::mem::try_load<u32>(a + 1760) : 6, cpu = a ? Method(ctx, base, a, 92) : 1;
+  if (mine)
+    bd::mem::store<u32>(mine + 1760, pad_a);
+  if (a)
+    bd::mem::store<u32>(a + 1760, user);
+  if (mine)
+    Method(ctx, base, mine, 88, cpu);
+  if (a)
+    Method(ctx, base, a, 88, 0);
+  if (mine && a) {
+    const u32 x = bd::mem::try_load<u32>(mine + 2548);
+    bd::mem::store<u32>(mine + 2548, bd::mem::try_load<u32>(a + 2548));
+    bd::mem::store<u32>(a + 2548, x);
+  }
+  if (mine)
+    EmptyWord(ctx, base, mine), g_taken[me] = false;
+  if (a)
+    g_taken[i] = true;
+  g_nobody[user] = !a;
+  g_switched_ms = NowMs();
+  BD_INFO("[relais] manette {} : {} -> {} fait (equipe {} -> {} ; manettes {} / {}, ordinateur {} / {})", user,
+          me >= 0 ? "catcheur " + std::to_string(me) : "personne", i >= 0 ? "catcheur " + std::to_string(i) : "personne",
+          me >= 0 ? PlaceTeam(me) : 255, i >= 0 ? PlaceTeam(i) : 255, mine ? bd::mem::try_load<u32>(mine + 1760) : 255,
+          a ? bd::mem::try_load<u32>(a + 1760) : 255, mine ? Method(ctx, base, mine, 92) : 255, a ? Method(ctx, base, a, 92) : 255);
+}
+
+int MyPlace(const PPCContext &ctx, u8 *base, u32 user) {
+  for (int i = 0; i < 6; ++i)
+    if (const u32 a = Actor(i); a && bd::mem::try_load<u32>(a + 1760) == user && Method(ctx, base, a, 92) == 0)
+      return i;
+  return -1;
+}
+
+// (a pad that plays no one may take someone: after "nobody", or in a match where it never had anyone - 2026-12-26 -; another
+// pad than the first only when no pad plays, not to give a second pad left plugged in someone in a match played alone)
+bool MayTake(u32 user) {
+  if (user == 0 || g_nobody[user].load())
+    return true;
+  for (int i = 0; i < 6; ++i)
+    if (Actor(i) && bd::mem::try_load<u32>(Actor(i) + 1760) < 4)
+      return false;
+  return true;
+}
+
+// ---- the 2K way (wwe12_tag_switch_2k) --------------------------------------------------------------------------------
+std::string SuperstarName(const PPCContext &in, u8 *base, u32 actor) {
+  const u32 slot = bd::mem::try_load<u32>(actor + 3464);
+  if (slot >= 43)
+    return {};
+  PPCContext c = in;
+  c.r1.u64 = (in.r1.u32 - 1024) & ~15u;
+  c.r3.u64 = slot;
+  __imp__sub_8267CD30(c, base);
+  const u32 id = c.r3.u32 ? bd::mem::try_load<u32>(c.r3.u32 + 16) / 100 : 512;
+  if (id >= 512)
+    return {};
+  c = in;
+  c.r1.u64 = (in.r1.u32 - 1024) & ~15u;
+  c.r3.u64 = id;
+  __imp__sub_82A32618(c, base);
+  const char *t = c.r3.u32 ? bd::mem::try_at<const char>(c.r3.u32) : nullptr;
+  std::string name;
+  for (u32 i = 0; t && i < 60 && t[i]; ++i)
+    name += t[i];
+  return name;
+}
+
+// The computer's superstars in the ring (not the men on the apron, not the eliminated)
+bool Takable(const PPCContext &ctx, u8 *base, int i) {
+  const u32 a = Actor(i);
+  if (!a || bd::mem::try_load<u8>(a + 998) != 0 || g_out[i].load())
+    return false;
+  const u32 cpu = Method(ctx, base, a, 92);
+  return cpu != 0 && cpu != 0xFFFFFFFF;
+}
+
+// A short press: the partner in the ring, else the next superstar; -1 none
+int NextOf(const PPCContext &ctx, u8 *base, int me) {
+  const u8 team = me >= 0 ? PlaceTeam(me) : 0xFF;
+  for (const bool partner : {true, false})
+    for (int k = 1; k <= 6; ++k) {
+      const int i = (me + k) % 6;
+      if (i != me && (!partner || (team != 0xFF && PlaceTeam(i) == team)) && Takable(ctx, base, i))
+        return i;
+    }
+  return -1;
+}
+
+void Pick2K(const PPCContext &ctx, u8 *base, u32 user, bool match, std::vector<NameTag> &tags, int &help, bool &no_one) {
+  struct State {
+    bool open = false, told = false;
+    int chosen = -1, wanted = -1;
+    int64_t since = 0;
+  };
+  static State s_state[4];
+  State &s = s_state[user];
+  PadPick &p = g_pick[user];
+  const int asked = p.asked.exchange(0);
+  const bool open = p.open.load();
+  if (!open && !asked && s.wanted < 0) {
+    s.open = false;
+    return;
+  }
+  if (!match || g_over.load()) {
+    s = {};
+    return;
+  }
+  const int me = MyPlace(ctx, base, user);
+  if (me < 0 && !MayTake(user)) {
+    s = {};
+    return;
+  }
+  struct Place {
+    int i;
+    float x, y;
+  };
+  std::vector<Place> places;  // as on screen, from the left; out of the picture: at its right
+  for (int i = 0; i < 6; ++i) {
+    if (i != me && !Takable(ctx, base, i))
+      continue;
+    float world[3], x = 0, y = 0;
+    bool ok = Bone(Actor(i), 120, world);
+    if (ok)
+      world[1] -= 65.f, ok = OnScreen(ctx, base, world, x, y);
+    places.push_back({i, ok ? x : 2.f + float(i), ok ? y : 0.25f + 0.06f * float(i)});
+  }
+  std::sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.x < b.x; });
+  const auto at = [&](int i) {
+    for (size_t k = 0; k < places.size(); ++k)
+      if (places[k].i == i)
+        return int(k);
+    return -1;
+  };
+  if (open && !s.open) {  // (just held: a short press's choice first)
+    s = {};
+    s.open = true;
+    s.chosen = NextOf(ctx, base, me);
+    p.across = 0, p.down_up = 0;
+  }
+  if (s.open && s.chosen != kNoOne && at(s.chosen) < 0)  // (none, or he left)
+    s.chosen = places.empty() ? -1 : places[0].i;
+  if (s.open) {
+    const int across = p.across.exchange(0), down = p.down_up.exchange(0);
+    if (down > 0 && me >= 0)
+      s.chosen = kNoOne;
+    else if (s.chosen == kNoOne && (down < 0 || across))
+      s.chosen = NextOf(ctx, base, me);
+    else if (across && !places.empty())
+      s.chosen = places[size_t(std::clamp(at(s.chosen) + across, 0, int(places.size()) - 1))].i;
+  }
+  if (asked) {
+    s.wanted = asked == 2 && s.open ? s.chosen : NextOf(ctx, base, me);
+    s.since = NowMs(), s.told = false, s.open = false;
+    if (s.wanted == me)
+      s.wanted = -1;
+  }
+  if (s.wanted >= 0) {
+    const bool gone = s.wanted == kNoOne ? me < 0 : s.wanted == me || !Takable(ctx, base, s.wanted);
+    const auto busy = [&](int i) { return i >= 0 && i < 6 && (InMove(i) || !Free(Actor(i))); };
+    if (gone || NowMs() - s.since > 10000) {
+      BD_INFO("[relais] manette {} : choix {} oublie ({})", user, s.wanted, gone ? "plus a prendre" : "10 s sans moment permis");
+      s.wanted = -1;
+    } else if (busy(me) || busy(s.wanted)) {
+      if (!std::exchange(s.told, true))
+        BD_INFO("[relais] manette {} : choix {} attend la fin d'un coup ou d'une prise (moi {}, motions {} / {})", user, s.wanted, me,
+                me >= 0 ? Anim(Actor(me)) : 0, s.wanted < 6 ? Anim(Actor(s.wanted)) : 0);
+    } else {
+      Take(ctx, base, user, me, s.wanted == kNoOne ? -1 : s.wanted);
+      s.wanted = -1;
+      return;
+    }
+  }
+  if (!s.open && s.wanted < 0)
+    return;
+  for (const Place &pl : places) {
+    const bool waits = !s.open && pl.i == s.wanted;
+    if (!s.open && !waits)
+      continue;
+    std::string name = SuperstarName(ctx, base, Actor(pl.i));
+    tags.push_back({std::min(pl.x, 0.95f), pl.y, name.empty() ? "?" : name, int(user), waits || pl.i == s.chosen, waits});
+  }
+  if (s.open)
+    help = int(user), no_one = s.chosen == kNoOne;
+}
+
 // Returns true when the press should wait (a strike or a hold going on: tried again next frame, for 1.5 s); logs only
 // at the first try (first) of a press.
 bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
@@ -255,18 +544,8 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
       BD_INFO("[relais] place {} : equipe {}, legal {}, motion {} (+2302 {}), manette {}, ordinateur {}, elimine {}", i,
               PlaceTeam(i), bd::mem::try_load<u8>(a + 998), Anim(a), bd::mem::try_load<u8>(a + 2302),
               bd::mem::try_load<u32>(a + 1760), Method(ctx, base, a, 92), g_out[i].load());
-  int me = -1;
-  for (int i = 0; i < 6 && me < 0; ++i) {
-    const u32 a = Actor(i);
-    if (a && bd::mem::try_load<u32>(a + 1760) == user && Method(ctx, base, a, 92) == 0)
-      me = i;
-  }
-  // (a pad that plays no one: after "nobody", or in a match where it never had anyone - 2026-12-26 -; another pad than
-  // the first only when no pad plays, not to give a second pad left plugged in someone in a match played alone)
-  bool pads = false;
-  for (int i = 0; i < 6; ++i)
-    pads = pads || (Actor(i) && bd::mem::try_load<u32>(Actor(i) + 1760) < 4);
-  if (me < 0 && !g_nobody[user].load() && user != 0 && pads) {
+  const int me = MyPlace(ctx, base, user);
+  if (me < 0 && !MayTake(user)) {
     BD_INFO("[relais] manette {} : aucun catcheur a elle, rien", user);
     return false;
   }
@@ -283,13 +562,7 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
           BD_INFO("[relais] manette {} : catcheur {} occupe (motion {}), on attend", user, i, Anim(a));
         return true;
       }
-      bd::mem::store<u32>(a + 1760, user);
-      Method(ctx, base, a, 88, 0);
-      g_taken[i] = true;
-      g_nobody[user] = false;
-      g_switched_ms = NowMs();
-      BD_INFO("[relais] manette {} : personne -> catcheur {} fait (manette {}, ordinateur {})", user, i,
-              bd::mem::try_load<u32>(a + 1760), Method(ctx, base, a, 92));
+      Take(ctx, base, user, -1, i);
       return false;
     }
     BD_INFO("[relais] manette {} : personne, aucun catcheur a prendre", user);
@@ -330,37 +603,12 @@ bool Switch(const PPCContext &ctx, u8 *base, u32 user, bool first) {
               Free(a), g_out[i].load());
       continue;
     }
-    // (the tag's swap, sub_8232BF20: out = mine, in = a)
-    const u32 pad_a = bd::mem::try_load<u32>(a + 1760);
-    bd::mem::store<u32>(mine + 1760, pad_a);
-    bd::mem::store<u32>(a + 1760, user);
-    Method(ctx, base, mine, 88, cpu);
-    Method(ctx, base, a, 88, 0);
-    const u32 x = bd::mem::try_load<u32>(mine + 2548);
-    bd::mem::store<u32>(mine + 2548, bd::mem::try_load<u32>(a + 2548));
-    bd::mem::store<u32>(a + 2548, x);
-    EmptyWord(ctx, base, mine);
-    g_taken[i] = true;
-    g_taken[me] = false;
-    g_switched_ms = NowMs();
-    BD_INFO("[relais] manette {} : catcheur {} -> {} fait (equipe {} -> {} ; manettes {} / {} avant, {} / {} apres ; "
-            "ordinateur {} / {})",
-            user, me, i, PlaceTeam(me), PlaceTeam(i), user, pad_a, bd::mem::try_load<u32>(mine + 1760),
-            bd::mem::try_load<u32>(a + 1760), Method(ctx, base, mine, 92), Method(ctx, base, a, 92));
+    Take(ctx, base, user, me, i);
     return false;
   }
   if (wait)
     return true;
-  // "Nobody": the computer takes my superstar (his pad number 6 and the computer's flag, as the computer's own
-  // superstars have them - logs of 2026-12-07), and my pad plays no one until its next press.
-  bd::mem::store<u32>(mine + 1760, 6);
-  Method(ctx, base, mine, 88, 1);
-  EmptyWord(ctx, base, mine);
-  g_taken[me] = false;
-  g_nobody[user] = true;
-  g_switched_ms = NowMs();
-  BD_INFO("[relais] manette {} : catcheur {} -> personne fait (manette {}, ordinateur {})", user, me,
-          bd::mem::try_load<u32>(mine + 1760), Method(ctx, base, mine, 92));
+  Take(ctx, base, user, me, -1);
   return false;
 }
 }  // namespace
@@ -370,11 +618,60 @@ u16 Wwe12TagSwitchPad(u32 user, u16 buttons) {
   if (user >= 4 || !REXCVAR_GET(wwe12_tag_switch))
     return 0;
   const u16 newly = u16(buttons & ~g_buttons[user].exchange(buttons));
-  if (!InMatch())
+  PadPick &p = g_pick[user];
+  if (!InMatch()) {
+    p.down = 0, p.open = false;
     return 0;  // (BACK stays the game's in the menus)
+  }
+  if (REXCVAR_GET(wwe12_tag_switch_2k)) {
+    const int64_t now = NowMs();
+    if (newly & kPadBack)
+      p.down = now, p.open = false, p.across = 0, p.down_up = 0;
+    const int64_t since = p.down.load();
+    if (!since)
+      return kPadBack;
+    if (!(buttons & kPadBack)) {
+      p.asked = p.open.load() ? 2 : 1;
+      p.down = 0, p.open = false;
+      return kPadBack;
+    }
+    if (now - since >= 250)
+      p.open = true;
+    if (!p.open.load())
+      return kPadBack;
+    p.across += ((newly & kPadRight) ? 1 : 0) - ((newly & kPadLeft) ? 1 : 0);
+    p.down_up += ((newly & kPadDown) ? 1 : 0) - ((newly & kPadUp) ? 1 : 0);
+    return kPadBack | kPadCross;  // (the D-pad: the game's taunts)
+  }
   if (newly & kPadBack)
     g_asked_ms[user] = NowMs();
   return kPadBack;
+}
+
+// From the same hook (wwe12_intros.cpp), before the buttons: the sticks choose while the names are shown, and don't move
+// the superstar. X_INPUT_STATE: + 8 the left stick (x, y), + 12 the right one.
+void Wwe12TagSwitchSticks(u32 user, u32 state) {
+  if (user >= 4 || !REXCVAR_GET(wwe12_tag_switch) || !REXCVAR_GET(wwe12_tag_switch_2k))
+    return;
+  PadPick &p = g_pick[user];
+  const auto axis = [&](u32 off) {
+    const int l = int16_t(bd::mem::load<u16>(state + 8 + off)), r = int16_t(bd::mem::load<u16>(state + 12 + off));
+    return std::abs(l) >= std::abs(r) ? l : r;
+  };
+  // (a step a push: over 60 % to one side, then back under 35 %; a stick already pushed as the names appear isn't one)
+  const auto step = [](std::atomic<int> &was, int v) {
+    const int old = was.load(), now = v > 19660 ? 1 : v < -19660 ? -1 : std::abs(v) < 11468 ? 0 : old;
+    was = now;
+    return now != old ? now : 0;
+  };
+  const int x = axis(0), y = axis(2);
+  const bool flat = std::abs(x) >= std::abs(y);
+  const int across = step(p.side, flat ? x : 0), up = step(p.tilt, flat ? 0 : y);
+  if (!p.open.load())
+    return;
+  p.across += across, p.down_up -= up;
+  for (u32 i = 8; i < 16; i += 4)
+    bd::mem::store<u32>(state + i, 0);
 }
 
 // Once per match frame (wwe12_match_modes.cpp, the first superstar's gauge read; game thread).
@@ -410,7 +707,20 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
   int people = 0;
   for (int i = 0; i < 6; ++i)
     people += Actor(i) && !g_out[i].load() ? 1 : 0;
-  const bool marks = match && !g_over.load() && (people >= 3 || NowMs() - g_switched_ms <= 2000);
+  const bool way_2k = REXCVAR_GET(wwe12_tag_switch_2k);
+  std::vector<NameTag> tags;
+  int help = -1;
+  bool no_one = false;
+  if (way_2k)
+    for (u32 p = 0; p < 4; ++p)
+      Pick2K(ctx, base, p, match, tags, help, no_one);
+  const bool names = !tags.empty() || help >= 0;
+  if (names || g_tags_on.load()) {
+    std::lock_guard lock(g_tags_mu);
+    g_tags = std::move(tags), g_tags_help = help, g_tags_no_one = no_one;
+  }
+  g_tags_on = names;
+  const bool marks = match && !g_over.load() && (people >= 3 || names || NowMs() - g_switched_ms <= 2000);
   g_marks_on = marks;
   for (int p = 0; p < 4; ++p) {
     float sx = -1.f, sy = -1.f, world[3];
@@ -431,6 +741,8 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
       else
         g_shown = false;
     });
+  if (way_2k)
+    return;
   for (u32 p = 0; p < 4; ++p) {
     // (a press is kept 1.5 s: the switch is made at the first frame it is allowed - user's test of 2026-12-07, "tab almost
     // when I want": refused during strikes and holds, it now waits for their end)
@@ -461,6 +773,8 @@ void Wwe12TagSwitchStart() {
     t = false;
   for (auto &n : g_nobody)
     n = false;
+  for (auto &p : g_pick)
+    p.down = 0, p.open = false, p.asked = 0;
 }
 
 // A superstar's end of the match (wwe12_iquit.cpp, sub_82261320: r3 the victim) or the victory scene

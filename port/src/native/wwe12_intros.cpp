@@ -35,6 +35,7 @@ u16 Wwe12RemotePadButtons();  // wwe12_remote_pad.cpp (dev)
 u16 Wwe12MouseMenuButtons();  // wwe12_mouse_menus.cpp: the mouse in the menus (A, B, up / down)
 bool Wwe12FreeCamPad(u32 user, u32 state);  // wwe12_match_camera.cpp: the free camera has the pads (zeroed)
 void Wwe12TurnStick(u32 state);             // wwe12_match_camera.cpp: the left stick turned for our view
+void Wwe12TagSwitchSticks(u32 user, u32 state);  // wwe12_tag_switch.cpp: the sticks choose a superstar, BACK held
 void Wwe12MouseProbePad(u16 buttons, int16_t lx, int16_t ly);  // wwe12_mouse_probe.cpp (dev)
 u16 Wwe12MatchPad(u32 user, u16 buttons, u8 lt, u8 rt);  // wwe12_match_modes.cpp: buttons to hide from the game
 int Wwe12JukeboxPad(uint32_t user, uint16_t buttons, int16_t lx, int16_t ly);
@@ -146,7 +147,14 @@ extern "C" REX_FUNC(sub_82A8C070) {
     }
     MergeAllPads(ctx, in, base, state);
   }
+  // (dev) the remote pad's buttons first, so that our own uses of the pad see them; no pad there: below
+  const bool pad_there = state && ctx.r3.u32 == 0;
+  if (user == 0 && pad_there)
+    if (const u16 remote = Wwe12RemotePadButtons())
+      bd::mem::store<u16>(state + 4, u16(bd::mem::load<u16>(state + 4) | remote));
   const bool free_cam = state && ctx.r3.u32 == 0 && Wwe12FreeCamPad(user, state);
+  if (state && ctx.r3.u32 == 0 && !free_cam)
+    Wwe12TagSwitchSticks(user, state);
   if (state && ctx.r3.u32 == 0 && !free_cam)
     Wwe12TurnStick(state);  // RAMP / a kept free camera: the left stick in our view's frame
   if (state && ctx.r3.u32 == 0 && !free_cam) {  // (Univers, 2.0) the jukebox's MY PLAYLIST screen takes the pad
@@ -188,7 +196,7 @@ extern "C" REX_FUNC(sub_82A8C070) {
     Wwe12BenchmarkRecordPad(bd::mem::load<u16>(state + 4), bd::mem::load<int16_t>(state + 8),
                             bd::mem::load<int16_t>(state + 10), Wwe12LoadingScreenUp());
   const long long now = NowMs();
-  u16 press = u16(Wwe12RemotePadButtons() | Wwe12MouseMenuButtons() | Wwe12CpuAiPress());
+  u16 press = u16((pad_there ? 0 : Wwe12RemotePadButtons()) | Wwe12MouseMenuButtons() | Wwe12CpuAiPress());
   constexpr u16 kStart = 0x0010;
   if (now >= g_press_from.load() && now < g_press_until.load())
     press |= kStart;

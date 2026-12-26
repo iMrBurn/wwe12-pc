@@ -4,7 +4,8 @@
 // With wwe12_remote_pad on, remote_pad.txt next to the exe is read every 100 ms, then deleted. Each
 // word is a button (A B X Y START BACK UP DOWN LEFT RIGHT LB RB), pressed 120 ms then released
 // 120 ms, in order, or "wait<ms>" (wait2000). The buttons are ORed into player 1's
-// XInputGetState in wwe12_intros.cpp, as for the skipped start-up videos.
+// XInputGetState in wwe12_intros.cpp, before our own uses of the pad.
+// "hold<button>" / "release<button>": kept down between the two, with the words in between.
 // "scan<hex>" (scan7c92b392) logs every guest address where those bytes are ("[remote] scan"), to find which copies
 // of a record the game keeps (an added superstar's moves, 2026-10-28).
 //
@@ -67,7 +68,7 @@ REXCVAR_DEFINE_BOOL(wwe12_remote_pad, false, "WWE12",
 
 namespace {
 
-enum class StepKind { kPad, kUntil, kTapUntil, kShot, kMark, kQuit };
+enum class StepKind { kPad, kUntil, kTapUntil, kShot, kMark, kQuit, kHold, kRelease };
 
 struct Step {
   u16 buttons;  // 0 = a pause
@@ -78,6 +79,7 @@ struct Step {
 
 std::mutex g_mu;
 std::deque<Step> g_steps;
+u16 g_held = 0;  // "hold": kept down
 long long g_step_end = 0;  // steady ms when the current step (front) ends
 long long g_next_poll = 0;
 
@@ -222,6 +224,8 @@ void Queue(const std::string &text) {
     } else if (w.rfind("SHOT", 0) == 0 || w.rfind("MARK", 0) == 0) {
       // (names come upper-cased, like every word)
       g_steps.push_back({0, 0, w[0] == 'S' ? StepKind::kShot : StepKind::kMark, w.substr(4)});
+    } else if (const bool hold = w.rfind("HOLD", 0) == 0; hold || w.rfind("RELEASE", 0) == 0) {
+      g_steps.push_back({ButtonBit(w.substr(hold ? 4 : 7)), 0, hold ? StepKind::kHold : StepKind::kRelease, {}});
     } else if (w == "QUIT") {
       g_steps.push_back({0, 0, StepKind::kQuit, {}});
     } else if (const u16 bit = ButtonBit(w)) {
@@ -237,13 +241,7 @@ void Queue(const std::string &text) {
   BD_INFO("[remote] {} step(s) queued", n);
 }
 
-}  // namespace
-
-// Called from player 1's XInputGetState hook: the buttons to hold down now.
-u16 Wwe12RemotePadButtons() {
-  if (!REXCVAR_GET(wwe12_remote_pad) && !Wwe12BenchmarkActive())
-    return 0;
-  std::lock_guard lock(g_mu);
+u16 StepButtons() {
   const long long now = NowMs();
   if (const std::string script = Wwe12BenchmarkTakeScript(); !script.empty())
     Queue(script);
@@ -282,6 +280,8 @@ u16 Wwe12RemotePadButtons() {
       g_shot_name = step.arg.empty() ? "shot" : step.arg;
       break;
     }
+    case StepKind::kHold: g_held |= step.buttons; break;
+    case StepKind::kRelease: g_held &= u16(~step.buttons); break;
     case StepKind::kMark:
       BD_INFO("[remote] mark {}", step.arg);
       Wwe12BenchmarkMark(step.arg);
@@ -300,6 +300,17 @@ u16 Wwe12RemotePadButtons() {
     g_step_end = 0;
   }
   return 0;
+}
+
+}  // namespace
+
+// Called from player 1's XInputGetState hook: the buttons to hold down now.
+u16 Wwe12RemotePadButtons() {
+  if (!REXCVAR_GET(wwe12_remote_pad) && !Wwe12BenchmarkActive())
+    return 0;
+  std::lock_guard lock(g_mu);
+  const u16 step = StepButtons();
+  return u16(step | g_held);
 }
 
 // Each presented frame (present.cpp, before it takes the renderer's lock): the scripts' state,
