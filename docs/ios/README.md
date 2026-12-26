@@ -172,3 +172,12 @@ sont remis par `docs/ios/ios_port_edits.py`, sinon une installation neuve (ou le
 settings », qui supprime le fichier) repartait sur les défauts PC — ceux qui faisaient planter le GPU aux
 changements de scène le 2026-11-05. La résolution est laissée telle quelle : l'automatique choisit 1080p
 sur un 15 Pro, ce que le log 020 a tenu quinze minutes sans problème.
+
+## 2.0 sur iPhone (2026-12-26)
+
+`main` (c5da6302) fusionné sans conflit. Ajouté côté iPhone : l'arène ECW, les entrées mallette et la scène
+d'encaissement (ressources 103-105, dans l'exécutable ; la graine de shaders passe aux numéros 201/202) et
+des zones LT/RT plus grandes. Les retouches `ios_sdk_edits.py` et `ios_port_edits.py` s'appliquent sur les
+nouveaux patchs (essayé sur des copies). Le code traduit du dépôt privé doit être celui de la 2.0.
+Absent sur iPhone : les musiques d'entrée du joueur (`music/`, pas de décodeur Apple dans le SDK).
+Pas encore compilé : il n'y a pas de compilateur iOS sur le PC.
