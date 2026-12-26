@@ -754,8 +754,8 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   l'os brut) et en redessinant une capture du jeu. La règle ci-dessus est donc juste pour tout, le paquet 2K25 compris.
   Un essai avec « les axes de l'autre main » (849722ea) était faux : vu en jeu, pire qu'avant. Tout calcul de main hors
   jeu doit tenir compte de ce demi-tour ; creux du poing en z -1,6 (il était à +1,6, vers le dos de la main).
-- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,7 (179 / 256 ; 0,8,
-  taille de la 2053, encore trop grande pour l'utilisateur ; plus petit, les prises à deux mains ne toucheraient plus),
+- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,8 (205 / 256 : taille
+  de la 2053, celle du pack de BryanCisf ; choix de l'utilisateur, 0,7 préparé puis abandonné sans essai),
   clés du corps plus fines (0,04°) pour qu'une mallette posée ne tremble pas.
 - Deux défauts du paquet lui-même, corrigés dans ses fichiers avant la conversion : 26007 (GENERIC FEMALE), segments 15
   (après l'image 256) et 20 : mallette décalée de (91, 0, 53) cm dans le monde, et -10 en hauteur quand elle est tenue ;
