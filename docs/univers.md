@@ -2125,7 +2125,7 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
     remis quand l'écran se ferme. Position d'un élément : x à +4, y à +8 (240 octets par élément).
 
 **Les 17 entrées sont dans l'exe** (2026-12-26, ressource 104, `port/res/mitb_2k25.bin`, `tools/pack_mitb_entrances.py`) : `InstallMitbEntrances`
-(`wwe12_arena_pages.cpp`) les écrit une fois dans `mods\.svrmods\Entrances`, sous les numéros 344 à 360, ou un autre libre si un mod l'a déjà
+(`wwe12_arena_pages.cpp`) les écrit une fois dans `mods\.svrmods\Entrances`, compressées, sous des numéros de 373 à 393 (libres, au-dessus de ceux des catcheurs), ou un autre libre si un mod l'a déjà
 (les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
 17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
 

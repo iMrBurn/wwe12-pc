@@ -110,6 +110,7 @@
 #include "wwe12_story_scenes.h"
 
 #include "../modmaker/bpe_like.h"
+#include "../launcher/inflate.h"
 #include "../modmaker/svrfmt/archive.h"
 #include "../modmaker/svrfmt/jboy.h"
 #include "../modmaker/svrfmt/texture.h"
@@ -1809,12 +1810,24 @@ bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kin
 
 namespace {
 
-// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py, tools/pack_mitb_entrances.py), empty if it isn't
-// there (Android has neither) or can't be read.
+// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py), or an "AZ11" one, each file packed
+// (tools/pack_mitb_entrances.py); empty if it isn't there (Android has neither) or can't be read.
 struct ShippedFile {
   std::string name;
   const uint8_t *data;
-  uint32_t len;
+  uint32_t len;         // (in the exe)
+  bool packed = false;  // (raw DEFLATE)
+  uint32_t size = 0;    // (of a packed one, once unpacked)
+
+  // Its bytes; false if they can't be unpacked.
+  bool Read(std::vector<uint8_t> &out) const {
+    out.clear();
+    if (!packed) {
+      out.assign(data, data + len);
+      return true;
+    }
+    return Inflater::Inflate(data, len, out) && out.size() == size;
+  }
 };
 
 std::vector<ShippedFile> ShippedFiles(int resource) {
@@ -1824,26 +1837,31 @@ std::vector<ShippedFile> ShippedFiles(int resource) {
   HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
   const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
   const size_t size = res ? SizeofResource(nullptr, res) : 0;
-  if (!d || size < 8 || std::memcmp(d, "AR11", 4) != 0)
+  if (!d || size < 8 || (std::memcmp(d, "AR11", 4) != 0 && std::memcmp(d, "AZ11", 4) != 0))
     return {};
+  const bool packed = d[1] == 'Z';
   uint32_t count;
   std::memcpy(&count, d + 4, 4);
   for (size_t o = 8, i = 0; i < count; ++i) {
     uint16_t nlen;
-    uint32_t len;
+    uint32_t len, whole = 0;
     if (o + 2 > size)
       return {};
     std::memcpy(&nlen, d + o, 2);
     o += 2;
-    if (o + nlen + 4 > size)
+    if (o + nlen + (packed ? 8 : 4) > size)
       return {};
     std::string name(reinterpret_cast<const char *>(d + o), nlen);
     o += nlen;
+    if (packed) {
+      std::memcpy(&whole, d + o, 4);
+      o += 4;
+    }
     std::memcpy(&len, d + o, 4);
     o += 4;
     if (o + len > size)
       return {};
-    files.push_back({std::move(name), d + o, len});
+    files.push_back({std::move(name), d + o, len, packed, whole});
     o += len;
   }
 #else
@@ -1857,7 +1875,8 @@ std::vector<ShippedFile> ShippedFiles(int resource) {
 // (docs/donnees_autorisees.md). Written once into mods\.svrmods\Entrances as the ECW arena is into Arenas
 // (InstallEcwArena below): removed by the player they stay so (default_entrances.txt keeps the ids written), a folder
 // of that name he made himself is his, one written here before is written again when the exe's version differs, under
-// the number it has. Each under a number no installed mod has (its files are named by it, nothing in them reads it).
+// the number it has. Each under a number no installed mod has (its files are named by it, nothing in them reads it), and
+// over 372: those are the superstars' too, the added ones'.
 void InstallMitbEntrances(const fs::path &mods) {
   if (!REXCVAR_GET(wwe12_universe_mitb_entrance) || !REXCVAR_GET(wwe12_entrance_mods))
     return;
@@ -1882,7 +1901,7 @@ void InstallMitbEntrances(const fs::path &mods) {
   const auto free_number = [&](int wanted) {
     if (!taken.count(wanted))
       return wanted;
-    for (int n = 344; n <= 399; ++n)
+    for (int n = 373; n <= 399; ++n)
       if (!taken.count(n))
         return n;
     for (int n = 499; n >= 468; --n)
@@ -1899,7 +1918,10 @@ void InstallMitbEntrances(const fs::path &mods) {
     if (bar == std::string::npos || shipped.name.substr(bar) != "/manifest.txt")
       continue;
     const std::string id = shipped.name.substr(0, bar);
-    std::string manifest(reinterpret_cast<const char *>(shipped.data), shipped.len);
+    std::vector<uint8_t> bytes;
+    if (!shipped.Read(bytes))
+      continue;
+    std::string manifest(bytes.begin(), bytes.end());
     const int from = atoi(Value(manifest, "entrance_own").c_str());
     const fs::path dest = root / id, incoming = root / (".incoming_" + id);
     const bool listed = ("\n" + ids).find("\n" + id + "\n") != std::string::npos;
@@ -1931,7 +1953,7 @@ void InstallMitbEntrances(const fs::path &mods) {
       std::string name = f.name.substr(bar + 1);
       if (const size_t at = name.rfind(old_name); at != std::string::npos)
         name.replace(at, old_name.size(), new_name);
-      ok = ok && WriteHost(incoming / fs::path(name), std::vector<uint8_t>(f.data, f.data + f.len));
+      ok = ok && f.Read(bytes) && WriteHost(incoming / fs::path(name), bytes);
     }
     if (ok && fs::exists(dest / "disabled", ec))
       ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
