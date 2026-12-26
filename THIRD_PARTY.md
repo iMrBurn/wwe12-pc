@@ -111,11 +111,15 @@ Projets dont ce portage s'inspire :
   WWE '12 (accord du 2026-11-01) et, pour les prises (2026-11-10), la méthode de son `wwe12_port.py` : une animation
   ajoutée rangée à côté de sa prise modèle dans les « situations » ZMVM de m.pac qui l'ont. Méthode seulement, code
   écrit par nous (`port/src/modmaker/zmvm_add.h`).
+- **quinoesteban555** (signalement GitHub #108, 2026-12-24) : la cause du chargement sans fin de Road to WrestleMania
+  (réponse du son arrivée trop tôt dans `sub_82DF1410`), les journaux et le premier brouillon du correctif. Relu dans
+  le code de WWE '12 et réécrit dans `port/src/native/wwe12_bank_race_fix.cpp`.
 - **BryanCisf** (mod Universe pour SvR 2011) : l'idée des titres de l'Univers (2.0, 2026-12-23,
   `port/src/native/wwe12_universe.cpp`) : premier champion d'une ceinture, titres vacants, titres par équipes séparés,
   choix des titres par marque, titres partagés ; puis (2026-12-25, `port/src/native/wwe12_universe_mitb.h`) les matchs
   de qualification au choix, l'encaissement avant un match ou par l'IA, l'enjeu de l'Elimination Chamber, les tournois
-  Title Shot et Prestige Cup. L'idée seulement : code écrit pour WWE '12, rien repris de ses fichiers.
+  Title Shot et Prestige Cup ; et (2026-12-26, `port/src/native/wwe12_universe_mitb_entrance.h`) la case MITB ENTRANCE
+  de CREATE AN ENTRANCE, jouée pour qui a la mallette. L'idée seulement : code écrit pour WWE '12, rien repris de ses fichiers.
   Accord écrit de BryanCisf (Discord, 2026-12-19) pour reprendre du code et des idées de son travail, avec crédit.
 - [wwe2k14-recomp](https://github.com/Jarrodfeng/wwe2k14-recomp) (recomp de WWE 2K14, Jarrodfeng) :
   licence BSD 3 clauses (vérifiée sur le dépôt le 2026-10-31) ; accord oral de l'auteur (Discord, 2026-10-31) pour s'inspirer de ses mises à
