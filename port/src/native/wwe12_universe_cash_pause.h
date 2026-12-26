@@ -8,7 +8,9 @@
 //   MATCH's (sub_825119B8, texts 27910-27912) with our texts, its answer NEXT MATCH's (sub_8250BE80).
 // - YES: the card's entry becomes a Triple Threat (CashInTriple) and NEXT MATCH's own way is taken: the match quits,
 //   manager + 5048 = 1. When the result is noted (sub_826C95E0) that flag is hidden, so that the stopped match isn't
-//   simulated: it stays to be played, and the next match is this one (sub_826BAF28).
+//   simulated: it stays to be played, and the next match is this one (sub_826BAF28). The task that goes from a match
+//   to the next (sub_82546700) simulates the one just left if it wasn't noted (sub_826C9050) and loads the next one
+//   unplayed (sub_826BFFB0, 1): not simulated, and the same one loaded (sub_826BFFB0, 0).
 // - The scene: the game has its own cash-in scene (WCID list 1 n 42: act 32239) for a cash-in on a champion alone. It
 //   is asked as the game does (manager + 5020 = 1 in sub_826C1578, back to 0 after), with our cast: champion, holder,
 //   referee, and the challenger lying down (roles 0, 2, 1, 3 of the act); the act's motions are those of WWE 2K25's
@@ -25,6 +27,7 @@ REX_EXTERN(__imp__sub_826BF5C0);  // a scene's record put in the queue (manager,
 REX_EXTERN(__imp__sub_826D84D0);  // the match's people, for a scene: made (obj)
 REX_EXTERN(__imp__sub_826D85F0);  // ... filled (obj, 0, 0)
 REX_EXTERN(__imp__sub_827D2EA0);  // free (at, kind)
+REX_EXTERN(__imp__sub_826C1C38);  // the match being played as a card's entry (manager, out 104 bytes, match, setup)
 
 std::vector<uint8_t> Wwe12ShippedFile(int resource, const char *name);  // wwe12_arena_pages.cpp
 
@@ -47,28 +50,39 @@ bool g_pause_back = false;       // NO: the menu comes back on our row
 std::atomic<bool> g_cash_scene{false};  // the act 32239 of the next match read is ours
 bool g_cash_queue = false;       // sub_826C1578 is running for us
 
-// the holder who may cash in on the match being played
-bool PauseCashOffer(const PPCContext &in, u8 *base, CashChoice &out) {
-  const u32 mgr = bd::mem::try_load<u32>(kCashManager);
-  if (!EventsOn() || !mgr || bd::mem::try_load<u32>(kInUniverseFlag) != 1 || g_late.armed)
+// The holder who may cash in on the match being played, and that match as a card's entry (played, 104 bytes): one
+// changed with EDIT on the card isn't written there before its end (seen 2026-12-26: the card still had the other two).
+bool PauseCashOffer(const PPCContext &ctx, u8 *base, CashChoice &out, std::array<u8, 104> &played) {
+  const auto no = [](const std::string &why) {
+    static std::string s_said;  // (once a reason)
+    if (std::exchange(s_said, why) != why)
+      BD_INFO("[univers] pause menu: no CASH IN, {}", why);
     return false;
-  const u32 u = UniverseBlock(in, base), match = bd::mem::load<u8>(mgr + 32), entry = u ? MysteryEntry(in, base, match) : 0;
-  if (!entry || bd::mem::load<u8>(entry + 3) != 1 || bd::mem::load<u8>(entry + 2) != 2)
+  };
+  const u32 mgr = bd::mem::try_load<u32>(kCashManager), setup = bd::mem::try_load<u32>(0x8324E3A4);
+  if (!EventsOn() || !mgr || !setup || bd::mem::try_load<u32>(kInUniverseFlag) != 1)
     return false;
+  if (g_late.armed)
+    return no("one is already coming in this match");
+  PPCContext in = ctx;
+  in.r1.u32 = (in.r1.u32 - 0x400) & ~0xFu;
+  const u32 u = UniverseBlock(in, base), match = bd::mem::load<u8>(mgr + 32), entry = in.r1.u32 + 0x200;
+  std::memset(bd::mem::at<u8>(entry), 0, 104);
+  if (!u || !MysteryEntry(in, base, match) || Call(in, base, __imp__sub_826C1C38, mgr, entry, match, setup) != 1)
+    return no("the match isn't one of the card's");
+  std::memcpy(played.data(), bd::mem::at<u8>(entry), played.size());
   const CardMatch m = ReadCardMatch(in, base, entry);
-  if (m.title >= 23 || m.who.size() != 2 || m.sides.size() != 2)
-    return false;
-  // (the match on the card is the one being played)
-  const u32 setup = bd::mem::try_load<u32>(0x8324E3A4);
+  if (m.title >= 23 || bd::mem::load<u8>(entry + 2) != 2 || m.who.size() != 2 || m.sides.size() != 2)
+    return no(fmt::format("not a one-on-one title match (type {}, {} places, title {})", played[0], played[2], m.title));
   for (u32 p = 0; p < 2; ++p)
-    if (const u32 id = bd::mem::try_load<u32>(setup + 724 + p * 2244); std::find(m.who.begin(), m.who.end(), id) == m.who.end())
-      return false;
+    if (const u32 id = bd::mem::load<u32>(setup + 724 + p * 2244); std::find(m.who.begin(), m.who.end(), id) == m.who.end())
+      return no(fmt::format("the match played has {}, the card's {} and {}", id, m.who[0], m.who[1]));
   for (const CashChoice &c : CashChoices(in, base, u, m.who))
     if (c.title == m.title) {
       out = c;
       return true;
     }
-  return false;
+  return no(fmt::format("no briefcase holder may aim at title {} ({} vs {})", m.title, m.who[0], m.who[1]));
 }
 
 // a line of the page: a row's record {0, hidden, 0, 0, text}
@@ -78,19 +92,46 @@ void PauseLine(u32 page, u32 line, u32 text, bool hidden) {
     bd::mem::store<u32>(at + k * 4, k == 4 ? text : k == 1 && hidden ? 1 : 0);
 }
 
+// the champion's opponent in a one-on-one entry
+u32 Challenger(const std::array<u8, 104> &e, u32 champion) {
+  const u32 a = u32(e[16] << 8) | e[17], b = u32(e[28] << 8) | e[29];
+  return a == champion ? b : a;
+}
+
 // YES
 bool PauseCashNow(const PPCContext &in, u8 *base) {
   const u32 mgr = bd::mem::try_load<u32>(kCashManager);
   CashChoice c;
-  if (!mgr || !PauseCashOffer(in, base, c) || c.holder != g_pause_offer.holder)
+  std::array<u8, 104> played{};
+  if (!mgr || !PauseCashOffer(in, base, c, played) || c.holder != g_pause_offer.holder)
     return false;
   PauseCash p;
   p.c = c;
   p.match = bd::mem::load<u8>(mgr + 32);
-  const u32 entry = MysteryEntry(in, base, p.match), type = bd::mem::load<u8>(entry), day = UniverseDay(in, base);
-  std::memcpy(p.was.data(), bd::mem::at<u8>(entry), p.was.size());
-  if (!CashInTriple(in, base, p.match, c))
+  const u32 entry = MysteryEntry(in, base, p.match), type = played[0], day = UniverseDay(in, base);
+  if (!entry)
     return false;
+  std::memcpy(p.was.data(), bd::mem::at<u8>(entry), p.was.size());
+  const u32 other = Challenger(played, c.champion);
+  if (ReadCardMatch(in, base, entry).who == std::vector<u32>{std::min(c.champion, other), std::max(c.champion, other)} &&
+      bd::mem::load<u8>(entry + 1) == c.title) {
+    for (u32 k = 0; k < 2; ++k)  // (each place's pad, chosen when it was played)
+      for (u32 j = 0; j < 2; ++j)
+        if (bd::mem::load<u16>(entry + 16 + 12 * k) == ((played[16 + 12 * j] << 8) | played[17 + 12 * j]))
+          bd::mem::store<u8>(entry + 20 + 12 * k, played[20 + 12 * j]);
+  } else {  // (changed with EDIT)
+    std::memcpy(bd::mem::at<u8>(entry), played.data(), played.size());
+    for (u32 k = 0; k < 6; ++k) {
+      bd::mem::store<u8>(entry + 21 + 12 * k, 0);
+      if (k >= 2)
+        bd::mem::store<u16>(entry + 16 + 12 * k, 512);
+    }
+  }
+  if (!CashInTriple(in, base, p.match, c)) {
+    std::memcpy(bd::mem::at<u8>(entry), p.was.data(), p.was.size());
+    return false;
+  }
+  bd::mem::store<u8>(entry + 44, 0xFF);  // (the holder: the CPU's)
   AppendStats({fmt::format("cashplan {} {} {}", c.holder, c.title, day), fmt::format("cashlate {} {} 2 {} {}", c.holder, c.title, type, day)});
   p.again = true;
   g_pause_cash = p;
@@ -114,7 +155,7 @@ bool QueueCashScene(const PPCContext &ctx, u8 *base) {
   Call(in, base, __imp__sub_826D84D0, people);
   Call(in, base, __imp__sub_826D85F0, people, 0, 0);
   u32 place[3] = {6, 6, 6};  // champion, holder, challenger
-  for (u32 p = 0; p < 6; ++p) {
+  for (u32 p = 0; p < 3; ++p) {  // (3 on: those around the match, for its scenes)
     const u32 id = bd::mem::load<u32>(setup + 724 + p * 2244);
     if (id < 512)
       place[id == g_pause_cash.c.champion ? 0 : id == g_pause_cash.c.holder ? 1 : 2] = p;
@@ -276,7 +317,8 @@ extern "C" REX_FUNC(sub_82528690) {
   PPCContext x = in;
   x.r1.u32 = (x.r1.u32 - 0x1000) & ~0xFu;
   const u32 count = bd::mem::load<u32>(page + 44);
-  if (count < 2 || count >= 10 || bd::mem::load<u32>(page + 1012) != 0 || !PauseCashOffer(x, base, g_pause_offer))
+  std::array<u8, 104> played{};
+  if (count < 2 || count >= 10 || bd::mem::load<u32>(page + 1012) != 0 || !PauseCashOffer(x, base, g_pause_offer, played))
     return;
   const u32 lines = bd::mem::load<u32>(page + 40);
   for (u32 k = count; k > 1; --k) {
@@ -357,6 +399,23 @@ extern "C" REX_FUNC(sub_826BAF28) {
     return;
   }
   __imp__sub_826BAF28(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_826BFFB0);  // a match of the card loaded (manager, match, 1 = the next one unplayed after it)
+extern "C" REX_FUNC(sub_826BFFB0) {
+  if (g_pause_cash.again) {
+    BD_INFO("[univers] cash-in from the pause menu: match {} loaded again", g_pause_cash.match);
+    ctx.r4.u64 = g_pause_cash.match;
+    ctx.r5.u64 = 0;
+  }
+  __imp__sub_826BFFB0(ctx, base);
+}
+// (sub_826C9050's hook) not simulated: it is about to be played again
+bool PauseCashKeeps(uint32_t match) {
+  if (!g_pause_cash.again || g_pause_cash.match != match)
+    return false;
+  BD_INFO("[univers] cash-in from the pause menu: match {} not simulated", match);
+  return true;
 }
 
 extern "C" REX_FUNC(sub_826C1578) {

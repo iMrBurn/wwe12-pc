@@ -244,6 +244,7 @@ const char *TourneyMenuName();                          // ("TOURNAMENTS", in th
 uint32_t InterferenceQuestionText(uint32_t id);
 // (wwe12_universe_cash_pause.h: CASH IN in the pause menu)
 uint32_t PauseCashText(uint32_t id);
+bool PauseCashKeeps(uint32_t match);
 bool OurCashScene(PPCContext &ctx, uint8_t *base);
 uint32_t CashSceneFor(uint32_t act, uint32_t data);
 bool InterferenceChoice(const PPCContext &ctx, uint8_t *base, uint32_t card);
@@ -13216,6 +13217,8 @@ bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
 }
 
 extern "C" REX_FUNC(sub_826C9050) {
+  if (PauseCashKeeps(ctx.r4.u32))
+    return;
   if (g_forced.match != ~0u && g_forced.place != ~0u && ctx.r4.u32 == g_forced.match &&
       ctx.r5.u32 == 0) {
     ctx.r5.u64 = 2;  // a forced result: the chosen winner, the loser from another team
