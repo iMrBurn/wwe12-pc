@@ -120,6 +120,7 @@ REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
 REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
                     "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
+REXCVAR_DECLARE(bool, wwe12_universe_mitb_entrance);  // (wwe12_universe_mitb_entrance.h)
 REXCVAR_DEFINE_BOOL(wwe12_ecw_arena, true, "WWE12",
                     "SvR 2011's ECW arena, in the exe: installed once as an added arena (mods\\.svrmods\\Arenas).");
 REXCVAR_DEFINE_DOUBLE(wwe12_belt_scale_test, 0.0, "WWE12",
@@ -1806,13 +1807,167 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 // Whether a media mod has a ribbon (kind 1) / wall (kind 2) for video number n (wwe12_superstar_mods.cpp).
 bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kind, n}) != 0; }
 
+namespace {
+
+// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py, tools/pack_mitb_entrances.py), empty if it isn't
+// there (Android has neither) or can't be read.
+struct ShippedFile {
+  std::string name;
+  const uint8_t *data;
+  uint32_t len;
+};
+
+std::vector<ShippedFile> ShippedFiles(int resource) {
+  std::vector<ShippedFile> files;
+#if defined(_WIN32) || defined(__ANDROID__)
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(resource), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
+  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
+  const size_t size = res ? SizeofResource(nullptr, res) : 0;
+  if (!d || size < 8 || std::memcmp(d, "AR11", 4) != 0)
+    return {};
+  uint32_t count;
+  std::memcpy(&count, d + 4, 4);
+  for (size_t o = 8, i = 0; i < count; ++i) {
+    uint16_t nlen;
+    uint32_t len;
+    if (o + 2 > size)
+      return {};
+    std::memcpy(&nlen, d + o, 2);
+    o += 2;
+    if (o + nlen + 4 > size)
+      return {};
+    std::string name(reinterpret_cast<const char *>(d + o), nlen);
+    o += nlen;
+    std::memcpy(&len, d + o, 4);
+    o += 4;
+    if (o + len > size)
+      return {};
+    files.push_back({std::move(name), d + o, len});
+    o += len;
+  }
+#else
+  (void)resource;
+#endif
+  return files;
+}
+
+// ---- The 17 Money in the Bank briefcase entrances in the exe: resource 104 (port/res/mitb_2k25.bin,
+// tools/pack_mitb_entrances.py), WWE 2K25's from BryanCisf's pack, the user's decision of 2026-12-25
+// (docs/donnees_autorisees.md). Written once into mods\.svrmods\Entrances as the ECW arena is into Arenas
+// (InstallEcwArena below): removed by the player they stay so (default_entrances.txt keeps the ids written), a folder
+// of that name he made himself is his, one written here before is written again when the exe's version differs, under
+// the number it has. Each under a number no installed mod has (its files are named by it, nothing in them reads it).
+void InstallMitbEntrances(const fs::path &mods) {
+  if (!REXCVAR_GET(wwe12_universe_mitb_entrance) || !REXCVAR_GET(wwe12_entrance_mods))
+    return;
+  const std::vector<ShippedFile> files = ShippedFiles(104);
+  if (files.empty())
+    return;
+  std::error_code ec;
+  const fs::path svrmods = mods / ".svrmods", root = svrmods / "Entrances", done = svrmods / "default_entrances.txt";
+  std::set<int> taken;
+  for (const char *kind : {"Superstars", "Moves", "Entrances"}) {
+    for (fs::directory_iterator it(svrmods / kind, ec), end; !ec && it != end; it.increment(ec)) {
+      std::vector<uint8_t> m;
+      if (!ReadHost(it->path() / "manifest.txt", m))
+        continue;
+      const std::string text(m.begin(), m.end());
+      for (const char *key : {"entrance_own", "entrance_champ"})
+        taken.insert(atoi(Value(text, key).c_str()));
+    }
+    ec.clear();
+  }
+  // (free in WWE '12, script, group and music: listed from its disc on 2026-12-26)
+  const auto free_number = [&](int wanted) {
+    if (!taken.count(wanted))
+      return wanted;
+    for (int n = 344; n <= 399; ++n)
+      if (!taken.count(n))
+        return n;
+    for (int n = 499; n >= 468; --n)
+      if ((n <= 479 || n >= 488) && !taken.count(n))
+        return n;
+    return 0;
+  };
+  std::vector<uint8_t> list;
+  ReadHost(done, list);
+  std::string ids(list.begin(), list.end());
+  int written = 0, failed = 0;
+  for (const auto &shipped : files) {
+    const size_t bar = shipped.name.find('/');
+    if (bar == std::string::npos || shipped.name.substr(bar) != "/manifest.txt")
+      continue;
+    const std::string id = shipped.name.substr(0, bar);
+    std::string manifest(reinterpret_cast<const char *>(shipped.data), shipped.len);
+    const int from = atoi(Value(manifest, "entrance_own").c_str());
+    const fs::path dest = root / id, incoming = root / (".incoming_" + id);
+    const bool listed = ("\n" + ids).find("\n" + id + "\n") != std::string::npos;
+    int number = 0;
+    if (fs::exists(dest, ec)) {
+      std::vector<uint8_t> m;
+      ReadHost(dest / "manifest.txt", m);
+      const std::string there(m.begin(), m.end());
+      if (there.find("comes with the game") == std::string::npos || Value(there, "version") == Value(manifest, "version"))
+        continue;  // (his own, or the same)
+      number = atoi(Value(there, "entrance_own").c_str());
+    } else if (listed) {
+      continue;  // (removed by the player)
+    }
+    if (number <= 0)
+      number = free_number(from);
+    if (number <= 0)
+      continue;
+    taken.insert(number);
+    const std::string old_name = "_" + std::to_string(from) + ".bin", new_name = "_" + std::to_string(number) + ".bin";
+    const std::string old_line = "entrance_own=" + std::to_string(from) + "\n";
+    if (const size_t at = manifest.find(old_line); at != std::string::npos)
+      manifest.replace(at, old_line.size(), "entrance_own=" + std::to_string(number) + "\n");
+    fs::remove_all(incoming, ec);
+    bool ok = WriteHost(incoming / "manifest.txt", std::vector<uint8_t>(manifest.begin(), manifest.end()));
+    for (const auto &f : files) {
+      if (f.name.compare(0, bar + 1, id + "/") != 0 || f.name == shipped.name)
+        continue;
+      std::string name = f.name.substr(bar + 1);
+      if (const size_t at = name.rfind(old_name); at != std::string::npos)
+        name.replace(at, old_name.size(), new_name);
+      ok = ok && WriteHost(incoming / fs::path(name), std::vector<uint8_t>(f.data, f.data + f.len));
+    }
+    if (ok && fs::exists(dest / "disabled", ec))
+      ok = WriteHost(incoming / "disabled", std::vector<uint8_t>{'\n'});
+    ec.clear();
+    if (ok) {
+      fs::remove_all(dest, ec);
+      ec.clear();
+      fs::rename(incoming, dest, ec);
+    }
+    if (!ok || ec) {
+      ++failed;
+      fs::remove_all(incoming, ec);
+      ec.clear();
+      continue;
+    }
+    ++written;
+    if (!listed)
+      ids += id + "\n";
+  }
+  if (written)
+    WriteHost(done, std::vector<uint8_t>(ids.begin(), ids.end()));
+  if (written || failed)
+    REXLOG_INFO("[entrances] Money in the Bank briefcase entrances of the game: {} written, {} could not be", written, failed);
+}
+
+}  // namespace
+
 // (after the superstar mods: their slots and video numbers, superstar_slots.txt / superstar_movies.txt, are this
 // start's; mounted with the arena slots, before them, an added superstar had his entrance, victory, ribbon and wall
 // only from the next start, 2026-11-02)
 void Wwe12MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
                          const fs::path &user_root, const fs::path &mods) {
-  if (!user_root.empty())
-    MountEntrances(vfs, game_device, user_root, mods);
+  if (user_root.empty())
+    return;
+  InstallMitbEntrances(mods);
+  MountEntrances(vfs, game_device, user_root, mods);
 }
 
 namespace {
@@ -1949,39 +2104,8 @@ void InstallEcwArena(const fs::path &mods) {
 #if defined(_WIN32) || defined(__ANDROID__)
   if (!REXCVAR_GET(wwe12_ecw_arena))
     return;
-  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(103), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
-  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
-  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
-  const size_t size = res ? SizeofResource(nullptr, res) : 0;
-  if (!d || size < 8 || std::memcmp(d, "AR11", 4) != 0)
-    return;
-  uint32_t count;
-  std::memcpy(&count, d + 4, 4);
-  struct Entry {
-    std::string name;
-    const uint8_t *data;
-    uint32_t len;
-  };
-  std::vector<Entry> files;
-  for (size_t o = 8, i = 0; i < count; ++i) {
-    uint16_t nlen;
-    uint32_t len;
-    if (o + 2 > size)
-      return;
-    std::memcpy(&nlen, d + o, 2);
-    o += 2;
-    if (o + nlen + 4 > size)
-      return;
-    std::string name(reinterpret_cast<const char *>(d + o), nlen);
-    o += nlen;
-    std::memcpy(&len, d + o, 4);
-    o += 4;
-    if (o + len > size)
-      return;
-    files.push_back({std::move(name), d + o, len});
-    o += len;
-  }
-  const auto manifest = std::find_if(files.begin(), files.end(), [](const Entry &e) { return e.name == "manifest.txt"; });
+  const std::vector<ShippedFile> files = ShippedFiles(103);
+  const auto manifest = std::find_if(files.begin(), files.end(), [](const ShippedFile &e) { return e.name == "manifest.txt"; });
   if (manifest == files.end())
     return;
   std::error_code ec;

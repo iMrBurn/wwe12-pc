@@ -12,6 +12,9 @@
 // SvR 2011's ECW arena, an added arena made with the Mod Maker (tools/pack_ecw_svr11.py, native/wwe12_arena_pages.cpp).
 103 RCDATA "@WWE12_RES_DIR@/ecw_svr11.bin"
 
+// The 17 Money in the Bank briefcase entrances (tools/pack_mitb_entrances.py, native/wwe12_arena_pages.cpp).
+104 RCDATA "@WWE12_RES_DIR@/mitb_2k25.bin"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0
 PRODUCTVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0

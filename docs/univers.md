@@ -2124,6 +2124,10 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
     compte de 55 est agrandi, un cadre, un curseur, un nom et une valeur de 56 deviennent la ligne, les suivantes descendent de 40. Tout est
     remis quand l'écran se ferme. Position d'un élément : x à +4, y à +8 (240 octets par élément).
 
-**Pas fait** : la scène d'encaissement en plein match ; la mallette qui flotte dans certaines des 17 entrées (Mods ; `docs/etude_entrees_mallette_2_0.md`). Dans le mod de
-BryanCisf, la scène (UNVS 1097, 1098) et les 17 entrées (26000 à 26016) viennent de WWE 2K25 : elles ne vont ni dans le dépôt ni dans le zip sans
-un accord explicite de l'utilisateur, noté dans `docs/donnees_autorisees.md`.
+**Les 17 entrées sont dans l'exe** (2026-12-26, ressource 104, `port/res/mitb_2k25.bin`, `tools/pack_mitb_entrances.py`) : `InstallMitbEntrances`
+(`wwe12_arena_pages.cpp`) les écrit une fois dans `mods\.svrmods\Entrances`, sous les numéros 344 à 360, ou un autre libre si un mod l'a déjà
+(les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
+17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
+
+**Pas fait** : la scène d'encaissement en plein match (UNVS 1097, 1098 du mod de BryanCisf, de WWE 2K25 ; accord de l'utilisateur noté dans
+`docs/donnees_autorisees.md`).
