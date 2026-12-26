@@ -143,7 +143,7 @@ UIColor* Rgb(int r, int g, int b) { return [UIColor colorWithRed:r / 255.0 green
         {"▼", SDL_GAMEPAD_BUTTON_DPAD_DOWN, 0, 0, 0.30f, 0.90f, 0.055f, gray},
         {"◀", SDL_GAMEPAD_BUTTON_DPAD_LEFT, 0, 0, 0.25f, 0.80f, 0.055f, gray},
         {"▶", SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 0, 0, 0.35f, 0.80f, 0.055f, gray},
-        {"LT", -1, kTrigL, 0, 0.06f, 0.16f, 0.075f, gray},
+        {"LT", -1, kTrigL, 0, 0.06f, 0.16f, 0.09f, gray},
         {"LB", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 0, 0, 0.17f, 0.16f, 0.075f, gray},
         {"A", SDL_GAMEPAD_BUTTON_SOUTH, 0, 0, 0.86f, 0.80f, 0.08f, Rgb(90, 180, 70)},
         {"B", SDL_GAMEPAD_BUTTON_EAST, 0, 0, 0.94f, 0.62f, 0.08f, Rgb(210, 60, 60)},
@@ -151,7 +151,7 @@ UIColor* Rgb(int r, int g, int b) { return [UIColor colorWithRed:r / 255.0 green
         {"Y", SDL_GAMEPAD_BUTTON_NORTH, 0, 0, 0.86f, 0.44f, 0.08f, Rgb(230, 200, 50)},
         {"", -1, 0, 2, 0.66f, 0.80f, 0.12f, gray},
         {"RB", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 0, 0, 0.83f, 0.16f, 0.075f, gray},
-        {"RT", -1, kTrigR, 0, 0.94f, 0.16f, 0.075f, gray},
+        {"RT", -1, kTrigR, 0, 0.94f, 0.16f, 0.09f, gray},
         {"BACK", SDL_GAMEPAD_BUTTON_BACK, 0, 0, 0.42f, 0.08f, 0.06f, gray},
         {"START", SDL_GAMEPAD_BUTTON_START, 0, 0, 0.58f, 0.08f, 0.06f, gray},
     };
@@ -203,7 +203,7 @@ UIColor* Rgb(int r, int g, int b) { return [UIColor colorWithRed:r / 255.0 green
     if (k.touch) continue;
     if (k.stick && !stickOK) continue;
     const float d = std::hypot(p.x - k.c.x, p.y - k.c.y);
-    const float reach = k.r * (k.stick ? 1.3f : 1.25f);
+    const float reach = k.r * (k.stick ? 1.3f : k.trig ? 1.5f : 1.25f);  // triggers more (#87, as Android)
     if (d <= reach && d / reach < bestD) {
       bestD = d / reach;
       best = static_cast<int>(i);
@@ -244,7 +244,7 @@ UIColor* Rgb(int r, int g, int b) { return [UIColor colorWithRed:r / 255.0 green
       if (k.touch != key) continue;
       if (k.stick) {
         [self updateStick:k at:p];
-      } else if (std::hypot(p.x - k.c.x, p.y - k.c.y) > k.r * 1.25f) {
+      } else if (std::hypot(p.x - k.c.x, p.y - k.c.y) > k.r * (k.trig ? 1.5f : 1.25f)) {
         // Slid off a button: release it and take the one under the finger (d-pad rolling).
         k.touch = nullptr;
         const int j = [self controlAt:p stickOK:NO];

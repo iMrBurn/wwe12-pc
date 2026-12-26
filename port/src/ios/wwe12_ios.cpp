@@ -155,7 +155,7 @@ __attribute__((constructor(102))) void IosInstallDefaultSettings() {
 // freezing on each new scene (log 019, 2026-11-18: 562 ms and then 240 ms compiling on the render
 // thread as the victory scene appeared, and the session's own cache held none of them). An app
 // bundle is read-only and the workflow copies nothing in, so they ride inside the executable
-// (android/wwe12_resources.cpp, 103 and 104) and are written here into Documents, which is the game
+// (android/wwe12_resources.cpp, 201 and 202) and are written here into Documents, which is the game
 // folder on iOS (pso_recorder.cpp's SeedCachePath, svr_resources.cpp's). Written again at every
 // start, as WWE12Activity.prepareFolder does on Android, so an update always brings its own.
 void InstallSeed(const std::string& dir, int id, const char* name) {
@@ -178,8 +178,8 @@ __attribute__((constructor(102))) void IosInstallSeeds() {
   if (!home) return;
   const std::string dir = std::string(home) + "/Documents";
   mkdir(dir.c_str(), 0755);
-  InstallSeed(dir, 103, "pipelines_seed.w12p");
-  InstallSeed(dir, 104, "declarations_seed.w12d");
+  InstallSeed(dir, 201, "pipelines_seed.w12p");
+  InstallSeed(dir, 202, "declarations_seed.w12d");
 }
 
 }  // namespace
