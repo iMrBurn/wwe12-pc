@@ -464,6 +464,34 @@ bool OurCashScene(PPCContext &ctx, u8 *base) {
   return true;
 }
 
+// The scene's camera (test 34, iMrBurn: "la caméra est bien au début mais apres faut corriger"): in an arena with a
+// raised ramp (RAW: 1.8 m) the game raises a scene's camera on the ramp (its command 338 at the cuts: 18 = 1.8 m, then 0
+// in the ring; every act of the game has it, a converted one doesn't), and ours stayed raised in the ring by ~1.7 m.
+// The first shot, on the ramp (eye at z > 1000), is left as it is; the others are put at the ring's height, the scene's
+// own (y -120, sub_826EDF60). Animated camera: +324 its act, +560 the eye in the act, +1168 where the act is put.
+REX_EXTERN(__imp__sub_8236CEC8);  // the animated camera's matrix made (camera, out)
+extern "C" REX_FUNC(sub_8236CEC8) {
+  constexpr float kRing = -120;
+  const u32 cam = ctx.r3.u32;
+  if (!g_cash_scene || !bd::mem::load<u32>(cam + 1440) || bd::mem::load<u32>(cam + 324) != kCashAct) {
+    __imp__sub_8236CEC8(ctx, base);
+    return;
+  }
+  const bool ramp = bd::mem::load<float>(cam + 568) > 1000;
+  const float was = bd::mem::load<float>(cam + 1172);
+  static int s_told = -1;
+  if (s_told != int(ramp)) {
+    s_told = int(ramp);
+    BD_INFO("[univers] cash-in scene: camera {}, eye y {:.0f} z {:.0f}, the game's height {:.0f} (+376 {:.0f}, +1220 {:.0f})",
+            ramp ? "on the ramp" : "in the ring: -120", bd::mem::load<float>(cam + 564), bd::mem::load<float>(cam + 568), was,
+            bd::mem::load<float>(cam + 376), bd::mem::load<float>(cam + 1220));
+  }
+  if (!ramp)
+    bd::mem::store<float>(cam + 1172, kRing);
+  __imp__sub_8236CEC8(ctx, base);
+  bd::mem::store<float>(cam + 1172, was);
+}
+
 // the act 32239 being registered (data: the game's, unpacked): ours instead, with the game's briefcase and ropes
 uint32_t CashSceneFor(uint32_t act, uint32_t data) {
   if (act != kCashAct || !g_cash_scene || !data)
