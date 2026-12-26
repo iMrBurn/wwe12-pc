@@ -748,3 +748,17 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   qu'elle est à moins de 8 cm (de moins en moins jusqu'à 16 cm) ; pas de décalage fixe, les entrées prennent la poignée
   d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
   WWE 2K25, jamais dans le dépôt.
+
+## Son des explosions des entrées ajoutées (2026-12-26, pas encore vu en jeu)
+
+Option `wwe12_entrance_pyro_sound` (éteinte par défaut), `wwe12_sound_tables.cpp` + `wwe12_pyro_banks.h`. Analyse de
+départ : Jay (note d'un joueur).
+
+- Le jeu charge la banque de sons des explosions (`sound/Entrance.pck`) d'après le NUMÉRO de l'entrée, dans une liste de
+  `pac/sound.pac` (55 numéros) ou du `sound_dlc_NN.pac` le plus récent (DLC 3 : 55, DLC 4 : 57). Un numéro absent est muet.
+- Le chargeur (`sub_827596D0`) convertit les cellules à la suite de l'en-tête, sans suivre leur pointeur « suivant » :
+  des cellules ajoutées ailleurs ne sont pas converties. La liste entière est donc réécrite à la fin de la table et le
+  seul pointeur vers elle est changé, dans la copie donnée à `sub_82759160` (disque, DLC et `mods/pac/sound.pac`).
+- Banques : les sons du `GMEV_<n>.bin` du mod (enregistrement 0, type 1, valeur 10 = numéro du son), deux au plus comme
+  les entrées 338, 509 et 702 du jeu ; ou la ligne `pyro_bank=Pyro_Kane,Pyro_Edge` du manifeste.
+- Table son -> banque : 40 des 43 entrées du jeu qui ont des sons donnent leur vraie banque ; 509, 702 et 771 diffèrent.

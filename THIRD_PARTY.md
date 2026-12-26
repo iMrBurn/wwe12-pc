@@ -174,3 +174,6 @@ dans `port/dist/THIRD_PARTY_NOTICES.txt` (livré avec chaque version, textes dan
   caméra en miroir, effets, catcheur estompé), la règle des os et des matrices, leurs seuils mesurés, et la table des
   matrices par shader (`tools/gen_interp_shaders.py`, d'après son `port/tools/interp_shader_blocks.py`).
   Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors.
+- Son des explosions des entrées ajoutées (2.0, `wwe12_entrance_pyro_sound`, `port/src/native/wwe12_pyro_banks.h`) :
+  cause trouvée par Jay (un joueur), avec la description de la liste de `sound.pac` et la table son -> banque
+  (note transmise à l'utilisateur, 2026-12-26). Vérifiées dans les données du jeu, code écrit par nous.
