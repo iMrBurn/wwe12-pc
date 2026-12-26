@@ -30,10 +30,10 @@ target_sources(wwe12 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/android/wwe12_andr
     "${CMAKE_CURRENT_SOURCE_DIR}/src/android/wwe12_jobwatch.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/android/wwe12_resources.cpp")
 
-# Ressources de l'exe PC (boutons PlayStation, I Quit / Special Referee de WWE '13) mises dans la bibliothèque : même jeu que sur PC.
+# Ressources de l'exe PC (101 à 105 de wwe12.rc.in) mises dans la bibliothèque : même jeu que sur PC.
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/android/wwe12_resources.cpp" PROPERTIES
     COMPILE_DEFINITIONS "WWE12_RES_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/res\""
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/res/ps3_buttons.bin;${CMAKE_CURRENT_SOURCE_DIR}/res/iquit13.bin")
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/res/ps3_buttons.bin;${CMAKE_CURRENT_SOURCE_DIR}/res/iquit13.bin;${CMAKE_CURRENT_SOURCE_DIR}/res/ecw_svr11.bin;${CMAKE_CURRENT_SOURCE_DIR}/res/mitb_2k25.bin;${CMAKE_CURRENT_SOURCE_DIR}/res/cashin_2k25.bin")
 
 # Pilotes Vulkan personnalisés (Turnip…, choisis dans le launcher) : libadrenotools
 # (https://github.com/bylaws/libadrenotools, BSD-2-Clause, avec son sous-module) clonée dans

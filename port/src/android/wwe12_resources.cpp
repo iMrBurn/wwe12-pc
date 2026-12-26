@@ -1,7 +1,7 @@
-// Android and iPhone: the Windows exe's resources (RCDATA 101 = PlayStation button icons, 102 = WWE '13's
-// I Quit / Special Guest Referee motions and HUD images; port/res/wwe12.rc.in) put in the library (Android)
-// or the executable (iOS), so the phone has the same game as the PC. FindResourceW & co. of
-// compat/windows.h read them from here.
+// Android and iPhone: the Windows exe's resources (port/res/wwe12.rc.in) put in the library (Android) or
+// the executable (iOS), so the phone has the same game as the PC. FindResourceW & co. of compat/windows.h
+// read them from here. A resource added to wwe12.rc.in goes in the two lists below, and in OBJECT_DEPENDS
+// of cmake/android.cmake and cmake/ios.cmake.
 #include <cstddef>
 #include <cstdint>
 
@@ -20,90 +20,49 @@
 #define WWE12_RES_SYM(name) name
 #endif
 
+#define WWE12_RES_DATA(id, file)                                \
+  ".balign 16\n"                                                \
+  ".global " WWE12_RES_SYM("wwe12_res" #id "_begin") "\n"       \
+  WWE12_RES_SYM("wwe12_res" #id "_begin") ":\n"                 \
+  ".incbin \"" WWE12_RES_DIR "/" file "\"\n"                    \
+  ".global " WWE12_RES_SYM("wwe12_res" #id "_end") "\n"         \
+  WWE12_RES_SYM("wwe12_res" #id "_end") ":\n"
+
 __asm__(
     WWE12_RES_SECTION
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res101_begin") "\n"
-    WWE12_RES_SYM("wwe12_res101_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/ps3_buttons.bin\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res101_end") "\n"
-    WWE12_RES_SYM("wwe12_res101_end") ":\n"
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res102_begin") "\n"
-    WWE12_RES_SYM("wwe12_res102_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/iquit13.bin\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res102_end") "\n"
-    WWE12_RES_SYM("wwe12_res102_end") ":\n"
+    WWE12_RES_DATA(101, "ps3_buttons.bin")  // PlayStation button icons
+    WWE12_RES_DATA(102, "iquit13.bin")      // WWE '13's I Quit / Special Guest Referee motions and HUD images
+    WWE12_RES_DATA(103, "ecw_svr11.bin")    // SvR 2011's ECW arena
+    WWE12_RES_DATA(104, "mitb_2k25.bin")    // the Money in the Bank briefcase entrances
+    WWE12_RES_DATA(105, "cashin_2k25.bin")  // the briefcase cash-in scene
 #if defined(WWE12_IOS)
-    // iPhone: 103-105 are the PC exe's (SvR 2011's ECW arena, the 17 briefcase entrances, the cash-in
-    // scene; port/res/wwe12.rc.in). 201 / 202 are the iPhone's own: the pipelines and vertex declarations
-    // a developer's PC has met, which the PC zip and the APK ship as files beside the game; an app bundle
-    // is read-only, so wwe12_ios.cpp writes them into Documents, the game folder on iOS.
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res103_begin") "\n"
-    WWE12_RES_SYM("wwe12_res103_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/ecw_svr11.bin\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res103_end") "\n"
-    WWE12_RES_SYM("wwe12_res103_end") ":\n"
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res104_begin") "\n"
-    WWE12_RES_SYM("wwe12_res104_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/mitb_2k25.bin\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res104_end") "\n"
-    WWE12_RES_SYM("wwe12_res104_end") ":\n"
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res105_begin") "\n"
-    WWE12_RES_SYM("wwe12_res105_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/cashin_2k25.bin\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res105_end") "\n"
-    WWE12_RES_SYM("wwe12_res105_end") ":\n"
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res201_begin") "\n"
-    WWE12_RES_SYM("wwe12_res201_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/pipelines_seed.w12p\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res201_end") "\n"
-    WWE12_RES_SYM("wwe12_res201_end") ":\n"
-    ".balign 16\n"
-    ".global " WWE12_RES_SYM("wwe12_res202_begin") "\n"
-    WWE12_RES_SYM("wwe12_res202_begin") ":\n"
-    ".incbin \"" WWE12_RES_DIR "/declarations_seed.w12d\"\n"
-    ".global " WWE12_RES_SYM("wwe12_res202_end") "\n"
-    WWE12_RES_SYM("wwe12_res202_end") ":\n"
+    // 201 / 202 (iPhone only, not in wwe12.rc.in): the pipelines and vertex declarations a developer's PC has
+    // already met (pso_recorder.cpp, svr_resources.cpp). The PC zip and the APK ship them as files; the
+    // iPhone's executable carries them and wwe12_ios.cpp writes them into Documents. No game data.
+    WWE12_RES_DATA(201, "pipelines_seed.w12p")
+    WWE12_RES_DATA(202, "declarations_seed.w12d")
 #endif
     ".text\n");
 
-extern "C" const uint8_t wwe12_res101_begin[], wwe12_res101_end[], wwe12_res102_begin[], wwe12_res102_end[];
-#if defined(WWE12_IOS)
-extern "C" const uint8_t wwe12_res103_begin[], wwe12_res103_end[],
-    wwe12_res104_begin[], wwe12_res104_end[],
-    wwe12_res105_begin[], wwe12_res105_end[],
-    wwe12_res201_begin[], wwe12_res201_end[],
-    wwe12_res202_begin[], wwe12_res202_end[];
-#endif
+#define WWE12_RES_CASE(id)                                                                        \
+  case id: {                                                                                      \
+    extern const uint8_t begin##id[] __asm__(WWE12_RES_SYM("wwe12_res" #id "_begin"));            \
+    extern const uint8_t end##id[] __asm__(WWE12_RES_SYM("wwe12_res" #id "_end"));                \
+    static const Wwe12Resource r{begin##id, DWORD(end##id - begin##id)};                          \
+    return &r;                                                                                    \
+  }
 
 const Wwe12Resource *Wwe12AndroidResource(int id) {
-  static const Wwe12Resource r101{wwe12_res101_begin, DWORD(wwe12_res101_end - wwe12_res101_begin)};
-  static const Wwe12Resource r102{wwe12_res102_begin, DWORD(wwe12_res102_end - wwe12_res102_begin)};
-  if (id == 101)
-    return &r101;
-  if (id == 102)
-    return &r102;
+  switch (id) {
+    WWE12_RES_CASE(101)
+    WWE12_RES_CASE(102)
+    WWE12_RES_CASE(103)
+    WWE12_RES_CASE(104)
+    WWE12_RES_CASE(105)
 #if defined(WWE12_IOS)
-  static const Wwe12Resource r103{wwe12_res103_begin, DWORD(wwe12_res103_end - wwe12_res103_begin)};
-  if (id == 103)
-    return &r103;
-  static const Wwe12Resource r104{wwe12_res104_begin, DWORD(wwe12_res104_end - wwe12_res104_begin)};
-  if (id == 104)
-    return &r104;
-  static const Wwe12Resource r105{wwe12_res105_begin, DWORD(wwe12_res105_end - wwe12_res105_begin)};
-  if (id == 105)
-    return &r105;
-  static const Wwe12Resource r201{wwe12_res201_begin, DWORD(wwe12_res201_end - wwe12_res201_begin)};
-  if (id == 201)
-    return &r201;
-  static const Wwe12Resource r202{wwe12_res202_begin, DWORD(wwe12_res202_end - wwe12_res202_begin)};
-  if (id == 202)
-    return &r202;
+    WWE12_RES_CASE(201)
+    WWE12_RES_CASE(202)
 #endif
+  }
   return nullptr;  // 1 = the exe's icon: none here
 }
