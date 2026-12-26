@@ -6,6 +6,7 @@
 // block's number in their names). SvR 2011's scenes have cameras 60, 61 and 66: 66 is written as 62.
 //
 // svr_scene_convert <ymks bank> <template record, or Nyujyo0.pac> <act number> <out record> [act for the header]
+// [ramp=<source frame>,<camera down>,<role>,<role up>] (2K25 cash-in scene: ramp=126,170,2,30)
 // The template gives the record header and the body template (a WWE '12 act's first role block).
 #include <cstdio>
 #include <fstream>
@@ -80,6 +81,12 @@ int main(int argc, char **argv) {
       std::copy(h.begin(), h.begin() + 0x70, tpl_head.begin());
   }
   const int act = std::atoi(argv[3]);
+  // the scene's first shot, on the ramp (a WWE 2K25 scene: its ramp is higher than WWE '12's, SvR 2011's lower): until
+  // this frame of the source, the camera is moved down and the role up (cm)
+  int ramp_end = 0, ramp_role = -1;
+  double ramp_cam = 0, ramp_up = 0;
+  if (argc > 6 && std::sscanf(argv[6], "ramp=%d,%lf,%d,%lf", &ramp_end, &ramp_cam, &ramp_role, &ramp_up) != 4)
+    return std::fprintf(stderr, "ramp=<source frame>,<camera down>,<role>,<role up>\n"), 1;
   Ctx ctx;
   std::vector<Motion> bank;
   Span T;
@@ -118,6 +125,10 @@ int main(int argc, char **argv) {
       std::vector<BodyKey> keys;
       if (!BodyKeys(m->data, T, keys, ctx))
         return std::fprintf(stderr, "role %d: %s\n", y, ctx.why.c_str()), 1;
+      if (y == ramp_role)
+        for (auto &k : keys)
+          if (k.frame < ramp_end)
+            k.root[1] -= ramp_up / (10 * kRootUnit);
       std::map<int, std::vector<Span>> fe;
       for (auto &k : keys)
         for (auto &ev : k.events)
@@ -134,6 +145,9 @@ int main(int argc, char **argv) {
         return std::fprintf(stderr, "track %d (camera?): %s\n", y, ctx.why.c_str()), 1;
       if (keys.empty())
         continue;
+      for (auto &k : keys)
+        if (k.f + k.c < ramp_end)  // (the key's target frame: the cut itself is the next shot's)
+          k.eye[1] += ramp_cam;
       if (!CameraBlock(keys, 2 * int(m->frames) + 1, pel, b.raw, ctx))
         return std::fprintf(stderr, "camera %d: %s\n", y, ctx.why.c_str()), 1;
       for (auto &t : b.raw.tracks)

@@ -2129,7 +2129,7 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 (les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
 17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
 
-**CASH IN dans le menu pause et sa scène** (codé et compilé le 2026-12-26, **jamais vu en jeu**, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
+**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; caméra de la rampe corrigée ensuite, à revoir, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
 D'après le mod de BryanCisf : la ligne apparaît dans un match de titre en un contre un quand un détenteur de mallette peut viser ce titre. OUI arrête
 le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) passe au début, puis chacun reste où elle le laisse.
   - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
@@ -2142,5 +2142,9 @@ le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) pas
   - Scène : celle du jeu (WCID liste 1 n 42, acte 32239) demandée par manager + 5020 = 1 pendant `sub_826C1578` seulement ; distribution et 4e rôle
     (l'adversaire, à terre) à nous ; mouvements remplacés à la lecture de l'acte (ressource 105) ; mallette et cordes du jeu, recalées sur 1146 images.
     État après la scène = 2e octet du rôle (2 à terre, 8 champion affaibli), posé par le jeu (`sub_826E9ED8`).
+  - Caméra « trop haute » (essai 33) : seul le premier plan, sur la rampe (images 0-251), était faux. La rampe de 2K25 est plus haute que celle de WWE '12 :
+    la caméra passait 1,70 m trop haut (le toit seul à l'image à la fin du plan), et le porteur marchait 30 cm trop bas (chevilles à y 120 ; 90 dans l'acte
+    d'origine). Reconverti avec `svr_scene_convert <1097> <Nyujyo0.pac> 32239 <sortie> "" ramp=126,170,2,30` ; les autres plans sont inchangés.
+    Vérifié hors du jeu en plaçant les têtes avec un vrai squelette : le porteur reste au centre, comme dans la scène d'origine.
   - Quitter avant la fin : le match redevient un contre un, la mallette est gardée.
   - À voir en jeu : si les entrées passent avant ou après la scène.
