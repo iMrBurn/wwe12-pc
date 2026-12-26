@@ -41,6 +41,8 @@ REXCVAR_DEFINE_BOOL(wwe12_2v2v2, true, "WWE12",
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#elif defined(__ANDROID__) || defined(WWE12_IOS)
+#include <windows.h>
 #endif
 
 #include <atomic>
@@ -112,7 +114,7 @@ bool LayoutsWritable() {
   static int state = 0;  // 0 not tried, 1 writable, -1 no
   if (state == 0) {
     state = 1;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__) || defined(WWE12_IOS)  // (phones: android/compat/windows.h)
     for (u32 va = kLayouts & ~0xFFFu; va < kLayouts + 13 * kLayoutSize; va += 0x1000) {
       DWORD old = 0;
       if (!VirtualProtect(bd::mem::at<u8>(va), 0x1000, PAGE_READWRITE, &old)) {
