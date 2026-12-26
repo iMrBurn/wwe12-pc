@@ -2129,5 +2129,14 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 (les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
 17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
 
-**Pas fait** : la scène d'encaissement en plein match (UNVS 1097, 1098 du mod de BryanCisf, de WWE 2K25 ; accord de l'utilisateur noté dans
-`docs/donnees_autorisees.md`).
+**CASH IN dans le menu pause et sa scène** (codé et compilé le 2026-12-26, **jamais vu en jeu**, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
+D'après le mod de BryanCisf : la ligne apparaît dans un match de titre en un contre un quand un détenteur de mallette peut viser ce titre. OUI arrête
+le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) passe au début, puis chacun reste où elle le laisse.
+  - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
+    compte à page + 44 et [page + 36] + 32. La ligne 9 (NEXT MOMENT) sert ; confirmation = celle de NEXT MATCH (`sub_825119B8`, textes 27910-27912).
+  - Rejouer le match : manager = [0x83231548] ; + 5048 (match suivant) caché pendant `sub_826C95E0`, sinon le match arrêté est simulé ; `sub_826BAF28` rend le même match.
+  - Scène : celle du jeu (WCID liste 1 n 42, acte 32239) demandée par manager + 5020 = 1 pendant `sub_826C1578` seulement ; distribution et 4e rôle
+    (l'adversaire, à terre) à nous ; mouvements remplacés à la lecture de l'acte (ressource 105) ; mallette et cordes du jeu, recalées sur 1146 images.
+    État après la scène = 2e octet du rôle (2 à terre, 8 champion affaibli), posé par le jeu (`sub_826E9ED8`).
+  - Quitter avant la fin : le match redevient un contre un, la mallette est gardée.
+  - À voir en jeu : si les entrées passent avant ou après la scène.

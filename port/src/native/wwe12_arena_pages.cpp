@@ -3588,3 +3588,12 @@ void Wwe12ArenaPlay(int n, uint32_t stage) {
   }
   g_reload_vs = false;
 }
+
+// a file shipped in the exe (wwe12_universe_cash_pause.h: the cash-in scene, resource 105); empty: none
+std::vector<uint8_t> Wwe12ShippedFile(int resource, const char *name) {
+  std::vector<uint8_t> out;
+  for (const auto &f : ShippedFiles(resource))
+    if (f.name == name && f.Read(out))
+      return out;
+  return {};
+}

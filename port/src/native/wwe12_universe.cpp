@@ -242,6 +242,10 @@ void TourneyMenu(const PPCContext &in, uint8_t *base);  // EDIT UNIVERSE > TOURN
 const char *TourneyMenuName();                          // ("TOURNAMENTS", in the game's language)
 // (the interference's type chosen by the player: the box's question while it asks ours, at the end of the file)
 uint32_t InterferenceQuestionText(uint32_t id);
+// (wwe12_universe_cash_pause.h: CASH IN in the pause menu)
+uint32_t PauseCashText(uint32_t id);
+bool OurCashScene(PPCContext &ctx, uint8_t *base);
+uint32_t CashSceneFor(uint32_t act, uint32_t data);
 bool InterferenceChoice(const PPCContext &ctx, uint8_t *base, uint32_t card);
 void InterferenceKindBegin();
 void InterferenceKindEnd();
@@ -1842,6 +1846,10 @@ extern "C" REX_FUNC(sub_821A4400) {
   }
   const u32 id = ctx.r4.u32;
   __imp__sub_821A4400(ctx, base);
+  if (const u32 text = PauseCashText(id)) {
+    ctx.r3.u64 = text;
+    return;
+  }
   if (const u32 text = InterferenceQuestionText(id)) {  // (the interference box asking our question)
     ctx.r3.u64 = text;
     return;
@@ -15881,6 +15889,8 @@ REX_EXTERN(__imp__sub_826D66F0);  // WCID: a list's base
 extern "C" REX_FUNC(sub_826DC408) {
   const u32 buf = ctx.r3.u32, list = ctx.r4.u32, n = ctx.r5.u32;
   const PPCContext in = ctx;
+  if (OurCashScene(ctx, base))
+    return;
   __imp__sub_826DC408(ctx, base);
   if (!REXCVAR_GET(wwe12_universe_scene_probe))
     return;
@@ -16357,7 +16367,9 @@ u32 AddedSceneFor(const PPCContext &in, u8 *base, u32 act, u32 data) {
 REX_EXTERN(__imp__sub_82486648);
 extern "C" REX_FUNC(sub_82486648) {
   const u32 rec = ctx.r3.u32, data = ctx.r4.u32;
-  if (t_act_reader)
+  if (const u32 cash = t_act_reader ? CashSceneFor(bd::mem::load<u16>(rec), data) : 0)
+    ctx.r4.u64 = cash;
+  else if (t_act_reader)
     if (const u32 ours = AddedSceneFor(ctx, base, bd::mem::load<u16>(rec), data))
       ctx.r4.u64 = ours;
   __imp__sub_82486648(ctx, base);
@@ -21276,3 +21288,4 @@ REX_EXTERN(__imp__sub_826D5088);  // #1 contenders: read (table, title, place)
 #include "wwe12_universe_extras.h"
 #include "wwe12_universe_mitb.h"
 #include "wwe12_universe_mitb_entrance.h"
+#include "wwe12_universe_cash_pause.h"
