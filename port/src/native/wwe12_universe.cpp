@@ -136,7 +136,7 @@ void ExtrasUniverseChanged(bool fresh);
 uint32_t FirstYear();
 void AskStartYear(const PPCContext &in, uint8_t *base, std::function<void(const PPCContext &, uint8_t *, uint32_t)> done);
 // (2.0) Money in the Bank, the Elimination Chamber, tournaments (wwe12_universe_mitb.h, included at the end of the file)
-REXCVAR_DEFINE_BOOL(wwe12_universe_events, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_universe_events, true, "WWE12",
                     "Universe: in MATCH OPTIONS, qualifying matches for Money in the Bank and the Elimination Chamber "
                     "with the Superstars you choose, and a cash-in before a match or in it (Triple Threat); in "
                     "TOURNAMENTS, a title shot, a vacant title or the Prestige Cup (2.0).");

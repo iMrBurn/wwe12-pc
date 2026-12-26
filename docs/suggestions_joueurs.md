@@ -149,4 +149,4 @@ Mods portés :
 ## 2026-12-23 : tournois en poules (TheCreature, Discord)
 
 **Round robin** en exhibition et dans l'Univers, comme le G1 Climax (NJPW) ou le Continental Classic (AEW). Univers : codé le 2026-12-25
-(`docs/univers.md`, section 57, éteint par défaut avec `wwe12_universe_events`), essai en jeu à faire. Exhibition : pas fait.
+(`docs/univers.md`, section 57, `wwe12_universe_events`, allumé par défaut), vu en jeu le même jour. Exhibition : pas fait.

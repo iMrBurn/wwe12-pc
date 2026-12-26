@@ -2042,11 +2042,11 @@ Un enjeu refusé dit maintenant qui bloque et quel titre mettre en jeu (Eve éta
 
 Code : `port/src/native/wwe12_universe_mitb.h` (inclus à la fin de `wwe12_universe.cpp`, après les extras) ; mallette violette dans
 `wwe12_arena_pages.cpp`. Idées du mod Univers de BryanCisf pour SvR 2011, avec son accord ; code écrit pour WWE '12, rien repris de ses fichiers.
-**Tournoi en poules (essai 28) et encaissement avant un match (essai 29) vus en jeu ; le reste compilé, pas encore vu.** Options, toutes comme le jeu d'origine par défaut :
+**Tournoi en poules (essai 28) et encaissement avant un match (essai 29) vus en jeu ; le reste compilé, pas encore vu.** Options :
 
 | Option | Effet | Où |
 |---|---|---|
-| `wwe12_universe_events` (false) | lignes de MATCH OPTIONS et tournois en plus | pas de ligne de menu |
+| `wwe12_universe_events` (true depuis le 2026-12-26, décision de l'utilisateur) | lignes de MATCH OPTIONS et tournois en plus | pas de ligne de menu |
 | `wwe12_universe_cash_in_ai` (false) | l'IA encaisse seule | UNIVERSE OPTIONS > SPECIAL MATCHES |
 | `wwe12_universe_chamber_shot` (false) | enjeu de la Chamber : un match de titre à WrestleMania | UNIVERSE OPTIONS > SPECIAL MATCHES |
 | `wwe12_universe_mitb_briefcases` = 3 | une mallette par marque, la 3e marque comprise | UNIVERSE OPTIONS > SPECIAL MATCHES |
@@ -2129,7 +2129,7 @@ Chambers, titre en jeu quand le champion est dans le match, titre vacant en jeu,
 (les mods prennent 499 et en descendant). Supprimée par le joueur, une entrée ne revient pas (`default_entrances.txt`). Vérifié au démarrage :
 17 écrites, rien au 2e lancement, numéro pris, entrée supprimée. Pas sur Android (ressource absente, comme l'arène ECW).
 
-**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; début de la scène et fin du match validés à l'essai 34 ; caméra dans le ring, mallette et sa couleur corrigées après l'essai 35, à revoir, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
+**CASH IN dans le menu pause et sa scène** (2026-12-26, **la ligne et la reprise vues en jeu** : « ca marche nickel », essai 33 ; début de la scène et fin du match validés à l'essai 34 ; caméra dans le ring, mallette et sa couleur corrigées après l'essai 35, scène validée à l'essai 37, `wwe12_universe_cash_pause.h`, avec `wwe12_universe_events`).
 D'après le mod de BryanCisf : la ligne apparaît dans un match de titre en un contre un quand un détenteur de mallette peut viser ce titre. OUI arrête
 le match, qui est rejoué aussitôt en Triple Threat ; sa scène (UNVS 1097) passe au début, puis chacun reste où elle le laisse.
   - Menu pause : lignes de la page à page + 1012 (`sub_82528690`), textes dans le tableau page + 40 (20 octets par ligne, texte à + 16, + 4 = cachée),
