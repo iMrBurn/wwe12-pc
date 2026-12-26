@@ -21,6 +21,7 @@ using DWORD64 = uint64_t;
 using BOOL = int;
 using LONG = int32_t;
 using UINT = unsigned int;
+using ULONGLONG = unsigned long long;
 using ULONG_PTR = uintptr_t;
 using SIZE_T = size_t;
 using HANDLE = void *;
@@ -180,7 +181,7 @@ inline int GetSystemMetrics(int) { return 0; }
 using HRSRC = void *;
 using HGLOBAL = void *;
 #define MAKEINTRESOURCEW(i) (reinterpret_cast<const wchar_t *>(static_cast<uintptr_t>(i)))
-// 1.4 : les ressources 101 (icônes PlayStation) et 102 (I Quit / Special Referee de WWE '13) sont dans la
+// Les ressources 101 à 105 (port/res/wwe12.rc.in) sont dans la
 // bibliothèque (src/android/wwe12_resources.cpp), comme dans l'exe PC ; les autres (icône, 1) sont absentes.
 struct Wwe12Resource {
   const void *data;
