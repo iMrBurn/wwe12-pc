@@ -749,13 +749,13 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
   WWE 2K25, jamais dans le dépôt.
 
-- **Entrées à mallette de WWE 2K25 (paquet de BryanCisf), 2026-12-26** : leurs poses utilisent les axes de l'autre main
-  (188 lu comme 187 et inversement). Avec la règle des disques, la poignée tombe quand même dans le poing (elle est sur
-  l'axe commun aux deux), mais une mallette tenue à deux mains flotte à côté des mains et une mallette posée tourne avec
-  le bras. `Held2K25()` (allumé par `svr_pack_entrance` seulement ; les disques SvR 2011 gardent leur règle, mesurée).
-  Preuve : le point fixe dans le monde retrouvé par moindres carrés, 1 à 3 cm sur des centaines d'images.
-  Avec lui : mallette à 0,8 (205 / 256, taille de la 2053), clés du corps plus fines (0,04°) : posée, elle tremble de
-  0,1 cm. En main ou posée 98 % du temps sur les 17, le reste = lancers (calcul, à voir en jeu).
+- **Repère d'un objet tenu (2026-12-26)** : le moteur l'attache dans les axes de l'os de la main tournés d'un demi-tour
+  autour de x. Prouvé sur les ceintures tenues à deux mains de WWE '12 (l'autre main sur l'objet : 64 cas sur 75, 4 avec
+  l'os brut) et en redessinant une capture du jeu. La règle ci-dessus est donc juste pour tout, le paquet 2K25 compris.
+  Un essai avec « les axes de l'autre main » (849722ea) était faux : vu en jeu, pire qu'avant. Tout calcul de main hors
+  jeu doit tenir compte de ce demi-tour ; creux du poing en z -1,6 (il était à +1,6, vers le dos de la main).
+- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,8 (205 / 256, taille de la
+  2053), clés du corps plus fines (0,04°) pour qu'une mallette posée ne tremble pas.
 - Deux défauts du paquet lui-même, corrigés dans ses fichiers avant la conversion : 26007 (GENERIC FEMALE), segments 15
   (après l'image 256) et 20 : mallette décalée de (91, 0, 53) cm dans le monde, et -10 en hauteur quand elle est tenue ;
   26003 (CARMELLA), segments 15 (images 88-204) et 20 (4-184, 194-220) : poignée 20 à 45 cm sous le poing gauche.

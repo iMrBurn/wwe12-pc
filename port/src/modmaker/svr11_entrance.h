@@ -1380,14 +1380,9 @@ inline bool BodyTemplate(const Bytes &rec0, std::vector<TemplateTrack> &out, Ctx
   return true;
 }
 
-// BryanCisf's WWE 2K25 briefcase entrances (tools/dev/svr_pack_entrance only): their prop records use the hands' axes
-// the other way round from the discs' own (188 as 187, 187 as 188). Read as the discs', the handle still falls in the
-// fist (it lies on the axis the two share), but a case held by its two sides floated beside the hands and one laid on
-// the mat swung around with the arm. Measured on the 17 entrances, 2026-12-26: read this way a laid case keeps its
-// place within 1-3 cm for hundreds of frames, and both fists meet its sides.
-// With it: the case at 0.8 (2557 is 1.25 times the 2053 they were made with: hands sunk in its sides, its bottom 9 cm
-// under the mat; WWE '12 has held props at 196 / 256 itself, entrances 605 and 615), and finer body keys (a case laid
-// 3 m away shows every tenth of a degree of the arm).
+// BryanCisf's WWE 2K25 briefcase entrances (tools/dev/svr_pack_entrance only): the case at 0.8 (2557 is 1.25 times the
+// 2053 they were made with: hands sunk in its sides, its bottom 9 cm under the mat; WWE '12 has held props at 196 / 256
+// itself, entrances 605 and 615), and finer body keys (a case laid 3 m away shows every tenth of a degree of the arm).
 inline bool &Held2K25() {
   static bool on = false;
   return on;
@@ -1986,9 +1981,11 @@ inline const V3 *GripOf(uint32_t model) {
   static const V3 k2557{0.0, -2.6, -1.87}, k2557s{0.0, -2.6 * kCaseScale / 256, -1.87 * kCaseScale / 256};
   return model != 2557 ? nullptr : Held2K25() ? &k2557s : &k2557;
 }
-// The hollow of a closed fist in the hand's axes, cm, either hand (between WWE '12's knuckles, z -1, and finger tips,
-// z 3.7; ch139's finger bones in these entrances' poses); y 0: the middle of the four fingers.
-inline constexpr double kFistX = 8.8, kFistZ = 1.6;
+// The hollow of a closed fist in a held prop's axes, cm, either hand (between WWE '12's knuckles and finger tips; ch139's
+// finger bones in these entrances' poses); y 0: the middle of the four fingers. A held prop's axes are the hand bone's
+// turned half a turn about x (the palm at z < 0): measured on WWE '12's own two-hand holds, 2026-12-26 - the other hand
+// on the belt in 64 cases of 75 read so, 4 read as the bone's.
+inline constexpr double kFistX = 8.8, kFistZ = -1.6;
 inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNode> &nodes, Raw &out,
                       std::map<int, std::vector<Span>> &fe, Ctx &ctx, const V3 *grip = nullptr) {
   std::vector<std::pair<int, Span>> recs;
@@ -2124,11 +2121,9 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   std::vector<PosKey> root;
   for (auto &k : ch[0])
     root.push_back({k.t, {k.v[0] / 10.0, k.v[1] / 10.0, k.v[2] / 10.0}});
-  // (whose axes the record uses: the hand's, or the other's, Held2K25)
-  auto axes_at = [&](int t) { return Held2K25() ? 1 - side_at(t) : side_at(t); };
   if (!hands.empty()) {
     for (auto &k : root)
-      k.v = axes_at(k.t) == 1 ? V3{k.v[0], -k.v[2], k.v[1]} : V3{k.v[0], k.v[2], -k.v[1]};
+      k.v = side_at(k.t) == 1 ? V3{k.v[0], -k.v[2], k.v[1]} : V3{k.v[0], k.v[2], -k.v[1]};
     if (!ch.count(100))
       ch[100].push_back({0, {0.0, 0.0, 0.0}});
     if (hands.size() > 1 || ch[100].size() == 1)
@@ -2140,7 +2135,7 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
             ks.insert(at, {t, std::prev(at)->v});
         }
     for (auto &k : ch[100]) {
-      const V3 e = EulerZyx(Mul3(HandA(axes_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
+      const V3 e = EulerZyx(Mul3(HandA(side_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
       k.v = {e[0] / kAng, e[1] / kAng, e[2] / kAng};
     }
     // its handle brought to the hollow of the fist while it is in the hand (within 8 cm; from 8 to 16 cm less and less;
