@@ -212,7 +212,7 @@ dans `wwe12_match_modes.cpp`, `wwe12_iquit.cpp` (sub_82261320) et `wwe12_match_t
 - Plus de 6 catcheurs (étude 8 catcheurs, en pause) : le code ne parcourt que les 6 places.
 - Le test à 2 manettes humaines reste à faire ; il est dans « Tests avant 2.0 » de la feuille de route.
 
-## Façon nouveaux 2K (2026-12-26, option `wwe12_tag_switch_2k`, éteinte par défaut, à voir en jeu)
+## Façon nouveaux 2K (2026-12-26, option `wwe12_tag_switch_2k`, validée et allumée par défaut par l'utilisateur le même jour)
 
 Demande de l'utilisateur : « soit s'inspirer des nouveaux jeux, ou faire un mélange des 2 ». Dans WWE 2K24 / 2K25, le bouton View
 montre la cible et prend le partenaire, R3 change de cible.
@@ -222,5 +222,5 @@ montre la cible et prend le partenaire, R3 change de cible.
   vont pas au jeu pendant ce temps.
 - Pendant un coup ou une prise, le choix attend jusqu'à 10 s (1,5 s avant).
 - Essai automatique du 2026-12-26 (6 catcheurs, manette simulée) : choix, appui court, « personne » et attente marchent d'après le
-  journal ; les noms à l'écran n'ont pas encore été vus. Pendant un BREAKING POINT, l'horloge du match est arrêtée : BACK ne fait rien.
+  journal ; l'utilisateur l'a vu et validé. Pendant un BREAKING POINT, l'horloge du match est arrêtée : BACK ne fait rien.
 - La manette simulée (`remote_pad.txt`) sait maintenir un bouton : `hold<bouton>` / `release<bouton>`.

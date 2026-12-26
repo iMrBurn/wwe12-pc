@@ -20,7 +20,7 @@
 // 1.5 s and the switch is made at its end. The superstar taken gets his AI info's camera angle kept fresh (the stick's
 // directions). A marker "P1".."P4" over each pad's superstar (ImGui: the game has none).
 //
-// As WWE 2K22 and later (wwe12_tag_switch_2k, 2026-12-26, the user's wish: "s'inspirer des nouveaux jeux, ou faire un mélange des
+// As WWE 2K22 and later (wwe12_tag_switch_2k, 2026-12-26, on by default the same day by his decision, the user's wish: "s'inspirer des nouveaux jeux, ou faire un mélange des
 // 2"): there View shows the target and takes the tag partner. Here BACK pressed shortly takes the partner in the ring,
 // else the next superstar (never "nobody"); BACK held shows the names over the heads, a stick or the D-pad chooses (left / right as on
 // screen, down: the computer plays everyone) and letting go takes the one chosen. The sticks don't move the superstar
@@ -32,7 +32,7 @@ REXCVAR_DEFINE_BOOL(wwe12_tag_switch, true, "WWE12",
                     "BACK (keyboard Tab) in a match: control the next superstar in the ring (opponents too), the computer "
                     "takes the one you leave.");
 
-REXCVAR_DEFINE_BOOL(wwe12_tag_switch_2k, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_tag_switch_2k, true, "WWE12",
                     "The switch as in the recent WWE 2K games: BACK takes the partner (else the next superstar), BACK "
                     "held shows the names and a stick chooses.");
 REXCVAR_DECLARE(uint32_t, user_language);
