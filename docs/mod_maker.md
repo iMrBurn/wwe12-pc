@@ -754,8 +754,9 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   l'os brut) et en redessinant une capture du jeu. La règle ci-dessus est donc juste pour tout, le paquet 2K25 compris.
   Un essai avec « les axes de l'autre main » (849722ea) était faux : vu en jeu, pire qu'avant. Tout calcul de main hors
   jeu doit tenir compte de ce demi-tour ; creux du poing en z -1,6 (il était à +1,6, vers le dos de la main).
-- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,8 (205 / 256, taille de la
-  2053), clés du corps plus fines (0,04°) pour qu'une mallette posée ne tremble pas.
+- Entrées à mallette de WWE 2K25 (`Held2K25()`, `svr_pack_entrance` seulement) : mallette à 0,7 (179 / 256 ; 0,8,
+  taille de la 2053, encore trop grande pour l'utilisateur ; plus petit, les prises à deux mains ne toucheraient plus),
+  clés du corps plus fines (0,04°) pour qu'une mallette posée ne tremble pas.
 - Deux défauts du paquet lui-même, corrigés dans ses fichiers avant la conversion : 26007 (GENERIC FEMALE), segments 15
   (après l'image 256) et 20 : mallette décalée de (91, 0, 53) cm dans le monde, et -10 en hauteur quand elle est tenue ;
   26003 (CARMELLA), segments 15 (images 88-204) et 20 (4-184, 194-220) : poignée 20 à 45 cm sous le poing gauche.
@@ -763,7 +764,7 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   avait pas (règle du tunnel de MVP). Aucun des ~160 blocs d'objets tenus de WWE '12 (166 / 167) n'en a. Avec elle, la
   mallette pendait 10 à 16 cm sous le poing de Beth Phoenix (mesuré sur la vidéo de l'utilisateur, squelette recalé sur
   les images), quelle que soit la main d'accroche. Explication supposée, non lue dans le code du jeu : 179 (1 / 2)
-  compense la taille du catcheur pour un objet libre. À voir en jeu.
+  compense la taille du catcheur pour un objet libre. Vu en jeu le 2026-12-26 : « c'est quasi parfait, on garde ».
 - 26007 et 26003 étaient aussi accrochées à la main qui ne tient pas la mallette (19 % et 27 % du temps ; les 15 autres :
   0 à 3 %) : même place dans le monde, bonne main (`work/mitb_2k25/rehand.py`, `fixed3/`, hors du dépôt).
 

@@ -1380,14 +1380,14 @@ inline bool BodyTemplate(const Bytes &rec0, std::vector<TemplateTrack> &out, Ctx
   return true;
 }
 
-// BryanCisf's WWE 2K25 briefcase entrances (tools/dev/svr_pack_entrance only): the case at 0.8 (2557 is 1.25 times the
-// 2053 they were made with: hands sunk in its sides, its bottom 9 cm under the mat; WWE '12 has held props at 196 / 256
-// itself, entrances 605 and 615), and finer body keys (a case laid 3 m away shows every tenth of a degree of the arm).
+// BryanCisf's WWE 2K25 briefcase entrances (tools/dev/svr_pack_entrance only): the case at 0.7 (2557 is 1.25 times the
+// 2053 they were made with; at 0.8, that size, still too big for the user, 2026-12-26; WWE '12 has held props at
+// 196 / 256 itself, entrances 605 and 615), and finer body keys (a case laid 3 m away shows every tenth of a degree of the arm).
 inline bool &Held2K25() {
   static bool on = false;
   return on;
 }
-inline constexpr int kCaseScale = 205;  // (of 256)
+inline constexpr int kCaseScale = 179;  // (of 256)
 
 // One body block (svr11_to_wwe12_body.build_tracks): the 21 bones + Bip as rot16 keys (reduced to 0.35 degrees),
 // Bip's position as pos16 keys, the fingers' keys; every other track the template's first pose held.
