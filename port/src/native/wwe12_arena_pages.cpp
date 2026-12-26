@@ -1833,7 +1833,7 @@ struct ShippedFile {
 
 std::vector<ShippedFile> ShippedFiles(int resource) {
   std::vector<ShippedFile> files;
-#if defined(_WIN32) || defined(__ANDROID__)
+#if defined(_WIN32) || defined(__ANDROID__) || defined(WWE12_IOS)
   HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(resource), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
   HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
   const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
@@ -2124,7 +2124,7 @@ void SaveArenasCache(const fs::path &out, const std::string &key,
 constexpr const char *kEcwArenaId = "newarena_bg05_ECW__SvR_2011_";
 
 void InstallEcwArena(const fs::path &mods) {
-#if defined(_WIN32) || defined(__ANDROID__)
+#if defined(_WIN32) || defined(__ANDROID__) || defined(WWE12_IOS)
   if (!REXCVAR_GET(wwe12_ecw_arena))
     return;
   const std::vector<ShippedFile> files = ShippedFiles(103);

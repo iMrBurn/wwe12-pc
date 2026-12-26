@@ -9,6 +9,8 @@
 #endif
 
 #include <sched.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -111,7 +113,17 @@ struct MEMORY_BASIC_INFORMATION {
 };
 // Lit /proc/self/maps (src/android/wwe12_android.cpp).
 SIZE_T VirtualQuery(LPCVOID address, MEMORY_BASIC_INFORMATION *info, SIZE_T length);
-inline BOOL VirtualProtect(void *, SIZE_T, DWORD, DWORD *) { return FALSE; }
+// 2.0 : PAGE_READWRITE seulement (tables du jeu en lecture seule qu'on modifie : arènes ajoutées, Tornado,
+// ceintures, tailles de mémoire) ; les pièges PAGE_GUARD restent refusés. Pages de l'hôte entières (16 Ko sur
+// iPhone et certains Android). L'ancienne protection n'est pas connue : PAGE_READONLY.
+inline BOOL VirtualProtect(void *address, SIZE_T size, DWORD protect, DWORD *old) {
+  if (old) *old = PAGE_READONLY;
+  if (protect != PAGE_READWRITE || !address || !size) return FALSE;
+  const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+  const uintptr_t from = reinterpret_cast<uintptr_t>(address) & ~(page - 1);
+  const uintptr_t to = (reinterpret_cast<uintptr_t>(address) + size + page - 1) & ~(page - 1);
+  return mprotect(reinterpret_cast<void *>(from), to - from, PROT_READ | PROT_WRITE) == 0;
+}
 
 // ---- Exceptions (pièges de test « PAGE_GUARD » : jamais installés sur Android) --------------
 #define STATUS_SINGLE_STEP 0x80000004u
