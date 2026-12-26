@@ -2061,8 +2061,10 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   // (shown from the start when the block never says: SvR 2008's MVP tunnel has no op 180 - shown by default there -,
   // and WWE '12 showed neither it nor another model put in its place; Kennedy's SvR 2010 microphone has 180 01 at
   // frame 0 and 180 00 at its end, and showed, 2026-11-17)
+  // Never for a prop held in a hand: none of WWE '12's held props (166 / 167, some 160 blocks) has a 179, and with one the
+  // briefcase hung 10 to 16 cm under Beth Phoenix's fist, whichever hand held it (the user's video, 2026-12-26).
   {
-    bool says = false;
+    bool says = !hands.empty();
     for (auto &[f, lst] : fe)
       for (auto &e : lst)
         says = says || (e.n >= 1 && e[0] == 180);
