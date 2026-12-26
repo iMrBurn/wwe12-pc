@@ -35,6 +35,7 @@ int main(int argc, char **argv) {
   const int n = argc - (raw ? 2 : 1), fixed = raw ? 4 : 5;
   if (n < fixed)
     return Fail("svr_pack_entrance [-raw] <WWE '12 folder> <evp> <evt> <out> [name] [from=to]...");
+  svr11_entrance::detail::Held2K25() = true;  // (the briefcase entrances of WWE 2K25: see there)
   disc::GameDisc w12;
   if (!w12.OpenPath(a[0]))
     return Fail("WWE '12 folder");

@@ -1380,6 +1380,20 @@ inline bool BodyTemplate(const Bytes &rec0, std::vector<TemplateTrack> &out, Ctx
   return true;
 }
 
+// BryanCisf's WWE 2K25 briefcase entrances (tools/dev/svr_pack_entrance only): their prop records use the hands' axes
+// the other way round from the discs' own (188 as 187, 187 as 188). Read as the discs', the handle still falls in the
+// fist (it lies on the axis the two share), but a case held by its two sides floated beside the hands and one laid on
+// the mat swung around with the arm. Measured on the 17 entrances, 2026-12-26: read this way a laid case keeps its
+// place within 1-3 cm for hundreds of frames, and both fists meet its sides.
+// With it: the case at 0.8 (2557 is 1.25 times the 2053 they were made with: hands sunk in its sides, its bottom 9 cm
+// under the mat; WWE '12 has held props at 196 / 256 itself, entrances 605 and 615), and finer body keys (a case laid
+// 3 m away shows every tenth of a degree of the arm).
+inline bool &Held2K25() {
+  static bool on = false;
+  return on;
+}
+inline constexpr int kCaseScale = 205;  // (of 256)
+
 // One body block (svr11_to_wwe12_body.build_tracks): the 21 bones + Bip as rot16 keys (reduced to 0.35 degrees),
 // Bip's position as pos16 keys, the fingers' keys; every other track the template's first pose held.
 // Keys: a 2011 key at frame f (count c) starts blending at f and is reached at f + c + 1: the game shows it one frame
@@ -1431,6 +1445,7 @@ inline bool BodyBlock(const std::vector<TemplateTrack> &tpl, const std::vector<B
       break;
     }
   const uint32_t hbip = yanm::NameHash("Bip");
+  const bool fine = Held2K25();
   out.ver = 4, out.tracks.clear();
   for (auto &tt : tpl) {
     RawTrack t;
@@ -1444,7 +1459,7 @@ inline bool BodyBlock(const std::vector<TemplateTrack> &tpl, const std::vector<B
       if (ks.back().t < last)
         ks.push_back({last, ks.back().e});
     } else if (auto ir = rot.find(tt.hash); ir != rot.end()) {
-      ks = ReduceRot(ir->second, 0.35);
+      ks = ReduceRot(ir->second, fine ? 0.04 : 0.35);
     } else {
       const std::array<int, 3> e = {Wrap16(tt.rot[0]), Wrap16(tt.rot[1]), Wrap16(tt.rot[2])};
       ks = {{0, e}, {last, e}};
@@ -1471,7 +1486,7 @@ inline bool BodyBlock(const std::vector<TemplateTrack> &tpl, const std::vector<B
               span = d, firstv = false;
           }
         c.scale = std::max(0.05, span * 2.0 / 30000.0);
-        for (auto &b : ReducePos(bip, 0.2, ctx)) {
+        for (auto &b : ReducePos(bip, fine ? 0.05 : 0.2, ctx)) {
           PosKey q{b.t, {}};
           for (int a = 0; a < 3; ++a)
             q.v[size_t(a)] = (b.v[size_t(a)] - c.bias[size_t(a)]) / c.scale;
@@ -1968,8 +1983,8 @@ using PropNodes = std::map<uint32_t, std::vector<PropNode>>;  // by model
 // has it 3 cm off, in depth, from the 2053 the entrances are made for: the handle went behind the back of the hand (the
 // user's test, 2026-12-25: "set it better in the hands").
 inline const V3 *GripOf(uint32_t model) {
-  static const V3 k2557{0.0, -2.6, -1.87};
-  return model == 2557 ? &k2557 : nullptr;
+  static const V3 k2557{0.0, -2.6, -1.87}, k2557s{0.0, -2.6 * kCaseScale / 256, -1.87 * kCaseScale / 256};
+  return model != 2557 ? nullptr : Held2K25() ? &k2557s : &k2557;
 }
 // The hollow of a closed fist in the hand's axes, cm, either hand (between WWE '12's knuckles, z -1, and finger tips,
 // z 3.7; ch139's finger bones in these entrances' poses); y 0: the middle of the four fingers.
@@ -2088,6 +2103,9 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   };
   Comp scale;
   scale.on = true, scale.keys = {{{256, 256, 256}, 0}, {{256, 256, 256}, last}};
+  Comp scale0 = scale;  // (the prop's own)
+  if (grip && Held2K25())
+    scale0.keys = {{{kCaseScale, kCaseScale, kCaseScale}, 0}, {{kCaseScale, kCaseScale, kCaseScale}, last}};
   auto side_at = [&](int t) {
     if (hands.empty())
       return -1;
@@ -2098,7 +2116,7 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
     RawTrack t;
     t.hash = hash, t.flags = 0x2300;
     t.c[kRot16].on = true, t.c[kRot16].keys = rot(rc);
-    t.c[kScale] = scale;
+    t.c[kScale] = rc == 100 ? scale0 : scale;
     t.c[kPos16] = Quant(ends(pos), 0.05, 1e-6, true, ctx);
     return t;
   };
@@ -2106,9 +2124,11 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
   std::vector<PosKey> root;
   for (auto &k : ch[0])
     root.push_back({k.t, {k.v[0] / 10.0, k.v[1] / 10.0, k.v[2] / 10.0}});
+  // (whose axes the record uses: the hand's, or the other's, Held2K25)
+  auto axes_at = [&](int t) { return Held2K25() ? 1 - side_at(t) : side_at(t); };
   if (!hands.empty()) {
     for (auto &k : root)
-      k.v = side_at(k.t) == 1 ? V3{k.v[0], -k.v[2], k.v[1]} : V3{k.v[0], k.v[2], -k.v[1]};
+      k.v = axes_at(k.t) == 1 ? V3{k.v[0], -k.v[2], k.v[1]} : V3{k.v[0], k.v[2], -k.v[1]};
     if (!ch.count(100))
       ch[100].push_back({0, {0.0, 0.0, 0.0}});
     if (hands.size() > 1 || ch[100].size() == 1)
@@ -2120,7 +2140,7 @@ inline bool PropBlock(Span data, Span T, int nframes60, const std::vector<PropNo
             ks.insert(at, {t, std::prev(at)->v});
         }
     for (auto &k : ch[100]) {
-      const V3 e = EulerZyx(Mul3(HandA(side_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
+      const V3 e = EulerZyx(Mul3(HandA(axes_at(k.t)), Rotm(k.v[0] * kAng, k.v[1] * kAng, k.v[2] * kAng)));
       k.v = {e[0] / kAng, e[1] / kAng, e[2] / kAng};
     }
     // its handle brought to the hollow of the fist while it is in the hand (within 8 cm; from 8 to 16 cm less and less;

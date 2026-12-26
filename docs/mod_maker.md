@@ -749,6 +749,17 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   d'un côté ou de l'autre. Vérifié par calcul sur les 17, pas encore revu en jeu. Données de
   WWE 2K25, jamais dans le dépôt.
 
+- **Entrées à mallette de WWE 2K25 (paquet de BryanCisf), 2026-12-26** : leurs poses utilisent les axes de l'autre main
+  (188 lu comme 187 et inversement). Avec la règle des disques, la poignée tombe quand même dans le poing (elle est sur
+  l'axe commun aux deux), mais une mallette tenue à deux mains flotte à côté des mains et une mallette posée tourne avec
+  le bras. `Held2K25()` (allumé par `svr_pack_entrance` seulement ; les disques SvR 2011 gardent leur règle, mesurée).
+  Preuve : le point fixe dans le monde retrouvé par moindres carrés, 1 à 3 cm sur des centaines d'images.
+  Avec lui : mallette à 0,8 (205 / 256, taille de la 2053), clés du corps plus fines (0,04°) : posée, elle tremble de
+  0,1 cm. En main ou posée 98 % du temps sur les 17, le reste = lancers (calcul, à voir en jeu).
+- Deux défauts du paquet lui-même, corrigés dans ses fichiers avant la conversion : 26007 (GENERIC FEMALE), segments 15
+  (après l'image 256) et 20 : mallette décalée de (91, 0, 53) cm dans le monde, et -10 en hauteur quand elle est tenue ;
+  26003 (CARMELLA), segments 15 (images 88-204) et 20 (4-184, 194-220) : poignée 20 à 45 cm sous le poing gauche.
+
 ## Son des explosions des entrées ajoutées (2026-12-26, validé en jeu)
 
 Option `wwe12_entrance_pyro_sound` (allumée par défaut), `wwe12_sound_tables.cpp` + `wwe12_pyro_banks.h`. Analyse de
