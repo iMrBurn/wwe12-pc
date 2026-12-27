@@ -10182,7 +10182,7 @@ bool Mapped(u32 va, u32 size) {
   const u8 *p = bd::mem::try_at<const u8>(va);
   if (!p || !bd::mem::try_at<const u8>(va + size - 4))
     return false;
-#if !defined(__ANDROID__) && !defined(__APPLE__)
+#if !defined(__ANDROID__)  // (iOS: VirtualQuery from the Mach regions, ios/wwe12_ios.cpp)
   for (const u8 *const end = p + size; p < end;) {
     MEMORY_BASIC_INFORMATION mbi;
     if (!VirtualQuery(p, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
