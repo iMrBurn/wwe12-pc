@@ -10173,14 +10173,34 @@ void AskStartMonth(const PPCContext &in, u8 *base, u32 slot = 0) {
 REXCVAR_DEFINE_BOOL(wwe12_universe_menu_dump, false, "WWE12",
                     "Dev: dump the Universe menu's layout once (logs/umenu_*.txt) and log its cursor.");
 namespace {
+// Every byte of [va, va + size) can be read. The menu searches follow words that may be leftovers of anything (a
+// video's bytes: 2.0.0 crashed on 4004DC95 from 336.bik, found by Jay): try_at alone lets a reserved, never
+// committed page through, so Windows' own view of the pages is asked too.
+bool Mapped(u32 va, u32 size) {
+  if (va & 3)
+    return false;
+  const u8 *p = bd::mem::try_at<const u8>(va);
+  if (!p || !bd::mem::try_at<const u8>(va + size - 4))
+    return false;
+#if !defined(__ANDROID__) && !defined(__APPLE__)
+  for (const u8 *const end = p + size; p < end;) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery(p, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+      return false;
+    p = static_cast<const u8 *>(mbi.BaseAddress) + mbi.RegionSize;
+  }
+#endif
+  return true;
+}
+
 bool LooksLayout(u32 p) {
-  if (p < 0x40000000u || p >= 0xC0000000u || !bd::mem::try_at<u8>(p + 28))
+  if (p < 0x40000000u || p >= 0xC0000000u || !Mapped(p, 28))
     return false;
   const u32 els = bd::mem::load<u32>(p + 8), cnt = bd::mem::load<u32>(p + 24);
   const u32 grs = bd::mem::load<u32>(p + 4), gcnt = bd::mem::load<u32>(p + 20);
   return els >= 0x40000000u && els < 0xC0000000u && cnt > 0 && cnt < 4096 && grs >= 0x40000000u &&
-         grs < 0xC0000000u && gcnt > 0 && gcnt < 4096 && bd::mem::try_at<u8>(els + cnt * 240 - 1) &&
-         bd::mem::try_at<u8>(grs + gcnt * 144 - 1);
+         grs < 0xC0000000u && gcnt > 0 && gcnt < 4096 && Mapped(els, cnt * 240) &&
+         Mapped(grs, gcnt * 144);
 }
 
 void UniverseMenuDump(const PPCContext &in, u8 *base, u32 screen) {
@@ -10213,7 +10233,7 @@ void UniverseMenuDump(const PPCContext &in, u8 *base, u32 screen) {
     const u32 w = bd::mem::try_load<u32>(screen + o);
     f << fmt::format("{:+05X}: {:08X}\n", o, w);
     consider(w, fmt::format("screen{:+X}", o));
-    if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x400))
+    if (w >= 0x40000000u && w < 0xC0000000u && Mapped(w, 0x400))
       for (u32 k = 0; k < 0x400; k += 4)
         consider(bd::mem::load<u32>(w + k), fmt::format("[screen{:+X}]+{:X}", o, k));
   }
@@ -10294,7 +10314,7 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
     for (int o = lo; o < hi; o += 4) {
       const u32 w = bd::mem::try_load<u32>(from + o);
       candidates.push_back(w);
-      if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x200))
+      if (w >= 0x40000000u && w < 0xC0000000u && Mapped(w, 0x200))
         for (u32 k = 0; k < 0x200; k += 4)
           candidates.push_back(bd::mem::load<u32>(w + k));
     }
@@ -10304,10 +10324,10 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   deep(screen, -0x100, 0x600);
   const u32 sprites = bd::mem::load<u32>(layout + 8), sprite_count = bd::mem::load<u32>(layout + 24);
   for (u32 r : candidates) {
-    if (r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
+    if (r < 0x40000000u || r >= 0xC0000000u || !Mapped(r, 116))
       continue;
     const u32 list = bd::mem::load<u32>(r + 112), n = bd::mem::load<u32>(r + 76);
-    if (n < 2 || n > 512 || list < 0x40000000u || list >= 0xC0000000u || !bd::mem::try_at<u8>(list + n * kSprite - 1))
+    if (n < 2 || n > 512 || list < 0x40000000u || list >= 0xC0000000u || !Mapped(list, n * kSprite))
       continue;
     u32 text = ~0u, bar = ~0u;
     for (u32 i = 0; i < n; ++i) {
@@ -10334,7 +10354,7 @@ bool SearchLayout(u32 screen, u32 layout, bool fallback) {
   // pointing at EDIT BRAND's text (for the next try)
   static u32 s_listed = 0;
   for (u32 r : candidates) {
-    if (fallback || s_listed >= 200 || r < 0x40000000u || r >= 0xC0000000u || !bd::mem::try_at<u8>(r + 116))
+    if (fallback || s_listed >= 200 || r < 0x40000000u || r >= 0xC0000000u || !Mapped(r, 116))
       continue;
     const u32 list = bd::mem::load<u32>(r + 112);
     if (list >= sprites && ++s_listed && list < sprites + sprite_count * kSprite)
@@ -10392,7 +10412,7 @@ bool FindMenuRecord(u32 screen) {
   for (int o = -0x100; o < 0x600; o += 4) {
     const u32 w = bd::mem::try_load<u32>(screen + o);
     add(w);
-    if (w >= 0x40000000u && w < 0xC0000000u && bd::mem::try_at<u8>(w + 0x400))
+    if (w >= 0x40000000u && w < 0xC0000000u && Mapped(w, 0x400))
       for (u32 k = 0; k < 0x400; k += 4)
         add(bd::mem::load<u32>(w + k));
   }
