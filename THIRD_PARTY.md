@@ -54,6 +54,9 @@ Projets dont ce portage s'inspire :
   (d'après `roster.cpp` et `title_new.cpp` : places des managers, titre par équipe gagné par un catcheur et lui-même) et
   `wwe12_mods_keep_edits` dans `wwe12_superstar_mods.cpp` (d'après `superstar_mods.cpp` : la fiche modifiée en jeu
   reconnue par son empreinte). Écrits pour le code de WWE '12.
+  **Chansons du joueur dans le jukebox (2.1, même accord, licence MIT)** : `wwe12_jukebox_my_music` dans
+  `port/src/native/wwe12_jukebox.cpp`, idée de « MY MUSIC » de son jukebox (`port/src/jukebox.cpp`), écrit pour WWE '12 ;
+  notice MIT gardée dans le fichier.
   **Types de match (2.0, accord de Kaiko du 2026-12-07, licence MIT du dépôt)** : Gauntlet Eliminator
   (`port/src/native/wwe12_gauntlet_eliminator.cpp`) d'après son Gauntlet Eliminator (`port/src/gauntlet_eliminator.cpp`) :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le

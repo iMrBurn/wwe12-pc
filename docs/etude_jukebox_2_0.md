@@ -178,3 +178,20 @@ la session Launcher, qui peut lire `jukebox_playlist.txt` (lignes `off <n>  # NO
 
 Effort total : petit à moyen (une demi-journée de code pour les paliers 1 et 2, puis un test en jeu). Il n'y a pas de
 risque pour les matchs : rien ne change hors des menus.
+
+## Les chansons du joueur (2.1, 2026-12-27, `wwe12_jukebox_my_music`, éteint par défaut)
+
+Demande de l'utilisateur relayée par Main ; idée de Kaiko (« MY MUSIC » de son jukebox SvR 2011), code écrit pour WWE '12.
+- Les fichiers du dossier `music` (ceux de USER PLAYLIST dans Create an Entrance ; mp3, m4a, aac, wma, wav, flac ; sans les
+  sous-dossiers ; 500 au plus) deviennent des thèmes : ordre aléatoire, ligne THEME, MY PLAYLIST (repère MY MUSIC). Tous dans la
+  playlist au départ. La liste est relue à l'ouverture de la page JUKEBOX.
+- Lecture par le lecteur du SDK (`xmp_music.cpp`, déjà exporté par `rexruntime.dll`) ; les pistes 0 à 2 du jeu restent arrêtées.
+  Aucune notification au jeu : elles coupent son propre son.
+- Volume : celui que le jeu donne au lecteur de la console (catégorie de son 27, `sub_827304C8`), relu 4 fois par seconde.
+  Loudness ramenée à `xmp_music_level_db`, comme pour les entrées.
+- Numéro d'une chanson : 0x40000000 + 30 bits de l'empreinte du nom du fichier (renommer un fichier la remet dans la playlist).
+- Un fichier illisible est sauté ; s'il est le thème choisi, la musique des menus du jeu joue.
+- PC Windows seulement. Limite connue : le lecteur décode toute la chanson en mémoire (environ 23 Mo par minute) : un mix de
+  plusieurs heures prendrait plusieurs Go.
+- Essai automatique (menus, dossier neuf) : enchaînement, fichier cassé sauté, arrêt au chargement. À voir par l'utilisateur : le
+  mélange avec les thèmes du jeu, le niveau sonore, le réglage du volume.
