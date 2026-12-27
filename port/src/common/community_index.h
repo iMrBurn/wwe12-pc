@@ -9,9 +9,8 @@
 //  - nothing is read from the network before the player has said yes (ConsentGiven);
 //  - an entry is shown only if every field passes its check (an index is data from the outside); a bad entry is
 //    skipped, never repaired;
-//  - a mod made from the player's own disc (private=1 in its manifest: PS2, ports of other games) is never listed
-//    and never shared: an entry marked private is skipped, and Manager::InstallDownloaded refuses a zip whose
-//    manifest says private=1;
+//  - a mod made from a game disc (private=1 in its manifest: PS2, ports of other games) is listed and installed like
+//    any other (the user's decision of 2026-12-27, docs/donnees_autorisees.md);
 //  - the file's SHA-256 must be the index's (the index is required to give it) and its real size the declared one;
 //  - paths are relative to the repository, plain characters only: no "..", no "\", no ":", no leading "/".
 //
@@ -489,10 +488,6 @@ inline std::string CleanText(const std::string &s, size_t max) {
 inline bool ReadEntry(const Value &v, Entry &e, std::string &why) {
   if (v.type != Value::Object) {
     why = "not an object";
-    return false;
-  }
-  if (v.Flag("private")) {
-    why = "private";  // made from the player's own disc: never listed
     return false;
   }
   e.id = v.Str("id");

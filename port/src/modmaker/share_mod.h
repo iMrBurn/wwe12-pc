@@ -4,8 +4,10 @@
 // (index.json format 1, ../common/community_index.h). Nothing is read from or sent to the Internet here: the folder is
 // opened in Explorer, and the repository's upload page in the browser if the player says yes (kUploadUrl).
 //
+// A mod made from a game disc (private=1: PS2, ports of other games) can be shared, with a warning (the user's decision
+// of 2026-12-27, docs/donnees_autorisees.md).
+//
 // Refused:
-//  - a mod whose manifest says private=1 (made from the player's own disc: PS2, ports of other games);
 //  - a program or script (.exe, .dll, .bat, .ps1...) or a game file that is never a creation (.xex, .xexp, .iso, Xbox
 //    sound banks .xma / .xwb / .xsb / .xgs);
 //  - a game file copied as it is: an entry whose bytes are the same as the player's WWE '12 file at that path (the mod's
@@ -317,10 +319,10 @@ inline Report Check(bool fr, const fs::path &file, const disc::GameDisc &game) {
   if (r.manifest.empty())
     r.refused.push_back(fr ? "Pas de manifest.txt : ce n'est pas un mod." : "No manifest.txt: not a mod.");
   if (r.manifest.count("private") && r.manifest["private"] == "1")
-    r.refused.push_back(fr ? "Ce mod est fait à partir d'un disque de jeu (private=1 : PS2, portage d'un autre jeu). Il reste à "
-                             "votre usage et ne se partage jamais."
-                           : "This mod is made from a game disc (private=1: PS2, a port from another game). It stays for your "
-                             "own use and is never shared.");
+    r.warnings.push_back(fr ? "Ce mod est fait à partir d'un disque de jeu (PS2, portage d'un autre jeu) : il contient des "
+                              "données de jeu et le dépôt qui l'héberge peut être retiré (DMCA)."
+                            : "This mod is made from a game disc (PS2, a port from another game): it holds game data, and "
+                              "the repository that hosts it can be taken down (DMCA).");
   static const char *programs[] = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".msi", ".com", ".lnk"};
   static const char *never[] = {".xex", ".xexp", ".iso", ".xma", ".xwb", ".xsb", ".xgs"};
   for (const auto &e : z) {

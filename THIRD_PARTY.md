@@ -160,6 +160,7 @@ Projets dont ce portage s'inspire :
   (`DeviceCheck.java`), température et avertissement de chauffe, import de sauvegardes (idée de
   `SaveImporter`), réglages et préréglages en un appui, et le **nouveau look du launcher** (jaune et noir,
   écran de chargement : `Ui.java`, `GameLoading.java`, `android/game/UI_REDESIGN.md`, 1.1).
+  Le launcher Android de la 2.0.1 (aspect du launcher PC) est refait à partir du sien.
 - Portages SvR 2008/2009/2010 de [nefariousjosiah](https://github.com/nefariousjosiah)
   (GPL-3.0) : leur rendu natif (src/native, adaptations de src/reblue) est la base du rendu
   natif de WWE '12.
@@ -175,6 +176,10 @@ dans `port/dist/THIRD_PARTY_NOTICES.txt` (livré avec chaque version, textes dan
 - Manettes Android (2.0, `android/game/gamecontrollerdb.txt`, copiée dans le dossier de l'appli et lue par SDL) : les lignes
   `platform:Android` de [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (licence zlib,
   Copyright (C) 1997-2025 Sam Lantinga). Fichier modifié (filtré sur Android), la mention est dans son en-tête.
+- Police des titres du launcher Android (2.0.1, `android/game/art/Anton-Regular.ttf`) : **Anton**, Copyright 2020 The Anton
+  Project Authors (https://github.com/googlefonts/AntonFont), licence SIL Open Font License 1.1, texte dans
+  `android/game/art/Anton-OFL.txt` et dans l'APK. Fichier non modifié. Le logo et les flammes du même dossier sont tirés de
+  `port/res/wwe12.png`.
 - Images intermédiaires (2.0, `wwe12_frame_interp`, `port/src/native/wwe12_frame_interp.cpp`) : idée de KaikoClanworth1
   (`native_frame_interp` de son portage de SvR 2011, licence MIT du dépôt), écrite par nous, puis comparée à sa source
   (2.2.9). Repris de lui, réécrit pour WWE '12 : les règles d'association des dessins (copie la plus proche, même caméra,

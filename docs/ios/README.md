@@ -53,14 +53,8 @@ Les shaders du jeu sont déjà dans `generated/native/`.
   aidera sans doute. À mesurer.
 - **Commandes** : pas de tactile pour l'instant (celui d'Android est en JNI) ; manette Bluetooth.
 - **Pas repris** : lanceur UIKit de Ke619, pilotes GPU, en ligne (WWE '12 n'en a pas).
-- **Musiques d'entrée du joueur** (faites sur Android le 2026-12-22, page MUSIC). Il faudrait, sur iOS :
-  1. *Lecture* : `xmp_music.cpp` (SDK) n'a de décodeur que pour Windows et Android ; les chansons de
-     `Documents/music` sont listées par le jeu mais muettes. Ajouter une branche Apple à `Decode` avec
-     `ExtAudioFile` (AudioToolbox : mp3, m4a, aac, wav, flac ; pas de wma ni d'ogg), lier AudioToolbox, et
-     étendre à Apple la limite de 20 s décodées d'avance (sinon ~100 Mo par chanson).
-  2. *Ajout* : dans `wwe12_launcher_ios.mm`, une section MUSIC avec un `UIDocumentPickerViewController`
-     (`UTTypeAudio`, plusieurs fichiers) qui copie vers `Documents/music`, avec les noms de `MusicPage.java`
-     (39 caractères, sans accents, « (2) » si pris). Déjà possible à la main avec l'app Fichiers.
+- **Musiques d'entrée du joueur** (2026-12-27) : page MUSIC du launcher (`Documents/music`) ; le lecteur du SDK
+  les décode avec `ExtAudioFile` (ajouté par `ios_sdk_edits.py`). Pas de wma ni d'ogg.
 - **Rendu** : la fenêtre passe par `UIWindow` + `CAMetalLayer` (SDL), jamais essayé sur un iPhone.
   Ke619 le note aussi « not yet tested at run time » dans son `plume_ios.mm`.
 - Les patchs plume `android-driver` et `android-cache` sont appliqués par fidélité à `setup.ps1` ;
@@ -179,5 +173,5 @@ sur un 15 Pro, ce que le log 020 a tenu quinze minutes sans problème.
 d'encaissement (ressources 103-105, dans l'exécutable ; la graine de shaders passe aux numéros 201/202) et
 des zones LT/RT plus grandes. Les retouches `ios_sdk_edits.py` et `ios_port_edits.py` s'appliquent sur les
 nouveaux patchs (essayé sur des copies). Le code traduit du dépôt privé doit être celui de la 2.0.
-Absent sur iPhone : les musiques d'entrée du joueur (`music/`, pas de décodeur Apple dans le SDK).
+Musiques d'entrée du joueur : page MUSIC du launcher, décodées par AudioToolbox (mp3, m4a, aac, wav, flac).
 Pas encore compilé : il n'y a pas de compilateur iOS sur le PC.

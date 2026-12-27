@@ -330,3 +330,99 @@ replace_once(disc_f, "  std::memcpy(buffer.data(), entry_->mmap()->data() + real
              "    return X_STATUS_UNSUCCESSFUL;\n"
              "  }\n",
              "disc_image_file: read from the file")
+
+# ---- the player's own entrance songs (Documents/music): decoded by iOS (AudioToolbox) ----
+# The SDK's Xbox music player decodes with Windows' or Android's decoders; here the iPhone's. The decoder is
+# a file of its own, so Apple's headers stay away from the SDK's names.
+write(sdk / "src/kernel/xam/apps/xmp_decode_apple.cpp", r"""// The iPhone's decoders for the player's own songs (mp3, m4a, aac, wav, flac): 32-bit float, mono or stereo.
+#include <AudioToolbox/AudioToolbox.h>
+
+#include <atomic>
+#include <cstring>
+#include <functional>
+#include <vector>
+
+bool WweDecodeApple(const char* path, const std::atomic<bool>& cancel,
+                    const std::function<void(int, int)>& on_format,
+                    const std::function<void(const std::vector<float>&)>& on_chunk) {
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path),
+                                                         static_cast<CFIndex>(std::strlen(path)), false);
+  if (!url)
+    return false;
+  ExtAudioFileRef file = nullptr;
+  const OSStatus opened = ExtAudioFileOpenURL(url, &file);
+  CFRelease(url);
+  if (opened != noErr || !file)
+    return false;
+  AudioStreamBasicDescription in{};
+  UInt32 size = sizeof(in);
+  if (ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &in) != noErr ||
+      in.mChannelsPerFrame == 0 || in.mSampleRate < 1000) {
+    ExtAudioFileDispose(file);
+    return false;
+  }
+  const UInt32 channels = in.mChannelsPerFrame >= 2 ? 2 : 1;
+  const UInt32 rate = static_cast<UInt32>(in.mSampleRate);
+  AudioStreamBasicDescription out{};
+  out.mSampleRate = in.mSampleRate;
+  out.mFormatID = kAudioFormatLinearPCM;
+  out.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+  out.mChannelsPerFrame = channels;
+  out.mBitsPerChannel = 32;
+  out.mFramesPerPacket = 1;
+  out.mBytesPerFrame = 4 * channels;
+  out.mBytesPerPacket = 4 * channels;
+  if (ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(out), &out) != noErr) {
+    ExtAudioFileDispose(file);
+    return false;
+  }
+  on_format(static_cast<int>(channels), static_cast<int>(rate));
+  std::vector<float> chunk;
+  bool any = false;
+  while (!cancel) {
+    chunk.resize(static_cast<size_t>(rate) * channels);  // one second
+    AudioBufferList list;
+    list.mNumberBuffers = 1;
+    list.mBuffers[0].mNumberChannels = channels;
+    list.mBuffers[0].mDataByteSize = static_cast<UInt32>(chunk.size() * sizeof(float));
+    list.mBuffers[0].mData = chunk.data();
+    UInt32 frames = rate;
+    if (ExtAudioFileRead(file, &frames, &list) != noErr || frames == 0)
+      break;
+    chunk.resize(static_cast<size_t>(frames) * channels);
+    any = true;
+    on_chunk(chunk);
+  }
+  ExtAudioFileDispose(file);
+  return any || cancel;
+}
+""")
+
+kernel = sdk / "src/kernel/CMakeLists.txt"
+write(kernel, read(kernel) + """
+if(IOS)
+  target_sources(rexruntime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/xam/apps/xmp_decode_apple.cpp")
+  target_link_libraries(rexruntime PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
+endif()
+""")
+
+music = sdk / "src/kernel/xam/apps/xmp_music.cpp"
+replace_once(music, "#include <media/NdkMediaFormat.h>\n#endif\n",
+             "#include <media/NdkMediaFormat.h>\n#elif REX_PLATFORM_MAC\n#include <functional>\n"
+             "bool WweDecodeApple(const char* path, const std::atomic<bool>& cancel,\n"
+             "                    const std::function<void(int, int)>& on_format,\n"
+             "                    const std::function<void(const std::vector<float>&)>& on_chunk);\n#endif\n",
+             "xmp_music: the iPhone decoder's declaration")
+replace_once(music, "#if REX_PLATFORM_ANDROID\n  // The phone's decoders: no wma, but ogg.\n",
+             "#if REX_PLATFORM_MAC\n  // The iPhone's decoders: no wma, no ogg.\n"
+             "  return ext == \".mp3\" || ext == \".m4a\" || ext == \".aac\" || ext == \".wav\" || ext == \".flac\";\n"
+             "#elif REX_PLATFORM_ANDROID\n  // The phone's decoders: no wma, but ogg.\n",
+             "xmp_music: the iPhone's file types")
+replace_once(music, "#if REX_PLATFORM_ANDROID\n    // A whole song decoded ahead",
+             "#if REX_PLATFORM_ANDROID || REX_PLATFORM_MAC\n    // A whole song decoded ahead",
+             "xmp_music: 20 s ahead on the iPhone too")
+replace_once(music, "#if REX_PLATFORM_WIN32 || REX_PLATFORM_ANDROID\n  decoded = Decode(\n      track.path, st.cancel,\n",
+             "#if REX_PLATFORM_WIN32 || REX_PLATFORM_ANDROID || REX_PLATFORM_MAC\n"
+             "#if REX_PLATFORM_MAC\n  decoded = WweDecodeApple(\n      track.path.c_str(), st.cancel,\n"
+             "#else\n  decoded = Decode(\n      track.path, st.cancel,\n#endif\n",
+             "xmp_music: decode on the iPhone")

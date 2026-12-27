@@ -18,6 +18,7 @@
 // (it was 0); the callback takes the slot lock itself. Nothing changes when the callback comes at the normal time.
 
 #include <cstring>
+#include <map>
 #include <mutex>
 
 #include <rex/cvar.h>
@@ -28,7 +29,8 @@
 
 REXCVAR_DEFINE_BOOL(wwe12_bank_race_fix, true, "WWE12",
                     "Run a sound bank callback again when it came before the game had marked the bank as loading "
-                    "(fixes the random start-up freeze on 'NOW LOADING' with few CPU threads).");
+                    "(fixes the random start-up freeze on 'NOW LOADING' with few CPU threads); the same for a "
+                    "sound event's preparation (random endless loading / black screen in Road to WrestleMania).");
 
 REX_EXTERN(__imp__sub_82DF0228);
 REX_EXTERN(__imp__sub_82DEFFF0);
@@ -102,4 +104,87 @@ extern "C" REX_FUNC(sub_82DF0228) {
   __imp__sub_82DEFFF0(ctx, base);
   ctx.r3.u64 = r3;
   ctx.lr = lr;
+}
+
+// The same race in the preparation of a sound event (Wwise PrepareEvent): random endless NOW LOADING or black screen
+// between two segments of Road to WrestleMania. Found, with logs and a first draft of this fix, by quinoesteban555
+// (GitHub issue #108, 2026-12-24, Android); read again in WWE '12's code and rewritten here, 2026-12-26.
+// - sub_82DF1410(sound, event name, ...) sends the request (sub_82DF2350, callback sub_82DF1100, the sound as cookie)
+//   and only then writes its state +1420 = 1 (loading). States: 2 loaded, 3 playing, 4 unloading, 5 unloaded, 6 failed.
+// - The callback (result r4: 1 = success) writes 2 (from 1) or 5 (from 4), and 6 on a failure. Too early, its success
+//   finds neither 1 nor 4 and does nothing, its 6 is written over by the 1: "loading" for ever, and the scene waits
+//   for it (sub_8272F760: not ready while the state is 1).
+// - In both frozen logs the event isn't in the bank (the bank thread's result 15): answered in 0.02 ms, nothing to read.
+// - The unloads (sub_82DF15A8, sub_82DF1660) write their 4 before their request; the other senders of sub_82DF2350
+//   (sub_8272EF50, sub_82747A98) write theirs before it too: not concerned.
+// Same cure: an answer that came during sub_82DF1410 is given again once the state is written, if it is still 1.
+REX_EXTERN(__imp__sub_82DF1410);
+REX_EXTERN(__imp__sub_82DF1100);
+
+namespace {
+constexpr u32 kSoundState = 1420;
+struct Preparing {
+  int calls = 0;  // sub_82DF1410 running on this sound
+  bool early = false;
+  u64 args[4]{};  // the early callback's r3..r6
+};
+std::mutex g_prepare_mutex;  // (never held while the game's code runs: the callback comes under Wwise's own lock)
+std::map<u32, Preparing> g_preparing;
+}  // namespace
+
+// Wwise event callback (id, result, memory pool, cookie = sound).
+extern "C" REX_FUNC(sub_82DF1100) {
+  if (const u32 sound = ctx.r6.u32; sound && REXCVAR_GET(wwe12_bank_race_fix)) {
+    std::lock_guard<std::mutex> lock(g_prepare_mutex);
+    const auto it = g_preparing.find(sound);
+    // (1 or 4: the answer to an earlier request, the game's callback deals with it)
+    if (it != g_preparing.end()) {
+      const u32 state = bd::mem::try_load<u32>(sound + kSoundState, 0);
+      if (state != 1 && state != 4) {
+        it->second.early = true;
+        it->second.args[0] = ctx.r3.u64;
+        it->second.args[1] = ctx.r4.u64;
+        it->second.args[2] = ctx.r5.u64;
+        it->second.args[3] = ctx.r6.u64;
+      }
+    }
+  }
+  __imp__sub_82DF1100(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_82DF1410) {
+  const u32 sound = ctx.r3.u32;
+  if (!sound || !REXCVAR_GET(wwe12_bank_race_fix)) {
+    __imp__sub_82DF1410(ctx, base);
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_prepare_mutex);
+    ++g_preparing[sound].calls;
+  }
+  __imp__sub_82DF1410(ctx, base);
+  Preparing done;
+  {
+    std::lock_guard<std::mutex> lock(g_prepare_mutex);
+    const auto it = g_preparing.find(sound);
+    done = it->second;
+    it->second.early = false;
+    if (--it->second.calls == 0)
+      g_preparing.erase(it);
+  }
+  // (not 1: the request failed, or the answer came just after the state was written)
+  if (!done.early || bd::mem::try_load<u32>(sound + kSoundState, 0) != 1)
+    return;
+  PPCContext again = ctx;
+  again.r3.u64 = done.args[0];
+  again.r4.u64 = done.args[1];
+  again.r5.u64 = done.args[2];
+  again.r6.u64 = done.args[3];
+  __imp__sub_82DF1100(again, base);
+  static int s_logged = 0;
+  if (s_logged < 20) {
+    ++s_logged;
+    BD_INFO("[bankfix] sound event {:08X} answered before the game marked it as loading: callback run again (result {}, "
+            "state 1 -> {})", sound, u32(done.args[1]), bd::mem::try_load<u32>(sound + kSoundState, 0));
+  }
 }

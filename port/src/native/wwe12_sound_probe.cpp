@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <thread>
 
 #include <rex/cvar.h>
 
@@ -92,7 +93,23 @@ SOUND_PROBE_HANDLER(82E73B58)
               t0, r3, r4, r5, lr, ctx.r3.u32);                                                                 \
   }
 
-SOUND_PROBE_GAME(82DF2350)
+// sub_82DF2350 (PrepareEvent): also a test of the race of GitHub issue #108 (wwe12_bank_race_fix.cpp). The caller waits
+// after its request, so the bank thread always answers first: endless loading without the fix, "[bankfix]" with it.
+REXCVAR_DEFINE_INT32(wwe12_sound_race_test_ms, 0, "WWE12",
+                     "Debug: wait this many ms after each sound event request of sub_82DF1410 (forces the race fixed by "
+                     "wwe12_bank_race_fix; 0 = off).");
+REX_EXTERN(__imp__sub_82DF2350);
+extern "C" REX_FUNC(sub_82DF2350) {
+  const bool probe = REXCVAR_GET(wwe12_sound_probe);
+  const u32 lr = u32(ctx.lr), r3 = ctx.r3.u32, r4 = ctx.r4.u32, r5 = ctx.r5.u32;
+  const double t0 = probe ? SoundMs() : 0.0;
+  __imp__sub_82DF2350(ctx, base);
+  if (probe && SoundLogAllowed())
+    BD_INFO("[soundprobe] {:.1f} ms: sub_82DF2350(r3 {:08X}, r4 {:08X}, r5 {:08X}) from lr {:08X} -> {:08X}", t0, r3, r4,
+            r5, lr, ctx.r3.u32);
+  if (const int ms = REXCVAR_GET(wwe12_sound_race_test_ms); ms > 0 && lr >= 0x82DF1410 && lr < 0x82DF15A8)
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms > 1000 ? 1000 : ms));
+}
 SOUND_PROBE_GAME(82DF2378)
 SOUND_PROBE_GAME(82DF23A0)
 SOUND_PROBE_GAME(82DF3568)

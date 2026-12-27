@@ -18,7 +18,11 @@ target_sources(wwe12 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ios/wwe12_touch_io
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/ios/wwe12_touch_ios.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 # Launcher shown before the game (Play / Install / DLC), adapted from Ke619's SvR 2011 iOS port (MIT).
 target_sources(wwe12 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ios/wwe12_launcher_ios.mm")
-set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/ios/wwe12_launcher_ios.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/ios/wwe12_launcher_ios.mm" PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+    # The launcher's look is the Android app's: its font and pictures, put in the executable (ios_ui.h).
+    COMPILE_DEFINITIONS "WWE12_ART_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../android/game/art\""
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../android/game/art/Anton-Regular.ttf;${CMAKE_CURRENT_SOURCE_DIR}/../android/game/art/flames.jpg;${CMAKE_CURRENT_SOURCE_DIR}/../android/game/art/logo.png")
+target_link_libraries(wwe12 PRIVATE "-framework CoreText" "-framework AVFoundation")
 target_link_libraries(wwe12 PRIVATE "-framework UIKit" "-framework QuartzCore" "-framework CoreGraphics"
     "-framework UniformTypeIdentifiers")
 target_compile_definitions(wwe12 PRIVATE WWE12_IOS=1)

@@ -1,4 +1,6 @@
-// iOS launcher: a screen shown before the game starts, with three tabs: Play, DLC and Install.
+// iOS launcher: the screen shown before the game starts, with the PC launcher's look (ios_ui.h): a home
+// page (logo, PLAY, menu) and pages for the game's installation, settings, controls, saves and mods
+// (DISCOVERY, installed .svrmod mods, textures, DLC: ios_mods.h and ios_community.h).
 // Adapted from the launcher of Ke619's SvR 2011 iOS port (MIT, https://github.com/Ke619/WWE-SvR11-IOS),
 // whose Import-folder idea is kept on purpose: LiveContainer users can't rely on the Files app picker
 // inside the container, so a disc image or DLC package copied to Documents/Import shows up here with
@@ -7,6 +9,7 @@
 //
 // What the game itself reads (port/src/wwe12_app.h, wwe12_dlc.cpp): the disc image as
 // Documents/game/<name>.iso, DLC packages in Documents/dlc, installed by the game at its next start.
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -25,10 +28,9 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-#define W12_BG [UIColor colorWithRed:0.055 green:0.055 blue:0.063 alpha:1.0]
-#define W12_RED [UIColor colorWithRed:0.75 green:0.05 blue:0.08 alpha:1.0]
-#define W12_DIM [UIColor colorWithWhite:0.6 alpha:1.0]
-#define W12_TEXT [UIColor whiteColor]
+#include "ios_community.h"
+#include "ios_mods.h"
+#include "ios_ui.h"
 
 static const uint32_t kTitleId = 0x54510890;  // WWE '12
 static const uint64_t kSector = 2048;
@@ -213,14 +215,6 @@ static std::string CopyFd(int from, uint64_t size, const std::string& to, NSStri
 
 // ---- UI pieces ----
 
-// The app icon, read from the bundle's icon files (nil if the build has none: the layout copes).
-static UIImage* LogoImage() {
-  NSDictionary* icons = [[NSBundle mainBundle] infoDictionary][@"CFBundleIcons"][@"CFBundlePrimaryIcon"];
-  NSString* name = [icons[@"CFBundleIconFiles"] lastObject];
-  UIImage* img = name ? [UIImage imageNamed:name] : nil;
-  return img ? img : [UIImage imageNamed:@"AppIcon60x60"];
-}
-
 static UILabel* Label(NSString* text, CGFloat size, UIColor* color, BOOL bold) {
   UILabel* l = [[UILabel alloc] init];
   l.text = text;
@@ -231,19 +225,16 @@ static UILabel* Label(NSString* text, CGFloat size, UIColor* color, BOOL bold) {
 }
 
 static UIButton* Button(NSString* title, BOOL filled, void (^onTap)(void)) {
-  UIButtonConfiguration* cfg = [UIButtonConfiguration plainButtonConfiguration];
-  cfg.title = title;
-  cfg.baseForegroundColor = W12_TEXT;
-  cfg.contentInsets = NSDirectionalEdgeInsetsMake(11, 18, 11, 18);
-  cfg.background.backgroundColor = filled ? W12_RED : [UIColor colorWithWhite:1.0 alpha:0.09];
-  cfg.background.cornerRadius = 6.0;
-  cfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>*(NSDictionary<NSAttributedStringKey, id>* attrs) {
-    NSMutableDictionary* d = [attrs mutableCopy];
-    d[NSFontAttributeName] = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    return d;
-  };
-  UIButton* b = [UIButton buttonWithConfiguration:cfg primaryAction:[UIAction actionWithHandler:^(__kindof UIAction* a) { onTap(); }]];
-  return b;
+  return Bar([title uppercaseString], 16.0, 38.0, filled ? W12_GOLD : W12_SURFACE2, filled ? W12_INK : W12_TEXT, onTap);
+}
+
+// The red brush stroke under a title.
+static UIView* Brush(CGFloat width) {
+  UIView* v = [[UIView alloc] init];
+  v.backgroundColor = W12_RED;
+  [v.widthAnchor constraintEqualToConstant:width].active = YES;
+  [v.heightAnchor constraintEqualToConstant:4.0].active = YES;
+  return v;
 }
 
 // ---- settings: Documents/wwe12.toml (flat "key = value" lines, the file the game reads; same keys as PC) ----
@@ -340,16 +331,17 @@ static UIStackView* Card(UIStackView* page, NSString* title) {
   inner.spacing = 12.0;
   inner.layoutMargins = UIEdgeInsetsMake(14, 16, 16, 16);
   inner.layoutMarginsRelativeArrangement = YES;
-  inner.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.045];
-  inner.layer.cornerRadius = 8.0;
+  inner.backgroundColor = [W12_SURFACE colorWithAlphaComponent:0.92];
   inner.layer.borderWidth = 1.0;
-  inner.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.08].CGColor;
+  inner.layer.borderColor = W12_LINE.CGColor;
   inner.clipsToBounds = YES;
-  UILabel* head = [[UILabel alloc] init];
-  head.attributedText = [[NSAttributedString alloc] initWithString:[title uppercaseString]
-      attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold],
-                   NSForegroundColorAttributeName : W12_DIM, NSKernAttributeName : @1.4}];
-  [inner addArrangedSubview:head];
+  if (title.length) {
+    UILabel* head = [[UILabel alloc] init];
+    head.text = [title uppercaseString];
+    head.font = Heading(18.0);
+    head.textColor = W12_GOLD;
+    [inner addArrangedSubview:head];
+  }
   [page addArrangedSubview:inner];
   return inner;
 }
@@ -367,9 +359,9 @@ static UIView* Row(NSString* title, UIView* control) {
 static UISegmentedControl* Segment(NSArray<NSString*>* items, NSInteger selected, void (^onChange)(NSInteger)) {
   UISegmentedControl* s = [[UISegmentedControl alloc] initWithItems:items];
   s.selectedSegmentIndex = selected;
-  s.selectedSegmentTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+  s.selectedSegmentTintColor = W12_GOLD;
   [s setTitleTextAttributes:@{NSForegroundColorAttributeName : W12_TEXT} forState:UIControlStateNormal];
-  [s setTitleTextAttributes:@{NSForegroundColorAttributeName : W12_TEXT} forState:UIControlStateSelected];
+  [s setTitleTextAttributes:@{NSForegroundColorAttributeName : W12_INK} forState:UIControlStateSelected];
   [s addAction:[UIAction actionWithHandler:^(__kindof UIAction* a) { onChange(((UISegmentedControl*)a.sender).selectedSegmentIndex); }]
       forControlEvents:UIControlEventValueChanged];
   return s;
@@ -378,7 +370,7 @@ static UISegmentedControl* Segment(NSArray<NSString*>* items, NSInteger selected
 static UISwitch* Toggle(BOOL on, void (^onChange)(BOOL)) {
   UISwitch* s = [[UISwitch alloc] init];
   s.on = on;
-  s.onTintColor = W12_RED;
+  s.onTintColor = W12_GOLD;
   [s addAction:[UIAction actionWithHandler:^(__kindof UIAction* a) { onChange(((UISwitch*)a.sender).isOn); }]
       forControlEvents:UIControlEventValueChanged];
   return s;
@@ -513,20 +505,38 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   return name;
 }
 
+enum { kPickDisc, kPickDlc, kPickMod, kPickGameFiles, kPickTextures, kPickMusic };
+
 @interface Wwe12LauncherViewController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic, copy) void (^onPlay)(void);
 @end
 
 @implementation Wwe12LauncherViewController {
-  UIView* _content;
-  NSInteger _page;
+  UIView* _content;          // everything over the flames, rebuilt at each page
+  NSInteger _page;           // kHome ... kMods
   BOOL _busy;
-  BOOL _pickingDlc;
-  NSString* _message;        // result of the last action, shown on the Install and DLC tabs
-  UILabel* _progressLabel;   // live text while copying
+  int _picking;              // what the file picker was opened for (kPickDisc ...)
+  NSString* _message;        // result of the last action
+  UILabel* _progressLabel;   // live text while copying or downloading
   UIProgressView* _bar;
   UITextField* _backupName;
-  NSArray<UIButton*>* _nav;  // the left column, one per page
+  UIScrollView* _scroll;     // the page's, to keep its place when it is drawn again
+  NSInteger _shown;          // which page _scroll is
+  NSInteger _modsTab;        // 0 DISCOVERY, 1 INSTALLED, 2 TEXTURES (DLC is page kDlc)
+  // DISCOVERY
+  W12Index* _index;
+  BOOL _loading;
+  NSString* _problem;
+  NSString* _search;
+  NSString* _type;
+  NSInteger _sort;
+  NSInteger _resultPage;
+  W12Entry* _open;
+  UIStackView* _results;
+  NSCache* _pictures;
+  // MUSIC
+  AVAudioPlayer* _player;
+  NSString* _playing;
 }
 
 - (UIScrollView*)scrollPage:(UIStackView**)outStack {
@@ -544,67 +554,101 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
     [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
   ]];
   *outStack = stack;
+  scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+  _scroll = scroll;
   return scroll;
 }
 
 - (void)addProgressTo:(UIStackView*)stack {
-  _progressLabel = Label(_busy ? @"Working..." : (_message ? _message : @""), 14.0, [UIColor colorWithRed:0.94 green:0.75 blue:0.24 alpha:1.0], NO);
+  _progressLabel = Label(_message ? _message : (_busy ? @"Working..." : @""), 14.0, W12_GOLD, NO);
   _bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
   _bar.hidden = !_busy;
   [stack addArrangedSubview:_progressLabel];
   [stack addArrangedSubview:_bar];
 }
 
-// ---- Play ----
+// ---- home: logo, PLAY, status, menu ----
 
-- (UIView*)buildPlayPage {
+- (void)play {
+  if (_busy || FindGame().empty()) return;
+  [self stopSong];
+  TomlRepair();
+  if (self.onPlay) self.onPlay();
+}
+
+- (void)open:(NSInteger)page {
+  _message = nil;
+  _open = nil;
+  [self showPage:page];
+}
+
+- (UIView*)buildHomePage {
   const std::string game = FindGame();
-  UIImageView* mark = [[UIImageView alloc] initWithImage:LogoImage()];
-  mark.contentMode = UIViewContentModeScaleAspectFit;
-  mark.layer.cornerRadius = 22.0;
-  mark.clipsToBounds = YES;
-  mark.hidden = mark.image == nil;
-  UILabel* title = [[UILabel alloc] init];
-  title.attributedText = [[NSAttributedString alloc] initWithString:@"WWE '12"
-      attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:34.0 weight:UIFontWeightBold],
-                   NSForegroundColorAttributeName : W12_TEXT, NSKernAttributeName : @1.0}];
-  title.textAlignment = NSTextAlignmentCenter;
-  // The port's own number (the VERSION file, a compile definition from port/CMakeLists.txt), not the
-  // bundle's: Info.plist is written by the workflow with a fixed 0.1, and a workflow file cannot be
-  // changed from here (the gh token has no workflow scope).
-  UILabel* sub = Label(@"iPhone port  " WWE12_VERSION, 14.0, W12_DIM, NO);
-  sub.textAlignment = NSTextAlignmentCenter;
-  NSString* info = game.empty() ? @"Game: NOT found.\nOpen the Install tab to add your disc image."
-                                : [NSString stringWithFormat:@"Game: %@", NS(game.substr(game.rfind('/') + 1))];
-  UILabel* status = Label(info, 13.0, [UIColor colorWithWhite:0.8 alpha:1.0], NO);
-  status.textAlignment = NSTextAlignmentCenter;
-  UILabel* now = Label(SettingsSummary(), 12.0, W12_DIM, NO);
-  now.textAlignment = NSTextAlignmentCenter;
   __weak Wwe12LauncherViewController* weakSelf = self;
-  UIButton* play = Button(@"PLAY", YES, ^{
-    Wwe12LauncherViewController* s = weakSelf;
-    TomlRepair();
-    if (s && s.onPlay) s.onPlay();
-  });
-  play.enabled = !game.empty();
 
-  UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[ mark, title, sub, status, now, play ]];
-  [stack setCustomSpacing:22.0 afterView:sub];
-  [stack setCustomSpacing:2.0 afterView:status];
-  [stack setCustomSpacing:10.0 afterView:now];
-  stack.axis = UILayoutConstraintAxisVertical;
-  stack.spacing = 8.0;
-  stack.alignment = UIStackViewAlignmentCenter;
-  stack.translatesAutoresizingMaskIntoConstraints = NO;
+  UIImageView* logo = [[UIImageView alloc] initWithImage:LogoPicture()];
+  logo.contentMode = UIViewContentModeScaleAspectFit;
+  [logo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisVertical];
+  [logo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+  [logo setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisVertical];
+  UIButton* play = Bar(game.empty() ? @"CHOOSE MY GAME" : @"PLAY", game.empty() ? 28.0 : 40.0, 66.0, W12_GOLD, W12_INK, ^{
+    if (FindGame().empty()) [weakSelf open:1];
+    else [weakSelf play];
+  });
+  play.enabled = !_busy;
+  UIStackView* left = [[UIStackView alloc] initWithArrangedSubviews:@[ logo, play ]];
+  left.axis = UILayoutConstraintAxisVertical;
+  left.spacing = 10.0;
+
+  NSArray<NSArray<NSString*>*>* names = @[ @[ @"SETTINGS", @"CONTROLS" ], @[ @"MODS", @"SAVES" ], @[ @"MUSIC", @"GAME" ], @[ @"ABOUT", @"SHARE LOG" ] ];
+  NSDictionary<NSString*, NSNumber*>* pages = @{@"SETTINGS" : @3, @"CONTROLS" : @4, @"MODS" : @7, @"SAVES" : @6, @"GAME" : @1, @"ABOUT" : @5, @"MUSIC" : @8};
+  UIStackView* menu = [[UIStackView alloc] init];
+  menu.axis = UILayoutConstraintAxisVertical;
+  menu.spacing = 8.0;
+  for (NSArray<NSString*>* line in names) {
+    UIStackView* row = [[UIStackView alloc] init];
+    row.spacing = 2.0;
+    row.distribution = UIStackViewDistributionFillEqually;
+    for (NSString* name in line) {
+      NSNumber* page = pages[name];
+      W12Button* b = Bar(name, 22.0, 46.0, [W12_SURFACE2 colorWithAlphaComponent:0.9], W12_TEXT, ^{
+        if (page) [weakSelf open:page.integerValue];
+        else [weakSelf shareLogs];
+      });
+      b.edge = YES;
+      [row addArrangedSubview:b];
+    }
+    [menu addArrangedSubview:row];
+  }
+
+  // The port's own number (the VERSION file, a compile definition from port/CMakeLists.txt), not the
+  // bundle's: Info.plist is written by the workflow with a fixed 0.1.
+  NSString* info = game.empty() ? @"Game: NOT found. Tap CHOOSE MY GAME to add your disc image."
+                                : [NSString stringWithFormat:@"Game: %@", NS(game.substr(game.rfind('/') + 1))];
+  UILabel* status = Label([NSString stringWithFormat:@"iPhone port %@  ·  %@\n%@", @"" WWE12_VERSION, SettingsSummary(), info], 12.0,
+                          W12_SOFT, NO);
+  status.numberOfLines = 3;
+  UILabel* said = Label(_message ? _message : @"", 12.0, W12_GOLD, NO);
+
   UIView* page = [[UIView alloc] init];
-  [page addSubview:stack];
+  for (UIView* v in @[ left, menu, status, said ]) {
+    v.translatesAutoresizingMaskIntoConstraints = NO;
+    [page addSubview:v];
+  }
   [NSLayoutConstraint activateConstraints:@[
-    [stack.centerXAnchor constraintEqualToAnchor:page.centerXAnchor],
-    [stack.centerYAnchor constraintEqualToAnchor:page.centerYAnchor],
-    [stack.widthAnchor constraintLessThanOrEqualToAnchor:page.widthAnchor],
-    [play.widthAnchor constraintEqualToConstant:260.0],
-    [mark.widthAnchor constraintEqualToConstant:96.0],
-    [mark.heightAnchor constraintEqualToConstant:96.0],
+    [left.leadingAnchor constraintEqualToAnchor:page.leadingAnchor constant:20.0],
+    [left.widthAnchor constraintEqualToAnchor:page.widthAnchor multiplier:0.42],
+    [left.centerYAnchor constraintEqualToAnchor:page.centerYAnchor constant:-18.0],
+    [left.heightAnchor constraintEqualToConstant:250.0],
+    [menu.leadingAnchor constraintEqualToAnchor:left.trailingAnchor constant:34.0],
+    [menu.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-20.0],
+    [menu.centerYAnchor constraintEqualToAnchor:left.centerYAnchor],
+    [status.leadingAnchor constraintEqualToAnchor:left.leadingAnchor],
+    [status.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-20.0],
+    [status.bottomAnchor constraintEqualToAnchor:page.bottomAnchor constant:-4.0],
+    [said.leadingAnchor constraintEqualToAnchor:menu.leadingAnchor],
+    [said.trailingAnchor constraintEqualToAnchor:menu.trailingAnchor],
+    [said.topAnchor constraintEqualToAnchor:menu.bottomAnchor constant:6.0],
   ]];
   return page;
 }
@@ -617,7 +661,6 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   __weak Wwe12LauncherViewController* weakSelf = self;
 
   const std::string game = FindGame();
-  [stack addArrangedSubview:Label(@"Install the game", 20.0, W12_TEXT, YES)];
   [stack addArrangedSubview:Label(game.empty() ? @"No game installed yet." : [NSString stringWithFormat:@"Installed: %@", NS(game.substr(game.rfind('/') + 1))],
                                   14.0, W12_DIM, NO)];
   [self addProgressTo:stack];
@@ -698,7 +741,7 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
     }
     dispatch_async(dispatch_get_main_queue(), ^{
       self->_busy = NO;
-      [self setMessage:err.empty() ? @"Installed. Open the Play tab." : [NSString stringWithFormat:@"Can't install: %@.", NS(err)]];
+      [self setMessage:err.empty() ? @"Installed. Go back and press PLAY." : [NSString stringWithFormat:@"Can't install: %@.", NS(err)]];
     });
   });
 }
@@ -710,7 +753,6 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   UIScrollView* page = [self scrollPage:&stack];
   __weak Wwe12LauncherViewController* weakSelf = self;
 
-  [stack addArrangedSubview:Label(@"DLC", 20.0, W12_TEXT, YES)];
   [self addProgressTo:stack];
 
   const std::vector<std::string> have = ListFiles(DlcDir());
@@ -789,22 +831,32 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   return r;
 }
 
-// ---- the system file picker (both tabs) ----
+// ---- the system file picker ----
 
-- (void)pickFiles:(BOOL)dlc {
+- (void)pick:(int)what {
   if (_busy) return;
-  _pickingDlc = dlc;
-  UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeData ] asCopy:NO];
-  picker.allowsMultipleSelection = dlc;
+  _picking = what;
+  // Mods, files and textures: iOS gives a copy of its own (deleted with the app's temporary files).
+  UIDocumentPickerViewController* picker =
+      [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeData ] asCopy:what >= kPickMod];
+  picker.allowsMultipleSelection = what != kPickDisc && what != kPickMod;
   picker.delegate = self;
   [self presentViewController:picker animated:YES completion:nil];
 }
 
+- (void)pickFiles:(BOOL)dlc { [self pick:dlc ? kPickDlc : kPickDisc]; }
+
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
   if (_busy || urls.count == 0) return;
+  if (_picking >= kPickMod) {
+    std::vector<std::filesystem::path> files;
+    for (NSURL* url in urls) files.emplace_back(url.path.UTF8String);
+    [self addPicked:files what:_picking];
+    return;
+  }
   _busy = YES;
   _message = nil;
-  const BOOL dlc = _pickingDlc;
+  const BOOL dlc = _picking == kPickDlc;
   [self showPage:dlc ? 2 : 1];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     NSString* report = nil;
@@ -847,7 +899,7 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
       if (scoped) [url stopAccessingSecurityScopedResource];
     }
     NSString* finalReport = dlc ? [self dlcReport:added skipped:skipped failed:failed]
-                                : (report ? report : @"Installed. Open the Play tab.");
+                                : (report ? report : @"Installed. Go back and press PLAY.");
     dispatch_async(dispatch_get_main_queue(), ^{
       self->_busy = NO;
       [self setMessage:finalReport];
@@ -886,7 +938,7 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
     })];
   }
   [presets addArrangedSubview:presetRow];
-  if (_message) [presets addArrangedSubview:Label(_message, 13.0, [UIColor colorWithRed:0.94 green:0.75 blue:0.24 alpha:1.0], NO)];
+  if (_message) [presets addArrangedSubview:Label(_message, 13.0, W12_GOLD, NO)];
 
   UIStackView* game = Card(stack, @"Game");
   [game addArrangedSubview:TomlChoice(@"Language", "user_language", @[ @"EN", @"DE", @"FR", @"ES", @"IT" ],
@@ -952,29 +1004,29 @@ static std::string NewestLog(const char* prefix) {
   return best;
 }
 
+- (void)shareLogs {
+  NSMutableArray* items = [NSMutableArray array];
+  for (const char* prefix : {"wwe12_", "boot"}) {
+    const std::string f = NewestLog(prefix);
+    if (!f.empty()) [items addObject:[NSURL fileURLWithPath:NS(f)]];
+  }
+  if (items.count == 0) {
+    [self setMessage:@"No log yet: play once first."];
+    return;
+  }
+  UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil];
+  share.popoverPresentationController.sourceView = self.view;
+  [self presentViewController:share animated:YES completion:nil];
+}
+
 - (UIView*)buildSupportPage {
   UIStackView* stack = nil;
   UIScrollView* page = [self scrollPage:&stack];
   __weak Wwe12LauncherViewController* weakSelf = self;
   UIStackView* logs = Card(stack, @"Bug report");
   [logs addArrangedSubview:Label(@"After a problem, send the last game log and the start-up log.", 13.0, W12_DIM, NO)];
-  [logs addArrangedSubview:Button(@"Share the last logs", YES, ^{
-    NSMutableArray* items = [NSMutableArray array];
-    for (const char* prefix : {"wwe12_", "boot"}) {
-      const std::string f = NewestLog(prefix);
-      if (!f.empty()) [items addObject:[NSURL fileURLWithPath:NS(f)]];
-    }
-    Wwe12LauncherViewController* s = weakSelf;
-    if (!s) return;
-    if (items.count == 0) {
-      [s setMessage:@"No log yet: play once first."];
-      return;
-    }
-    UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil];
-    share.popoverPresentationController.sourceView = s.view;
-    [s presentViewController:share animated:YES completion:nil];
-  })];
-  if (_message) [logs addArrangedSubview:Label(_message, 13.0, [UIColor colorWithRed:0.94 green:0.75 blue:0.24 alpha:1.0], NO)];
+  [logs addArrangedSubview:Button(@"Share the last logs", YES, ^{ [weakSelf shareLogs]; })];
+  if (_message) [logs addArrangedSubview:Label(_message, 13.0, W12_GOLD, NO)];
 
   UIStackView* upd = Card(stack, @"Updates");
   [upd addArrangedSubview:Label(@"Looks at the latest public release (PC and Android). Needs internet.", 13.0, W12_DIM, NO)];
@@ -1000,7 +1052,7 @@ static std::string NewestLog(const char* prefix) {
   [about addArrangedSubview:Row(@"Game version", Label(@"" WWE12_VERSION, 14.0, W12_DIM, NO))];
   [about addArrangedSubview:Row(@"Device", Label([NSString stringWithFormat:@"%s, iOS %@", un.machine, [[UIDevice currentDevice] systemVersion]], 14.0, W12_DIM, NO))];
   [about addArrangedSubview:Row(@"Free space", Label(Human(FreeBytes(Docs())), 14.0, W12_DIM, NO))];
-  [about addArrangedSubview:Label(@"iOS build method and launcher base by Ke619 (MIT). Needs your own legal copy of the game.", 12.0, W12_DIM, NO)];
+  [about addArrangedSubview:Label(@"iOS build method and launcher base by Ke619 (MIT). Title font: Anton (SIL Open Font License). Needs your own legal copy of the game.", 12.0, W12_DIM, NO)];
 
   UIStackView* reset = Card(stack, @"Reset");
   [reset addArrangedSubview:Label(@"Puts every setting back to its default (your saves and DLC are not touched).", 13.0, W12_DIM, NO)];
@@ -1015,40 +1067,639 @@ static std::string NewestLog(const char* prefix) {
   return page;
 }
 
-// ---- Mods (the game reads Documents/mods, the "mods" folder next to the exe on PC) ----
+// ---- Mods: DISCOVERY, installed mods and own files, textures (DLC is its own page above) ----
 
-static std::string ModsDir() { return Docs() + "/mods"; }
+static wwe12ios::Mods MakeMods() { return wwe12ios::Mods(Docs(), Docs() + "/wwe12"); }
+
+// One action on the mods, off the main thread; the job returns what to say.
+- (void)work:(NSString*)doing job:(NSString* (^)(void))job {
+  if (_busy) return;
+  _busy = YES;
+  _message = doing;
+  [self showPage:_page];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSString* said = job();
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self->_busy = NO;
+      [self setMessage:said];
+    });
+  });
+}
+
+- (void)ask:(NSString*)title text:(NSString*)text yes:(NSString*)yes action:(void (^)(void))action {
+  UIAlertController* a = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
+  [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+  [a addAction:[UIAlertAction actionWithTitle:yes style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { action(); }]];
+  [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)installModFile:(const std::filesystem::path&)file {
+  const std::string path = file.string();
+  [self work:@"Installing..." job:^NSString*(void) {
+    wwe12ios::Mods mods = MakeMods();
+    const std::filesystem::path f = path;
+    std::string name, err;
+    if (!mods.Install(f, f.stem().string(), true, name, err)) return NS(err);
+    return [NSString stringWithFormat:@"Installed: %@. It is in the game at its next start.", NS(name)];
+  }];
+}
+
+- (void)addPicked:(const std::vector<std::filesystem::path>&)files what:(int)what {
+  if (what == kPickMusic) {
+    [self addSongs:files];
+    return;
+  }
+  if (what == kPickMod) {
+    [self installModFile:files.front()];
+    return;
+  }
+  const std::vector<std::filesystem::path> picked = files;
+  [self work:@"Adding..." job:^NSString*(void) {
+    wwe12ios::Mods mods = MakeMods();
+    std::string report;
+    mods.AddOwn(picked, what == kPickTextures, report);
+    return NS(report);
+  }];
+}
+
+// The player's own files (pictures = textures/, else mods/), each with REMOVE.
+- (void)ownList:(UIStackView*)card pictures:(BOOL)pictures {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  const std::vector<std::string> files = MakeMods().Own(pictures);
+  if (files.empty()) {
+    [card addArrangedSubview:Label(@"None yet.", 13.0, W12_DIM, NO)];
+    return;
+  }
+  for (size_t i = 0; i < files.size() && i < 40; ++i) {
+    NSString* rel = NS(files[i]);
+    UILabel* l = Label(rel, 12.0, W12_TEXT, NO);
+    [l setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[ l, Button(@"Remove", NO, ^{
+      [weakSelf ask:@"Remove this file?" text:rel yes:@"Remove" action:^{
+        std::string err;
+        wwe12ios::Mods mods = MakeMods();
+        const bool ok = mods.RemoveOwn(pictures, rel.UTF8String, err);
+        [weakSelf setMessage:ok ? @"Removed." : NS(err)];
+      }];
+    }) ]];
+    row.spacing = 8.0;
+    row.alignment = UIStackViewAlignmentCenter;
+    [card addArrangedSubview:row];
+  }
+  if (files.size() > 40)
+    [card addArrangedSubview:Label([NSString stringWithFormat:@"... and %lu more (see the Files app).", (unsigned long)(files.size() - 40)],
+                                   12.0, W12_DIM, NO)];
+}
+
+// Files of one kind waiting in Documents/Import (LiveContainer can't use the file picker).
+- (void)importRows:(UIStackView*)card suffix:(const char*)suffix {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  MakeDir(ImportDir());
+  for (const std::string& name : ListFiles(ImportDir())) {
+    if (!EndsWith(name, suffix)) continue;
+    NSString* ns = NS(name);
+    UILabel* l = Label([NSString stringWithFormat:@"In Import: %@", ns], 13.0, W12_TEXT, NO);
+    [l setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[ l, Button(@"Install", YES, ^{
+      [weakSelf installModFile:std::filesystem::path(ImportDir() + "/" + ns.UTF8String)];
+    }) ]];
+    row.spacing = 8.0;
+    row.alignment = UIStackViewAlignmentCenter;
+    [card addArrangedSubview:row];
+  }
+}
+
+- (void)buildInstalledMods:(UIStackView*)stack {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  wwe12ios::Mods mods = MakeMods();
+  mods.Check();  // the files of the mods that are on are in place; finds the conflicts
+  const std::vector<wwe12ios::Mod> list = mods.List();
+
+  UIStackView* card = Card(stack, @"Installed mods");
+  [card addArrangedSubview:Button(@"Install a mod file (.svrmod)", YES, ^{ [weakSelf pick:kPickMod]; })];
+  [self importRows:card suffix:".svrmod"];
+  const std::string warning = mods.PackWarning();
+  if (!warning.empty())
+    [card addArrangedSubview:Label([NSString stringWithFormat:@"Added superstars removed but kept by the game (your save may use them): %@",
+                                                              NS(warning)],
+                                   13.0, W12_WARN, NO)];
+  for (const std::string& c : mods.conflicts) [card addArrangedSubview:Label(NS(c), 12.0, W12_WARN, NO)];
+  if (list.empty())
+    [card addArrangedSubview:Label(@"No mod installed yet. Take one in DISCOVERY, or install a .svrmod file from this iPhone.", 14.0, W12_DIM, NO)];
+  else
+    [card addArrangedSubview:Label(@"Changes are in the game at its next start. Before removing an added superstar, stop using them in your save (Universe, titles, teams).", 12.0, W12_DIM, NO)];
+  for (const wwe12ios::Mod& m : list) {
+    const wwe12ios::Mod mod = m;  // (a copy: the blocks below outlive the list)
+    NSString* about = NS(mod.type + (mod.author.empty() ? "" : "  |  by " + mod.author) + (mod.version.empty() ? "" : "  |  v" + mod.version));
+    UILabel* l = Label([NSString stringWithFormat:@"%@\n%@", NS(mod.name), about], 13.0, W12_TEXT, NO);
+    [l setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[ l, Toggle(mod.on, ^(BOOL on) {
+      [weakSelf work:on ? @"Switching on..." : @"Switching off..." job:^NSString*(void) {
+        std::string err;
+        wwe12ios::Mods worker = MakeMods();
+        return worker.SetOn(mod, on, err) ? (on ? @"Switched on." : @"Switched off.") : NS(err);
+      }];
+    }), Button(@"Remove", NO, ^{
+      [weakSelf ask:@"Remove this mod?" text:NS(mod.name) yes:@"Remove" action:^{
+        [weakSelf work:@"Removing..." job:^NSString*(void) {
+          std::string err;
+          wwe12ios::Mods worker = MakeMods();
+          return worker.Remove(mod, err) ? @"Removed." : NS(err);
+        }];
+      }];
+    }) ]];
+    row.spacing = 10.0;
+    row.alignment = UIStackViewAlignmentCenter;
+    [card addArrangedSubview:row];
+  }
+
+  UIStackView* own = Card(stack, @"Your own game files");
+  [own addArrangedSubview:Label(@"Files that replace the ones of the disc, without a mod: a .zip with the disc's folders (pac/..., movies/...). Same as the mods folder on PC.", 12.0, W12_DIM, NO)];
+  [own addArrangedSubview:Button(@"Add files from a .zip", NO, ^{ [weakSelf pick:kPickGameFiles]; })];
+  [self ownList:own pictures:NO];
+}
+
+- (void)buildTextures:(UIStackView*)stack {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  UIStackView* yours = Card(stack, @"Your textures");
+  [yours addArrangedSubview:Label(@"A picture whose name ends with a texture's number (..._0123456789abcdef.png or .dds) replaces that texture in the game.", 12.0, W12_DIM, NO)];
+  [yours addArrangedSubview:Button(@"Add textures (.png, .dds, .zip)", YES, ^{ [weakSelf pick:kPickTextures]; })];
+  [self ownList:yours pictures:YES];
+
+  UIStackView* dump = Card(stack, @"Get the game's textures");
+  [dump addArrangedSubview:Label(@"Switch this on, play, and every texture shown is saved once as a picture with the right name, in the texture_dumps folder (Files app, this app's folder). Change the picture, then add it above.", 12.0, W12_DIM, NO)];
+  [dump addArrangedSubview:TomlSwitch(@"Save the textures shown in the game", "wwe12_texture_dump", false)];
+  NSString* dumps = NS(Docs() + "/texture_dumps");
+  NSArray* saved = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dumps error:nil];
+  if (saved.count) {
+    [dump addArrangedSubview:Label([NSString stringWithFormat:@"%lu saved.", (unsigned long)saved.count], 13.0, W12_TEXT, NO)];
+    [dump addArrangedSubview:Button(@"Delete the saved textures", NO, ^{
+      [weakSelf ask:@"Delete the saved textures?" text:@"The textures you added stay." yes:@"Delete" action:^{
+        [[NSFileManager defaultManager] removeItemAtPath:dumps error:nil];
+        [weakSelf setMessage:@"Saved textures deleted."];
+      }];
+    })];
+  }
+}
+
+// ---- DISCOVERY ----
+
+- (void)loadIndex {
+  if (_loading) return;
+  _loading = YES;
+  _problem = nil;
+  [self showPage:_page];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const BOOL test = TestFolder() != nil;
+    NSString* copy = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)[0]
+        stringByAppendingPathComponent:@"discovery_index.json"];
+    NSString* problem = nil;
+    NSData* json = Fetch(@"index.json", kMaxIndex, &problem, nil);
+    W12Index* got = ParseIndex(json);
+    if (got && !test) [json writeToFile:copy atomically:YES];
+    if (!got) {
+      problem = [@"Could not read the list: " stringByAppendingString:problem ? problem : @"it is not readable."];
+      if (!test) got = ParseIndex([NSData dataWithContentsOfFile:copy]);  // the last list read
+      if (got) problem = @"No connection: this is the last list read.";
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self->_loading = NO;
+      if (got) self->_index = got;
+      self->_problem = problem;
+      if (self->_page == 7 && self->_modsTab == 0) [self showPage:7];
+    });
+  });
+}
+
+// A picture of the repository, read once.
+- (void)picture:(UIImageView*)view path:(NSString*)rel max:(uint64_t)max {
+  if (rel.length == 0) return;
+  id cached = [_pictures objectForKey:rel];
+  if (cached) {
+    if ([cached isKindOfClass:[UIImage class]]) view.image = cached;
+    return;
+  }
+  static NSOperationQueue* queue = nil;
+  if (!queue) {
+    queue = [[NSOperationQueue alloc] init];
+    queue.maxConcurrentOperationCount = 3;
+  }
+  __weak UIImageView* target = view;
+  NSCache* cache = _pictures;
+  [queue addOperationWithBlock:^{
+    NSString* problem = nil;
+    NSData* d = Fetch(rel, max, &problem, nil);
+    UIImage* image = d ? [UIImage imageWithData:d] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [cache setObject:image ? (id)image : (id)[NSNull null] forKey:rel];
+      target.image = image;
+    });
+  }];
+}
+
+- (BOOL)isInstalled:(W12Entry*)e mods:(const std::vector<wwe12ios::Mod>&)list {
+  const std::string wanted = wwe12ios::Lower(wwe12ios::Mods::FolderId(e.ident.UTF8String));
+  for (const wwe12ios::Mod& m : list)
+    if (wwe12ios::Lower(m.folder) == wanted) return YES;
+  return NO;
+}
+
+static NSString* Facts(W12Entry* e) {
+  NSMutableString* s = [NSMutableString stringWithString:Human(e.size)];
+  if (e.date.length) [s appendFormat:@"  |  %@", e.date];
+  if (e.downloads > 0) [s appendFormat:@"  |  %.0f downloads", e.downloads];
+  if (e.upvotes > 0) [s appendFormat:@"  |  %.0f votes", e.upvotes];
+  return s;
+}
+
+- (void)install:(W12Entry*)e {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  [self work:@"Downloading..." job:^NSString*(void) {
+    NSString* problem = nil;
+    __block int shown = -1;
+    NSData* data = DownloadEntry(e, &problem, ^(uint64_t done) {
+      const int percent = (int)(done * 100 / e.size);
+      if (percent == shown) return;
+      shown = percent;
+      [weakSelf setProgress:percent / 100.0
+                       text:percent < 100 ? [NSString stringWithFormat:@"Downloading... %d %%", percent] : @"Installing..."];
+    });
+    if (!data) return [@"Download refused or cut: " stringByAppendingString:problem ? problem : @""];
+    NSString* file = [NSTemporaryDirectory() stringByAppendingPathComponent:@"discovery_download.svrmod"];
+    if (![data writeToFile:file atomically:NO]) return @"Can't write (is the phone full?).";
+    wwe12ios::Mods mods = MakeMods();
+    std::string name, err;
+    const bool ok = mods.Install(file.UTF8String, e.ident.UTF8String, false, name, err);
+    [[NSFileManager defaultManager] removeItemAtPath:file error:nil];
+    return ok ? [NSString stringWithFormat:@"Installed: %@. It is in the game at its next start.", NS(name)] : NS(err);
+  }];
+}
+
+- (void)buildModPage:(UIStackView*)stack {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  W12Entry* e = _open;
+  UIStackView* box = Card(stack, nil);
+  [box addArrangedSubview:Label(e.name, 22.0, W12_TEXT, YES)];
+  [box addArrangedSubview:Label([NSString stringWithFormat:@"by %@%@", e.author,
+                                                           e.version.length ? [@"   v" stringByAppendingString:e.version] : @""],
+                                14.0, W12_SOFT, NO)];
+  if (e.creator.length) [box addArrangedSubview:Label([@"Original creator: " stringByAppendingString:e.creator], 13.0, W12_SOFT, NO)];
+  NSArray<NSString*>* pics = e.pics.count == 0 && e.preview.length ? @[ e.preview ] : e.pics;
+  for (NSString* rel in pics) {
+    UIImageView* v = [[UIImageView alloc] init];
+    v.contentMode = UIViewContentModeScaleAspectFit;
+    [v.heightAnchor constraintEqualToConstant:200.0].active = YES;
+    [self picture:v path:rel max:kMaxPicture];
+    [box addArrangedSubview:v];
+  }
+  [box addArrangedSubview:Label([@"Type: " stringByAppendingString:[e.types componentsJoinedByString:@", "]], 13.0, W12_SOFT, NO)];
+  if (e.tags.count) [box addArrangedSubview:Label([@"Tags: " stringByAppendingString:[e.tags componentsJoinedByString:@", "]], 13.0, W12_SOFT, NO)];
+  [box addArrangedSubview:Label(Facts(e), 13.0, W12_SOFT, NO)];
+  if (e.port.length) [box addArrangedSubview:Label([@"Made for the port version: " stringByAppendingString:e.port], 13.0, W12_SOFT, NO)];
+  if (e.about.length) [box addArrangedSubview:Label(e.about, 14.0, W12_TEXT, NO)];
+  if (e.notes.length) [box addArrangedSubview:Label([@"Notes: " stringByAppendingString:e.notes], 13.0, W12_SOFT, NO)];
+  const BOOL again = [self isInstalled:e mods:MakeMods().List()];
+  if (again) [box addArrangedSubview:Label(@"Already installed (installing again replaces it).", 13.0, W12_GOOD, NO)];
+  [box addArrangedSubview:Button(again ? @"Install again" : @"Install", YES, ^{
+    [weakSelf ask:@"Download and install this mod?"
+             text:[NSString stringWithFormat:@"%@\nby %@\n%@, from %@\n\nThe file is checked (size and SHA-256) before it is installed. A mod made by a player is not checked by us.",
+                                             e.name, e.author, Human(e.size), RepoName()]
+              yes:@"Install"
+           action:^{ [weakSelf install:e]; }];
+  })];
+}
+
+// The lines under the search bar: drawn again alone while the player types (the keyboard stays).
+- (void)buildResults {
+  UIStackView* results = _results;
+  if (!results) return;
+  for (UIView* v in [results.arrangedSubviews copy]) [v removeFromSuperview];
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  UIStackView* box = Card(results, nil);
+  if (_loading) [box addArrangedSubview:Label(@"Reading the list...", 14.0, W12_SOFT, NO)];
+  if (_problem) [box addArrangedSubview:Label(_problem, 13.0, W12_WARN, NO)];
+  if (!_index) return;
+  if (_index.entries.count == 0) {
+    [box addArrangedSubview:Label(@"No community mods yet.", 16.0, W12_TEXT, NO)];
+    [box addArrangedSubview:Label(@"Share yours: docs/SHARING_MODS.md on the project's GitHub page (iMrBurn/wwe12-pc) says how, with the Mod Maker on a PC.", 12.0, W12_DIM, NO)];
+  } else {
+    NSString* needle = [[_search stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+    NSString* type = _type;
+    NSArray<W12Entry*>* found = [_index.entries filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(W12Entry* e, NSDictionary*) {
+      if (type.length && ![e.types containsObject:type]) return NO;
+      if (needle.length == 0 || [e.name.lowercaseString containsString:needle] || [e.author.lowercaseString containsString:needle]) return YES;
+      for (NSString* t in e.tags)
+        if ([t.lowercaseString containsString:needle]) return YES;
+      return NO;
+    }]];
+    const NSInteger sort = _sort;
+    found = [found sortedArrayUsingComparator:^NSComparisonResult(W12Entry* x, W12Entry* y) {
+      if (sort == 1) return [x.name caseInsensitiveCompare:y.name];
+      if (sort == 2) return [x.author caseInsensitiveCompare:y.author];
+      return [y.date compare:x.date];
+    }];
+    const NSInteger perPage = 20, total = (NSInteger)found.count;
+    const NSInteger pages = MAX(1, (total + perPage - 1) / perPage);
+    _resultPage = MIN(_resultPage, pages - 1);
+    [box addArrangedSubview:Label([NSString stringWithFormat:@"%ld found. Tap a mod for its page.", (long)total], 13.0, W12_SOFT, NO)];
+    const std::vector<wwe12ios::Mod> list = MakeMods().List();
+    for (NSInteger i = _resultPage * perPage; i < MIN(total, (_resultPage + 1) * perPage); ++i) {
+      W12Entry* e = found[i];
+      UIImageView* pic = [[UIImageView alloc] init];
+      pic.contentMode = UIViewContentModeScaleAspectFill;
+      pic.clipsToBounds = YES;
+      pic.backgroundColor = W12_LINE;
+      [pic.widthAnchor constraintEqualToConstant:112.0].active = YES;
+      [pic.heightAnchor constraintEqualToConstant:63.0].active = YES;
+      [self picture:pic path:e.preview max:kMaxPreview];
+      UIStackView* words = [[UIStackView alloc] init];
+      words.axis = UILayoutConstraintAxisVertical;
+      UILabel* name = Label(e.name, 17.0, W12_TEXT, YES);
+      name.numberOfLines = 1;
+      [words addArrangedSubview:name];
+      UILabel* by = Label([NSString stringWithFormat:@"by %@  |  %@", e.author, [e.types componentsJoinedByString:@", "]], 12.0, W12_SOFT, NO);
+      by.numberOfLines = 1;
+      [words addArrangedSubview:by];
+      [words addArrangedSubview:Label(Facts(e), 12.0, W12_DIM, NO)];
+      if ([self isInstalled:e mods:list]) [words addArrangedSubview:Label(@"INSTALLED", 12.0, W12_GOOD, NO)];
+      UIStackView* line = [[UIStackView alloc] initWithArrangedSubviews:@[ pic, words ]];
+      line.spacing = 10.0;
+      line.alignment = UIStackViewAlignmentCenter;
+      line.userInteractionEnabled = NO;
+      line.translatesAutoresizingMaskIntoConstraints = NO;
+      UIControl* card = [[UIControl alloc] init];
+      card.backgroundColor = W12_SURFACE2;
+      [card addSubview:line];
+      [NSLayoutConstraint activateConstraints:@[
+        [line.topAnchor constraintEqualToAnchor:card.topAnchor constant:8.0],
+        [line.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-8.0],
+        [line.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:8.0],
+        [line.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-8.0],
+      ]];
+      [card addAction:[UIAction actionWithHandler:^(__kindof UIAction*) {
+        Wwe12LauncherViewController* s = weakSelf;
+        if (!s) return;
+        s->_open = e;
+        if (!s->_busy) s->_message = nil;
+        [s showPage:7];
+      }] forControlEvents:UIControlEventTouchUpInside];
+      [box addArrangedSubview:card];
+    }
+    if (pages > 1) {
+      UIButton* previous = Button(@"Previous", NO, ^{ [weakSelf turn:-1]; });
+      UIButton* next = Button(@"Next", NO, ^{ [weakSelf turn:1]; });
+      previous.enabled = _resultPage > 0;
+      next.enabled = _resultPage + 1 < pages;
+      UILabel* where = Label([NSString stringWithFormat:@"Page %ld / %ld", (long)(_resultPage + 1), (long)pages], 14.0, W12_TEXT, NO);
+      where.textAlignment = NSTextAlignmentCenter;
+      UIStackView* nav = [[UIStackView alloc] initWithArrangedSubviews:@[ previous, where, next ]];
+      nav.distribution = UIStackViewDistributionFillEqually;
+      nav.alignment = UIStackViewAlignmentCenter;
+      [box addArrangedSubview:nav];
+    }
+  }
+  if (_index.forModMaker > 0)
+    [box addArrangedSubview:Label([NSString stringWithFormat:@"%d creation(s) (CAW, logos) install from the Mod Maker on a PC.", _index.forModMaker], 12.0, W12_DIM, NO)];
+  if (_index.skipped > 0)
+    [box addArrangedSubview:Label([NSString stringWithFormat:@"%d entry(ies) of the list were refused (invalid or not allowed).", _index.skipped], 12.0, W12_DIM, NO)];
+  [box addArrangedSubview:Button(@"Stop reading community mods", NO, ^{
+    Wwe12LauncherViewController* s = weakSelf;
+    if (!s) return;
+    [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"discovery_consent"];
+    s->_index = nil;
+    s->_problem = nil;
+    [s showPage:7];
+  })];
+}
+
+- (void)turn:(NSInteger)by {
+  _resultPage += by;
+  [self buildResults];
+  _scroll.contentOffset = CGPointZero;
+}
+
+- (UIButton*)drop:(NSString*)title names:(NSArray<NSString*>*)names now:(NSInteger)now picked:(void (^)(NSInteger))picked {
+  W12Button* b = Bar([NSString stringWithFormat:@"%@: %@", title, names[now]], 15.0, 36.0, W12_SURFACE2, W12_TEXT, nil);
+  NSMutableArray<UIMenuElement*>* items = [NSMutableArray array];
+  for (NSInteger i = 0; i < (NSInteger)names.count; ++i) {
+    UIAction* a = [UIAction actionWithTitle:names[i] image:nil identifier:nil handler:^(__kindof UIAction*) { picked(i); }];
+    a.state = i == now ? UIMenuElementStateOn : UIMenuElementStateOff;
+    [items addObject:a];
+  }
+  b.menu = [UIMenu menuWithTitle:@"" children:items];
+  b.showsMenuAsPrimaryAction = YES;
+  return b;
+}
+
+- (void)buildDiscovery:(UIStackView*)stack {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  if (![[NSUserDefaults standardUserDefaults] boolForKey:@"discovery_consent"]) {
+    UIStackView* box = Card(stack, @"Community mods");
+    [box addArrangedSubview:Label(@"DISCOVERY shows mods made by players and shared on GitHub.", 14.0, W12_TEXT, NO)];
+    [box addArrangedSubview:Label(@"Nothing is read from the internet until you tap the button below. Then the launcher reads the list of mods and the pictures of the page you look at, from raw.githubusercontent.com. It sends nothing about you. A mod is downloaded only when you tap INSTALL and confirm.", 13.0, W12_SOFT, NO)];
+    [box addArrangedSubview:Label(@"These mods are made by players and are not checked by us. The launcher refuses programs, and every file is checked against the list's SHA-256. Install only what you trust.", 13.0, W12_WARN, NO)];
+    [box addArrangedSubview:Button(@"Look at the community mods", YES, ^{
+      [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"discovery_consent"];
+      [weakSelf loadIndex];
+    })];
+    return;
+  }
+  if (!_index && !_loading && !_problem) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf loadIndex]; });
+  }
+  if (_open) {
+    [self buildModPage:stack];
+    return;
+  }
+
+  UIStackView* search = Card(stack, nil);
+  UITextField* field = [[UITextField alloc] init];
+  field.text = _search;
+  field.placeholder = @"Name, author, tag";
+  field.borderStyle = UITextBorderStyleRoundedRect;
+  field.autocorrectionType = UITextAutocorrectionTypeNo;
+  field.returnKeyType = UIReturnKeySearch;
+  [field addAction:[UIAction actionWithHandler:^(__kindof UIAction* a) {
+    Wwe12LauncherViewController* s = weakSelf;
+    if (!s) return;
+    s->_search = ((UITextField*)a.sender).text ? ((UITextField*)a.sender).text : @"";
+    s->_resultPage = 0;
+    [s buildResults];
+  }] forControlEvents:UIControlEventEditingChanged];
+  [field addAction:[UIAction actionWithHandler:^(__kindof UIAction* a) { [(UITextField*)a.sender resignFirstResponder]; }]
+      forControlEvents:UIControlEventEditingDidEndOnExit];
+  [search addArrangedSubview:field];
+
+  NSMutableSet<NSString*>* all = [NSMutableSet set];
+  for (W12Entry* e in _index.entries) [all addObjectsFromArray:e.types];
+  NSArray<NSString*>* types = [@[ @"" ] arrayByAddingObjectsFromArray:[all.allObjects sortedArrayUsingSelector:@selector(compare:)]];
+  if (![types containsObject:_type]) _type = @"";
+  NSMutableArray<NSString*>* names = [types mutableCopy];
+  names[0] = @"All types";
+  UIStackView* drops = [[UIStackView alloc] init];
+  drops.spacing = 2.0;
+  drops.distribution = UIStackViewDistributionFillEqually;
+  [drops addArrangedSubview:[self drop:@"Type" names:names now:(NSInteger)[types indexOfObject:_type] picked:^(NSInteger i) {
+    Wwe12LauncherViewController* s = weakSelf;
+    if (!s) return;
+    s->_type = types[i];
+    s->_resultPage = 0;
+    [s showPage:7];
+  }]];
+  [drops addArrangedSubview:[self drop:@"Sort" names:@[ @"Newest", @"Name", @"Author" ] now:_sort picked:^(NSInteger i) {
+    Wwe12LauncherViewController* s = weakSelf;
+    if (!s) return;
+    s->_sort = i;
+    s->_resultPage = 0;
+    [s showPage:7];
+  }]];
+  [drops addArrangedSubview:Button(@"Refresh", NO, ^{ [weakSelf loadIndex]; })];
+  [search addArrangedSubview:drops];
+
+  _results = [[UIStackView alloc] init];
+  _results.axis = UILayoutConstraintAxisVertical;
+  [stack addArrangedSubview:_results];
+  [self buildResults];
+}
 
 - (UIView*)buildModsPage {
   UIStackView* stack = nil;
   UIScrollView* page = [self scrollPage:&stack];
-  __weak Wwe12LauncherViewController* weakSelf = self;
-  MakeDir(ModsDir());
-  const std::vector<std::string> mods = ListFiles(ModsDir());
-  UIStackView* card = Card(stack, @"Installed mods");
-  if (mods.empty()) {
-    [card addArrangedSubview:Label(@"No mod yet.", 14.0, W12_DIM, NO)];
-  } else {
-    for (const std::string& m : mods) {
-      if (m.empty() || m[0] == '.') continue;
-      [card addArrangedSubview:Label(NS(m), 14.0, W12_TEXT, NO)];
-    }
-  }
-  UIStackView* add = Card(stack, @"Add mods");
-  [add addArrangedSubview:Label(@"Put mod folders in Documents/Import (Files app), then press the button: they are moved to Documents/mods.",
-                                13.0, W12_DIM, NO)];
-  [add addArrangedSubview:Button(@"Move mods from Import", YES, ^{
-    Wwe12LauncherViewController* s = weakSelf;
-    if (!s) return;
-    int moved = 0;
-    for (const std::string& n : ListFiles(ImportDir())) {
-      if (n.empty() || n[0] == '.' || EndsWith(n, ".iso") || EndsWith(n, ".ISO")) continue;  // a disc image is not a mod
-      if (rename((ImportDir() + "/" + n).c_str(), (ModsDir() + "/" + n).c_str()) == 0) ++moved;
-    }
-    [s setMessage:moved ? [NSString stringWithFormat:@"%d moved. Restart the game to load them.", moved] : @"Nothing to move."];
-  })];
-  if (_message) [add addArrangedSubview:Label(_message, 13.0, [UIColor colorWithRed:0.94 green:0.75 blue:0.24 alpha:1.0], NO)];
+  MakeDir(Docs() + "/mods");
+  [self addProgressTo:stack];
+  if (_busy) return page;  // the mods are being written: not read now
+  if (_modsTab == 0) [self buildDiscovery:stack];
+  else if (_modsTab == 1) [self buildInstalledMods:stack];
+  else [self buildTextures:stack];
   return page;
+}
+
+// ---- Music: the player's own entrance songs ----
+// Documents/music, as next to the PC exe: the game lists each song by its file name in Create an Entrance
+// (USER PLAYLIST) and plays it with the iPhone's decoders (docs/ios/ios_sdk_edits.py). Same names as
+// Android's MusicPage.java.
+
+static std::string MusicDir() { return Docs() + "/music"; }
+static const char* const kSongTypes[] = {".mp3", ".m4a", ".aac", ".wav", ".flac"};
+static const NSUInteger kSongNameChars = 39;  // the longest name the game shows
+
+static bool IsSong(const std::string& name) {
+  for (const char* t : kSongTypes)
+    if (EndsWith(name, t)) return true;
+  return false;
+}
+
+// A name the game's font can write: accents removed, plain characters only, 39 at most.
+static NSString* CleanSongName(NSString* s) {
+  NSArray<NSString*>* whole = @[ @"ß", @"ss", @"æ", @"ae", @"Æ", @"AE", @"œ", @"oe", @"Œ", @"OE", @"ø", @"o", @"Ø", @"O",
+                                 @"ł", @"l", @"Ł", @"L", @"đ", @"d", @"Đ", @"D", @"ı", @"i", @"’", @"'" ];
+  for (NSUInteger i = 0; i < whole.count; i += 2) s = [s stringByReplacingOccurrencesOfString:whole[i] withString:whole[i + 1]];
+  NSString* out = s.decomposedStringWithCanonicalMapping;
+  NSArray<NSArray<NSString*>*>* rules = @[ @[ @"[^A-Za-z0-9 _'()&.-]", @"" ], @[ @" +", @" " ], @[ @"^[ .]+|[ .]+$", @"" ] ];
+  for (NSArray<NSString*>* r in rules)
+    out = [out stringByReplacingOccurrencesOfString:r[0] withString:r[1] options:NSRegularExpressionSearch
+                                              range:NSMakeRange(0, out.length)];
+  if (out.length > kSongNameChars)
+    out = [[out substringToIndex:kSongNameChars] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" ."]];
+  return out.length ? out : @"Song";
+}
+
+// Two songs can't share a name, whatever their types (the game shows the name alone): " (2)", " (3)"...
+static std::string FreeSongPath(NSString* name, const std::string& type) {
+  NSString* s = name;
+  for (int n = 2;; ++n) {
+    bool taken = false;
+    for (const char* t : kSongTypes) taken = taken || IsFile(MusicDir() + "/" + s.UTF8String + t);
+    if (!taken) return MusicDir() + "/" + s.UTF8String + type;
+    NSString* end = [NSString stringWithFormat:@" (%d)", n];
+    s = [[name substringToIndex:MIN(name.length, kSongNameChars - end.length)] stringByAppendingString:end];
+  }
+}
+
+- (void)stopSong {
+  [_player stop];
+  _player = nil;
+  _playing = nil;
+}
+
+- (void)addSongs:(const std::vector<std::filesystem::path>&)files {
+  const std::vector<std::filesystem::path> picked = files;
+  [self work:@"Copying..." job:^NSString*(void) {
+    MakeDir(MusicDir());
+    int added = 0;
+    NSString* refused = @"";
+    for (const std::filesystem::path& file : picked) {
+      const std::string from = file.string();
+      NSString* name = NS(file.filename().string());
+      std::string type;
+      for (const char* t : kSongTypes)
+        if (EndsWith(from, t)) type = t;
+      if (type.empty()) {
+        refused = [refused stringByAppendingFormat:@"\nNot added: %@ (the game can't play this type of file)", name];
+        continue;
+      }
+      const std::string to = FreeSongPath(CleanSongName(name.stringByDeletingPathExtension), type);
+      if ([[NSFileManager defaultManager] copyItemAtPath:NS(from) toPath:NS(to) error:nil]) ++added;
+      else refused = [refused stringByAppendingFormat:@"\nNot added: %@ (is the phone full?)", name];
+    }
+    return [NSString stringWithFormat:@"%d song(s) added. In the game: Create an Entrance, music, USER PLAYLIST.%@", added, refused];
+  }];
+}
+
+- (UIView*)buildMusicPage {
+  UIStackView* stack = nil;
+  UIScrollView* page = [self scrollPage:&stack];
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  [self addProgressTo:stack];
+  UIStackView* card = Card(stack, @"Your entrance songs");
+  [card addArrangedSubview:Label(@"Add your own songs (mp3, m4a, aac, wav, flac), then pick them for an entrance. In the game: Create an Entrance, music, USER PLAYLIST. Their volume is set to match the game's music.", 12.0, W12_DIM, NO)];
+  UIButton* add = Button(@"Add songs", YES, ^{ [weakSelf pick:kPickMusic]; });
+  add.enabled = !_busy;
+  [card addArrangedSubview:add];
+  if (_busy) return page;
+  MakeDir(MusicDir());
+  BOOL any = NO;
+  for (const std::string& file : ListFiles(MusicDir())) {
+    if (!IsSong(file)) continue;
+    any = YES;
+    NSString* ns = NS(file);
+    NSString* title = ns.stringByDeletingPathExtension;
+    uint64_t size = 0;
+    IsFile(MusicDir() + "/" + file, &size);
+    const BOOL mine = [_playing isEqualToString:ns];
+    UILabel* l = Label([NSString stringWithFormat:@"%@\n%@", title, Human(size)], 13.0, W12_TEXT, NO);
+    [l setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[ l, Button(mine ? @"Stop" : @"Listen", NO, ^{
+      [weakSelf listen:mine ? nil : ns];
+    }), Button(@"Remove", NO, ^{
+      [weakSelf ask:@"Remove this song?"
+               text:[title stringByAppendingString:@"\nAn entrance that uses it will have no music."]
+                yes:@"Remove"
+             action:^{
+               [weakSelf stopSong];
+               unlink((MusicDir() + "/" + ns.UTF8String).c_str());
+               [weakSelf setMessage:@"Removed."];
+             }];
+    }) ]];
+    row.spacing = 8.0;
+    row.alignment = UIStackViewAlignmentCenter;
+    [card addArrangedSubview:row];
+  }
+  if (!any) [card addArrangedSubview:Label(@"No songs yet.", 14.0, W12_DIM, NO)];
+  return page;
+}
+
+// file = nil: stop.
+- (void)listen:(NSString*)file {
+  [self stopSong];
+  if (file) {
+    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+    _player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:NS(MusicDir() + "/" + file.UTF8String)]
+                                                     error:nil];
+    if ([_player play]) _playing = file;
+    else _message = @"This iPhone can't play that song: the game won't either.";
+  }
+  [self showPage:8];
 }
 
 // ---- Saves ----
@@ -1080,7 +1731,7 @@ static std::string ModsDir() { return Docs() + "/mods"; }
     [s setMessage:made.empty() ? @"Nothing to back up yet: play and save once first."
                                : [NSString stringWithFormat:@"Backup created: %@", NS(made)]];
   })];
-  if (_message) [mk addArrangedSubview:Label(_message, 13.0, [UIColor colorWithRed:0.94 green:0.75 blue:0.24 alpha:1.0], NO)];
+  if (_message) [mk addArrangedSubview:Label(_message, 13.0, W12_GOLD, NO)];
 
   UIStackView* list = Card(stack, @"Backups");
   const std::vector<std::string> names = BackupNames();
@@ -1130,28 +1781,81 @@ static std::string ModsDir() { return Docs() + "/mods"; }
 
 // ---- the screen ----
 
-- (void)showPage:(NSInteger)index {
-  _page = index;
-  for (NSUInteger i = 0; i < _nav.count; ++i) {
-    const BOOL on = static_cast<NSInteger>(i) == index;
-    UIButtonConfiguration* cfg = _nav[i].configuration;
-    cfg.baseForegroundColor = on ? W12_TEXT : W12_DIM;
-    cfg.background.backgroundColor = on ? [UIColor colorWithWhite:1.0 alpha:0.08] : [UIColor clearColor];
-    cfg.background.strokeColor = on ? W12_RED : [UIColor clearColor];
-    cfg.background.strokeWidth = on ? 1.0 : 0.0;
-    _nav[i].configuration = cfg;
-    _nav[i].contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+// The header of a page: back, title, PLAY; then MODS' tabs.
+- (UIView*)frame:(UIView*)page index:(NSInteger)index {
+  __weak Wwe12LauncherViewController* weakSelf = self;
+  const BOOL mods = index == 2 || index == 7;
+  NSString* titles[] = {@"", @"GAME", @"MODS", @"SETTINGS", @"CONTROLS", @"ABOUT", @"SAVES", @"MODS", @"MUSIC"};
+  UILabel* title = [[UILabel alloc] init];
+  title.text = titles[index];
+  title.font = Heading(28.0);
+  title.textColor = W12_GOLD;
+  UIStackView* titleBox = [[UIStackView alloc] initWithArrangedSubviews:@[ title, Brush(120.0) ]];
+  titleBox.axis = UILayoutConstraintAxisVertical;
+  titleBox.alignment = UIStackViewAlignmentLeading;
+  titleBox.spacing = 1.0;
+  UIButton* back = Bar(@"< BACK", 16.0, 38.0, W12_SURFACE2, W12_TEXT, ^{
+    Wwe12LauncherViewController* s = weakSelf;
+    if (!s) return;
+    if (s->_open) {  // a mod's page: back to the list
+      s->_open = nil;
+      [s showPage:s->_page];
+    } else {
+      [s open:0];
+    }
+  });
+  UIButton* play = Bar(@"PLAY", 22.0, 42.0, W12_GOLD, W12_INK, ^{ [weakSelf play]; });
+  play.enabled = !_busy && !FindGame().empty();
+  [play.widthAnchor constraintEqualToConstant:130.0].active = YES;
+  UIStackView* header = [[UIStackView alloc] initWithArrangedSubviews:@[ back, titleBox, [[UIView alloc] init], play ]];
+  header.spacing = 14.0;
+  header.alignment = UIStackViewAlignmentCenter;
+
+  NSMutableArray<UIView*>* parts = [NSMutableArray arrayWithObject:header];
+  if (mods) {
+    UIStackView* tabs = [[UIStackView alloc] init];
+    tabs.spacing = 2.0;
+    tabs.distribution = UIStackViewDistributionFillEqually;
+    NSArray<NSString*>* names = @[ @"DISCOVERY", @"INSTALLED", @"TEXTURES", @"DLC" ];
+    const NSInteger on = index == 2 ? 3 : _modsTab;
+    for (NSInteger i = 0; i < 4; ++i) {
+      [tabs addArrangedSubview:Bar(names[i], 16.0, 36.0, i == on ? W12_GOLD : W12_SURFACE2, i == on ? W12_INK : W12_TEXT, ^{
+        Wwe12LauncherViewController* s = weakSelf;
+        if (!s) return;
+        if (i < 3) s->_modsTab = i;
+        [s open:i == 3 ? 2 : 7];
+      })];
+    }
+    [parts addObject:tabs];
   }
+  [parts addObject:page];
+  UIStackView* all = [[UIStackView alloc] initWithArrangedSubviews:parts];
+  all.axis = UILayoutConstraintAxisVertical;
+  all.spacing = 8.0;
+  return all;
+}
+
+- (void)showPage:(NSInteger)index {
+  // The same page drawn again (a switch, a result) stays where it was.
+  const NSInteger shown = index * 100 + (index == 7 ? _modsTab * 2 + (_open ? 1 : 0) : 0);
+  const CGPoint at = _scroll && shown == _shown ? _scroll.contentOffset : CGPointZero;
+  _shown = shown;
+  _page = index;
+  _scroll = nil;
+  _results = nil;
+  if (index != 8) [self stopSong];
   [self.view endEditing:YES];
   for (UIView* v in [_content.subviews copy]) [v removeFromSuperview];
-  UIView* page = index == 1   ? [self buildInstallPage]
-                 : index == 2 ? [self buildDlcPage]
-                 : index == 3 ? [self buildSettingsPage]
-                 : index == 4 ? [self buildControlsPage]
-                 : index == 5 ? [self buildSupportPage]
-                 : index == 6 ? [self buildSavesPage]
-                 : index == 7 ? [self buildModsPage]
-                              : [self buildPlayPage];
+  UIView* page = index == 0 ? [self buildHomePage]
+                 : [self frame:index == 1   ? [self buildInstallPage]
+                               : index == 2 ? [self buildDlcPage]
+                               : index == 3 ? [self buildSettingsPage]
+                               : index == 4 ? [self buildControlsPage]
+                               : index == 5 ? [self buildSupportPage]
+                               : index == 6 ? [self buildSavesPage]
+                               : index == 8 ? [self buildMusicPage]
+                                            : [self buildModsPage]
+                         index:index];
   page.translatesAutoresizingMaskIntoConstraints = NO;
   [_content addSubview:page];
   [NSLayoutConstraint activateConstraints:@[
@@ -1160,66 +1864,34 @@ static std::string ModsDir() { return Docs() + "/mods"; }
     [page.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor],
     [page.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor],
   ]];
+  if (_scroll && at.y > 0) {
+    [self.view layoutIfNeeded];
+    const CGFloat end = MAX(0.0, _scroll.contentSize.height - _scroll.bounds.size.height);
+    _scroll.contentOffset = CGPointMake(0, MIN(at.y, end));
+  }
 }
 
 - (void)viewDidLoad {
   [super viewDidLoad];
   TomlRepair();
+  self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
   self.view.backgroundColor = W12_BG;
-  // Tab order: Play, Install, DLC, Settings, Controls, Support, Saves.
-  // A left column: the logo, then one line per page; the open page has a red bar and white text.
-  __weak Wwe12LauncherViewController* weakSelf = self;
-  NSArray<NSString*>* names = @[ @"Play", @"Install", @"DLC", @"Settings", @"Controls", @"Support", @"Saves", @"Mods" ];
-  NSMutableArray<UIButton*>* nav = [NSMutableArray array];
-  UIStackView* side = [[UIStackView alloc] init];
-  side.axis = UILayoutConstraintAxisVertical;
-  side.spacing = 2.0;
-  side.translatesAutoresizingMaskIntoConstraints = NO;
-  UIImageView* mark = [[UIImageView alloc] initWithImage:LogoImage()];
-  mark.contentMode = UIViewContentModeScaleAspectFit;
-  mark.layer.cornerRadius = 10.0;
-  mark.clipsToBounds = YES;
-  mark.hidden = mark.image == nil;
-  [mark.widthAnchor constraintEqualToConstant:44.0].active = YES;
-  [mark.heightAnchor constraintEqualToConstant:44.0].active = YES;
-  UIStackView* brand = [[UIStackView alloc] initWithArrangedSubviews:@[ mark ]];
-  brand.layoutMargins = UIEdgeInsetsMake(0, 12, 14, 0);
-  brand.layoutMarginsRelativeArrangement = YES;
-  brand.alignment = UIStackViewAlignmentLeading;
-  [side addArrangedSubview:brand];
-  for (NSUInteger i = 0; i < names.count; ++i) {
-    NSInteger index = static_cast<NSInteger>(i);
-    UIButton* b = Button(names[i], NO, ^{
-      Wwe12LauncherViewController* s = weakSelf;
-      if (!s) return;
-      s->_message = nil;
-      [s showPage:index];
-    });
-    [nav addObject:b];
-    [side addArrangedSubview:b];
-  }
-  _nav = nav;
-  [self.view addSubview:side];
-  UIView* rule = [[UIView alloc] init];
-  rule.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
-  rule.translatesAutoresizingMaskIntoConstraints = NO;
-  [self.view addSubview:rule];
+  _pictures = [[NSCache alloc] init];
+  _search = @"";
+  _type = @"";
+  W12Fire* fire = [[W12Fire alloc] initWithStrength:0.55];
+  fire.frame = self.view.bounds;
+  fire.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [self.view addSubview:fire];
   _content = [[UIView alloc] init];
   _content.translatesAutoresizingMaskIntoConstraints = NO;
   [self.view addSubview:_content];
   UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[
-    [side.topAnchor constraintEqualToAnchor:safe.topAnchor constant:14.0],
-    [side.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24.0],
-    [side.widthAnchor constraintEqualToConstant:150.0],
-    [rule.leadingAnchor constraintEqualToAnchor:side.trailingAnchor constant:18.0],
-    [rule.widthAnchor constraintEqualToConstant:1.0],
-    [rule.topAnchor constraintEqualToAnchor:safe.topAnchor constant:14.0],
-    [rule.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-14.0],
-    [_content.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10.0],
-    [_content.leadingAnchor constraintEqualToAnchor:rule.trailingAnchor constant:22.0],
-    [_content.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-30.0],
-    [_content.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-6.0],
+    [_content.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+    [_content.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+    [_content.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12.0],
+    [_content.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-4.0],
   ]];
   [self showPage:0];
 }
