@@ -217,3 +217,116 @@ new = r"""#elif defined(__APPLE__) && TARGET_OS_IPHONE
 replace_once(pv, old, new, "plume_vulkan: MoltenVK of the bundle on iOS")
 prepend(pv, "#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#include <dlfcn.h>\n#include <mach-o/dyld.h>\n#include <cstdio>\n#include <string>\n#endif\n",
         "plume_vulkan: includes")
+
+# ---- a disc image iOS cannot map (2026-12-27) ------------------------------------------------
+# The SDK maps the whole .iso (7 GB) into memory. Some iPhones refuse ("Disc image could not be
+# mapped", then a black screen: a player's logs), their address space being too small with the
+# game's 4.5 GB already in it. The image is then read from the file, piece by piece.
+disc = sdk / "src/filesystem/devices"
+disc_h = sdk / "include/rex/filesystem/devices/disc_image_device.h"
+replace_once(disc_h, "#include <memory>\n#include <string>\n",
+             "#include <cstdint>\n#include <fstream>\n#include <list>\n#include <memory>\n#include <mutex>\n#include <string>\n#include <vector>\n",
+             "disc_image_device.h: includes")
+replace_once(disc_h, "  uint64_t file_count() const { return file_count_; }\n",
+             "  uint64_t file_count() const { return file_count_; }\n"
+             "  // For an image that could not be mapped: `size` bytes at `offset` of the file.\n"
+             "  bool ReadAt(uint64_t offset, void* buffer, size_t size);\n",
+             "disc_image_device.h: ReadAt")
+replace_once(disc_h, "    return uint32_t(mmap_->size() / sectors_per_allocation_unit() / bytes_per_sector());\n",
+             "    return uint32_t(image_size_ / sectors_per_allocation_unit() / bytes_per_sector());\n",
+             "disc_image_device.h: size without a mapping")
+replace_once(disc_h, "  DiscInfo disc_info_{};\n",
+             "  DiscInfo disc_info_{};\n"
+             "  uint64_t image_size_ = 0;\n"
+             "  std::ifstream stream_;  // used when mmap_ is null\n"
+             "  std::mutex stream_mutex_;\n"
+             "  std::list<std::vector<uint8_t>> tables_;  // the directory tables read while parsing\n",
+             "disc_image_device.h: members")
+replace_once(disc_h, "  Error Verify(ParseState* state);\n",
+             "  const uint8_t* Table(ParseState* state, size_t offset, size_t size);\n"
+             "  Error Verify(ParseState* state);\n",
+             "disc_image_device.h: Table")
+
+disc_c = disc / "disc_image_device.cpp"
+replace_once(disc_c, """  if (!mmap_) {
+    REXFS_ERROR("Disc image could not be mapped");
+    return false;
+  }
+
+  ParseState state = {};
+  state.ptr = mmap_->data();
+  state.size = mmap_->size();
+""", """  ParseState state = {};
+  if (mmap_) {
+    state.ptr = mmap_->data();
+    state.size = mmap_->size();
+  } else {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(host_path_, ec);
+    stream_.open(host_path_, std::ios::binary);
+    if (ec || !stream_) {
+      REXFS_ERROR("Disc image could not be opened");
+      return false;
+    }
+    state.size = static_cast<size_t>(size);
+    REXFS_WARN("Disc image could not be mapped: it is read from the file instead");
+  }
+  image_size_ = state.size;
+""", "disc_image_device: no mapping, read the file")
+replace_once(disc_c, "  result = ReadAllEntries(&state, state.ptr + state.root_offset);\n",
+             "  const uint8_t* root = Table(&state, state.root_offset, state.root_size);\n"
+             "  result = root ? ReadAllEntries(&state, root) : Error::kErrorReadError;\n",
+             "disc_image_device: root table")
+replace_once(disc_c, "  uint8_t* fs_ptr = state->ptr + state->game_offset + (32 * kXESectorSize);\n",
+             "  const uint8_t* fs_ptr = Table(state, state->game_offset + (32 * kXESectorSize), 28);\n"
+             "  if (!fs_ptr) {\n    return Error::kErrorReadError;\n  }\n",
+             "disc_image_device: volume descriptor")
+replace_once(disc_c, "  return std::memcmp(state->ptr + offset, \"MICROSOFT*XBOX*MEDIA\", 20) == 0;\n",
+             "  const uint8_t* magic = Table(state, offset, 20);\n"
+             "  return magic && std::memcmp(magic, \"MICROSOFT*XBOX*MEDIA\", 20) == 0;\n",
+             "disc_image_device: magic")
+replace_once(disc_c, """      uint8_t* folder_ptr = state->ptr + state->game_offset + (sector * kXESectorSize);
+      if (!ReadEntry(state, folder_ptr, 0, entry.get())) {
+""", """      const uint8_t* folder_ptr =
+          Table(state, state->game_offset + (sector * kXESectorSize), length);
+      if (!folder_ptr || !ReadEntry(state, folder_ptr, 0, entry.get())) {
+""", "disc_image_device: folder tables")
+replace_once(disc_c, "}  // namespace rex::filesystem\n", """bool DiscImageDevice::ReadAt(uint64_t offset, void* buffer, size_t size) {
+  std::lock_guard<std::mutex> lock(stream_mutex_);
+  stream_.clear();
+  stream_.seekg(static_cast<std::streamoff>(offset));
+  stream_.read(static_cast<char*>(buffer), static_cast<std::streamsize>(size));
+  return stream_.gcount() == static_cast<std::streamsize>(size);
+}
+
+const uint8_t* DiscImageDevice::Table(ParseState* state, size_t offset, size_t size) {
+  if (offset > state->size || size > state->size - offset) {
+    return nullptr;
+  }
+  if (state->ptr) {
+    return state->ptr + offset;
+  }
+  tables_.emplace_back(size);
+  return ReadAt(offset, tables_.back().data(), size) ? tables_.back().data() : nullptr;
+}
+
+}  // namespace rex::filesystem
+""", "disc_image_device: ReadAt and Table")
+
+replace_once(sdk / "include/rex/filesystem/devices/disc_image_entry.h",
+             "  bool can_map() const override { return true; }\n",
+             "  bool can_map() const override { return mmap_ != nullptr; }\n",
+             "disc_image_entry.h: no mapping of a file of an unmapped image")
+
+disc_f = disc / "disc_image_file.cpp"
+replace_once(disc_f, "#include <rex/filesystem/devices/disc_image_entry.h>\n",
+             "#include <rex/filesystem/devices/disc_image_device.h>\n#include <rex/filesystem/devices/disc_image_entry.h>\n",
+             "disc_image_file: include")
+replace_once(disc_f, "  std::memcpy(buffer.data(), entry_->mmap()->data() + real_offset, real_length);\n",
+             "  if (auto* map = entry_->mmap()) {\n"
+             "    std::memcpy(buffer.data(), map->data() + real_offset, real_length);\n"
+             "  } else if (!static_cast<DiscImageDevice*>(entry_->device())\n"
+             "                  ->ReadAt(real_offset, buffer.data(), real_length)) {\n"
+             "    return X_STATUS_UNSUCCESSFUL;\n"
+             "  }\n",
+             "disc_image_file: read from the file")

@@ -310,6 +310,22 @@ static void TomlSet(const char* key, const std::string& value) {
   }
 }
 
+// Launchers up to 2.0 wrote wwe12_frame_mode without quotes. "original" and "60_entrances" then made the
+// whole wwe12.toml unreadable to the game (every setting ignored, iPhone ones included: user logs
+// 2026-12-27). Also puts the bundled file back when there is none ("Reset the settings", or a first
+// start), so that PLAY never runs without the iPhone defaults. Called when the launcher opens a page
+// and before PLAY.
+static void TomlRepair() {
+  NSFileManager* fm = [NSFileManager defaultManager];
+  if (![fm fileExistsAtPath:NS(TomlPath())]) {
+    NSString* bundled = [[NSBundle mainBundle] pathForResource:@"wwe12" ofType:@"toml"];
+    if (bundled) [fm copyItemAtPath:bundled toPath:NS(TomlPath()) error:nil];
+    return;
+  }
+  const std::string mode = TomlGet("wwe12_frame_mode", "");
+  if (!mode.empty() && mode.find('"') == std::string::npos) TomlSet("wwe12_frame_mode", "\"" + mode + "\"");
+}
+
 // App-only settings (the on-screen controller): read by wwe12_touch_ios.mm.
 static NSInteger PrefInt(NSString* key, NSInteger fallback) {
   NSNumber* n = [[NSUserDefaults standardUserDefaults] objectForKey:key];
@@ -385,7 +401,7 @@ static UIView* FrameRateRow() {
     sel = 1;
   }
   return Row(@"Frame rate", Segment(@[ @"Original", @"60 in scenes", @"30 everywhere" ], sel, ^(NSInteger i) {
-               static const char* kModes[] = {"original", "60_entrances", "30"};
+               static const char* kModes[] = {"\"original\"", "\"60_entrances\"", "\"30\""};
                TomlSet("wwe12_frame_mode", kModes[i]);
                TomlSet("wwe12_60fps", i == 1 ? "true" : "false");
              }));
@@ -407,6 +423,28 @@ static UIView* TomlSwitch(NSString* title, const char* key, bool fallback) {
   const std::string now = TomlGet(key, fallback ? "true" : "false");
   const std::string k = key;
   return Row(title, Toggle(now == "true", ^(BOOL on) { TomlSet(k.c_str(), on ? "true" : "false"); }));
+}
+
+// One line under the game's name on the Play page: what PLAY will start with.
+static NSString* SettingsSummary() {
+  const std::string mode = TomlGet("wwe12_frame_mode", "original");
+  NSString* rate = mode == "30" ? @"30 fps"
+                   : (mode == "60" || mode == "60_entrances" || TomlGet("wwe12_60fps", "false") == "true")
+                       ? @"60 fps in scenes"
+                       : @"original frame rate";
+  const std::string scale = TomlGet("svr_render_scale", "0");
+  NSString* res = scale == "0" ? @"auto resolution" : [NSString stringWithFormat:@"%sp", scale.c_str()];
+  return [NSString stringWithFormat:@"%@  ·  %@", res, rate];
+}
+
+// Turbo loading screens and fast start-up. The game keeps both for processors with 8 threads or more
+// (on 2 and 4, Windows tests stayed on NOW LOADING: native/wwe12_load_turbo.cpp); an iPhone has 6,
+// never tried. Off unless the player asks: the switch lowers the game's own limit to 6.
+static UIView* TurboRow() {
+  const int need = std::atoi(TomlGet("wwe12_fast_boot_min_threads", "8").c_str());
+  return Row(@"Turbo loading (experimental)", Toggle(need <= 6, ^(BOOL on) {
+               TomlSet("wwe12_fast_boot_min_threads", on ? "6" : "8");
+             }));
 }
 
 // What the game will find: an .iso in game/ (or next to the saves), or an extracted game folder.
@@ -540,16 +578,20 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
                                 : [NSString stringWithFormat:@"Game: %@", NS(game.substr(game.rfind('/') + 1))];
   UILabel* status = Label(info, 13.0, [UIColor colorWithWhite:0.8 alpha:1.0], NO);
   status.textAlignment = NSTextAlignmentCenter;
+  UILabel* now = Label(SettingsSummary(), 12.0, W12_DIM, NO);
+  now.textAlignment = NSTextAlignmentCenter;
   __weak Wwe12LauncherViewController* weakSelf = self;
   UIButton* play = Button(@"PLAY", YES, ^{
     Wwe12LauncherViewController* s = weakSelf;
+    TomlRepair();
     if (s && s.onPlay) s.onPlay();
   });
   play.enabled = !game.empty();
 
-  UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[ mark, title, sub, status, play ]];
+  UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[ mark, title, sub, status, now, play ]];
   [stack setCustomSpacing:22.0 afterView:sub];
-  [stack setCustomSpacing:6.0 afterView:status];
+  [stack setCustomSpacing:2.0 afterView:status];
+  [stack setCustomSpacing:10.0 afterView:now];
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 8.0;
   stack.alignment = UIStackViewAlignmentCenter;
@@ -849,7 +891,9 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   UIStackView* game = Card(stack, @"Game");
   [game addArrangedSubview:TomlChoice(@"Language", "user_language", @[ @"EN", @"DE", @"FR", @"ES", @"IT" ],
                                       @[ @"1", @"3", @"4", @"5", @"6" ], "1")];
-  [game addArrangedSubview:TomlChoice(@"Loading screens", "wwe12_load_slice_ms", @[ @"Original", @"2x faster" ], @[ @"0", @"12" ], "12")];
+  [game addArrangedSubview:TomlChoice(@"Loading screens", "wwe12_load_slice_ms", @[ @"Console pace", @"Faster" ], @[ @"0", @"12" ], "12")];
+  [game addArrangedSubview:TurboRow()];
+  [game addArrangedSubview:Label(@"Turbo loading is the PC version's fast loading and start-up. Never tried on iPhones: if the game stays on NOW LOADING or on a black screen, close the app and switch it off.", 12.0, W12_DIM, NO)];
 
   UIStackView* gfx = Card(stack, @"Graphics");
   [gfx addArrangedSubview:TomlChoice(@"Resolution (lower = faster)", "svr_render_scale", @[ @"540p", @"720p", @"1080p", @"Auto" ],
@@ -861,6 +905,7 @@ static std::string MakeBackup(const std::string& label, bool automatic) {
   [gfx addArrangedSubview:TomlSwitch(@"Crowd", "wwe12_crowd", true)];
   [gfx addArrangedSubview:TomlSwitch(@"Depth of field (blur, heavier)", "wwe12_dof", true)];
   [gfx addArrangedSubview:FrameRateRow()];
+  [gfx addArrangedSubview:Label(@"30 everywhere stays steadier when the phone gets warm.", 12.0, W12_DIM, NO)];
   [gfx addArrangedSubview:TomlSwitch(@"V-sync", "bd_vsync", true)];
   [gfx addArrangedSubview:TomlSwitch(@"FPS counter", "wwe12_show_fps", false)];
   [stack addArrangedSubview:Label(@"Changes apply the next time you press PLAY.", 12.0, W12_DIM, NO)];
@@ -961,10 +1006,11 @@ static std::string NewestLog(const char* prefix) {
   [reset addArrangedSubview:Label(@"Puts every setting back to its default (your saves and DLC are not touched).", 13.0, W12_DIM, NO)];
   [reset addArrangedSubview:Button(@"Reset the settings", NO, ^{
     unlink(TomlPath().c_str());
+    TomlRepair();  // the bundled defaults, at once
     NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
     [d removeObjectForKey:@"touch_controls"];
     [d removeObjectForKey:@"touch_opacity"];
-    [weakSelf setMessage:@"Settings reset. The defaults are back the next time the game starts."];
+    [weakSelf setMessage:@"Settings reset."];
   })];
   return page;
 }
@@ -1118,6 +1164,7 @@ static std::string ModsDir() { return Docs() + "/mods"; }
 
 - (void)viewDidLoad {
   [super viewDidLoad];
+  TomlRepair();
   self.view.backgroundColor = W12_BG;
   // Tab order: Play, Install, DLC, Settings, Controls, Support, Saves.
   // A left column: the logo, then one line per page; the open page has a red bar and white text.
