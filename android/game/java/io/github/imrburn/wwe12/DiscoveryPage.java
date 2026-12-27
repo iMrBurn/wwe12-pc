@@ -9,7 +9,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -60,6 +59,9 @@ final class DiscoveryPage {
     private static String problem = "", status = "", statusId = "";
     private static boolean statusOk;
     private static List<Mods.Mod> installed = new ArrayList<>();
+    private static List<String> conflicts = new ArrayList<>(), ownPictures = new ArrayList<>(), ownFiles = new ArrayList<>();
+    private static String packWarning = "";
+    private static int dumped;
 
     private final LauncherActivity a;
     private final LinearLayout page;
@@ -68,10 +70,10 @@ final class DiscoveryPage {
     private String search = "", type = "";
     private int sort, number, listScroll;
     private CommunityIndex.Entry open;      // the mod whose page is shown, null = the list
-    private boolean showInstalled;
+    private int tab;                        // LIST, INSTALLED, TEXTURES
+    static final int LIST = 0, INSTALLED = 1, TEXTURES = 2;
     private LinearLayout results;           // the part under the search bar
     private TextView statusView;
-    private Object backCallback;            // Android 13+: the back gesture goes to the list first
 
     DiscoveryPage(LauncherActivity a, LinearLayout page) {
         this.a = a;
@@ -80,36 +82,21 @@ final class DiscoveryPage {
     }
 
     /** The page comes on screen (LauncherActivity.showPage). */
-    void show() {
+    void show(int tab) {
+        this.tab = tab;
+        open = null;
         build();
         readInstalled();
-        if (consent() && index == null) load();
+        if (tab == LIST && consent() && index == null) load();
     }
-
-    /** The page or the launcher leaves the screen. */
-    void hide() { watchBack(false); }
 
     /** Back: from a mod's page to the list. False = nothing to close here. */
     boolean back() {
-        if (open == null && !showInstalled) return false;
+        if (tab != LIST || open == null) return false;
         open = null;
-        showInstalled = false;
         build();
         a.scroll.post(() -> a.scroll.scrollTo(0, listScroll));
         return true;
-    }
-
-    private void watchBack(boolean on) {
-        if (Build.VERSION.SDK_INT < 33) return;  // LauncherActivity.onBackPressed
-        android.window.OnBackInvokedCallback cb = (android.window.OnBackInvokedCallback) backCallback;
-        if (on && cb == null) {
-            cb = this::back;
-            a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, cb);
-            backCallback = cb;
-        } else if (!on && cb != null) {
-            a.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(cb);
-            backCallback = null;
-        }
     }
 
     private boolean consent() { return a.prefs.getBoolean("discovery_consent", false); }
@@ -123,12 +110,32 @@ final class DiscoveryPage {
 
     private void readInstalled() {
         final Mods mods = new Mods(a);
+        final boolean closed = !GameFiles.gameRunning(a);
         work.execute(() -> {
-            final List<Mods.Mod> list = mods.list();
-            a.runOnUiThread(() -> {
-                installed = list;
-                refresh();
-            });
+            if (closed)
+                try {
+                    mods.check();
+                } catch (IOException ignored) {  // (said when the player changes a mod)
+                }
+            read(mods, () -> { });
+        });
+    }
+
+    // Worker thread: what the tabs show, then "then" and a new drawing on the UI thread.
+    private void read(Mods mods, Runnable then) {
+        final List<Mods.Mod> list = mods.list();
+        final List<String> pictures = mods.own(true), files = mods.own(false);
+        final String warning = mods.packWarning();
+        final int dumps = mods.dumped();
+        a.runOnUiThread(() -> {
+            installed = list;
+            conflicts = new ArrayList<>(mods.conflicts);
+            ownPictures = pictures;
+            ownFiles = files;
+            packWarning = warning;
+            dumped = dumps;
+            then.run();
+            refresh();
         });
     }
 
@@ -251,12 +258,9 @@ final class DiscoveryPage {
             }
             final String said = text;
             final boolean fine = ok;
-            final List<Mods.Mod> list = mods.list();
-            a.runOnUiThread(() -> {
+            read(mods, () -> {
                 busy = false;
-                installed = list;
                 say(id, said, fine);
-                refresh();
                 // (the installed list is long: its status line, at the top, may be out of sight)
                 if (id.isEmpty() && !a.isDestroyed()) Toast.makeText(a, said, Toast.LENGTH_LONG).show();
             });
@@ -283,7 +287,7 @@ final class DiscoveryPage {
                 } catch (IOException x) {
                     throw new IOException("Download refused or cut: " + reason(x));
                 }
-                return "Installed: " + mods.install(file, e.id) + ". It is in the game at its next start.";
+                return "Installed: " + mods.install(file, e.id, false) + ". It is in the game at its next start.";
             } finally {
                 file.delete();
             }
@@ -326,22 +330,11 @@ final class DiscoveryPage {
         page.removeAllViews();
         statusView = null;
         results = null;
-        boolean here = page.getVisibility() == View.VISIBLE;
-        watchBack(here && (open != null || showInstalled));
-        if (showInstalled) buildInstalled();
+        if (tab == INSTALLED) buildInstalled();
+        else if (tab == TEXTURES) buildTextures();
         else if (!consent()) buildConsent();
         else if (open != null) buildMod(open);
         else buildList();
-    }
-
-    private void installedButton(LinearLayout to) {
-        button(to, "MY INSTALLED MODS (" + installed.size() + ")", () -> {
-            listScroll = a.scroll.getScrollY();
-            showInstalled = true;
-            say("", "", true);
-            build();
-            a.scroll.scrollTo(0, 0);
-        });
     }
 
     private void buildConsent() {
@@ -357,7 +350,6 @@ final class DiscoveryPage {
             build();
             load();
         });
-        installedButton(a.panel(page, null));
     }
 
     private void buildList() {
@@ -410,11 +402,7 @@ final class DiscoveryPage {
         drops.addView(drop("Type", names, types.indexOf(type), i -> type = types.get(i)), share(0));
         drops.addView(drop("Sort", SORTS, sort, i -> sort = i), share(8));
 
-        LinearLayout buttons = row(bar);
-        button(buttons, "REFRESH", this::load);
-        TextView gap = a.text("", 12, Color.GRAY, false);
-        buttons.addView(gap, share(0));
-        installedButton(buttons);
+        button(line, "REFRESH", this::load);
 
         results = new LinearLayout(a);
         results.setOrientation(LinearLayout.VERTICAL);
@@ -422,9 +410,7 @@ final class DiscoveryPage {
         buildResults();
     }
 
-    private interface Picked { void picked(int i); }
-
-    private View drop(String label, String[] names, final int now, final Picked picked) {
+    private View drop(String label, String[] names, final int now, final Ui.Picked picked) {
         Spinner s = Ui.spinner(a, names);
         s.setSelection(now);
         final int[] last = {now};
@@ -438,7 +424,11 @@ final class DiscoveryPage {
             }
             public void onNothingSelected(AdapterView<?> p) {}
         });
-        return a.dropRow(label, s);
+        LinearLayout l = new LinearLayout(a);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.addView(a.text(label, 12, Color.GRAY, false));
+        l.addView(s);
+        return l;
     }
 
     private boolean matches(CommunityIndex.Entry e, String needle) {
@@ -584,31 +574,128 @@ final class DiscoveryPage {
                 .setNegativeButton("Cancel", null).show()).setEnabled(!busy);
     }
 
+    private static final int SHOWN = 60;  // (lines of a long list: more would make the page slow)
+
+    /** Files picked by the player (LauncherActivity.onActivityResult). */
+    void picked(int request, List<android.net.Uri> uris) {
+        final Context c = a.getApplicationContext();
+        if (uris.isEmpty()) return;
+        if (request == LauncherActivity.SAVE_DUMPS) {
+            change("", "Writing the .zip...", mods -> mods.exportDumps(uris.get(0)));
+        } else if (request == LauncherActivity.PICK_TEXTURES || request == LauncherActivity.PICK_GAME_FILES) {
+            change("", "Copying...", mods -> mods.addOwn(uris, request == LauncherActivity.PICK_TEXTURES));
+        } else {
+            change("", "Installing...", mods -> {
+                StringBuilder ok = new StringBuilder(), bad = new StringBuilder();
+                File temp = new File(c.getCacheDir(), "picked.svrmod");
+                for (android.net.Uri uri : uris) {
+                    String name = GameFiles.displayName(c, uri);
+                    if (name == null) name = "mod";
+                    try {
+                        GameFiles.copy(c, uri, temp, t -> { }, name);
+                        String id = name.replaceAll("(?i)(\\.zip|\\.svrmod)+$", "");
+                        ok.append(ok.length() > 0 ? ", " : "").append(mods.install(temp, id, true));
+                    } catch (java.util.zip.ZipException e) {
+                        bad.append("\n").append(name).append(": not a mod (.svrmod), or a damaged file.");
+                    } catch (IOException e) {
+                        bad.append("\n").append(name).append(": ").append(e.getMessage());
+                    } finally {
+                        temp.delete();
+                    }
+                }
+                if (ok.length() == 0) throw new IOException(bad.toString().trim());
+                return "Installed: " + ok + ". In the game at its next start." + bad;
+            });
+        }
+    }
+
     private void buildInstalled() {
         LinearLayout box = a.panel(page, "INSTALLED MODS");
-        button(box, "< BACK", this::back);
-        label(box, "Changes are in the game at its next start. Before removing an added superstar, stop using them in your "
-                + "save (Universe, matches, rivalries): else the game keeps them.", 12, Color.GRAY);
+        button(box, "INSTALL A MOD FILE (.svrmod)", () -> a.pickFiles(LauncherActivity.PICK_MOD)).setEnabled(!busy);
         showStatus(box, "");
-        if (installed.isEmpty()) label(box, "No mod installed yet.", 14, Color.LTGRAY);
+        if (!packWarning.isEmpty())
+            label(box, "Added superstars removed but kept by the game (your save may use them): " + packWarning
+                    + ". Superstar mods added since don't get into the game: put the mod back.", 13, Ui.RED);
+        for (int i = 0; i < Math.min(conflicts.size(), 8); i++) label(box, conflicts.get(i), 12, Ui.ORANGE);
+        if (conflicts.size() > 8) label(box, "... and " + (conflicts.size() - 8) + " more file(s) left out.", 12, Ui.ORANGE);
+        if (installed.isEmpty())
+            label(box, "No mod installed yet. Take one in DISCOVERY, or install a .svrmod file from this phone.", 14, Color.LTGRAY);
+        else
+            label(box, "Changes are in the game at its next start. Before removing an added superstar, stop using them in your "
+                    + "save (Universe, matches, rivalries): else the game keeps them.", 12, Color.GRAY);
         for (final Mods.Mod m : installed) {
             LinearLayout r = row(box);
-            String about = m.type + (m.author.isEmpty() ? "" : ", by " + m.author) + (m.version.isEmpty() ? "" : ", v" + m.version);
+            String about = m.type + (m.author.isEmpty() ? "" : ", by " + m.author) + (m.version.isEmpty() ? "" : ", v" + m.version)
+                    + ", " + m.files + " file(s)";
             View sw = Ui.switchRow(a, m.name + "\n" + about, m.on, (b, on) -> change("", on ? "Switching on..." : "Switching off...",
                     mods -> {
                         mods.setOn(m, on);
                         return m.name + (on ? " is on." : " is off.");
                     }));
             r.addView(sw, share(0));
-            Button del = button(r, "REMOVE", () -> new AlertDialog.Builder(a)
-                    .setMessage("Remove " + m.name + " for good?")
+            remove(r, "Remove " + m.name + " for good?", mods -> {
+                mods.remove(m);
+                return "Removed " + m.name + ".";
+            });
+        }
+
+        LinearLayout own = a.panel(page, "YOUR OWN GAME FILES");
+        label(own, "Files that replace the ones of the disc, without a mod: a .zip with the disc's folders (pac/..., movies/...). "
+                + "Same as the mods folder on PC.", 12, Color.GRAY);
+        button(own, "ADD FILES FROM A .ZIP", () -> a.pickFiles(LauncherActivity.PICK_GAME_FILES)).setEnabled(!busy);
+        ownList(own, ownFiles, false);
+    }
+
+    private void remove(LinearLayout r, String question, Job job) {
+        Button del = button(r, "REMOVE", () -> new AlertDialog.Builder(a).setMessage(question)
+                .setPositiveButton("Remove", (d, w) -> change("", "Removing...", job)).setNegativeButton("Cancel", null).show());
+        ((LinearLayout.LayoutParams) del.getLayoutParams()).leftMargin = Ui.dp(a, 8);
+        del.setEnabled(!busy);
+    }
+
+    private void ownList(LinearLayout box, final List<String> files, final boolean pictures) {
+        for (int i = 0; i < Math.min(files.size(), SHOWN); i++) {
+            final String f = files.get(i);
+            LinearLayout r = row(box);
+            r.addView(a.text(f, 13, Color.WHITE, false), share(0));
+            remove(r, "Remove " + f + "?", mods -> {
+                mods.removeOwn(pictures, f);
+                return "Removed " + f + ".";
+            });
+        }
+        if (files.size() > SHOWN) label(box, "... and " + (files.size() - SHOWN) + " more.", 12, Color.GRAY);
+        if (files.size() > 1) {
+            final List<String> all = new ArrayList<>(files);
+            button(box, "REMOVE ALL (" + files.size() + ")", () -> new AlertDialog.Builder(a)
+                    .setMessage("Remove these " + all.size() + " files? The mods installed are not touched.")
                     .setPositiveButton("Remove", (d, w) -> change("", "Removing...", mods -> {
-                        mods.remove(m);
-                        return "Removed " + m.name + ".";
-                    }))
-                    .setNegativeButton("Cancel", null).show());
-            ((LinearLayout.LayoutParams) del.getLayoutParams()).leftMargin = Ui.dp(a, 8);
-            del.setEnabled(!busy);
+                        for (String f : all) mods.removeOwn(pictures, f);
+                        return "Removed " + all.size() + " files.";
+                    })).setNegativeButton("Cancel", null).show()).setEnabled(!busy);
+        }
+    }
+
+    // The PC launcher's Textures tab: the game's textures out as pictures, the player's own ones in.
+    private void buildTextures() {
+        LinearLayout in = a.panel(page, "YOUR TEXTURES");
+        label(in, "A picture whose name ends with a texture's number (..._0123456789abcdef.png or .dds) replaces that texture in the "
+                + "game, at any size. Add pictures, or a .zip of them.", 12, Color.GRAY);
+        button(in, "ADD TEXTURES (.png, .dds, .zip)", () -> a.pickFiles(LauncherActivity.PICK_TEXTURES)).setEnabled(!busy);
+        showStatus(in, "");
+        ownList(in, ownPictures, true);
+
+        LinearLayout out = a.panel(page, "GET THE GAME'S TEXTURES");
+        label(out, "Switch this on, play, and every texture shown is saved once as a picture with the right name. Change the picture, "
+                + "then add it above. Switch it off afterwards: it makes the game slower.", 12, Color.GRAY);
+        out.addView(a.toggle("Save the textures shown in the game", "wwe12_texture_dump", false));
+        label(out, dumped + " texture(s) saved.", 14, Color.WHITE);
+        if (dumped > 0) {
+            button(out, "EXPORT THEM (.zip)", () -> a.saveZip(LauncherActivity.SAVE_DUMPS, "WWE12-textures.zip")).setEnabled(!busy);
+            button(out, "DELETE THEM", () -> new AlertDialog.Builder(a).setMessage("Delete the " + dumped + " saved textures?")
+                    .setPositiveButton("Delete", (d, w) -> change("", "Deleting...", mods -> {
+                        mods.clearDumps();
+                        return "Saved textures deleted.";
+                    })).setNegativeButton("Cancel", null).show()).setEnabled(!busy);
         }
     }
 }

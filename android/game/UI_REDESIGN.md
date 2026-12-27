@@ -1,3 +1,6 @@
+> 2.0.1 (2026-12-27): the launcher now has the PC launcher's look (black, gold and red, home page with the logo over its
+> flames), built on Yexclsv's work described below. Mods: a page with DISCOVERY, INSTALLED, TEXTURES and DLC, as on PC.
+
 # New look of the Android app (yellow and black)
 
 Design and code by **Yexclsv** (Android co-maintainer), integrated in 1.1. Thank you!

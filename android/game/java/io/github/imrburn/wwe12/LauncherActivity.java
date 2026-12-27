@@ -10,20 +10,15 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -39,10 +34,12 @@ public class LauncherActivity extends Activity {
     static final int PICK_DLC = 3;
     static final int PICK_DLC_FOLDER = 4;
     static final int PICK_MUSIC = 5;
+    static final int PICK_MOD = 6, PICK_TEXTURES = 7, PICK_GAME_FILES = 8, SAVE_DUMPS = 9;  // DiscoveryPage.picked
     static final int YELLOW = Ui.YELLOW;   // same accent as the PC launcher
     static final int BG = Ui.BG;
     static final int PANEL = Ui.SURFACE;
-    static String lastPage = "PLAY";        // the section shown again after the screen is rebuilt
+    static String lastPage = "HOME";        // the page shown again after the screen is rebuilt
+    static final java.util.Map<String, Integer> lastTab = new java.util.HashMap<>();   // and the tab of each page
 
     Config config;
     SharedPreferences prefs;
@@ -59,17 +56,21 @@ public class LauncherActivity extends Activity {
     Button forget;
     FrameLayout frame;           // whole screen: the layout, and the loading overlay on top
     Ui.Loading loading;
-    String[] pageNames;
-    LinearLayout[] pageViews;
-    TextView[] navItems;
-    TextView pageTitle;          // big section title (wide screens)
+    java.util.Map<String, Page> pages = new java.util.LinkedHashMap<>();
+    View home;                   // first screen: logo, PLAY, status, menu
+    LinearLayout homeStatus;     // its lines (game, phone, controller, update)
+    Button homePlay;
+    LinearLayout pageScreen;     // the other pages: header, tabs, content
+    FrameLayout headerPlace, tabPlace;
+    Updater.Release update;      // a newer version found on GitHub
+    Object backCallback;         // Android 13+: back goes to the home page first
     ScrollView scroll;
     boolean wideLayout;
     static final String[] TIPS = {
         "Tip: the phone gets warm during long matches. Lower the resolution, or turn off crowd and shadows, in SETTINGS.",
         "Tip: in CONTROLS, EDIT BUTTON LAYOUT moves and resizes the on-screen buttons, and adds your own.",
         "Tip: QUICK PRESETS in SETTINGS set the graphics for your phone in one tap.",
-        "Tip: MANAGE MY SAVES can back up your save before you try something risky.",
+        "Tip: SAVES can back up your save before you try something risky.",
         "Tip: a Bluetooth or USB controller works too: pair it in Android's settings.",
         "Tip: the first matches can stutter while the game builds its graphics cache."
     };
@@ -85,7 +86,7 @@ public class LauncherActivity extends Activity {
             // First start: phone-friendly defaults (the PC file picks the internal resolution from the screen).
             config.set("svr_render_scale", "720");
             // A phone short of memory or with slow cores starts with lighter settings (the same as the
-            // PERFORMANCE PRESETS buttons), so the first match is playable; everything can be changed.
+            // QUICK PRESETS buttons), so the first match is playable; everything can be changed.
             long ramGb = Math.round(DeviceCheck.totalRam(this) / (1024.0 * 1024 * 1024));
             int mhz = DeviceCheck.fastestCoreMhz();
             String chosen = null;
@@ -105,7 +106,7 @@ public class LauncherActivity extends Activity {
             config.save();
             prefs.edit().putBoolean("android_defaults", true).apply();
             if (chosen != null)
-                Toast.makeText(this, "Graphics set to " + chosen + " for this phone (see PERFORMANCE PRESETS to change).",
+                Toast.makeText(this, "Graphics set to " + chosen + " for this phone (see SETTINGS, GRAPHICS to change).",
                         Toast.LENGTH_LONG).show();
         }
         setContentView(buildUi(dir));
@@ -155,6 +156,8 @@ public class LauncherActivity extends Activity {
         p.addView(go);
         p.addView(status);
         updateArea.setVisibility(View.VISIBLE);
+        update = r;
+        refreshHome();
     }
 
     @Override
@@ -172,14 +175,42 @@ public class LauncherActivity extends Activity {
         controllerStatus.setText(pad != null
                 ? "Controller detected: " + pad + " (the on-screen buttons hide while it is connected)"
                 : "No controller detected: the on-screen buttons will show.");
+        refreshHome();
         checkStartFailures();
         showGameError();
     }
 
-    // Before Android 13 (later: DiscoveryPage.watchBack).
+    // Before Android 16 (later: watchBack).
     @Override
     public void onBackPressed() {
-        if (!lastPage.equals("DISCOVERY") || !discovery.back()) super.onBackPressed();
+        if (!back()) super.onBackPressed();
+    }
+
+    // Back: a mod's page to the list, a page to the home page. False = the launcher closes.
+    boolean back() {
+        if (lastPage.equals("HOME")) return false;
+        if (!lastPage.equals("MODS") || !discovery.back()) showPage("HOME");
+        return true;
+    }
+
+    void watchBack(boolean on) {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        android.window.OnBackInvokedCallback cb = (android.window.OnBackInvokedCallback) backCallback;
+        if (on && cb == null) {
+            cb = this::back;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, cb);
+            backCallback = cb;
+        } else if (!on && cb != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(cb);
+            backCallback = null;
+        }
+    }
+
+    // The screen turned: upright and sideways have their own layout.
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (Ui.wide(this) != wideLayout) recreate();
     }
 
     // True when the end (256 KB) of the newest game log holds this text.
@@ -272,34 +303,36 @@ public class LauncherActivity extends Activity {
     // ---- UI ----------------------------------------------------------------------------------
 
     View buildUi(File dir) {
-        // One page per section; the side menu (or the tabs on a phone held upright) shows one at a time.
-        pageNames = new String[] {"PLAY", "DLC", "MUSIC", "DISCOVERY", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
-        pageViews = new LinearLayout[pageNames.length];
-        for (int i = 0; i < pageViews.length; i++) {
-            pageViews[i] = new LinearLayout(this);
-            pageViews[i].setOrientation(LinearLayout.VERTICAL);
-        }
-        LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], musicPage = pageViews[2],
-                discoveryPage = pageViews[3], settingsPage = pageViews[4], controlsPage = pageViews[5],
-                driverPage = pageViews[6], debugPage = pageViews[7];
+        wideLayout = Ui.wide(this);
+        // The pages opened from the home page's menu, with their tabs.
+        LinearLayout displayPage = column(), graphicsPage = column(), universePage = column(), gamePage = column(),
+                debugPage = column(), controlsPage = column(), modsPage = column(), dlcPage = column(),
+                musicPage = column(), driverPage = column(), aboutPage = column();
+        pages.clear();
+        pages.put("SETTINGS", new Page(new String[] {"DISPLAY", "GRAPHICS", "UNIVERSE", "GAME FILES", "ADVANCED"},
+                displayPage, graphicsPage, universePage, gamePage, debugPage));
+        pages.put("CONTROLS", new Page(null, controlsPage));
+        pages.put("MODS", new Page(new String[] {"DISCOVERY", "INSTALLED", "TEXTURES", "DLC"},
+                modsPage, modsPage, modsPage, dlcPage));
+        pages.put("MUSIC", new Page(null, musicPage));
+        pages.put("DRIVER", new Page(null, driverPage));
+        pages.put("ABOUT", new Page(null, aboutPage));
 
         // Device warning: what will stop the game, or make it run badly, on this phone. Filled by
         // checkDevice() (the check needs a background thread): a small loading bar until then.
-        deviceBox = new LinearLayout(this);
-        deviceBox.setOrientation(LinearLayout.VERTICAL);
+        deviceBox = column();
         deviceBox.addView(text("Checking your phone...", 12, Color.GRAY, false));
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(Ui.dp(this, 160), Ui.dp(this, 8));
         barLp.topMargin = Ui.dp(this, 6);
         deviceBox.addView(new Ui.LoadingBar(this), barLp);
-        playPage.addView(deviceBox);
         // Filled by Updater.check when GitHub has a newer Android release.
-        updateArea = new LinearLayout(this);
-        updateArea.setOrientation(LinearLayout.VERTICAL);
+        updateArea = column();
         updateArea.setVisibility(View.GONE);
-        playPage.addView(updateArea);
+        aboutPage.addView(updateArea);
+        buildAbout(aboutPage);
 
         // Game
-        LinearLayout game = panel(playPage, "GAME");
+        LinearLayout game = panel(gamePage, "GAME FILES");
         gameStatus = text("", 14, Color.WHITE, false);
         game.addView(gameStatus);
         Button pick = button("CHOOSE MY ISO", false);
@@ -318,13 +351,6 @@ public class LauncherActivity extends Activity {
         game.addView(text("Or copy your game files (or ISO) into:\n" + new File(dir, "game").getAbsolutePath(),
                 12, Color.GRAY, false));
 
-        // Saves (own screen, like the PC launcher's SAVES page)
-        Button saves = button("MANAGE MY SAVES (backups, Xbox 360 import)", false);
-        saves.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startActivity(new Intent(LauncherActivity.this, SavesActivity.class)); }
-        });
-        game.addView(saves);
-
         // DLC: packages copied into dlc/, installed by the game at its next start (as on PC)
         dlcBox = panel(dlcPage, "YOUR DLC");
         buildDlcPanel();
@@ -334,54 +360,57 @@ public class LauncherActivity extends Activity {
         music = new MusicPage(this, panel(musicPage, "ENTRANCE MUSIC"));
 
         // Mods made by players (the PC launcher's MODS > Discovery), filled when the page is opened
-        discovery = new DiscoveryPage(this, discoveryPage);
+        discovery = new DiscoveryPage(this, modsPage);
 
         // Quick presets for phones that drop frames.
-        LinearLayout presets = panel(settingsPage, "QUICK PRESETS");
+        LinearLayout presets = panel(graphicsPage, "QUICK PRESETS");
         presets.addView(text("Sets resolution, shadows, crowd, blur and texture sharpness in one tap.",
                 12, Color.GRAY, false));
-        presets.addView(presetButton("LOW-END PHONE (fastest)", "540", "false", "false", "false", "0"));
-        presets.addView(presetButton("BALANCED", "720", "true", "false", "false", "4"));
-        presets.addView(presetButton("QUALITY (strong phones)", "1080", "true", "true", "true", "16"));
+        LinearLayout three = new LinearLayout(this);
+        presetButton(three, "LOW-END", "540p, fastest", "540", "false", "false", "false", "0");
+        presetButton(three, "BALANCED", "720p, no crowd", "720", "true", "false", "false", "4");
+        presetButton(three, "QUALITY", "1080p, all on", "1080", "true", "true", "true", "16");
+        presets.addView(three);
 
-        // Settings
-        LinearLayout set = panel(settingsPage, "GRAPHICS AND GAME");
-        set.addView(choice("Language", "user_language",
-                new String[] {"English", "Deutsch", "Français", "Español", "Italiano"},
-                new String[] {"1", "3", "4", "5", "6"}));
-        // #77: button pictures in the game's prompts (Auto = PlayStation only when a Sony pad is connected).
-        set.addView(choice("Button icons", "wwe12_button_icons",
-                new String[] {"Automatic (PlayStation with a Sony pad)", "Xbox", "PlayStation"},
-                new String[] {"auto", "xbox", "playstation"}));
-        set.addView(choice("Internal resolution (lower = faster)", "svr_render_scale",
-                new String[] {"360p (very low)", "480p (low)", "540p (fastest)", "720p (recommended)", "1080p", "Automatic (screen size)"},
+        LinearLayout gfx = panel(graphicsPage, "GRAPHICS");
+        gfx.addView(choice("Internal resolution (lower = faster; Auto = screen size)", "svr_render_scale",
+                new String[] {"360p", "480p", "540p", "720p", "1080p", "Auto"},
                 new String[] {"360", "480", "540", "720", "1080", "0"}));
-        set.addView(choice("Picture shape", "bd_aspect_ratio",
-                new String[] {"16:9 with black bars (original)", "Fill the whole screen (stretched)"},
+        gfx.addView(toggle("Shadows", "wwe12_shadows"));
+        gfx.addView(toggle("Crowd", "wwe12_crowd"));
+        gfx.addView(toggle("Depth of field (blur, heavier)", "wwe12_dof"));
+        gfx.addView(choice("Texture sharpness at an angle (lower = faster)", "bd_anisotropy",
+                new String[] {"Off", "2x", "4x", "8x", "16x"},
+                new String[] {"0", "2", "4", "8", "16"}));
+        gfx.addView(toggle("V-sync (no tearing)", "bd_vsync"));
+
+        LinearLayout set = panel(displayPage, "PICTURE");
+        set.addView(choice("Picture shape (16:9 has black bars)", "bd_aspect_ratio",
+                new String[] {"16:9 (original)", "Stretched"},
                 new String[] {"5", "6"}));
         // 1.0: matches and entrances take the shape of a wide phone screen (20:9...); the HUD stays in the middle.
         set.addView(toggle("Wide screens: matches and entrances fill the whole screen", "wwe12_widescreen", true));
+        set.addView(frameRateChoice());
         set.addView(toggle("FPS counter", "wwe12_show_fps"));
         // From Yexclsv's work: phone temperature after the FPS, and a message when it gets hot.
         set.addView(prefToggle("Show the phone temperature next to the FPS (battery, in C)", "temp_counter", true));
         set.addView(prefToggle("Warn me when the phone gets too hot (Android 10+)", "thermal_warning", true));
-        set.addView(toggle("Shadows", "wwe12_shadows"));
-        set.addView(toggle("Crowd", "wwe12_crowd"));
-        set.addView(frameRateChoice());
-        set.addView(toggle("Fast loading screens (shorter loads; untick if a load ever hangs)", "wwe12_fast_loading", true));
-        // From Yexclsv's work: more settings and one-tap presets.
-        set.addView(toggle("Depth of field (blur, heavier)", "wwe12_dof"));
-        set.addView(toggle("V-sync (no tearing)", "bd_vsync"));
-        set.addView(choice("Texture sharpness at an angle (lower = faster)", "bd_anisotropy",
-                new String[] {"Off (fastest)", "2x", "4x", "8x", "16x"},
-                new String[] {"0", "2", "4", "8", "16"}));
-        set.addView(choice("Loading screens", "wwe12_load_slice_ms",
+        LinearLayout lang = panel(displayPage, "GAME");
+        lang.addView(choice("Language", "user_language",
+                new String[] {"English", "Deutsch", "Français", "Español", "Italiano"},
+                new String[] {"1", "3", "4", "5", "6"}));
+        // #77: button pictures in the game's prompts (Auto = PlayStation only when a Sony pad is connected).
+        lang.addView(choice("Button icons (Auto = PlayStation with a Sony pad)", "wwe12_button_icons",
+                new String[] {"Auto", "Xbox", "PlayStation"},
+                new String[] {"auto", "xbox", "playstation"}));
+        lang.addView(toggle("Fast loading screens (shorter loads; untick if a load ever hangs)", "wwe12_fast_loading", true));
+        lang.addView(choice("Loading screens", "wwe12_load_slice_ms",
                 new String[] {"Original pace", "About 2x faster"}, new String[] {"0", "12"}));
 
         // WWE Universe options (off by default; the Universe screens themselves are in the game's menus).
-        LinearLayout uni = panel(settingsPage, "WWE UNIVERSE");
+        LinearLayout uni = panel(universePage, "WWE UNIVERSE");
         uni.addView(choice("Title defenses in the weekly shows", "wwe12_universe_title_defenses",
-                new String[] {"Original game", "Sometimes (25 %)", "Often (50 %)"}, new String[] {"0", "25", "50"}));
+                new String[] {"Original", "Some (25 %)", "Often (50 %)"}, new String[] {"0", "25", "50"}));
         uni.addView(toggle("Qualifying matches before Money in the Bank and Elimination Chamber", "wwe12_universe_qualifiers"));
 
         // Controls (app settings, not wwe12.toml)
@@ -396,27 +425,28 @@ public class LauncherActivity extends Activity {
         ctl.addView(prefChoice("On-screen buttons opacity", "touch_opacity",
                 new String[] {"30 %", "50 %", "70 %", "90 %"}, new int[] {30, 50, 70, 90}, 50));
         ctl.addView(prefChoice("On-screen buttons size", "touch_size",
-                new String[] {"Small (70 %)", "Medium (85 %)", "Normal (100 %)", "Large (110 %)"},
+                new String[] {"Small", "Medium", "Normal", "Large"},
                 new int[] {70, 85, 100, 110}, 100));
-        ctl.addView(text("USB controller: plug it in BEFORE starting the game, and accept Android's USB permission "
-                + "request when it appears. Bluetooth controllers: pair them in Android first.", 12, Color.GRAY, false));
         ctl.addView(prefToggle("Bigger LT / RT touch zones (easier to hit)", "touch_big_triggers", true));
         ctl.addView(prefToggle("Vibration when pressing a button", "touch_haptics", true));
         ctl.addView(prefToggle("Game vibration (rumble) on the phone", "touch_rumble", true));
         ctl.addView(prefChoice("Vibration strength", "touch_vib_strength",
-                new String[] {"Light (50 %)", "Normal", "Strong (150 %)"}, new int[] {50, 100, 150}, 100));
+                new String[] {"Light", "Normal", "Strong"}, new int[] {50, 100, 150}, 100));
         ctl.addView(prefChoice("Stick dead zone (raise it if the character drifts)", "touch_deadzone",
                 new String[] {"None", "5 %", "10 %", "15 %", "20 %", "30 %"}, new int[] {0, 5, 10, 15, 20, 30}, 10));
         ctl.addView(prefChoice("Stick sensitivity", "touch_sens",
-                new String[] {"Low (80 %)", "Normal", "High (115 %)", "Very high (130 %)"},
+                new String[] {"Low", "Normal", "High", "Very high"},
                 new int[] {80, 100, 115, 130}, 100));
-        Button editLayout = button("EDIT BUTTON LAYOUT (move, resize, custom buttons)", false);
+        Button editLayout = button("EDIT BUTTON LAYOUT", false);
         editLayout.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(LauncherActivity.this, LayoutEditorActivity.class)); }
         });
         ctl.addView(editLayout);
+        ctl = panel(controlsPage, "CONTROLLER");
         controllerStatus = text("", 13, Color.WHITE, false);
         ctl.addView(controllerStatus);
+        ctl.addView(text("USB controller: plug it in BEFORE starting the game, and accept Android's USB permission "
+                + "request when it appears. Bluetooth controllers: pair them in Android first.", 12, Color.GRAY, false));
         ctl.addView(text("Bluetooth / USB controllers (Xbox, PlayStation...) work too: pair it in Android's settings.",
                 12, Color.GRAY, false));
 
@@ -438,184 +468,250 @@ public class LauncherActivity extends Activity {
         dbg.addView(text("Then play until the problem, and send the log with SHARE LAST LOG.",
                 12, Color.GRAY, false));
 
-        // Support (on the PLAY page)
-        LinearLayout help = panel(playPage, "SUPPORT");
-        Button share = button("SHARE LAST LOG (for bug reports)", false);
-        share.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { shareLog(); }
-        });
-        help.addView(share);
-
         return assemble(dir);
     }
 
-    // ---- Layout: side menu on wide screens, tabs and a bottom PLAY bar on a phone held upright ----
+    LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /** A page of the menu: one content per tab (the same one twice when it draws both tabs itself). */
+    static class Page {
+        final String[] tabs;
+        final LinearLayout[] views;
+        Page(String[] tabs, LinearLayout... views) { this.tabs = tabs; this.views = views; }
+    }
+
+    void buildAbout(LinearLayout page) {
+        LinearLayout p = panel(page, "WWE '12 PC");
+        p.addView(text("Android version " + versionName(), 15, Color.WHITE, false));
+        p.addView(text("A free fan project, not affiliated with WWE, THQ, Yuke's or 2K. It needs your own copy of the game.",
+                13, Color.LTGRAY, false));
+        p.addView(text("Made by iMrBurn, with Yexclsv on the Android version. Built on ReXGlue and on the SvR ports of "
+                + "nefariousjosiah and KaikoClanworth1. Titles in Anton (SIL Open Font License). The full list of credits is "
+                + "on the project's page.", 13, Color.LTGRAY, false));
+        Button web = button("PROJECT PAGE (GitHub)", false);
+        web.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/iMrBurn/wwe12-pc")));
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "No web browser on this phone.", Toast.LENGTH_LONG).show();
+            }
+        });
+        p.addView(web);
+        Button share = button("SHARE LAST LOG (for bug reports)", false);
+        share.setOnClickListener(v -> shareLog());
+        p.addView(share);
+        panel(page, "THIS PHONE").addView(deviceBox);
+    }
+
+    // ---- Layout: the home page, and one screen for all the other pages ---------------------------
 
     View assemble(File dir) {
-        wideLayout = getResources().getConfiguration().screenWidthDp >= 600;
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
 
-        FrameLayout stack = new FrameLayout(this);
-        for (LinearLayout p : pageViews) {
-            p.setVisibility(View.GONE);
-            stack.addView(p, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT));
-        }
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        int side = Ui.dp(this, wideLayout ? 22 : 14);
+        scroll.setPadding(side, 0, side, Ui.dp(this, 24));
+        FrameLayout stack = new FrameLayout(this);
+        for (Page p : pages.values())
+            for (LinearLayout v : p.views)
+                if (v.getParent() == null) stack.addView(v, new FrameLayout.LayoutParams(Ui.FILL, Ui.WRAP));
         scroll.addView(stack);
 
-        navItems = new TextView[pageNames.length];
-        for (int i = 0; i < navItems.length; i++) navItems[i] = navItem(pageNames[i]);
+        headerPlace = new FrameLayout(this);
+        tabPlace = new FrameLayout(this);
+        tabPlace.setPadding(side, Ui.dp(this, 10), 0, 0);
+        pageScreen = column();
+        pageScreen.addView(headerPlace);
+        pageScreen.addView(tabPlace);
+        pageScreen.addView(scroll, Ui.lp(Ui.FILL, 0, 1f));
 
-        final Button play = button("PLAY", true);
-        play.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { play(); }
-        });
-
-        int m16 = Ui.dp(this, 16);
-        LinearLayout main = new LinearLayout(this);
-        if (wideLayout) {
-            main.setOrientation(LinearLayout.HORIZONTAL);
-            // Side menu
-            LinearLayout side = new LinearLayout(this);
-            side.setOrientation(LinearLayout.VERTICAL);
-            side.setBackgroundColor(Ui.SIDE);
-            side.setPadding(m16, m16, 0, m16);
-            side.addView(text("WWE '12 PC", 30, YELLOW, true));
-            side.addView(text("Android " + versionName() + " - early test build", 12, Color.GRAY, false));
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 7));
-            sp.topMargin = Ui.dp(this, 10);
-            sp.bottomMargin = Ui.dp(this, 18);
-            sp.rightMargin = m16;
-            side.addView(Ui.stripe(this, 5), sp);
-            // The sections scroll when the screen is too low for all of them; PLAY stays at the bottom.
-            LinearLayout nav = new LinearLayout(this);
-            nav.setOrientation(LinearLayout.VERTICAL);
-            for (TextView n : navItems) {
-                LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                np.bottomMargin = Ui.dp(this, 7);
-                nav.addView(n, np);
-            }
-            ScrollView navScroll = new ScrollView(this);
-            navScroll.setVerticalScrollBarEnabled(false);
-            navScroll.addView(nav);
-            side.addView(navScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            pp.rightMargin = m16;
-            side.addView(play, pp);
-            main.addView(side, new LinearLayout.LayoutParams(Ui.dp(this, 250), LinearLayout.LayoutParams.MATCH_PARENT));
-            View edge = new View(this);
-            edge.setBackgroundColor(Ui.YELLOW_DIM);
-            main.addView(edge, new LinearLayout.LayoutParams(Ui.dp(this, 2), LinearLayout.LayoutParams.MATCH_PARENT));
-            // Content
-            LinearLayout right = new LinearLayout(this);
-            right.setOrientation(LinearLayout.VERTICAL);
-            right.setPadding(Ui.dp(this, 22), m16, Ui.dp(this, 22), 0);
-            pageTitle = text("", 34, Ui.TEXT, true);
-            right.addView(pageTitle);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(Ui.dp(this, 120), Ui.dp(this, 6));
-            tp.topMargin = Ui.dp(this, 4);
-            right.addView(Ui.stripe(this, 4), tp);
-            right.addView(scroll, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            main.addView(right, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        } else {
-            main.setOrientation(LinearLayout.VERTICAL);
-            // Header
-            LinearLayout head = new LinearLayout(this);
-            head.setOrientation(LinearLayout.VERTICAL);
-            head.setPadding(m16, Ui.dp(this, 12), m16, Ui.dp(this, 10));
-            head.addView(text("WWE '12 PC", 28, YELLOW, true));
-            head.addView(text("Android " + versionName() + " - early test build", 12, Color.GRAY, false));
-            main.addView(head);
-            main.addView(Ui.stripe(this, 5), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 7)));
-            // Tabs
-            HorizontalScrollView tabs = new HorizontalScrollView(this);
-            tabs.setHorizontalScrollBarEnabled(false);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(m16, Ui.dp(this, 10), m16, Ui.dp(this, 6));
-            for (TextView n : navItems) {
-                LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                np.rightMargin = Ui.dp(this, 8);
-                row.addView(n, np);
-            }
-            tabs.addView(row);
-            main.addView(tabs);
-            scroll.setPadding(m16, 0, m16, 0);
-            scroll.setClipToPadding(false);
-            main.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            // Bottom bar with PLAY
-            LinearLayout bar = new LinearLayout(this);
-            bar.setOrientation(LinearLayout.VERTICAL);
-            bar.setBackgroundColor(Ui.SIDE);
-            View line = new View(this);
-            line.setBackgroundColor(Ui.YELLOW_DIM);
-            bar.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 2)));
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            pp.setMargins(m16, Ui.dp(this, 10), m16, Ui.dp(this, 10));
-            bar.addView(play, pp);
-            main.addView(bar);
-        }
-
+        home = buildHome();
         frame = new FrameLayout(this);
-        frame.setBackgroundColor(BG);
         frame.setFitsSystemWindows(true);  // below the status bar
-        frame.addView(main, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        showPage(lastPage);
+        frame.addView(home, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        frame.addView(pageScreen, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        showPage(pages.containsKey(lastPage) ? lastPage : "HOME");
         return frame;
     }
 
-    TextView navItem(final String name) {
-        TextView t = text(name, wideLayout ? 18 : 15, Ui.TEXT, true);
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setClickable(true);
-        if (wideLayout) {
-            t.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 28), 0);
-            t.setMinHeight(Ui.dp(this, 50));
-            t.setBackground(new Ui.Slant(Ui.SURFACE2, Ui.LINE, Ui.dp(this, 16)));
-        } else {
-            t.setPadding(Ui.dp(this, 18), Ui.dp(this, 9), Ui.dp(this, 18), Ui.dp(this, 9));
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(Ui.dp(this, 100));
-            g.setColor(Ui.SURFACE2);
-            t.setBackground(g);
-        }
-        t.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showPage(name); }
+    View buildHome() {
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageBitmap(Ui.logo(this));
+        logo.setContentDescription("WWE '12");
+        homePlay = Ui.bar(this, "PLAY", wideLayout ? 42 : 46, wideLayout ? 76 : 88, true);
+        homePlay.setOnClickListener(v -> {
+            if (gameChosen()) play();
+            else openTab("SETTINGS", 3);
         });
-        return t;
+        homeStatus = new LinearLayout(this);
+        homeStatus.setOrientation(wideLayout ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        // Menu, two columns
+        int height = getResources().getConfiguration().screenHeightDp;
+        int bar = wideLayout ? Math.max(44, Math.min(66, (height - 120) / 4)) : 58;
+        LinearLayout menu = column();
+        menu.addView(menuRow(bar, menuItem("SETTINGS", bar, 0, null), menuItem("CONTROLS", bar, 1, null)));
+        menu.addView(menuRow(bar, menuItem("MODS", bar, 2, null),
+                menuItem("SAVES", bar, 3, () -> startActivity(new Intent(this, SavesActivity.class)))));
+        menu.addView(menuRow(bar, menuItem("MUSIC", bar, 4, null), menuItem("DRIVER", bar, 5, null)));
+        menu.addView(menuRow(bar, menuItem("ABOUT", bar, 6, null), menuItem("SHARE LOG", bar, 7, this::shareLog)));
+
+        LinearLayout main = column();
+        if (wideLayout) {
+            main.setPadding(Ui.dp(this, 34), Ui.dp(this, 14), Ui.dp(this, 26), Ui.dp(this, 10));
+            LinearLayout left = column();
+            left.addView(logo, Ui.lp(Ui.FILL, 0, 1f));
+            LinearLayout.LayoutParams pp = Ui.lp(Ui.FILL, Ui.WRAP, 0);
+            pp.topMargin = Ui.dp(this, 12);
+            left.addView(homePlay, pp);
+            LinearLayout both = new LinearLayout(this);
+            both.setGravity(Gravity.CENTER_VERTICAL);
+            // As high as the menu, so the logo and PLAY line up with it (tablets).
+            both.addView(left, Ui.lp(0, Ui.dp(this, (bar + 7) * 4), 0.92f));
+            LinearLayout.LayoutParams mp = Ui.lp(0, Ui.WRAP, 1f);
+            mp.leftMargin = Ui.dp(this, 44);
+            both.addView(menu, mp);
+            main.addView(both, Ui.lp(Ui.FILL, 0, 1f));
+            main.addView(homeStatus, Ui.lp(Ui.FILL, Ui.WRAP, 0));
+        } else {
+            main.setPadding(Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 16));
+            logo.setAdjustViewBounds(true);
+            LinearLayout.LayoutParams lp = Ui.lp(Ui.FILL, 0, 1f);
+            main.addView(logo, lp);
+            logo.setMinimumHeight(Ui.dp(this, 150));
+            LinearLayout.LayoutParams pp = Ui.lp(Ui.FILL, Ui.WRAP, 0);
+            pp.topMargin = Ui.dp(this, 18);
+            pp.bottomMargin = Ui.dp(this, 10);
+            main.addView(homePlay, pp);
+            main.addView(homeStatus);
+            LinearLayout.LayoutParams mp = Ui.lp(Ui.FILL, Ui.WRAP, 0);
+            mp.topMargin = Ui.dp(this, 10);
+            main.addView(menu, mp);
+            // The PC launcher's two brush strokes
+            for (int i = 0; i < 2; i++) {
+                View brush = new View(this);
+                brush.setBackground(new Ui.Slant(i == 0 ? Ui.BRUSH : YELLOW, 0, Ui.dp(this, i == 0 ? 10 : 5)));
+                LinearLayout.LayoutParams bp = Ui.lp(Ui.dp(this, i == 0 ? 300 : 220), Ui.dp(this, i == 0 ? 10 : 5), 0);
+                bp.topMargin = Ui.dp(this, i == 0 ? 14 : 5);
+                main.addView(brush, bp);
+            }
+        }
+        ScrollView fit = new ScrollView(this);  // only moves on a very small screen
+        fit.setFillViewport(true);
+        fit.setVerticalScrollBarEnabled(false);
+        fit.addView(main);
+        FrameLayout all = new FrameLayout(this);
+        all.setBackground(new Ui.Fire(this, 0.5f, wideLayout ? Ui.Fire.WIDE : Ui.Fire.TALL));
+        all.addView(new Ui.Embers(this, wideLayout ? 1f : 0.55f), new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        all.addView(fit, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        return all;
     }
 
-    void showPage(String name) {
+    LinearLayout menuRow(int bar, View a, View b) {
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(0, Ui.dp(this, 3.5f), 0, Ui.dp(this, 3.5f));
+        r.addView(a, Ui.lp(0, Ui.WRAP, 1f));
+        LinearLayout.LayoutParams p = Ui.lp(0, Ui.WRAP, 1f);
+        p.leftMargin = -(int) (Ui.dp(this, bar) * 0.31f) + Ui.dp(this, 5);  // the slants fit into each other
+        r.addView(b, p);
+        return r;
+    }
+
+    Button menuItem(final String name, int bar, int n, final Runnable action) {
+        Button b = Ui.bar(this, name, 21, bar, false);
+        b.setSingleLine(true);
+        b.setBackground(new Ui.Slant(Color.argb(238, 30, 30, 34), Ui.BRUSH, Ui.dp(this, bar) * 0.31f)
+                .edge(n % 2 == 0 ? Ui.BRUSH : YELLOW, Ui.dp(this, 5)));
+        b.setOnClickListener(v -> {
+            if (action != null) action.run();
+            else showPage(name);
+        });
+        return b;
+    }
+
+    boolean gameChosen() {
+        return prefs.getString("iso_uri", null) != null || WWE12Activity.findLocalGame(getExternalFilesDir(null)) != null;
+    }
+
+    // The lines under PLAY; those with something to do open the right page.
+    void refreshHome() {
+        homeStatus.removeAllViews();
+        boolean game = gameChosen();
+        homePlay.setText(game ? "PLAY" : "CHOOSE MY GAME");
+        homePlay.setTextSize(game ? (wideLayout ? 42 : 46) : (wideLayout ? 28 : 34));
+        if (update != null) homeLine("Update available: tap to see it", YELLOW, () -> showPage("ABOUT"));
+        String iso = prefs.getString("iso_uri", null) != null ? prefs.getString("iso_name", null) : null;
+        homeLine(game ? iso != null ? "Game: " + iso : "Game files found" : "No game yet: choose your WWE '12 ISO",
+                game ? Ui.GREEN : Ui.ORANGE, () -> openTab("SETTINGS", 3));
+        DeviceCheck d = device;
+        homeLine(d == null ? "Checking your phone..." : d.ok() ? "This phone can run the game"
+                : d.blockers.isEmpty() ? "This phone may struggle: tap to see why" : "This phone cannot run the game: tap to see why",
+                d == null ? Ui.MUTED : d.ok() ? Ui.GREEN : d.blockers.isEmpty() ? Ui.ORANGE : Ui.RED, () -> showPage("ABOUT"));
+        String pad = TouchControls.realControllerName();
+        homeLine(pad != null ? "Controller: " + pad : "No controller: on-screen buttons", pad != null ? Ui.GREEN : Ui.MUTED,
+                () -> showPage("CONTROLS"));
+    }
+
+    void homeLine(String s, int color, Runnable open) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(Ui.dp(this, wideLayout ? 40 : 34));
+        View dot = new View(this);
+        dot.setBackground(new Ui.Slant(color, color, Ui.dp(this, 4)));
+        l.addView(dot, Ui.lp(Ui.dp(this, 14), Ui.dp(this, 10), 0));
+        TextView t = text(s, 13, Ui.TEXT, false);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(Ui.dp(this, 9), 0, Ui.dp(this, 14), 0);
+        l.addView(t);
+        l.setOnClickListener(v -> open.run());
+        homeStatus.addView(l, wideLayout ? Ui.lp(0, Ui.WRAP, 1f) : Ui.lp(Ui.FILL, Ui.WRAP, 0));
+    }
+
+    void openTab(String page, int tab) {
+        lastTab.put(page, tab);
+        showPage(page);
+    }
+
+    void showPage(final String name) {
         lastPage = name;
-        for (int i = 0; i < pageNames.length; i++) {
-            boolean on = pageNames[i].equals(name);
-            LinearLayout page = pageViews[i];
-            if (on && page.getVisibility() != View.VISIBLE) {
-                page.setAlpha(0f);
-                page.setVisibility(View.VISIBLE);
-                page.animate().alpha(1f).setDuration(160).start();
-            } else if (!on) {
-                page.setVisibility(View.GONE);
-            }
-            TextView n = navItems[i];
-            n.setTextColor(on ? Color.BLACK : Ui.TEXT);
-            if (wideLayout) ((Ui.Slant) n.getBackground()).setColor(on ? Ui.YELLOW : Ui.SURFACE2, on ? Ui.YELLOW : Ui.LINE);
-            else ((GradientDrawable) n.getBackground()).setColor(on ? Ui.YELLOW : Ui.SURFACE2);
+        final Page p = pages.get(name);
+        home.setVisibility(p == null ? View.VISIBLE : View.GONE);
+        pageScreen.setVisibility(p == null ? View.GONE : View.VISIBLE);
+        watchBack(p != null);
+        View shown = p == null ? home : pageScreen;
+        shown.setAlpha(0f);
+        shown.animate().alpha(1f).setDuration(160).start();
+        if (p == null) {
+            refreshHome();
+            return;
         }
-        if (pageTitle != null) pageTitle.setText(name);
+        Button play = Ui.bar(this, "PLAY", 22, 46, true);
+        play.setOnClickListener(v -> play());
+        headerPlace.removeAllViews();
+        headerPlace.addView(Ui.header(this, name, v -> back(), play));
+        tabPlace.removeAllViews();
+        tabPlace.setVisibility(p.tabs == null ? View.GONE : View.VISIBLE);
+        Integer last = lastTab.get(name);
+        int tab = last == null ? 0 : last;
+        if (p.tabs != null) tabPlace.addView(Ui.tabs(this, p.tabs, tab, i -> showTab(name, i)));
+        showTab(name, tab);
+    }
+
+    void showTab(String name, int tab) {
+        lastTab.put(name, tab);
+        Page p = pages.get(name);
+        for (Page each : pages.values())
+            for (LinearLayout v : each.views) if (v != p.views[tab]) v.setVisibility(View.GONE);
+        p.views[tab].setVisibility(View.VISIBLE);
         scroll.scrollTo(0, 0);
-        if (name.equals("DISCOVERY")) discovery.show();
-        else discovery.hide();
+        if (name.equals("MODS") && tab < 3) discovery.show(tab);
     }
 
     // ---- Loading overlay (PLAY: the game takes a while to start) ----------------------------------
@@ -653,24 +749,28 @@ public class LauncherActivity extends Activity {
         });
     }
 
-    // One-tap graphics preset: resolution, shadows, crowd, depth of field, texture sharpness.
-    Button presetButton(String label, final String scale, final String shadows, final String crowd,
-                        final String dof, final String aniso) {
-        Button b = button(label, false);
-        b.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                config.set("svr_render_scale", scale);
-                config.set("wwe12_shadows", shadows);
-                config.set("wwe12_crowd", crowd);
-                config.set("wwe12_dof", dof);
-                config.set("bd_anisotropy", aniso);
-                config.set("wwe12_60fps", "false");
-                config.set("wwe12_frame_mode", "original");
-                config.save();
-                recreate();  // rebuilds the settings with the new values
-            }
+    // One-tap graphics preset: resolution, shadows, crowd, depth of field, texture sharpness. Gold = the one in use.
+    void presetButton(LinearLayout row, String label, String about, final String scale, final String shadows,
+                      final String crowd, final String dof, final String aniso) {
+        final String[] keys = {"svr_render_scale", "wwe12_shadows", "wwe12_crowd", "wwe12_dof", "bd_anisotropy"};
+        final String[] values = {scale, shadows, crowd, dof, aniso};
+        boolean now = true;
+        for (int i = 0; i < keys.length; i++) now &= values[i].equals(config.get(keys[i], ""));
+        Button b = Ui.bar(this, "", 18, 62, now);
+        android.text.SpannableString s = new android.text.SpannableString(label + "\n" + about);
+        s.setSpan(new android.text.style.RelativeSizeSpan(0.62f), label.length() + 1, s.length(), 0);
+        b.setText(s);
+        b.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        b.setOnClickListener(v -> {
+            for (int i = 0; i < keys.length; i++) config.set(keys[i], values[i]);
+            config.set("wwe12_60fps", "false");
+            config.set("wwe12_frame_mode", "original");
+            config.save();
+            recreate();  // rebuilds the settings with the new values
         });
-        return b;
+        LinearLayout.LayoutParams p = Ui.lp(0, Ui.WRAP, 1f);
+        if (row.getChildCount() > 0) p.leftMargin = -Ui.dp(this, 14);
+        row.addView(b, p);
     }
 
     View toggle(String label, final String key) {
@@ -704,33 +804,39 @@ public class LauncherActivity extends Activity {
                 });
     }
 
-    // A labelled drop-down row.
-    LinearLayout dropRow(String label, Spinner s) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.addView(text(label, 12, Color.GRAY, false));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 4);
-        row.addView(s, lp);
+    // A setting with a few short values shows them all (slanted bars); the others use a drop-down.
+    View pick(String label, String[] names, int now, final Ui.Picked picked) {
+        int letters = 0;
+        for (String n : names) letters += n.length();
+        View control;
+        if (names.length <= 6 && letters <= 36) {
+            control = Ui.segments(this, names, now, 14, 38, true, picked);
+        } else {
+            Spinner s = Ui.spinner(this, names);
+            s.setSelection(now);
+            s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { picked.picked(pos); }
+                public void onNothingSelected(AdapterView<?> p) {}
+            });
+            control = s;
+        }
+        LinearLayout row = Ui.setting(this, label, control, wideLayout);
+        if (wideLayout) {
+            int w = Math.min(380, getResources().getConfiguration().screenWidthDp / 2);
+            control.setLayoutParams(Ui.lp(Ui.dp(this, w), Ui.WRAP, 0));
+        }
         return row;
     }
 
     View choice(String label, final String key, String[] names, final String[] values) {
-        Spinner s = Ui.spinner(this, names);
         String current = config.get(key, values[0]);
-        for (int i = 0; i < values.length; i++)
-            if (values[i].equals(current)) s.setSelection(i);
-        s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if (!values[pos].equals(config.get(key, ""))) {
-                    config.set(key, values[pos]);
-                    config.save();
-                }
-            }
-            public void onNothingSelected(AdapterView<?> p) {}
+        int now = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) now = i;
+        return pick(label, names, now, pos -> {
+            if (values[pos].equals(config.get(key, ""))) return;
+            config.set(key, values[pos]);
+            config.save();
         });
-        return dropRow(label, s);
     }
 
     // Frame rate (1.2): the game's own rates, 30 fps in matches (experimental, for slow phones, issue #57), or
@@ -739,35 +845,21 @@ public class LauncherActivity extends Activity {
         final String[] values = {"original", "30", "60_entrances"};
         String current = config.get("wwe12_frame_mode", "");
         if (current.isEmpty()) current = "true".equals(config.get("wwe12_60fps", "false")) ? "60_entrances" : "original";
-        Spinner s = Ui.spinner(this, new String[] {"Original (entrances at 30)",
-                "30 in matches (experimental, easier on slow phones)", "60 in entrances (heavier)"});
-        for (int i = 0; i < values.length; i++)
-            if (values[i].equals(current)) s.setSelection(i);
-        s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if (!values[pos].equals(config.get("wwe12_frame_mode", ""))) {
-                    config.set("wwe12_frame_mode", values[pos]);
-                    config.set("wwe12_60fps", pos == 2 ? "true" : "false");
-                    config.save();
-                }
-            }
-            public void onNothingSelected(AdapterView<?> p) {}
+        int now = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) now = i;
+        return pick("Frame rate (30 = experimental, for slow phones; 60 = heavier)",
+                new String[] {"Original", "30 in matches", "60 entrances"}, now, pos -> {
+            if (values[pos].equals(config.get("wwe12_frame_mode", ""))) return;
+            config.set("wwe12_frame_mode", values[pos]);
+            config.set("wwe12_60fps", pos == 2 ? "true" : "false");
+            config.save();
         });
-        return dropRow("Frame rate", s);
     }
 
     View prefChoice(String label, final String key, String[] names, final int[] values, int def) {
-        Spinner s = Ui.spinner(this, names);
-        int current = prefs.getInt(key, def);
-        for (int i = 0; i < values.length; i++)
-            if (values[i] == current) s.setSelection(i);
-        s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                prefs.edit().putInt(key, values[pos]).apply();
-            }
-            public void onNothingSelected(AdapterView<?> p) {}
-        });
-        return dropRow(label, s);
+        int current = prefs.getInt(key, def), now = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) now = i;
+        return pick(label, names, now, pos -> prefs.edit().putInt(key, values[pos]).apply());
     }
 
     String versionName() {
@@ -875,7 +967,9 @@ public class LauncherActivity extends Activity {
                             for (String s : d.blockers) warn.addView(text("• " + s, 14, Ui.RED, false));
                             for (String s : d.warnings) warn.addView(text("• " + s, 14, Ui.ORANGE, false));
                         }
-                        deviceBox.addView(text(d.summary, 11, Color.GRAY, false));
+                        if (d.ok()) deviceBox.addView(text("This phone can run the game.", 14, Ui.GREEN, false));
+                        deviceBox.addView(text(d.summary, 12, Color.GRAY, false));
+                        refreshHome();
                     }
                 });
             }
@@ -1023,6 +1117,16 @@ public class LauncherActivity extends Activity {
             if (result == RESULT_OK && data != null) addDlc(data, request == PICK_DLC_FOLDER);
             return;
         }
+        if (request >= PICK_MOD && request <= SAVE_DUMPS) {
+            java.util.List<Uri> uris = new java.util.ArrayList<>();
+            if (result == RESULT_OK && data != null) {
+                if (data.getClipData() != null)
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+                else if (data.getData() != null) uris.add(data.getData());
+            }
+            discovery.picked(request, uris);
+            return;
+        }
         if (request == PICK_MUSIC) {
             if (result == RESULT_OK && data != null) music.add(data);
             return;
@@ -1049,6 +1153,22 @@ public class LauncherActivity extends Activity {
         refreshGame();
     }
 
+    void pickFiles(int request) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, request);
+    }
+
+    void saveZip(int request, String name) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/zip");
+        i.putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(i, request);
+    }
+
     String displayName(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst()) return c.getString(0);
@@ -1070,6 +1190,7 @@ public class LauncherActivity extends Activity {
         } else {
             gameStatus.setText("No game yet: choose your WWE '12 ISO (Xbox 360).");
         }
+        refreshHome();
     }
 
     // The ARM64 game is built for ARMv8.2 (port/cmake/android.cmake): on an older core it would
