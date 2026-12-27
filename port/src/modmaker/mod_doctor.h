@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "dlc_stars.h"
 #include "game_disc.h"
 #include "imgui.h"
 #include "mods.h"
@@ -112,6 +113,8 @@ class Page {
   void Check(bool fr, const disc::GameDisc &disc, const fs::path &mods_dir, const fs::path &user_root) {
     problems_.clear();
     read_ = 0;
+    user_root_ = user_root;
+    extra_read_ = false;
     std::error_code ec;
     const fs::path root = mods_dir / ".svrmods";
     std::map<std::string, std::string> owner;  // a file given to the game -> the first mod (by folder) giving it
@@ -287,6 +290,9 @@ class Page {
   int Read() const { return read_; }  // how many mods the last Check read
 
  private:
+  fs::path user_root_;
+  std::vector<dlc_stars::Star> extra_;  // the installed packs' superstars, listed once per check
+  bool extra_read_ = false;
   using Add = std::function<void(int, const std::string &, const std::string &, std::function<bool()>)>;
 
   static std::string ReadText(const fs::path &p) {
@@ -329,7 +335,7 @@ class Page {
     Bytes base_pac;
     if (Value(text, "name").empty())
       add(1, fr ? "Pas de nom : il s'appellera comme son dossier." : "No name: it will be called as its folder.", "", {});
-    if (disc.Found() && (base <= 0 || !disc.Read(base_file, base_pac)))
+    if (disc.Found() && (base <= 0 || (!disc.Read(base_file, base_pac) && !ExtraStarFile(dir, base, base_pac))))
       add(2, (fr ? "Sa base (" : "Its base (") + std::to_string(base) +
                  (fr ? ") n'est pas un catcheur du jeu : il ne sera pas ajouté." : ") isn't one of the game's superstars: it won't be added."),
           off, disable);
@@ -429,7 +435,8 @@ class Page {
     char nnn[8];
     snprintf(nnn, sizeof(nnn), "%06d", superstar);
     Bytes pac;
-    if (disc.Found() && (superstar <= 0 || !disc.Read("pac/ch/ch" + std::to_string(superstar) + ".pac", pac)))
+    if (disc.Found() && (superstar <= 0 || (!disc.Read("pac/ch/ch" + std::to_string(superstar) + ".pac", pac) &&
+                                            !ExtraStarFile(dir, superstar, pac))))
       add(2, fr ? "Son catcheur n'est pas dans le jeu (superstar=) : la tenue ne sera pas mise."
                 : "Its superstar isn't in the game (superstar=): the attire won't be put in.",
           off, disable);
@@ -504,6 +511,38 @@ class Page {
       add(1, fr ? "Sa vidéo de transition n'est pas en Bink 1 : celle de la base est jouée."
                 : "Its transition video isn't Bink 1: the base's is played.",
           "", {});
+  }
+
+  // A superstar whose file isn't on the disc: an installed official pack's (chNN_dlcMM.pac), or an added one's (his
+  // slot in Documents\wwe12\superstar_slots.txt). The game takes attires for both. `mod`: any installed mod's folder.
+  bool ExtraStarFile(const fs::path &mod, int id, Bytes &out) {
+    if (!extra_read_) {
+      extra_ = dlc_stars::List(user_root_, {});
+      extra_read_ = true;
+    }
+    for (const auto &s : extra_)
+      if (s.id == id) {
+        out = ReadBytes(s.file);
+        return !out.empty();
+      }
+    const std::string slots = ReadText(user_root_ / "superstar_slots.txt");
+    for (size_t pos = 0; !user_root_.empty() && pos < slots.size();) {
+      size_t end = slots.find('\n', pos);
+      if (end == std::string::npos)
+        end = slots.size();
+      std::string line = slots.substr(pos, end - pos);
+      pos = end + 1;
+      if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+      const size_t eq = line.rfind('=');
+      if (eq == std::string::npos || atoi(line.c_str() + eq + 1) != id)
+        continue;
+      const fs::path name(std::u8string(line.begin(), line.begin() + eq));
+      out = ReadBytes(mod.parent_path().parent_path() / "Superstars" / name / "superstar" / "ch.pac");
+      if (!out.empty())
+        return true;
+    }
+    return false;
   }
 
   // Documents\wwe12\superstar_slots.txt: numbers kept for mods no longer installed; one number given twice.
