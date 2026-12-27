@@ -502,7 +502,7 @@ class Page {
       const int id = atoi(f.c_str() + 2);
       const auto it = names.find(id);
       if (it != names.end())
-        an_stars_.push_back({id, it->second, "pac/ch/" + f});
+        an_stars_.push_back({id, dlc_stars::DiscName(id, it->second), "pac/ch/" + f});
     }
     std::sort(an_stars_.begin(), an_stars_.end(), [](const AnimStar &a, const AnimStar &b) { return a.name < b.name; });
     for (int i = 0; i < int(an_stars_.size()); ++i) {

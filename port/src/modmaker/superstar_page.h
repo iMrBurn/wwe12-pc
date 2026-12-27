@@ -277,7 +277,7 @@ class Page {
       s.id = atoi(f.c_str() + 2);
       s.file = "pac/ch/" + f;
       const auto it = names.find(s.id);
-      s.name = it != names.end() ? it->second : "Superstar " + std::to_string(s.id);
+      s.name = it != names.end() ? dlc_stars::DiscName(s.id, it->second) : "Superstar " + std::to_string(s.id);
       stars_.push_back(s);
     }
     // The official DLC the game installed (Documents\wwe12\...\54510890\00000002\<package>, not our pack

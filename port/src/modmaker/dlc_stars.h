@@ -32,6 +32,10 @@ inline bool DiscStarFile(const std::string &f) {
          !_stricmp(f.c_str() + f.size() - 4, ".pac");
 }
 
+// Edge and Christian are on the disc twice: 110 / 276, and their DLC versions 54 / 55 (ch54.pac, ch55.pac), with the
+// same name in the game. The lists tag the second ones (Jamie's report, 2026-12-27).
+inline std::string DiscName(int id, const std::string &name) { return id == 54 || id == 55 ? name + " (DLC)" : name; }
+
 // Those not already in `have` (the disc's), in package order.
 inline std::vector<Star> List(const fs::path &user_root, const std::set<int> &have) {
   std::vector<Star> out;

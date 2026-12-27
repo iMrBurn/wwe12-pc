@@ -170,7 +170,7 @@ class Page {
         continue;
       const int id = atoi(f.c_str() + 2);
       if (auto n = names.find(id); n != names.end())
-        stars_.push_back({id, n->second});
+        stars_.push_back({id, dlc_stars::DiscName(id, n->second)});
     }
     // the official DLC the player installed (Jay's report n°2)
     std::set<int> have;

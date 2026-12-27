@@ -1286,7 +1286,7 @@ class Page {
       const auto it = names.find(s.id);
       if (it == names.end())
         continue;
-      s.name = it->second;
+      s.name = dlc_stars::DiscName(s.id, it->second);
       stars_.push_back(s);
     }
     // the official DLC the player installed (Jay's report n°2: Shawn Michaels missing as a base)

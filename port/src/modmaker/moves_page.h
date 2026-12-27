@@ -248,7 +248,7 @@ class Page {
       const auto it = names.find(s.id);
       if (it == names.end())
         continue;
-      s.name = it->second;
+      s.name = dlc_stars::DiscName(s.id, it->second);
       stars12_.push_back(s);
     }
     // (and the official DLC superstars installed - Batista, Randy Savage...: their CHAR / PRO records are in the disc's
