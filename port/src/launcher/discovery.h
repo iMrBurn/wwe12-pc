@@ -3,7 +3,7 @@
 //
 // Nothing is read from the network until the player has clicked "Look at the community repositories" (consent file
 // shared with the Mod Maker, community_index.h); every download asks again; the file must match the index's size and
-// SHA-256; the install itself is mods.h's, with the extra refusals of Manager::InstallDownloaded (private=1, programs,
+// SHA-256; the install itself is mods.h's, with the extra refusals of Manager::InstallDownloaded (programs,
 // game files). Read-only: nothing is ever sent. No wwe12.toml key. The repositories are listed in community_index.h.
 //
 // Threads: ONE worker runs the network jobs (index, thumbnails, pictures, the download); the screen (ImGui thread)

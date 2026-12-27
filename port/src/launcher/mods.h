@@ -109,7 +109,7 @@ class Manager {
   // Installs a .svrmod made by the launcher itself (the entrance movie maker); the result shows in the list.
   void InstallFile(bool french, const fs::path &zip) { Install(french ? kFrench : kEnglish, zip); }
   // A .svrmod downloaded from a community repository (DISCOVERY): same install, plus the checks for a file from outside:
-  // refused if its manifest says private=1 (made from the player's own disc), if it holds a program or script (.exe, .dll,
+  // refused if it holds a program or script (.exe, .dll,
   // .bat, .ps1...) or a game file (.xex, .xexp, .iso), or if it unpacks to more than 1 GiB.
   bool InstallDownloaded(bool french, const fs::path &zip) {
     untrusted_ = true;
@@ -644,10 +644,6 @@ class Manager {
             message_ = std::string("Refused: the mod holds a file that is not allowed (") + bad + "): " + e.name;
             return;
           }
-      }
-      if (Value(text, "private") == "1") {
-        message_ = "Refused: this mod was made from a game disc (private=1) and is never shared.";
-        return;
       }
       if (total > (1ull << 30)) {
         message_ = "Refused: the mod unpacks to more than 1 GiB.";

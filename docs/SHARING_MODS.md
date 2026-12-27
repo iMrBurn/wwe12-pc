@@ -2,15 +2,15 @@
 
 Players can share the mods they make (`.svrmod` files) on the community repository on GitHub:
 **https://github.com/iMrBurn/wwe12-community-mods**. Other players then find them in the launcher's DISCOVERY tab.
-Share only your own creations.
+Share only mods you made yourself.
 
 ## 1. Get the folder ready
 
 1. Open the **WWE '12 Mod Maker** and go to **CHECK MODS**.
 2. Click **Share a mod (.svrmod)...** and pick your mod.
 3. The Mod Maker checks that it can be shared. It says so in red when it can't, for example:
-   - a mod made from a game disc (a port from another game) stays for your own use;
    - a mod over 50 MB is too big for a repository.
+   A mod made from a game disc (a port from another game) gets a warning: it holds game data.
    From 25 MB it warns you: GitHub's web page won't take the file, so it has to go in a release of the repository
    (ask its keepers).
 4. Fill in the name, your author name, the version, a few tags and a short description.
