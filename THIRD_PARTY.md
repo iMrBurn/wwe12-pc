@@ -57,6 +57,9 @@ Projets dont ce portage s'inspire :
   **Chansons du joueur dans le jukebox (2.1, même accord, licence MIT)** : `wwe12_jukebox_my_music` dans
   `port/src/native/wwe12_jukebox.cpp`, idée de « MY MUSIC » de son jukebox (`port/src/jukebox.cpp`), écrit pour WWE '12 ;
   notice MIT gardée dans le fichier.
+  **Nom annoncé par un enregistrement (2.1, même accord, licence MIT)** : `port/src/native/wwe12_announcer_names.cpp` et la
+  page MÉDIA du Mod Maker (`media_page.h`), idée et principe de `voice=` de ses mods de catcheur (`superstar_mods.cpp`,
+  `PlayClip` de `music.cpp`), écrits pour WWE '12. « Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors ».
   **Types de match (2.0, accord de Kaiko du 2026-12-07, licence MIT du dépôt)** : Gauntlet Eliminator
   (`port/src/native/wwe12_gauntlet_eliminator.cpp`) d'après son Gauntlet Eliminator (`port/src/gauntlet_eliminator.cpp`) :
   la règle gauntlet agrandie, chacun son équipe, les entrées à la minute (plus tôt si un seul reste dans le ring), le

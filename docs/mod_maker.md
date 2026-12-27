@@ -158,6 +158,12 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   d'un jeu. 2K15-2K17 : une image 16:9 écrasée dans 320 × 320 → convertie en 512 × 288 ; 2K17 minitron `pac\mov\ss_mini`.
 - **MÉDIA** : portrait (SSFA/B/C HD et SD, vu en jeu) et musique d'entrée d'un catcheur du jeu (`media/music/NNN.mp3`,
   copiée au démarrage dans `music`, à choisir dans Créer une entrée). Remplacer le thème d'un catcheur du jeu : pas fait.
+- **MÉDIA, nom annoncé** (2.1, 2026-12-27, **à essayer en jeu**) : `media/names/NNN.wav` (catcheur du jeu) ou
+  `media/names/<dossier du mod>.wav` (catcheur ajouté, numéro lu dans `superstar_slots.txt`). Le Mod Maker décode le MP3
+  (vgmstream), coupe les silences, 30 s au plus, pic à -7 dB (niveau des voix du jeu) puis le réglage du volume. Dans le
+  jeu : `wwe12_announcer_names.cpp` (cvar `wwe12_announcer_names`, OFF tant que pas essayé). Remplace la
+  présentation complète à l'entrée, le nom seul (équipe, victoire) et la voix de Ricardo Rodriguez pour Del Rio (322).
+  Pas les équipes nommées, ni les commentateurs, ni les catcheurs créés. PC seulement. Idée de Kaiko (`voice=`).
 
 ## 7. Arènes
 
