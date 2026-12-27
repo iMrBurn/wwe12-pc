@@ -168,8 +168,6 @@ final class Mods {
             }
             if (manifest == null) throw new IOException("Not a mod: manifest.txt is missing.");
             if (!lower(value(manifest, "game")).equals("wwe12")) throw new IOException("This mod is not for WWE '12.");
-            if (!mine && value(manifest, "private").equals("1"))
-                throw new IOException("Refused: this mod was made from a game disc and is never shared.");
             String type = lower(value(manifest, "type")), kind = null;
             for (int i = 0; i < KINDS.length; i += 2) if (KINDS[i].equals(type)) kind = KINDS[i + 1];
             if (kind == null) throw new IOException("This version can't install mods of type \"" + type + "\".");

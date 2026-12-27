@@ -358,7 +358,7 @@ final class DiscoveryPage {
         final EditText edit = new EditText(a);
         edit.setSingleLine(true);
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        edit.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        edit.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         edit.setHint("Name, author, tag");
         edit.setHintTextColor(Color.GRAY);
         edit.setTextColor(Ui.TEXT);

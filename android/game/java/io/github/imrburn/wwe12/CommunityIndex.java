@@ -1,6 +1,7 @@
 // Community mods (DISCOVERY page): the read-only side, the same rules as the PC launcher's
 // port/src/common/community_index.h. The repository's index.json (format 1) is data from the outside: an entry is
-// shown only when every field passes its check, never repaired; a mod marked private is never listed; paths stay
+// shown only when every field passes its check, never repaired; a mod made from a game disc (private) is listed like
+// any other (the user's decision of 2026-12-27, docs/donnees_autorisees.md); paths stay
 // inside the repository; a file must have the size and SHA-256 the index gives. HTTPS to raw.githubusercontent.com
 // only, redirects refused, nothing is ever sent. The repository is written here, never typed by the player.
 package io.github.imrburn.wwe12;
@@ -89,7 +90,6 @@ final class CommunityIndex {
     static Entry read(Object item) {
         if (!(item instanceof JSONObject)) return null;
         JSONObject o = (JSONObject) item;
-        if (Boolean.TRUE.equals(o.opt("private"))) return null;  // made from the player's own disc: never listed
         Entry e = new Entry();
         e.id = str(o, "id");
         e.name = clean(str(o, "name"), 80).trim();
