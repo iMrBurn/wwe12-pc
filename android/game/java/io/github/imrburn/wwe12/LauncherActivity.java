@@ -53,6 +53,7 @@ public class LauncherActivity extends Activity {
     LinearLayout dlcBox;         // DLC panel content, rebuilt after add / remove
     TextView dlcStatus;
     MusicPage music;             // MUSIC page: the player's own entrance songs
+    DiscoveryPage discovery;     // DISCOVERY page: the community's mods, and the mods installed
     LinearLayout deviceBox;      // device warning + summary, filled by checkDevice()
     volatile DeviceCheck device;
     Button forget;
@@ -175,6 +176,12 @@ public class LauncherActivity extends Activity {
         showGameError();
     }
 
+    // Before Android 13 (later: DiscoveryPage.watchBack).
+    @Override
+    public void onBackPressed() {
+        if (!lastPage.equals("DISCOVERY") || !discovery.back()) super.onBackPressed();
+    }
+
     // True when the end (256 KB) of the newest game log holds this text.
     boolean lastLogHas(String needle) {
         File[] files = new File(String.valueOf(getExternalFilesDir(null)), "logs").listFiles();
@@ -266,15 +273,15 @@ public class LauncherActivity extends Activity {
 
     View buildUi(File dir) {
         // One page per section; the side menu (or the tabs on a phone held upright) shows one at a time.
-        pageNames = new String[] {"PLAY", "DLC", "MUSIC", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
+        pageNames = new String[] {"PLAY", "DLC", "MUSIC", "DISCOVERY", "SETTINGS", "CONTROLS", "DRIVER", "DEBUG"};
         pageViews = new LinearLayout[pageNames.length];
         for (int i = 0; i < pageViews.length; i++) {
             pageViews[i] = new LinearLayout(this);
             pageViews[i].setOrientation(LinearLayout.VERTICAL);
         }
         LinearLayout playPage = pageViews[0], dlcPage = pageViews[1], musicPage = pageViews[2],
-                settingsPage = pageViews[3], controlsPage = pageViews[4], driverPage = pageViews[5],
-                debugPage = pageViews[6];
+                discoveryPage = pageViews[3], settingsPage = pageViews[4], controlsPage = pageViews[5],
+                driverPage = pageViews[6], debugPage = pageViews[7];
 
         // Device warning: what will stop the game, or make it run badly, on this phone. Filled by
         // checkDevice() (the check needs a background thread): a small loading bar until then.
@@ -325,6 +332,9 @@ public class LauncherActivity extends Activity {
         // The player's own songs for Create an Entrance, copied into music/ (as on PC)
         if (music != null) music.stop();
         music = new MusicPage(this, panel(musicPage, "ENTRANCE MUSIC"));
+
+        // Mods made by players (the PC launcher's MODS > Discovery), filled when the page is opened
+        discovery = new DiscoveryPage(this, discoveryPage);
 
         // Quick presets for phones that drop frames.
         LinearLayout presets = panel(settingsPage, "QUICK PRESETS");
@@ -604,6 +614,8 @@ public class LauncherActivity extends Activity {
         }
         if (pageTitle != null) pageTitle.setText(name);
         scroll.scrollTo(0, 0);
+        if (name.equals("DISCOVERY")) discovery.show();
+        else discovery.hide();
     }
 
     // ---- Loading overlay (PLAY: the game takes a while to start) ----------------------------------
