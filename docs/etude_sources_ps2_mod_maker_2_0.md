@@ -116,3 +116,19 @@ une autre :
 - **Même style que le futur écran Communauté** (`docs/etude_creations_communaute_2_0.md`) : mêmes onglets, mêmes
   lignes, même recherche, mêmes pastilles de types. Une création de la communauté pourra dire « nécessite : Here Comes
   the Pain (PS2) », et cette page dira si le joueur l'a.
+
+## Musique, vidéo et entrée d'un catcheur PS2 (étude du 2026-12-28, demande de l'utilisateur)
+
+Lecture seule, sur les 10 ISO PAL et l'outil de Kaiko `ps2_media.py` (MIT). Rien de codé.
+
+| Élément | Aujourd'hui (NOUVEAU CATCHEUR, PS2) | Sur les disques (vérifié) | Kaiko | Taille |
+|---|---|---|---|---|
+| Musique | non : celle de la base | HCTP, 2004, 2006, 2007 : CRI ADX non chiffré (type 3, stéréo 48 kHz) dans des AFS ; 2008-2011 : `SOUND/MUSIC*.YAF` ; JBI, SYM : ADS 16 bits (JBI 48 kHz, SYM 44,1 kHz) | fait, sauf 2011 (via vgmstream et ffmpeg) | petite : un décodeur ADX à nous, le reste existe (`theme_convert.h`) |
+| Vidéo d'entrée | non : celle de la base | HCTP à 2011 : `.sfd`, MPEG-1, 224 x 192 ; JBI, SYM : `.IPU` | fait, sauf 2011 (via ffmpeg) | moyenne : un lecteur MPEG-1 à écrire ; IPU en plus |
+| Entrée animée | convertie, mais à part (« Ajouter une entrée »), 9 jeux ; pas reliée au catcheur ; jamais vue en jeu | - | à part aussi : son catcheur PS2 prend une entrée de SvR 2011 par le nom | moyenne : la proposer dans la page, trouvée par le nom ; risque surtout à l'essai |
+| Bandeau du nom, habillage | non | pas cherché | non | grosse, peu d'intérêt : WWE '12 dessine le sien |
+| Prises | non | noms dans les disques | rapproche les noms, sans les animations | moyenne |
+
+Où lire le numéro de la musique et de la vidéo d'un catcheur : l'en-tête de `ps2_media.py` (un octet ou un u16 de sa
+fiche, selon le jeu). Un numéro partagé par 4 catcheurs ou plus est un bouche-trou du jeu : garder celui de la base.
+Reste à vérifier : SvR 2011 PS2 (pas couvert par Kaiko), et si Windows lit ces `.sfd` sans lecteur à nous.
