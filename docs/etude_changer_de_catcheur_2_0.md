@@ -224,3 +224,8 @@ montre la cible et prend le partenaire, R3 change de cible.
 - Essai automatique du 2026-12-26 (6 catcheurs, manette simulée) : choix, appui court, « personne » et attente marchent d'après le
   journal ; l'utilisateur l'a vu et validé. Pendant un BREAKING POINT, l'horloge du match est arrêtée : BACK ne fait rien.
 - La manette simulée (`remote_pad.txt`) sait maintenir un bouton : `hold<bouton>` / `release<bouton>`.
+
+## Marqueur « P1 » (2026-12-28, 2.1)
+
+Demande de l'utilisateur : son « P1 » le gênait. Avec un seul joueur, les marqueurs ne se montrent plus que quand les noms sont affichés (BACK
+maintenu) et 2 s après un changement. À plusieurs joueurs humains, rien ne change. Pas encore vu en jeu.

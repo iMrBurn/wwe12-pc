@@ -13,7 +13,7 @@ Demande de l'utilisateur (via la Main). Lecture du code et des fichiers seulemen
 - **Ce qu'on ne sait pas** : `bg21` a moins d'écrans que la 14 (modèle 800 seul, pas 801-809) ; la rampe du Chamber est notée à 2,73 m contre
   1,80 m ailleurs (`docs/mod_maker.md`, sans dire si c'est la 14 ou la 21) : pieds dans le vide ou dans le sol possibles ; la mise en place des cabines après
   les entrées ; la mémoire à 6 catcheurs.
-- **Premier pas, codé et compilé le 2026-12-28, pas encore vu en jeu** : `wwe12_chamber_entrances` (coupée par défaut, `wwe12_rumble_arena.cpp`) : l'octet mis à 1 pour les règles 39 et 40 à la sortie de `sub_82A3E090` (journal « [chamber entrances] »).
+- **Premier pas, codé et compilé le 2026-12-28, essayé le même jour : AUCUNE entrée** (la ligne du journal y est bien, il y a donc un autre verrou, pas encore trouvé ; gardé coupé, à reprendre après la 2.1) : `wwe12_chamber_entrances` (coupée par défaut, `wwe12_rumble_arena.cpp`) : l'octet mis à 1 pour les règles 39 et 40 à la sortie de `sub_82A3E090` (journal « [chamber entrances] »).
 - **Repli** si la 21 ne va pas : jouer les entrées dans l'arène 14, puis charger la 21 pour le match. Bien plus gros.
 
 ## 2. Plus de 4 tenues
