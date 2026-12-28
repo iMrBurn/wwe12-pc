@@ -634,6 +634,46 @@ class Game {
 
 // ---- the superstars' names (Kaiko's ps2_records.py / ps2_port.py)
 
+// The records of a disc's CHAR group in `file` (its directory at 0x800, the data at 0x4000): the entry `entry`'s ("ALL",
+// "DAT", "PRO": a PAC of records), or without one the entries named by a number; by record number. Empty if none.
+inline std::map<int, Bytes> CharRecords(const disc::GameDisc &d, const char *file, const char *entry) {
+  using namespace detail;
+  std::map<int, Bytes> recs;
+  Bytes head;
+  if (d.SizeOf(file) < 0x4000 || !d.ReadPart(file, 0, 0x4000, head))
+    return recs;
+  size_t i = 0x800;
+  while (i + 8 <= 0x4000 && (head[i] | head[i + 1] | head[i + 2] | head[i + 3])) {
+    const std::string tag = CStr(head, i, 4);
+    const uint16_t n = U16(head, i + 4);
+    if (n & 0x8000) {
+      i += 8 + 4 * size_t(n & 0x7FFF);
+      continue;
+    }
+    for (size_t k = 0; k < size_t(n / 2); ++k) {
+      const size_t q = i + 8 + 8 * k;
+      std::string name = CStr(head, q, 4);
+      while (!name.empty() && name.back() == ' ')
+        name.pop_back();
+      if (tag != "CHAR")
+        continue;
+      const uint64_t off = 0x4000 + uint64_t(U16(head, q + 4)) * 0x800;
+      const uint32_t size = uint32_t(U16(head, q + 6)) * 0x100;
+      Bytes b;
+      if (!entry) {
+        if (!name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
+            d.ReadPart(file, off, size, b))
+          recs[std::stoi(name)] = std::move(b);
+      } else if (name == entry && d.ReadPart(file, off, size, b)) {
+        for (auto &[id, r] : Pac(b))
+          recs[id] = std::move(r);
+      }
+    }
+    i += 8 + 8 * size_t(n / 2);
+  }
+  return recs;
+}
+
 // The game's CHAR records -> {record number: name}, people only (edit slots, DLC, dummies, staff left out). Where:
 // JBI M.PAC, SYM PAC/M.PAC (CHAR entries "0000".. = records), HCTP / SvR 2004 PAC/M.PAC "ALL ", SvR 2006 PAC/M.PAC
 // "DAT ", PS2 2007 / 2008 PAC/MISC.PAC "DAT ", PS2 2009-2011 PAC/CH/CHETC.PAC "DAT " (a PAC of BPE'd records).
@@ -656,39 +696,9 @@ inline std::map<int, std::string> Names(const disc::GameDisc &d, uint32_t title)
   for (const auto &k : kSpecs)
     if (k.title == title)
       s = &k;
-  Bytes head;
-  if (!s || d.SizeOf(s->file) < 0x4000 || !d.ReadPart(s->file, 0, 0x4000, head))
+  if (!s)
     return out;
-  std::map<int, Bytes> recs;
-  size_t i = 0x800;
-  while (i + 8 <= 0x4000 && (head[i] | head[i + 1] | head[i + 2] | head[i + 3])) {
-    const std::string tag = CStr(head, i, 4);
-    const uint16_t n = U16(head, i + 4);
-    if (n & 0x8000) {
-      i += 8 + 4 * size_t(n & 0x7FFF);
-      continue;
-    }
-    for (size_t k = 0; k < size_t(n / 2); ++k) {
-      const size_t q = i + 8 + 8 * k;
-      std::string name = CStr(head, q, 4);
-      while (!name.empty() && name.back() == ' ')
-        name.pop_back();
-      if (tag != "CHAR")
-        continue;
-      const uint64_t off = 0x4000 + uint64_t(U16(head, q + 4)) * 0x800;
-      const uint32_t size = uint32_t(U16(head, q + 6)) * 0x100;
-      Bytes b;
-      if (!s->entry) {
-        if (!name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
-            d.ReadPart(s->file, off, size, b))
-          recs[std::stoi(name)] = std::move(b);
-      } else if (name == s->entry && d.ReadPart(s->file, off, size, b)) {
-        for (auto &[id, r] : Pac(b))
-          recs[id] = std::move(r);
-      }
-    }
-    i += 8 + 8 * size_t(n / 2);
-  }
+  const std::map<int, Bytes> recs = CharRecords(d, s->file, s->entry);
   for (const auto &[n, r] : recs) {
     std::string nm = CStr(r, s->at, s->len);
     while (!nm.empty() && nm.back() == ' ')

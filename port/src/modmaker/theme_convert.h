@@ -224,6 +224,17 @@ inline Bytes ToPcm(const fs::path &vgmstream, const Bytes &wem, const std::wstri
   int channels = 0, rate = 0;
   if (!Decode(vgmstream, wem, ext, s, channels, rate))
     return {};
+  // (a PS2 theme, .adx / .ads: the old games' are louder, Triple H's of 2001-2003 at -13 dBFS where the later ones are
+  // at -18: brought down to -18)
+  if (ext == L".adx" || ext == L".ads") {
+    double sum = 0;
+    for (int16_t x : s)
+      sum += double(x) * x;
+    const double level = std::sqrt(sum / double(s.size())), want = 32768 * std::pow(10.0, -18 / 20.0);
+    if (level > want)
+      for (int16_t &x : s)
+        x = int16_t(std::lround(x * want / level));
+  }
   return Finish(s, channels, rate);
 }
 

@@ -49,6 +49,7 @@
 #include "attire_mod.h"
 #include "fbx_star.h"
 #include "model_portrait.h"
+#include "ps2_media.h"
 #include "ps2_star.h"
 #include "port_svr.h"
 #include "hair_donor.h"
@@ -1852,12 +1853,12 @@ class Page {
 
   // Step 2's part: its own theme from its game (theme_source.h), made PCM with the player's vgmstream.
   void DrawOwnTheme(bool fr) {
-    if (theme_.stream.empty())
+    if (theme_.stream.empty() || (look_ != 2 && look_ != 3 && look_ != 5))
       return;
     const bool tool = !Vgmstream().empty();
     char label[200];
     snprintf(label, sizeof(label), fr ? "Sa propre musique d'entrée de %s (%s)" : "Its own entrance theme from %s (%s)",
-             GameName(look_ == 2 ? svr_game_ : game_title_), theme_.what.c_str());
+             GameName(look_ == 5 ? ps2_game_ : look_ == 2 ? svr_game_ : game_title_), theme_.what.c_str());
     ImGui::BeginDisabled(!tool);
     bool on = use_theme_ && tool;
     if (ImGui::Checkbox(label, &on))
@@ -2415,6 +2416,8 @@ class Page {
     ps2_game_ = title;
     ps2_pick_ = -1;
     ps2_attire_ = 0;
+    ps2_media_of_.clear();
+    SetPs2Media({});
     ported_.clear();
     fbx_lines_.clear();
     note_.clear();
@@ -2429,7 +2432,8 @@ class Page {
         load->why = why.empty() ? "the disc can't be read" : why;
       } else {
         load->game.Characters([&](size_t at, size_t total) { load->at = at, load->total = total; });
-        load->roster = ps2_star::Roster(load->game, title, ps2_star::Names(*load->disc, title));
+        load->names = ps2_star::Names(*load->disc, title);
+        load->roster = ps2_star::Roster(load->game, title, load->names);
         if (load->roster.empty())
           load->why = "no superstar found on this disc";
       }
@@ -2439,6 +2443,15 @@ class Page {
       work();
     else
       std::thread(work).detach();  // (the load kept alive by its shared pointer)
+  }
+
+  // What its PS2 disc has for the superstar besides its look (ps2_media.h).
+  void SetPs2Media(ps2_media::Media m) {
+    theme_ = std::move(m.theme);
+    themes_.clear();
+    if (!theme_.stream.empty())
+      themes_.push_back(theme_);
+    theme_pick_ = 0;
   }
 
   // The chosen PS2 superstar's attire over the base's attire 1 (ps2_star::ToSource, fbx_star::SourceToAttire).
@@ -2451,6 +2464,11 @@ class Page {
     const auto &s = ps2_load_->roster[size_t(ps2_pick_)];
     if (s.models.empty())
       return;
+    // (its own theme, once per superstar: not for each attire or detail)
+    if (const std::string of = std::to_string(ps2_game_) + " " + s.name; of != ps2_media_of_) {
+      ps2_media_of_ = of;
+      SetPs2Media(ps2_media::Find(*ps2_load_->disc, ps2_game_, s.cid, ps2_load_->names));
+    }
     const uint32_t model = s.models[size_t(std::clamp(ps2_attire_, 0, int(s.models.size()) - 1))];
     ps2_star::Yobj body;
     std::vector<ps2_star::Yobj> parts;
@@ -2711,7 +2729,7 @@ class Page {
     if (own_entrance || use_own_victory_ || champ)  // (their objects WWE '12 hasn't: the game adds them to evtobj.pac)
       for (const auto &part : own_objects_)
         entries.push_back({entrance13::ModPath(part), part.data});
-    if (use_theme_ && !theme_.stream.empty() && (look_ == 2 || look_ == 3)) {  // (its theme: Wwise Vorbis as the game's, else PCM)
+    if (use_theme_ && !theme_.stream.empty() && (look_ == 2 || look_ == 3 || look_ == 5)) {  // (its theme: Wwise Vorbis as the game's, else PCM)
       // (with its 2K video's sound first when its entrance plays that video full screen: star_port::ThemeWem)
       Bytes video;
       if (own_entrance && !twok_movie_file_.empty())
@@ -2881,11 +2899,13 @@ class Page {
     std::atomic<size_t> at{0}, total{1};
     std::unique_ptr<disc::GameDisc> disc;
     ps2_star::Game game;
+    std::map<int, std::string> names;
     std::vector<ps2_star::Superstar> roster;
     std::string why;
   };
   uint32_t ps2_game_ = 0;                // its disc's title (game_discs.h: 0x50320001-0x5032000A)
   std::shared_ptr<Ps2Load> ps2_load_;    // ... its superstars, read in the background
+  std::string ps2_media_of_;             // ... the game and superstar theme_ was read for
   int ps2_pick_ = -1, ps2_attire_ = 0;   // ... the one chosen (roster index), its attire
 };
 
