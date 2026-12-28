@@ -739,6 +739,16 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
   est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
 
+## Photographes de Melina (2026-12-28, captures de l'utilisateur : « cameraman » en T)
+
+- Les quatre photographes sont un **objet** (2074, type 0x100), pas des personnages. SvR les anime avec une piste de corps
+  (21 os) ; WWE '12 avec ses propres os (Bip...). Le convertisseur leur donnait à tous le même bloc de WWE '12 (son entrée
+  571, premier photographe, premier segment) pour tous les segments : tous au même endroit, puis bras écartés.
+- Corrigé (`svr11_entrance.h`, `Convert`) : un objet dont le modèle de WWE '12 a un corps est converti comme le catcheur.
+  Vérifié hors jeu contre l'entrée 571 de WWE '12, la même : positions identiques à 1 cm près au début des segments, poses proches.
+- Entrées touchées : Melina, Nitro et Melina, MNM (et Joey Mercury en 2008), de SvR 2008 à 2011. 2074 est le seul objet de ce genre.
+  Une entrée déjà ajoutée doit être refaite dans le Mod Maker. À voir en jeu.
+
 ## Objets tenus en main des entrées SvR 2011 (2026-12-25)
 
 - Commandes : 187 → 166, 188 → 167 (la main), 114 v → 180 v (d'après `wwe13_entrance.py` de Kaiko, dans l'autre sens).

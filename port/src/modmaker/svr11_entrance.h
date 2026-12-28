@@ -2413,6 +2413,48 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
         b.events.push_back({2 * int(m->frames), {{254, 0, {}}}});  // (the end marker every camera block has)
         blocks.push_back(std::move(b));
       }
+    } else if (bl && IsType(o, 0x100, 0) && !donor_block.empty() &&
+               [&] {
+                 // (ours, 2026-12-28) a prop that is a person: Melina's photographers, 2074 (SvR 2008-2011; WWE '12's
+                 // entrance 571 has them). SvR moves them with a body's track, WWE '12 with its own bones (Bip...): made
+                 // as the entrant's body, on the bones of WWE '12's record. The donor's one block for every segment
+                 // stood the four of them at the same place, arms out once its keys were over (the user's pictures).
+                 std::vector<TemplateTrack> body;
+                 Ctx c2;
+                 if (!BodyTemplate(*bl, body, c2))
+                   return false;
+                 for (const char *bone : {"Bip", "Bip Pelvis", "Bip Spine"})
+                   if (std::none_of(body.begin(), body.end(),
+                                    [h = yanm::NameHash(bone)](const auto &t) { return t.hash == h; }))
+                     return false;
+                 std::vector<BlockOut> mine;
+                 for (auto &[xy, m] : tr) {
+                   std::vector<BodyKey> keys;
+                   if (!BodyKeys(m->data, T, keys, c2))
+                     return false;
+                   std::map<int, std::vector<Span>> fe;
+                   std::vector<std::pair<int, Span>> recs;
+                   if (!Records(m->data, recs, c2))
+                     return false;
+                   for (auto &[f, r] : recs) {
+                     Span ev, pose;
+                     SplitRecord(r, ev, pose);
+                     FrameEvents(f, ev, T, fe);
+                   }
+                   BlockOut b;
+                   b.name = name_of(xy.first, xy.second);
+                   if (!BodyBlock(body, keys, 2 * int(m->frames) + 1, {}, b.raw, c2))
+                     return false;
+                   b.events = ConvertEvents(fe, kProp);
+                   mine.push_back(std::move(b));
+                 }
+                 if (mine.empty())
+                   return false;
+                 hdr.assign(bl->begin(), bl->begin() + 0x70);
+                 blocks = std::move(mine);
+                 return true;
+               }()) {
+      // (done above)
     } else if (bl && IsType(o, 0x100, 0) && donor_block.empty() && prop_nodes && prop_nodes->count(o.model) &&
                [&] {
                  // (ours) a prop with bones that no WWE '12 entrance holds: its own motion (PropBlock)
