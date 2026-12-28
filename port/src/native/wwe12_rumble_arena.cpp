@@ -98,6 +98,7 @@ static u32 SetupEntry(u32 setup) {
   return setup ? setup + bd::mem::load<u32>(setup + 15960) * 1596 : 0;
 }
 
+static bool ChamberReadyScreen(u32 screen);  // (the Elimination Chamber's ENTRANCE, below)
 REX_EXTERN(__imp__sub_82575688);
 void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t flags);  // wwe12_mystery_opponent.cpp
 extern "C" REX_FUNC(sub_82575688) {
@@ -113,7 +114,9 @@ extern "C" REX_FUNC(sub_82575688) {
               flags, flags | 4);
     }
   }
+  const u32 screen = ctx.r3.u32;
   __imp__sub_82575688(ctx, base);
+  ChamberReadyScreen(screen);
 }
 
 REX_EXTERN(__imp__sub_828AC150);
@@ -434,4 +437,44 @@ extern "C" REX_FUNC(sub_82594188) {
   GuestCall(ctx, base, __imp__sub_82593BD0, page, 0);  // the grey of the rows
   GuestCall(ctx, base, __imp__sub_82594B60, page, 0);  // the rows
   BD_INFO("[chamber entrances] Match Creator: ENTRANCE opened, now {}", chosen == 1 ? "ON" : "OFF");
+}
+
+// The ready screen (PLAY / MATCH CREATOR): in the other matches its help line at the bottom has ENTRANCE ON / OFF
+// (sub_828942C0's lines 28 = ON, 30 = OFF) beside SELECT / BACK, changed by the player (sub_82575E78). The screen: +56 its
+// value, +68 "may be changed", +336 -> the match's Match Creator choices (its type, then at +8 the ring). With ring 3, the
+// Chamber, the game puts +68 to 0 and line 9 (SELECT / BACK alone) in three places, whatever the match's option says:
+// the build (sub_82574BD8), the line (sub_825749F8), the return from the Match Creator (sub_82576120).
+static bool ChamberReadyScreen(u32 screen) {
+  if (!REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+    return false;
+  const u32 match = bd::mem::try_load<u32>(screen + 336);
+  if (!match || bd::mem::try_load<u8>(match + 8) != 3 || !ChamberEntrances(bd::mem::try_load<u32>(match)))
+    return false;
+  bd::mem::store<u32>(screen + 68, 1);
+  return true;
+}
+
+REX_EXTERN(sub_828942C0);
+REX_EXTERN(sub_828AB2C0);  // the match's ENTRANCE: 1 = ON
+REX_EXTERN(__imp__sub_825749F8);
+extern "C" REX_FUNC(sub_825749F8) {
+  const u32 screen = ctx.r3.u32;
+  if (!ChamberReadyScreen(screen)) {
+    __imp__sub_825749F8(ctx, base);
+    return;
+  }
+  const u32 on = GuestCall(ctx, base, sub_828AB2C0, bd::mem::try_load<u32>(kSetupPtr), 0);
+  GuestCall(ctx, base, sub_828942C0, on ? 28 : 30, 0);
+  bd::mem::store<u32>(screen + 56, on);
+  BD_INFO("[chamber entrances] ready screen: ENTRANCE {} shown", on ? "ON" : "OFF");
+}
+
+REX_EXTERN(__imp__sub_82576120);
+extern "C" REX_FUNC(sub_82576120) {  // a page opened from the screen closed; row 2 = MATCH CREATOR
+  const u32 screen = ctx.r3.u32;
+  const bool creator = REXCVAR_GET(wwe12_chamber_entrances) && bd::mem::ready() &&
+                       bd::mem::try_load<u32>(screen + 276 + 4 * bd::mem::try_load<u32>(screen + 72)) == 2;
+  __imp__sub_82576120(ctx, base);
+  if (creator && ChamberReadyScreen(screen))
+    GuestCall(ctx, base, sub_825749F8, screen, 0);
 }

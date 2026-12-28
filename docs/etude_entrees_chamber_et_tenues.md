@@ -73,3 +73,7 @@ maintenant ouvert, en mémoire seulement.
 **Cinquième essai (2026-12-28, `test_chamber5.log`)** : l'utilisateur règle ENTRANCE dans le **MATCH CREATOR**, page ENVIRONMENT, une troisième
 page avec son propre verrou : `sub_82594188` remet la ligne à OFF et la grise dès que le ring est le Chamber. La ligne y est maintenant ouverte
 (valeur +372, permission +376), et garde la valeur sauvée du type de match, OFF tant qu'il n'a rien choisi.
+
+**Écran PLAY / MATCH CREATOR (demande de l'utilisateur, 2026-12-28)** : dans les autres matchs, la ligne d'aide du bas porte aussi ENTRANCE ON / OFF
+(`sub_828942C0` : ligne 28 = ON, 30 = OFF, 9 = SELECT / BACK seuls). Avec le ring du Chamber (choix du Match Creator, octet +8 = 3), le jeu met la
+ligne 9 et bloque le réglage à trois endroits (`sub_82574BD8`, `sub_825749F8`, `sub_82576120`). Ouvert avec l'option ; pas encore vu en jeu.
