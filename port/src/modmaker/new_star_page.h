@@ -48,6 +48,7 @@
 #include "port13_star.h"
 #include "attire_mod.h"
 #include "fbx_star.h"
+#include "model_portrait.h"
 #include "ps2_star.h"
 #include "port_svr.h"
 #include "hair_donor.h"
@@ -247,6 +248,7 @@ class Page {
       }
       look_ = look;
       note_.clear();
+      DropDrawnPortrait();
       if (look_ == 0)
         SetModel(base_file_);
       else
@@ -534,7 +536,9 @@ class Page {
     if (face_.srv) {
       ImGui::Checkbox(fr ? "Garder ce portrait (sinon celui de la base)" : "Keep this portrait (else the base's)",
                       &keep_portraits_);
-      if (!custom_portrait_.empty())
+      if (drawn_portrait_)
+        ImGui::TextDisabled("%s", fr ? "(dessiné à partir de son modèle)" : "(drawn from its model)");
+      else if (!custom_portrait_.empty())
         ImGui::TextDisabled("%s", media::Utf8(custom_portrait_.filename().wstring()).c_str());
       else if (game_title_ == 0x545408BA && look_ == 3)
         ImGui::TextDisabled("%s", fr ? "(WWE 2K17 : trouvé par ressemblance ; vérifiez que c'est le bon)"
@@ -612,6 +616,7 @@ class Page {
               for (int k = 0; k < 3; ++k)
                 portraits_[hd][k] = got[hd][k];
             custom_portrait_.clear();
+            drawn_portrait_ = false;
             keep_portraits_ = true;
             render_scale_ = 1, render_shift_ = 0, render_width_ = 1;
             face_dirty_ = true;
@@ -625,6 +630,15 @@ class Page {
       svrfmt::Image img;
       if (!pick.empty() && wic_image::Load(pick, img) && img.w > 0 && img.h > 0)
         CustomPortrait(img, pick);
+    }
+    if (!custom_portrait_.empty()) {
+      ImGui::SameLine();
+      if (ImGui::Checkbox(fr ? "Enlever le fond uni" : "Remove a plain background", &cut_background_)) {
+        svrfmt::Image img;
+        const fs::path from = custom_portrait_;
+        if (wic_image::Load(from, img) && img.w > 0 && img.h > 0)
+          CustomPortrait(img, from);
+      }
     }
     ImGui::TextDisabled("%s", fr ? "(de préférence le catcheur détouré, fond transparent, en PNG)"
                                  : "(best: the superstar cut out, transparent background, as a PNG)");
@@ -657,7 +671,26 @@ class Page {
   // A picture of the player's as its portraits: fitted whole into the square (transparent around it, standing on
   // the bottom edge), as WWE '12's (DXT5, no mips): HD SSFA / SSFB 512 x 512, SSFC 256 x 256; SD SSFA / SSFB the
   // square squeezed to 512 x 256, SSFC 256 x 256.
-  void CustomPortrait(const svrfmt::Image &img, const fs::path &from) {
+  void CustomPortrait(svrfmt::Image img, const fs::path &from) {
+    if (cut_background_)
+      model_portrait::TakeOffBackground(img);
+    SetPortraits(img);
+    custom_portrait_ = from;
+    drawn_portrait_ = false;
+  }
+
+  // A portrait drawn from the model (model_portrait.h) taken away: another look.
+  void DropDrawnPortrait() {
+    if (!drawn_portrait_)
+      return;
+    drawn_portrait_ = false;
+    for (auto &hd : portraits_)
+      for (auto &b : hd)
+        b.clear();
+    face_ = {};
+  }
+
+  void SetPortraits(const svrfmt::Image &img) {
     const double k = (std::min)(512.0 / img.w, 512.0 / img.h);
     const int w = (std::max)(1, int(img.w * k + 0.5)), h = (std::max)(1, int(img.h * k + 0.5));
     const svrfmt::Image fitted = svrfmt::Resize(img, w, h);
@@ -672,7 +705,6 @@ class Page {
       for (int i = 0; i < 3; ++i)
         portraits_[hd][i] = svrfmt::DdsEncode(svrfmt::Resize(sq, size[hd][i][0], size[hd][i][1]),
                                               svrfmt::DxtFormat::kDxt5, false);
-    custom_portrait_ = from;
     keep_portraits_ = true;
     render_scale_ = 1, render_shift_ = 0, render_width_ = 1;
     face_dirty_ = true;  // (made before it is drawn next: this runs from a button drawn after it)
@@ -1610,6 +1642,7 @@ class Page {
         b.clear();
     face_ = {};
     keep_portraits_ = true;
+    drawn_portrait_ = false;
     custom_portrait_.clear();
     if (svr_attires_.empty())
       return;  // (the refusal stays shown)
@@ -2219,7 +2252,7 @@ class Page {
                          ? ps2_load_->roster[size_t(ps2_pick_)].name
                          : std::string()) +
                     "\nps2_attire=" + std::to_string(ps2_attire_) + "\nportrait=" +
-                    u8(custom_portrait_) + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
+                    u8(custom_portrait_) + "\ncut_background=" + (cut_background_ ? "1" : "0") + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
                     (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + AttireEntranceLines() + "\nown_attributes=" +
                     (own_attributes_ ? "1" : "0") + "\nattributes=";
     for (size_t i = 0; i < attributes_.size(); ++i)
@@ -2344,6 +2377,7 @@ class Page {
         at = c == std::string::npos ? a.size() : c + 1;
       }
     }
+    cut_background_ = value("cut_background") != "0";
     if (const fs::path pic = path(value("portrait")); !pic.empty()) {
       svrfmt::Image img;
       if (wic_image::Load(pic, img) && img.w > 0 && img.h > 0)
@@ -2430,7 +2464,9 @@ class Page {
     fbx_star::Report rep;
     rep.rig = "PS2";
     rep.bones = 0;
-    if (!ps2_load_->game.Model(model, body, parts, tex, &why) || !ps2_star::ToSource(body, parts, tex, src, warnings, &why) ||
+    if (!ps2_load_->game.Model(model, body, parts, tex, &why) || 
+        !ps2_star::ToSource(body, parts, tex, src, warnings, &why,
+                            ps2_load_->game.OldMaterials() || ps2_game_ == 0x50320003 /* HCTP */) ||
         !svrfmt::ArchiveOpen(base_file_, w, &why) || w.root.kids.empty() ||
         !fbx_star::SourceToAttire(src, w.root.kids[0], opts, rep, &why)) {
       note_ok_ = false;
@@ -2441,6 +2477,16 @@ class Page {
     rep.bones = int(src.bind.size());
     rep.textures = int(src.pictures.size());
     rep.warnings.insert(rep.warnings.begin(), warnings.begin(), warnings.end());
+    // (no portraits taken from the PS2 discs: one drawn from the model, unless the player chose another)
+    if (portraits_[1][0].empty() || drawn_portrait_) {
+      svrfmt::Image face;
+      const bool keep = !drawn_portrait_ || keep_portraits_;
+      if (model_portrait::Draw(w.root.kids[0], face)) {
+        SetPortraits(face);
+        drawn_portrait_ = true;
+        keep_portraits_ = keep;
+      }
+    }
     FinishImport(fr, w, rep);
   }
 
@@ -2818,6 +2864,8 @@ class Page {
   arena_page::Thumb face_;         // the portrait found, shown at step 1
   bool keep_portraits_ = true;     // ... kept (else the base's)
   fs::path custom_portrait_;       // the player's picture they were made from, "" if from its game
+  bool drawn_portrait_ = false;    // ... drawn from its model (a PS2 superstar)
+  bool cut_background_ = true;     // (the player's picture: its plain background taken off)
   std::string menu2_of_;
   Bytes portraits_[2][3];  // a SvR 2011 / WWE '13 superstar's portraits ([SD / HD][SSFA, SSFB, SSFC]), else empty
   fs::path fbx_path_;                   // the FBX model (look 4)
