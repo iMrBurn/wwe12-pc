@@ -34,3 +34,11 @@ Demande de l'utilisateur (via la Main). Lecture du code et des fichiers seulemen
 - Sauvegarde : rien vu qui garde ce choix en exhibition ; l'Univers le garde dans notre fichier texte `universe_attires.txt`.
 
 Décision de l'utilisateur (2026-12-28, via la Main) : 4 tenues suffisent, point abandonné.
+
+## Second essai des entrées en Chamber (codé le 2026-12-28, pas encore vu en jeu)
+
+La décision finale est dans `sub_82A38718(préparation du match)` : G + 311 (« pas d'entrées ») n'est remis à 0 que si trois champs de la
+préparation disent oui : + 456 (autorisé, 1 par défaut), + 50 (l'option 38) et + 333 (le choix ENTRANCE du joueur) ; l'arène 25 les coupe
+aussi. Le premier essai ne forçait que l'option 38. `wwe12_chamber_entrances` (éteinte par défaut) force maintenant les trois, pour les
+règles 39 et 40. Les lignes `[chamber entrances]` du journal disent les valeurs avant, la décision, les entrants chargés
+(`sub_828D35B8`), l'étape suivante du match (`sub_823DC978` : 2 = les entrées, 24 = aucune) et un saut (`sub_828C1D38`, `sub_82405E60`).

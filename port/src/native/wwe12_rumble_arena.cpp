@@ -199,3 +199,68 @@ extern "C" REX_FUNC(sub_82A3E090) {
   bd::mem::store<u8>(out + 38, 1);
   BD_INFO("[chamber entrances] rule {}: entrances {} -> 1", rule, before);
 }
+
+// The first test (2026-12-28) showed no entrance with that option alone. sub_82A38718(match set-up) decides at last: its
+// G + 311 ("no entrances") is cleared only when the set-up's + 456, its option 38 (+ 50) and the player's ENTRANCE
+// choice (+ 333, options + 1) all say yes - so the two others are set too, for the Chamber's rules (+ 8) only. The log
+// lines say how far it goes: the choice, the entrants (sub_828D35B8, 0x44 bytes each), the steps, a skip.
+namespace {
+bool ChamberEntrances(u32 rule) {
+  return (rule == 39 || rule == 40) && REXCVAR_GET(wwe12_chamber_entrances) && bd::mem::ready();
+}
+constexpr u32 kMatchG = 0x8317C850;
+u32 ChamberSkip() { return bd::mem::try_load<u8>(kMatchG + 311); }
+}  // namespace
+
+REX_EXTERN(__imp__sub_82A38718);
+extern "C" REX_FUNC(sub_82A38718) {
+  const u32 set = ctx.r3.u32;
+  const bool ours = set && bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(set + 8));
+  if (ours) {
+    BD_INFO("[chamber entrances] match set-up: allowed {}, option 38 = {}, player's ENTRANCE = {}, arena {}, kind {}",
+            bd::mem::try_load<u32>(set + 456), bd::mem::try_load<u8>(set + 50), bd::mem::try_load<u8>(set + 333),
+            bd::mem::try_load<u32>(set + 508), bd::mem::try_load<u32>(set + 4));
+    bd::mem::store<u32>(set + 456, 1);
+    bd::mem::store<u8>(set + 50, 1);
+    bd::mem::store<u8>(set + 333, 1);
+  }
+  __imp__sub_82A38718(ctx, base);
+  if (ours)
+    BD_INFO("[chamber entrances] match set-up done: no entrances = {}", ChamberSkip());
+}
+
+REX_EXTERN(__imp__sub_828D35B8);
+REX_EXTERN(__imp__sub_8267CD60);
+extern "C" REX_FUNC(sub_828D35B8) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG))) {
+    PPCContext c = ctx;
+    c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+    __imp__sub_8267CD60(c, base);
+    const u32 list = c.r3.u32;
+    std::string text;
+    for (u32 i = 0; list && i < 6; ++i)
+      text += fmt::format(" {}:{}", bd::mem::try_load<u32>(list + i * 68), bd::mem::try_load<u32>(list + i * 68 + 8));
+    BD_INFO("[chamber entrances] loading the entrances: no entrances = {}, entrants (kind:superstar){}", ChamberSkip(), text);
+  }
+  __imp__sub_828D35B8(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_823DC978);  // the match flow's next step (2: the entrances, 24: none)
+extern "C" REX_FUNC(sub_823DC978) {
+  __imp__sub_823DC978(ctx, base);
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] next step of the match: {} (no entrances = {})", ctx.r3.u32, ChamberSkip());
+}
+
+REX_EXTERN(__imp__sub_828C1D38);  // the entrances are skipped
+extern "C" REX_FUNC(sub_828C1D38) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] skip asked (from {:08X})", u32(ctx.lr));
+  __imp__sub_828C1D38(ctx, base);
+}
+REX_EXTERN(__imp__sub_82405E60);
+extern "C" REX_FUNC(sub_82405E60) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] entrances ended / skipped (from {:08X})", u32(ctx.lr));
+  __imp__sub_82405E60(ctx, base);
+}
