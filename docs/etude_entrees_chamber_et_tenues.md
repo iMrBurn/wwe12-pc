@@ -77,3 +77,7 @@ page avec son propre verrou : `sub_82594188` remet la ligne à OFF et la grise d
 **Écran PLAY / MATCH CREATOR (demande de l'utilisateur, 2026-12-28)** : dans les autres matchs, la ligne d'aide du bas porte aussi ENTRANCE ON / OFF
 (`sub_828942C0` : ligne 28 = ON, 30 = OFF, 9 = SELECT / BACK seuls). Avec le ring du Chamber (choix du Match Creator, octet +8 = 3), le jeu met la
 ligne 9 et bloque le réglage à trois endroits (`sub_82574BD8`, `sub_825749F8`, `sub_82576120`). Ouvert avec l'option ; pas encore vu en jeu.
+
+**Validé par l'utilisateur le 2026-12-28 (« nickel ça marche »).** Sort dans la 2.1 comme option « experimental » : `wwe12_chamber_entrances`
+reste éteinte par défaut, le Launcher ajoute une case. Limite connue : les caméras d'entrée ne tiennent pas compte de la cage, son mur peut donc
+apparaître ou disparaître d'un coup quand l'une d'elles le traverse.
