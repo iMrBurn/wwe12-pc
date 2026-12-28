@@ -1,0 +1,34 @@
+# Entrées en Elimination Chamber, plus de 4 tenues par catcheur (étude, 2026-12-28)
+
+Demande de l'utilisateur (via la Main). Lecture du code et des fichiers seulement : rien codé, rien essayé en jeu.
+
+## 1. Entrées en Elimination Chamber
+
+- **Pourquoi le jeu ne les joue pas** [lu] : l'octet **38 de la fiche OPT** (`misc.pac`, 64 octets par règle) dit si le match a des
+  entrées. Il vaut 1 dans 77 règles et **0x80 (verrouillé sur non)** dans 31, dont le Chamber (39, 40, 93). Même numéro que dans la carte
+  de SvR 2011 de Kaiko (« 38 entrance »). En mémoire : [0x8324E238] + 12852 + règle x 64 + 38 ; en match : G + 50 ; lu par `sub_82A37C38`,
+  `sub_82A36560`, `sub_82A38718`.
+- **Ce qui rassure** [lu] : les entrées à 6 sont permises ailleurs (Battle Royal, règle 37), ainsi qu'avec des catcheurs qui attendent (gauntlet,
+  règle 82, genre 3 comme les cabines). L'arène 21 (`bg21.pac`) contient une scène, une rampe et un titantron.
+- **Ce qu'on ne sait pas** : `bg21` a moins d'écrans que la 14 (modèle 800 seul, pas 801-809) ; la rampe du Chamber est notée à 2,73 m contre
+  1,80 m ailleurs (`docs/mod_maker.md`, sans dire si c'est la 14 ou la 21) : pieds dans le vide ou dans le sol possibles ; la mise en place des cabines après
+  les entrées ; la mémoire à 6 catcheurs.
+- **Premier pas** : une option coupée par défaut qui met cet octet à 1 pour 39 et 40, puis un seul essai.
+- **Repli** si la 21 ne va pas : jouer les entrées dans l'arène 14, puis charger la 21 pour le match. Bien plus gros.
+
+## 2. Plus de 4 tenues
+
+- **Limites trouvées** [lu] :
+  - table COS de `misc.pac` : 40 octets par catcheur, 4 paires {nom, déblocage}. Lue par deux fonctions seulement, `sub_82A41D50` (combien) et
+    `sub_82A41C70` (nom et déblocage) : on peut y répondre nous-mêmes sans changer le format ;
+  - **liste CHANGE ATTIRE** (`sub_825ADD48`) : lignes de 16 octets à partir de +248, compteur à +360, donc **7 lignes** : 4 tenues et 3
+    Superstar Threads. Une 8e ligne écraserait le compteur.
+- **Pas une limite** : le numéro de la tenue est un chiffre (numéro x 100 + tenue x 10 + sorte ; fichier `000NNNA2`), donc 10 au plus.
+- **Kaiko** (SvR 2011) : 4 tenues au plus, « the game's limit » dans son guide ; choix de 4 quand le jeu source en a davantage.
+- **Plus simple d'abord** :
+  1. un deuxième catcheur ajouté, avec 4 autres tenues : marche déjà, sans code ;
+  2. jusqu'à **7 tenues**, dans les lignes que les Superstar Threads n'utilisent pas ;
+  3. jusqu'à 10 : une liste à nous ou des pages. Plus long.
+- **À vérifier pour 2** : le chargement d'un fichier `000NNN42` et plus, les images du menu, nos propres limites à 4 (Mod Maker, `superstar_pack.h`,
+  entrées par tenue, SUPERSTAR LOOKS, Univers).
+- Sauvegarde : rien vu qui garde ce choix en exhibition ; l'Univers le garde dans notre fichier texte `universe_attires.txt`.
