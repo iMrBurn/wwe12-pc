@@ -335,7 +335,7 @@ class Page {
             if (ImGui::Selectable(roster[size_t(i)].name.c_str(), i == ps2_pick_) && i != ps2_pick_) {
               ps2_pick_ = i;
               ps2_attire_ = 0;
-              PortPs2(fr);
+              Ps2Base(fr, roster[size_t(i)].name);
               if (!name_[0])
                 snprintf(name_, sizeof(name_), "%s", roster[size_t(i)].name.c_str());
             }
@@ -880,6 +880,23 @@ class Page {
         return true;
       }
     return false;
+  }
+
+  // A PS2 superstar's base, as Kaiko's Mod Maker does (ps2_port.py; the user, 2026-12-28): the one of the same name in
+  // WWE '12, with its moves, ratings and entrance; none: the average superstar, not the one before's namesake.
+  void Ps2Base(bool fr, const std::string &name) {
+    if (SameNameBase(fr, name)) {
+      if (ported_.empty() || ps2_ported_ != ps2_pick_)  // (its base was that one already: nothing ported yet)
+        PortPs2(fr);
+      return;
+    }
+    if (!base_by_player_ && chosen_ && default_ >= 0 && disc12_) {
+      base_ = default_;
+      chosen_ = false;
+      OpenBase(fr, *disc12_);  // (the look ported over it)
+      return;
+    }
+    PortPs2(fr);
   }
 
   void ChooseBase(bool fr, const disc::GameDisc &disc) {
@@ -1822,8 +1839,8 @@ class Page {
     if (look_ == 5 && ps2_entrance_.valid())
       ImGui::TextDisabled("%s", fr ? "Lecture de son entrée sur le disque PS2..." : "Reading its entrance on the PS2 disc...");
     else if (look_ == 5 && ps2_pick_ >= 0 && own_entrance_.empty())
-      ImGui::TextDisabled(fr ? "(son entrée de %s n'a pas pu être reprise : celle choisie ci-dessus)"
-                             : "(its %s entrance could not be taken: the one chosen above)", GameName(ps2_game_));
+      ImGui::TextDisabled(fr ? "(son entrée de %s ne peut pas être reprise : celle choisie ci-dessus)"
+                             : "(its %s entrance can't be taken: the one chosen above)", GameName(ps2_game_));
     if (own_entrance_.empty())
       return;
     char label[200];
@@ -1832,7 +1849,7 @@ class Page {
                 : "Its own %s entrance (no. %d, %d variants; a test)",
              GameName(own_moves_game_), look_ == 5 ? ps2_entrance_no_ : own_entrance_number_,
              int(std::count_if(own_entrance_.begin(), own_entrance_.end(), [](const auto &p) { return p.kind == "EVP"; })));
-    ImGui::Checkbox(label, &use_own_entrance_);
+    ImGui::Checkbox(label, look_ == 5 ? &use_ps2_entrance_ : &use_own_entrance_);
     ImGui::SameLine();
     if (ImGui::SmallButton(fr ? "Regarder l'entrée" : "Watch the entrance") && disc12_) {
       // (entrance_preview.h: on the base superstar's model, another one can be picked there)
@@ -2543,6 +2560,7 @@ class Page {
 
   // The chosen PS2 superstar's attire over the base's attire 1 (ps2_star::ToSource, fbx_star::SourceToAttire).
   void PortPs2(bool fr) {
+    ps2_ported_ = ps2_pick_;
     note_.clear();
     ported_.clear();
     fbx_lines_.clear();
@@ -2771,7 +2789,7 @@ class Page {
     if (look_ == 3 && all_attires_ && attires_made_ >= 2)  // (an attire's own, only when chosen)
       if (const std::string a = AttireEntranceLines(attires_made_); !a.empty())
         manifest += a.substr(1) + "\n";
-    const bool own_entrance = use_own_entrance_ && own_entrance_number_ > 0 && !own_entrance_.empty();
+    const bool own_entrance = (look_ == 5 ? use_ps2_entrance_ : use_own_entrance_) && own_entrance_number_ > 0 && !own_entrance_.empty();
     if (own_entrance)  // (its WWE '13 entrance: superstar/entrance/, served by the game under that number)
       manifest += "entrance_own=" + std::to_string(own_entrance_number_) + "\n";
     const bool champ = (look_ == 2 || look_ == 3) && champ_.On(champ_parts_);
@@ -2999,6 +3017,8 @@ class Page {
   bool ps2_movie_ = false;               // ... made into its own (own_movie_ too)
   star_port::Music12 ps2_music12_;       // (before the future, which uses it until it ends)
   std::future<std::pair<int, entrance_add::Ported>> ps2_entrance_;  // ... its entrance being read and made WWE '12's
+  bool use_ps2_entrance_ = true;         // ... used unless the player says no: else its base's, as Kaiko's Mod Maker
+  int ps2_ported_ = -1;                  // ... the superstar PortPs2 last took
   int ps2_entrance_no_ = 0;              // ... its number in its game, 0 if none
   std::string ps2_entrance_why_;         // ... why it couldn't be
   std::string ps2_media_of_;             // ... the game and superstar theme_ was read for

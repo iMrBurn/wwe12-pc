@@ -30,8 +30,7 @@
 // where 2011 does the same with the same bytes (character 18 / 98 / 102 / 103, camera 112 / 113 - 113's cast index -1,
 // prop 182), the others dropped; HCTP's segment 0 (intro + stage) cut at the first camera cut after the entrant rises;
 // the entrant model 16102 (the game puts the superstar in), the others 13902; prop 2019 (the folded WWE Title) 2014.
-// Not ported (yet): the motorbike entrances (HCTP's bike rides on its rider's track: Kaiko bakes it), the hands (HCTP
-// switches hand shapes by event; WWE '12's default hands), Create-An-Entrance parts.
+// Not ported (yet): the motorbike entrances (HCTP's bike rides on its rider's track: Kaiko bakes it), Create-An-Entrance parts.
 #pragma once
 
 #include <algorithm>
@@ -966,15 +965,171 @@ struct Part {
   int b;            // to frame, -1: its end
 };
 
+// ---- the hands (after Kaiko's hand_tracks.py / svr06_hands.py, 2026-12-28; the fingers were left open). JBI, SYM, HCTP
+// and SvR 2004 switch hand shapes by event (op 16 `10 ss iiii`: ss 1 left / 2 right, the shape's number), 2011's
+// entrances animate the fingers on the tracks y3 (left) / y2 (right): 5-byte sub-records [joint][count][s8 x y z], joint
+// 0-14 left, 15-29 right, 1.40625 degrees a step. The shapes come from the player's own disc (Kaiko: SvR 2011's m.pac):
+// M.PAC MOT/GAME item 6 (HCTP, 2004), MOT/PTS (SYM): 0x79 left / 0x78 right, count, u16 joint mask, 3 s8 a joint; JBI's
+// MOT/PTS: 2 joints a finger, 0x3B + n left / 0x45 + n right, the even ones 3 s16, the odd ones 1 (z).
+
+inline bool RecordsHw(const Bytes &data, std::vector<Rec> &out);
+using HandShape = std::array<std::array<int8_t, 3>, 15>;
+struct HandSub {
+  int k = 0, count = 0;
+  std::array<int8_t, 3> v{};
+};
+// the sub-records of a 2006-form hand pose (0x78 / 0x79 groups, single joints); false: not one (faces: 0x77)
+inline bool HandPose(const Bytes &pose, std::vector<HandSub> &out) {
+  out.clear();
+  size_t p = 0;
+  auto v3 = [&](size_t q) { return std::array<int8_t, 3>{int8_t(pose[q]), int8_t(pose[q + 1]), int8_t(pose[q + 2])}; };
+  while (p < pose.size()) {
+    const uint8_t op = pose[p];
+    if (op == 0x78 || op == 0x79) {
+      if (p + 4 > pose.size())
+        return false;
+      const int mask = pose[p + 2] | pose[p + 3] << 8, count = pose[p + 1];
+      p += 4;
+      for (int i = 0; i < 15; ++i)
+        if (mask >> i & 1) {
+          if (p + 3 > pose.size())
+            return false;
+          out.push_back({(op == 0x78 ? 15 : 0) + i, count, v3(p)});
+          p += 3;
+        }
+      if (p + 1 == pose.size())  // (SYM: a halfword-framed record's pad)
+        return true;
+    } else if (op < 30 && p + 5 <= pose.size()) {
+      out.push_back({op, pose[p + 1], v3(p + 2)});
+      p += 5;
+    } else {
+      return false;
+    }
+  }
+  return !out.empty();
+}
+// {the shape's number (0-199 left, 200 on right): its joints}; empty if the disc hasn't them
+inline std::map<int, HandShape> HandLibrary(const disc::GameDisc &g, uint32_t title) {
+  std::map<int, HandShape> out;
+  const bool pts = title == kJbi || title == kSym;
+  const char *file = title == kJbi ? "M.PAC" : "PAC/M.PAC";
+  std::vector<Row> rows;
+  Dpac(g, file, rows, true);
+  Bytes d;
+  for (const auto &r : rows)
+    if (r.group == "MOT" && r.name == (pts ? "PTS" : "GAME") && ReadRow(g, file, r, d))
+      break;
+  if (!pts && !d.empty()) {
+    const auto items = Pac(d);
+    const auto it = items.find(6);
+    d = it == items.end() ? Bytes() : it->second;
+  }
+  Bytes T;
+  std::vector<HEntry> ents;
+  if (d.empty() || !ReadHBank(d, T, ents))
+    return out;
+  auto s8 = [](int v) { return int8_t(std::clamp(v, -127, 127)); };
+  for (const auto &e : ents) {
+    std::vector<Rec> recs;
+    if (e.id >= 400 || e.data.empty() || out.count(int(e.id)) ||
+        !(pts ? RecordsHw(e.data, recs) : HRecords(e.data, recs)) || recs.empty())
+      continue;
+    Bytes ev, pose;
+    old::SplitRecord(recs[0].r, ev, pose);
+    HandShape sh{};
+    if (title == kJbi) {
+      if (pose.size() != 60)
+        continue;
+      size_t p = 0;
+      bool ok = true;
+      for (int n = 0; n < 10 && ok; ++n) {
+        ok = p + (n % 2 ? 4 : 8) <= pose.size() && (pose[p] == 0x3B + n || pose[p] == 0x45 + n);
+        if (!ok)
+          break;
+        auto a = [&](size_t q) { return int(std::lround(int16_t(U16(pose, q)) / 256.0)); };
+        const size_t j = size_t(n / 2 * 3);
+        if (n % 2 == 0) {
+          sh[j] = {s8(a(p + 2)), s8(a(p + 4)), s8(a(p + 6))};
+          p += 8;
+        } else {  // (one joint there, two here: its bend shared)
+          const int z = a(p + 2);
+          sh[j + 1][2] = s8(z - z * 2 / 5), sh[j + 2][2] = s8(z * 2 / 5);
+          p += 4;
+        }
+      }
+      if (!ok)
+        continue;
+    } else {
+      std::vector<HandSub> subs;
+      if (!HandPose(pose, subs) || subs.size() != 15)
+        continue;
+      for (const auto &x : subs)
+        sh[size_t(x.k % 15)] = x.v;
+    }
+    out[int(e.id)] = sh;
+  }
+  if (title == kJbi)  // (its thumb's rest isn't 2011's: turned from its own idle hand, 10 / 210)
+    for (int lo : {0, 200}) {
+      const auto idle = out.find(lo + 10);
+      if (idle == out.end())
+        continue;
+      const HandShape rest = idle->second;
+      for (auto &[n, sh] : out)
+        if (n >= lo && n < lo + 200)
+          for (size_t j = 0; j < 3; ++j)
+            for (size_t a = 0; a < 3; ++a)
+              sh[j][a] = s8(sh[j][a] - rest[j][a]);
+    }
+  return out;
+}
+constexpr uint8_t kHandEvents[] = {0x40, 5, 0, 0, 0, 0, 0x89, 0, 1, 0, 0};  // (frame 0 of every stock y1-y3 track)
+inline Bytes HandRecord(const HandShape &sh, int hand, bool first) {
+  Bytes pose;
+  for (size_t j = 0; j < 15; ++j) {
+    pose.push_back(uint8_t((hand == 2 ? 15 : 0) + j));
+    pose.push_back(0);
+    for (int8_t v : sh[j])
+      pose.push_back(uint8_t(v));
+  }
+  return old::JoinRecord(first ? Bytes(std::begin(kHandEvents), std::end(kHandEvents)) : Bytes(), pose);
+}
+// One hand's track over n frames from its events {frame, shape}: each shape reached in 5 frames (Kaiko's BLEND); `cur`
+// the shape it starts with, then the one it ends with.
+inline std::vector<Rec> HandTrack(const std::vector<std::pair<int, int>> &events, int n, int hand,
+                                  const std::map<int, HandShape> &lib, HandShape &cur) {
+  std::vector<Rec> out;
+  HandShape from = cur, to = cur;
+  int at = -100, last = 0;
+  size_t i = 0;
+  for (int f = 0; f < n; ++f) {
+    const HandShape before = cur;
+    for (; i < events.size() && events[i].first <= f; ++i)
+      if (const auto it = lib.find(events[i].second); it != lib.end())
+        from = cur, to = it->second, at = f;
+    if (const int t = f - at + 1; t <= 5)
+      for (size_t j = 0; j < 15; ++j)
+        for (size_t a = 0; a < 3; ++a)
+          cur[j][a] = int8_t(std::lround(from[j][a] + (to[j][a] - from[j][a]) * t / 5.0));
+    if (f && cur == before)
+      continue;
+    if (f > last + 1)  // (held until then)
+      out.push_back({f - 1, HandRecord(before, hand, false)});
+    out.push_back({f, HandRecord(cur, hand, !f)});
+    last = f;
+  }
+  return out;
+}
+
 // How a game's script maps to 2011's (hctp_entrance.GAMES + build's arguments).
 struct Cfg {
   int segments = 5;                              // the source segments read
   std::vector<std::pair<int, int>> groups;       // 2011 segment j <- source segments [a, b); none: HCTP's plan
   bool ground_fix = true;                        // HCTP's raised stage brought down (SYM / JBI: done before)
-  std::map<int, int> props = {{2019, 2014}};     // prop models -> 2011's
+  std::map<int, int> props = {{2019, 2014}, {2044, 2049}};  // prop models -> 2011's; Triple H's bottle -> WWE '12's
+  std::map<int, HandShape> hands;                // its hand shapes (HandLibrary); none: the fingers left as they are
 };
 inline Cfg CfgHctp() { return {}; }
-inline Cfg CfgSvr04() { return {24, {{0, 4}, {4, 9}, {9, 15}, {15, 19}, {19, 24}}, true, {{2019, 2014}}}; }
+inline Cfg CfgSvr04() { return {24, {{0, 4}, {4, 9}, {9, 15}, {15, 19}, {19, 24}}}; }
 
 // build: script `objs` and the entrance's bank (its event size table and motions) -> SvR 2011's script and bank
 inline bool Build(const std::vector<Obj> &objs, const Bytes &T, const std::vector<HEntry> &ents, const Cfg &cfg,
@@ -1095,9 +1250,35 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &T, const std::vecto
   old::Bank bank;
   bank.head = {'Y', 'M', 'K', 's', 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   svrfmt::App(bank.head, T11Bytes());
+  // a source track's hand events in frames [a, b), moved to `to`
+  auto hand_events = [&](size_t i, int k, int a, int b, int to, std::vector<std::pair<int, int>> (&evs)[2]) {
+    if (k >= int(objs[i].slots.size()))
+      return;
+    const Slot &s = objs[i].slots[size_t(k)];
+    const auto it = tracks.find({s.tid, int(s.tx & 0xFF), int(s.ty & 0xFF)});
+    std::vector<Rec> recs;
+    if (it == tracks.end() || !HRecords(it->second->data, recs))
+      return;
+    for (const auto &rc : recs) {
+      if (rc.f < a || rc.f >= b)
+        continue;
+      Bytes ev, pose;
+      old::SplitRecord(rc.r, ev, pose);
+      std::vector<old::Event> lst;
+      if (!ev.empty())
+        old::ParseEvents(ev, T.data(), lst);
+      for (const auto &x : lst)
+        if (x.op == 16 && x.b.size() >= 4 && (x.b[1] == 1 || x.b[1] == 2))
+          evs[x.b[1] - 1].push_back({to + rc.f - a, x.b[2] | x.b[3] << 8});
+    }
+  };
   std::map<std::pair<int, int>, const Slot *> slot_src;  // (object, 2011 segment) -> the source slot for its EVP slot
   for (size_t i = 0; i < objs.size(); ++i) {
     const Obj &o = objs[i];
+    const bool hands = kinds[i] == kChar && cfg.hands.count(10) && cfg.hands.count(210);
+    HandShape shape[2]{};
+    if (hands)
+      shape[0] = cfg.hands.at(10), shape[1] = cfg.hands.at(210);  // (the hands at rest)
     for (const auto &[j, parts] : pl) {
       std::vector<std::pair<std::vector<Rec>, int>> got;
       bool have = false;
@@ -1139,6 +1320,23 @@ inline bool Build(const std::vector<Obj> &objs, const Bytes &T, const std::vecto
         old::InsertMotion(bank, old::kIdShift + uint32_t(i), uint8_t(5 * j), 0, data, uint32_t(std::max(base, 0)),
                           old::kRt2011);
         ++rep["tracks"];
+        if (hands) {
+          std::vector<std::pair<int, int>> evs[2];
+          int to = 0;
+          for (const auto &p : parts) {
+            const int b2 = p.b < 0 ? ent_frames(p.seg) : p.b;
+            hand_events(i, p.seg, p.a, b2, to, evs);
+            to += b2 - p.a;
+          }
+          for (int h = 0; h < 2; ++h) {
+            Bytes hd;
+            if (!MakeStream(HandTrack(evs[h], std::max(base, 1), h + 1, cfg.hands, shape[h]), std::max(base, 1), hd))
+              return fail("a hand's frames run backward");
+            old::InsertMotion(bank, old::kIdShift + uint32_t(i), uint8_t(5 * j), uint8_t(h ? 2 : 3), hd,
+                              uint32_t(std::max(base, 1)), old::kRt2011);
+            rep["hand events"] += int(evs[h].size());
+          }
+        }
       }
       int hk0 = parts[0].seg;
       for (const auto &p : parts)
@@ -1967,9 +2165,9 @@ inline bool Synth(const Analysis &a, const SEntrance &se, std::vector<Obj> &objs
   return true;
 }
 
-inline bool BuildS(const SEntrance &se, int number, const std::string &name, Bytes &evp11, Bytes &evt11,
-                   std::string *why, std::vector<std::string> *notes) {
-  const std::map<int, int> props = {{172, 2014}};  // (Shut Your Mouth's title belt held by the entrant)
+inline bool BuildS(const SEntrance &se, int number, const std::string &name, std::map<int, HandShape> hands,
+                   Bytes &evp11, Bytes &evt11, std::string *why, std::vector<std::string> *notes) {
+  const std::map<int, int> props = {{172, 2014}, {69, 2049}};  // (Shut Your Mouth's title belt; Triple H's bottle)
   Analysis a;
   std::string w;
   if (!Analyse(se, props, a, w)) {
@@ -1994,6 +2192,7 @@ inline bool BuildS(const SEntrance &se, int number, const std::string &name, Byt
     cfg.groups = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}};
   cfg.ground_fix = false;
   cfg.props = props;
+  cfg.hands = std::move(hands);
   return Build(objs, se.T, ents, cfg, number, name, evp11, evt11, why, notes);
 }
 
@@ -2572,6 +2771,55 @@ inline bool BuildSvr06(const Bytes &script, const Bytes &raw, int number, const 
       continue;
     }
     const Kind kind = kinds[size_t(oi)];
+    if (kind == kChar && (y == 2 || y == 3) && x < kSlots11 && !(en.id & 0x4000) && !seen.count({oi, x, y})) {
+      // the hands (svr06_hands.py): 2011's own finger values, by groups of joints
+      std::vector<Rec> in, recs;
+      std::map<int, HandSub> first;
+      bool ok = HRecords(en.data, in);
+      for (const auto &rc : in) {
+        Bytes ev, pose, p2;
+        old::SplitRecord(rc.r, ev, pose);
+        std::vector<HandSub> subs;
+        if (pose.empty())
+          continue;
+        ok = ok && HandPose(pose, subs);
+        for (const auto &sb : subs)
+          if ((sb.k >= 15) == (y == 2)) {
+            first.emplace(sb.k, sb);
+            p2.insert(p2.end(), {uint8_t(sb.k), uint8_t(sb.count), uint8_t(sb.v[0]), uint8_t(sb.v[1]), uint8_t(sb.v[2])});
+          }
+        if (!p2.empty())
+          recs.push_back({rc.f, p2});
+      }
+      if (!ok || recs.empty()) {
+        ++rep["hand tracks not read"];
+        continue;
+      }
+      // (frame 0: the events every such track starts with, and every joint)
+      const Bytes at0 = recs[0].f == 0 ? recs[0].r : Bytes();
+      if (recs[0].f == 0)
+        recs.erase(recs.begin());
+      Bytes p0;
+      for (const auto &[k, sb] : first) {
+        size_t q = 0;
+        while (q < at0.size() && at0[q] != k)
+          q += 5;
+        const uint8_t count = q < at0.size() ? at0[q + 1] : 0;
+        p0.insert(p0.end(), {uint8_t(k), count, uint8_t(sb.v[0]), uint8_t(sb.v[1]), uint8_t(sb.v[2])});
+      }
+      recs.insert(recs.begin(),
+                  {0, old::JoinRecord(Bytes(std::begin(kHandEvents), std::end(kHandEvents)), p0)});
+      const int n = std::max(FramesOf(en.data), int(en.frames));
+      Bytes data;
+      if (!MakeStream(recs, n, data)) {
+        ++rep["hand tracks not read"];
+        continue;
+      }
+      seen.insert({oi, x, y});
+      old::InsertMotion(bank, old::kIdShift + uint32_t(oi), uint8_t(x), uint8_t(y), data, uint32_t(n), old::kRt2011);
+      ++rep["hand tracks"];
+      continue;
+    }
     if (x >= kSlots11 || kind == kGlobal || (kind == kChar && y != 0) || seen.count({oi, x, y})) {
       ++rep[kind == kGlobal ? "global effect (pyro) tracks dropped"
             : kind == kChar && y != 0 ? "face / hand tracks dropped"
@@ -2885,7 +3133,7 @@ inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int numb
       JbiElfNames(g, roster, teams);
       name = JbiName(scene, sc, roster, teams);
     }
-    return BuildS(se, number, name, evp11, evt11, why, notes);
+    return BuildS(se, number, name, HandLibrary(g, title), evp11, evt11, why, notes);
   }
   std::vector<Row> rows;
   if (!Evtent(g, rows))
@@ -2911,7 +3159,9 @@ inline bool Convert(const disc::GameDisc &g, uint32_t title, int scene, int numb
   std::vector<HEntry> ents;
   if (!ReadHBank(bd, T, ents))
     return fail("its motion bank can't be read");
-  return Build(it->second, T, ents, title == kSvr04 ? CfgSvr04() : CfgHctp(), number, name, evp11, evt11, why, notes);
+  Cfg cfg = title == kSvr04 ? CfgSvr04() : CfgHctp();
+  cfg.hands = HandLibrary(g, title);
+  return Build(it->second, T, ents, cfg, number, name, evp11, evt11, why, notes);
 }
 
 }  // namespace ps2_old_entrance
