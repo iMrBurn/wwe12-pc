@@ -217,9 +217,12 @@ extern "C" REX_FUNC(sub_82A38718) {
   const u32 set = ctx.r3.u32;
   const bool ours = set && bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(set + 8));
   if (ours) {
-    BD_INFO("[chamber entrances] match set-up: allowed {}, option 38 = {}, player's ENTRANCE = {}, arena {}, kind {}",
+    // (the saved options sub_82A39AC0 takes when a match brings none: sub_82684BE8 + 0x57720)
+    BD_INFO("[chamber entrances] match set-up: allowed {}, option 38 = {}, player's ENTRANCE = {} (saved options {}), "
+            "arena {}, kind {}",
             bd::mem::try_load<u32>(set + 456), bd::mem::try_load<u8>(set + 50), bd::mem::try_load<u8>(set + 333),
-            bd::mem::try_load<u32>(set + 508), bd::mem::try_load<u32>(set + 4));
+            bd::mem::try_load<u8>(0x831CEEA8 + 0x57720 + 1), bd::mem::try_load<u32>(set + 508),
+            bd::mem::try_load<u32>(set + 4));
     bd::mem::store<u32>(set + 456, 1);
     bd::mem::store<u8>(set + 50, 1);
     bd::mem::store<u8>(set + 333, 1);
@@ -263,4 +266,41 @@ extern "C" REX_FUNC(sub_82405E60) {
   if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
     BD_INFO("[chamber entrances] entrances ended / skipped (from {:08X})", u32(ctx.lr));
   __imp__sub_82405E60(ctx, base);
+}
+
+// The Chamber's option and a Chamber match set up or on (wwe12_arena_pages.cpp: its missing name plates).
+bool Wwe12ChamberEntrances() {
+  return bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG));
+}
+
+// The structure (bgEtc.pac's /STG/CHAI) has two drawing functions: the metal, sub_823C0EF0 (display layer 3), and the
+// panes, sub_823C1E68 (layer 36, after). In the entrances (phase 5) the user's test showed the panes alone. So there,
+// when the metal has not been drawn since the panes were last, it is drawn just before them. The log says, once per
+// phase, whether the game drew it.
+namespace {
+constexpr u32 kPhaseWord = 0x8317B7BC;
+std::atomic<int> g_metal_since{0};  // the game's own drawings of the metal since the panes' last
+}  // namespace
+REX_EXTERN(__imp__sub_823C0EF0);
+extern "C" REX_FUNC(sub_823C0EF0) {
+  g_metal_since.fetch_add(1);
+  __imp__sub_823C0EF0(ctx, base);
+}
+REX_EXTERN(__imp__sub_823C1E68);
+extern "C" REX_FUNC(sub_823C1E68) {
+  if (Wwe12ChamberEntrances()) {
+    const u32 phase = bd::mem::try_load<u32>(kPhaseWord);
+    const int metal = g_metal_since.exchange(0);
+    static std::atomic<u32> s_said{0};
+    const u32 now = (phase << 1) | (metal ? 1u : 0u) | 0x100u;
+    if (s_said.exchange(now) != now)
+      BD_INFO("[chamber entrances] structure, phase {}: the metal drawn {} time(s) by the game before the panes", phase,
+              metal);
+    if (phase == 5 && !metal) {
+      PPCContext c = ctx;
+      c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+      __imp__sub_823C0EF0(c, base);
+    }
+  }
+  __imp__sub_823C1E68(ctx, base);
 }

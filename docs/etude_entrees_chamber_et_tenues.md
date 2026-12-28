@@ -42,3 +42,15 @@ préparation disent oui : + 456 (autorisé, 1 par défaut), + 50 (l'option 38) e
 aussi. Le premier essai ne forçait que l'option 38. `wwe12_chamber_entrances` (éteinte par défaut) force maintenant les trois, pour les
 règles 39 et 40. Les lignes `[chamber entrances]` du journal disent les valeurs avant, la décision, les entrants chargés
 (`sub_828D35B8`), l'étape suivante du match (`sub_823DC978` : 2 = les entrées, 24 = aucune) et un saut (`sub_828C1D38`, `sub_82405E60`).
+
+**Résultat du second essai (2026-12-28)** : les entrées se jouent (une seule regardée). Ce qui bloquait : ENTRANCE = 0 dans les options du
+match. Deux manques, corrigés dans le code le même jour, pas encore vus en jeu :
+
+- **plaques de nom** : `evtgdhd.pac` n'a de groupe `ETEX/00NN` que pour les arènes 0 à 15 ; le Chamber est l'arène 21. On lui donne celui de
+  l'arène 14 (le gala Elimination Chamber), dans le répertoire des fichiers (`sub_827F29F0`) ;
+- **métal de la cage** : la structure est `bgEtc.pac` `/STG/CHAI` (pas dans `bg21.pac`), dessinée par deux fonctions : le métal
+  (`sub_823C0EF0`, couche d'affichage 3) et les vitres (`sub_823C1E68`, couche 36). Aux entrées (phase 5) on ne voyait que les vitres. Pourquoi
+  la couche 3 manque n'est pas prouvé ; si le jeu n'a pas dessiné le métal, on le dessine juste avant les vitres, et le journal dit lequel des deux.
+
+Reste : voir si le match démarre bien après les entrées, et respecter ENTRANCE sur OFF avant d'allumer l'option (l'option force ce choix pour
+l'instant ; le journal donne la valeur du match et celle des options sauvées, pour savoir laquelle lire).

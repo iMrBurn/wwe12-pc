@@ -2866,6 +2866,8 @@ static bool WearsLook(uint8_t *base, u32 superstar, const std::string &attires) 
   return false;
 }
 
+bool Wwe12ChamberEntrances();  // wwe12_rumble_arena.cpp
+
 // The file directory: the banner pack and the chosen added arena come from the data appended to their files.
 extern "C" REX_FUNC(sub_827F29F0) {
   const u32 directory = ctx.r3.u32, name = ctx.r4.u32, out = ctx.r5.u32;
@@ -2882,6 +2884,16 @@ extern "C" REX_FUNC(sub_827F29F0) {
     if (strcmp(bd::mem::str(name), mb) == 0)
       for (size_t i = 0; i <= strlen(spare); ++i)
         bd::mem::store<u8>(name + u32(i), u8(spare[i]));
+  }
+  // The Elimination Chamber's entrances (wwe12_rumble_arena.cpp): its stage, 21, has no entrance graphics of its own
+  // (ETEX 0000-0015 only: name plates, location plate), so it takes stage 14's, the Elimination Chamber show's arena.
+  if (name && (name < 0x82000000 || name >= 0x84000000) && Wwe12ChamberEntrances() &&
+      strcmp(bd::mem::str(name), "/ETEX/0021") == 0) {
+    bd::mem::store<u8>(name + 8, u8('1'));
+    bd::mem::store<u8>(name + 9, u8('4'));
+    static std::atomic<int> s_said{0};
+    if (s_said.fetch_add(1) < 8)
+      REXLOG_INFO("[chamber entrances] /ETEX/0021 asked: /ETEX/0014 given (name plates)");
   }
   // An added superstar's own ribbon / wall: the lookup of its base's (a string the game built) renamed for good to
   // its own, which the added entries below answer.
