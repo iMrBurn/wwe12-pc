@@ -273,6 +273,45 @@ inline void HideCarpet(Bytes &evp) {
   }
 }
 
+// The water bottle (2049) hidden in the segments where it is neither in a hand nor thrown: still, over 25 cm from the
+// hand's axes (Shut Your Mouth's Triple H, his last scene).
+inline void HideLoneBottle(Bytes &evp, const Bytes &evz) {
+  namespace e11 = svr11_entrance::detail;
+  std::vector<svrfmt::PachEntry> recs;
+  if (evp.size() < 0x4C || !svrfmt::PachRead(evz, recs))
+    return;
+  const size_t table = size_t(svrfmt::Be32(&evp[0x48])) + 8;
+  for (uint32_t i = 0, n = svrfmt::Be32(&evp[0x40]) & 0xffff; i < n && table + 32 * size_t(i + 1) <= evp.size(); ++i) {
+    const size_t q = table + 32 * size_t(i), slots = size_t(svrfmt::Be32(&evp[q + 28])) + 8;
+    if (svrfmt::Be32(&evp[q + 4]) != 2049 || svrfmt::Be32(&evp[q + 8]) != 0x100)
+      continue;
+    for (const auto &r : recs) {
+      int kind = -1;
+      std::vector<e11::BlockRef> blocks;
+      if (r.id != i || !e11::Header(r.data, kind, blocks))
+        continue;
+      for (const auto &b : blocks) {
+        e11::Raw raw;
+        e11::Ctx ctx;
+        const size_t s = size_t(atoi(b.name.substr(0, 4).c_str()));
+        if (!e11::ParseRaw(r.data, b.offset, raw, ctx) || raw.tracks.empty() ||
+            s >= svrfmt::Be32(&evp[q + 24]) >> 16 || slots + 212 * (s + 1) > evp.size())
+          continue;
+        const auto &pos = raw.tracks[0].c[e11::kPos16];
+        if (!pos.on || pos.keys.empty() || pos.keys.size() > 2)
+          continue;
+        double d = 0;
+        for (size_t k = 0; k < 3; ++k) {
+          const double v = double(pos.keys[0].v[k]) * pos.scale + pos.bias[k];
+          d += v * v;
+        }
+        if (d > 25.0 * 25.0)
+          evp[slots + 212 * s + 2] = 0;
+      }
+    }
+  }
+}
+
 inline bool Convert(const disc::GameDisc &w12, int number, const Bytes &evp11, const Bytes &evt11,
                     std::vector<Part> &out, std::string *why, const disc::GameDisc *src = nullptr) {
   const Bytes &base = Base12(w12);
@@ -285,11 +324,17 @@ inline bool Convert(const disc::GameDisc &w12, int number, const Bytes &evp11, c
   // (its props held as WWE '12's own entrances hold the same ones, PropDonors12; the others with bones, their own
   // motion: PropNodesOf)
   const auto props = PropsOf(evp11);
-  const auto &donors = PropDonors12(w12, props);
-  const auto nodes = kSvrPropMotion ? PropNodesOf(w12, src, props, donors) : svr11_entrance::detail::PropNodes();
+  auto donors = PropDonors12(w12, props);
+  donors.erase(2049);  // (Triple H's water bottle: WWE '12's own flies its own path 30 m away, it stayed on the stage,
+                       // the user's test 2026-12-28; its own motion, in the hand that holds it: PropBlock)
+  auto nodes = kSvrPropMotion ? PropNodesOf(w12, src, props, donors) : svr11_entrance::detail::PropNodes();
+  if (const auto b = nodes.find(2049); b != nodes.end())
+    for (auto &n : b->second)
+      n.t = {};  // (its bone at 0 in WWE '12's own entrance 102, not at its place in the model: 12 cm off)
   if (!svr11_entrance::Convert(evt11, evp11, base, evz, evp, why, &donors, &nodes))
     return false;
   HideCarpet(evp);
+  HideLoneBottle(evp, evz);
   out.push_back({number, "EVP", std::move(evp)});
   out.push_back({number, "EVZ", std::move(evz)});
   return true;

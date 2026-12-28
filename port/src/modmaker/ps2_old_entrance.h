@@ -785,7 +785,7 @@ inline bool ConvertRecords(Kind kind, const Bytes &data, const Bytes &T, bool gr
           ++rep["camera key of " + std::to_string(pose.size()) + " bytes copied"];
       }
     } else if (kind == kProp) {
-      ev2 = FilterEvents(ev, T, {182});
+      ev2 = FilterEvents(ev, T, {182, 187, 188});
       if (pose.size() > 1) {
         if (!ConvObjPose(pose, p2))
           return false;

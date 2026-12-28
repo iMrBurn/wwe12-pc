@@ -2307,7 +2307,8 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
         want = 1, first = 11, avoid = 10;
       // (a prop on another kind's record kept as Max's tool does: on a rope record it gets its own 2011 motion, Cena's
       // 17; only one without a record gets a prop's)
-      if (want >= 0 && (!bl || (bkind != want && want != 130))) {
+      // (nor for the water bottle 2049, held in a hand: a prop's record)
+      if (want >= 0 && (!bl || (bkind != want && (want != 130 || o.model == 2049)))) {
         auto fits = [&](uint32_t id) {
           int k = -1;
           std::vector<BlockRef> bb;
@@ -2468,6 +2469,12 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
                                   GripOf(o.model)))
                      return false;
                    b.events = ConvertEvents(fe, kHeldProp);
+                   // (the bottle in a hand: no 179 / 180, as WWE '12's held props - SvR 2006 has one)
+                   if (o.model == 2049 && !b.events.empty()) {
+                     auto &c0 = b.events.front().cmds;
+                     if (std::any_of(c0.begin(), c0.end(), [](const Cmd &c) { return c.id == 166 || c.id == 167; }))
+                       std::erase_if(c0, [](const Cmd &c) { return c.id == 179 || c.id == 180; });
+                   }
                    if (!b.events.empty() && b.events.front().frame == 0) {  // (179 + 180, as below)
                      auto &c0 = b.events.front().cmds;
                      if (std::any_of(c0.begin(), c0.end(), [](const Cmd &c) { return c.id == 179; }) &&
