@@ -600,6 +600,7 @@ struct Settings {
   bool wine_replay = false;       // wwe12_wine_replay: keep the replay under Wine / CrossOver (it is skipped there by default)
   bool mc_unrestricted = false;   // wwe12_mc_unrestricted: Match Creator without restrictions
   bool match_timer = false;       // wwe12_match_timer: m:ss timer at the top of the screen in matches
+  bool chamber_entrances = false;  // wwe12_chamber_entrances: entrances in the Elimination Chamber (experimental)
   bool keyboard = true;
   int keyboard_player = 1;  // 1..4: the player the keyboard plays as (2 = separate from pad 1)
   char binds[std::size(kBinds)][64] = {};
@@ -655,6 +656,7 @@ void LoadSettings() {
   g_s.wine_replay = g_toml.GetBool("wwe12_wine_replay", false);
   g_s.mc_unrestricted = g_toml.GetBool("wwe12_mc_unrestricted", false);
   g_s.match_timer = g_toml.GetBool("wwe12_match_timer", false);
+  g_s.chamber_entrances = g_toml.GetBool("wwe12_chamber_entrances", false);
   g_s.keyboard = g_toml.GetBool("mnk_mode", true);
   g_s.keyboard_player = std::clamp(g_toml.GetInt("mnk_player", 1), 1, 4);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -699,6 +701,8 @@ void SaveSettings() {
     g_toml.SetBool("wwe12_wine_replay", g_s.wine_replay);
   g_toml.SetBool("wwe12_mc_unrestricted", g_s.mc_unrestricted);
   g_toml.SetBool("wwe12_match_timer", g_s.match_timer);
+  if (g_s.chamber_entrances || g_toml.Raw("wwe12_chamber_entrances"))  // (experimental: written only once ticked)
+    g_toml.SetBool("wwe12_chamber_entrances", g_s.chamber_entrances);
   g_toml.SetBool("mnk_mode", g_s.keyboard);
   g_toml.SetInt("mnk_player", g_s.keyboard_player);
   for (size_t i = 0; i < std::size(kBinds); ++i)
@@ -1430,6 +1434,15 @@ void PageSettings() {
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", fr_ ? "Un petit chronomètre m:ss en haut de l'écran dans chaque match."
                                       : "A small m:ss timer at the top of the screen in every match.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 4));
+        changed |= ImGui::Checkbox(fr_ ? "Entrées en Elimination Chamber (expérimental)" : "Elimination Chamber entrances (experimental)",
+                                   &g_s.chamber_entrances);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", fr_ ? "Les matchs Elimination Chamber permettent alors de choisir ENTRANCE ON / OFF. Expérimental : "
+                                        "tout n'a pas été essayé, décochez en cas de problème."
+                                      : "Elimination Chamber matches then offer ENTRANCE ON / OFF. Experimental: not everything "
+                                        "has been tried, untick it if something goes wrong.");
         ImGui::PopTextWrapPos();
       }
       ImGui::EndTabItem();
