@@ -1581,6 +1581,10 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   - EDIT CALENDAR > TAG TEAM TITLES : un titre pour les deux, ou WWE Tag à RAW et World Tag à SmackDown (shows créés selon
     leur base) ; les champions Unified gardent le titre de leur marque, l'autre est demandé ;
   - le classement par équipes (`sub_826D18E8`) ne regarde jamais la marque : filtré quand le titre est à une seule marque ;
+    (2.1, retour de Luis du 2026-12-28 : page vide) une marque sans prétendant à elle prend toutes les équipes, comme le jeu,
+    sauf les champions des autres titres par équipes ; les champions du titre restent toujours en tête ;
+  - titre par équipes vacant : RANKINGS dessinait les premiers prétendants comme champions (vu le 2026-12-28) ; une place vide
+    est mise avant eux, seulement pour cet écran (`sub_826D2508`, retour 0x825530DC) ;
   - PPV : le booker prend les 4 titres de RAW ou de SmackDown un mois sur deux (`sub_826F1DC0`), genre 15 = titre par équipes
     (+12) ; presque toutes les cartes de PPV ne sont que des matchs de titre : un PPV des deux marques dont la carte a un
     genre 15 reçoit donc un match de plus (7, avant le main event), celui de l'autre titre par équipes (`sub_826F1EF8`,
