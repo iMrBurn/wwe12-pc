@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "dlc_stars.h"
 #include "game_disc.h"
 #include "game_process.h"
 #include "imgui.h"
@@ -792,7 +793,7 @@ class EntranceVideos {
       s.id = atoi(f.c_str());
       const auto it = names.find(s.id);
       if (it != names.end())
-        s.name = it->second;
+        s.name = dlc_stars::DiscName(s.id, it->second);
       stars_.push_back(s);
     }
     std::sort(stars_.begin(), stars_.end(), [](const Star &a, const Star &b) {

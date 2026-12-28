@@ -54,5 +54,5 @@ remplit la grille. Ensuite, s'il reste du temps : plus de 13 entrées tag team (
 
 ## À faire plus tard
 
-- Catcheurs repris de SvR 2009 qui brillaient trop : corrigé le 2026-12-28, à voir en jeu (`docs/mod_maker.md`,
+- Catcheurs repris de SvR 2009 qui brillaient trop : corrigé et validé en jeu le 2026-12-28 (`docs/mod_maker.md`,
   « Brillance des catcheurs repris de SvR »).

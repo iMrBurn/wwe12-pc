@@ -62,7 +62,7 @@ class Page {
       const auto names = disc::SuperstarNames(disc);
       for (const auto &[id, n] : names)
         if (id >= 50)
-          stars_.push_back({id, n});
+          stars_.push_back({id, dlc_stars::DiscName(id, n)});
       std::sort(stars_.begin(), stars_.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
     }
     ImGui::SetNextItemWidth(320);

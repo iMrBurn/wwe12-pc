@@ -743,6 +743,13 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
   est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
 
+## Noms en double dans les listes (2026-12-28, demande de l'utilisateur)
+
+- Le disque a quatre noms en double : Edge 110 / 54 et Christian 276 / 55 (« (DLC) »), Michael Cole 50 / 150 et Jerry
+  Lawler 51 / 153. 50 et 51 sont les jouables (leurs vraies notes, fiche `chEtc.pac`) ; 150 et 153 les commentateurs
+  (toutes les notes à 50, comme l'arbitre 255), marqués « (commentator) ». Aucun n'est retiré.
+- Un seul endroit : `dlc_stars::DiscName`, aussi utilisé maintenant par la page des pancartes et la liste des vidéos.
+
 ## Brillance des catcheurs repris de SvR (2026-12-28, demande de l'utilisateur : « se baser sur ceux de WWE '12 »)
 
 - Cause : chaque morceau du modèle prend la matière du morceau de WWE '12 le plus proche. SvR 2011 marque souvent sa peau
@@ -755,7 +762,7 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - `Shine` : la moyenne de toute l'image comptait cheveux et yeux (255). La peau ne dépasse plus celle du modèle de
   WWE '12 ; ne fait que baisser. Vaut aussi pour SvR 2007, 2008, 2010 et 2011.
 - Image de relief nommée autrement (2009 ch154 « 5402Norm », 2008 ch12 « 1202bump ») : maintenant trouvée.
-- Mesuré hors jeu seulement. Un catcheur déjà porté doit être refait dans le Mod Maker.
+- Validé en jeu par l'utilisateur (2026-12-28). Un catcheur déjà porté doit être refait dans le Mod Maker.
 
 ## Photographes de Melina (2026-12-28, captures de l'utilisateur : « cameraman » en T)
 
