@@ -56,7 +56,7 @@
 #include "core/memory_helpers.h"
 #include "svr_hook.h"
 
-REXCVAR_DEFINE_BOOL(wwe12_announcer_names, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_announcer_names, true, "WWE12",
                     "The ring announcer says a superstar's name with the recording of a media mod (Mod Maker, MEDIA "
                     "page). Without such a mod nothing changes.");
 

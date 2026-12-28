@@ -86,7 +86,7 @@ REXCVAR_DEFINE_BOOL(wwe12_jukebox_r3_skip, true, "WWE12",
                     "Jukebox: clicking the right stick (R3) in the menus skips to the next song (Jay's idea, 2026-12-19; on by default since 2026-12-20, user).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_game_music, true, "WWE12",
                     "Jukebox: the game's own menu music also comes up in the random order.");
-REXCVAR_DEFINE_BOOL(wwe12_jukebox_my_music, false, "WWE12",
+REXCVAR_DEFINE_BOOL(wwe12_jukebox_my_music, true, "WWE12",
                     "Jukebox: the songs of the \"music\" folder (Create an Entrance's USER PLAYLIST) play too (Windows).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_stop_on_load, true, "WWE12",
                     "Jukebox: its theme stops on every loading screen (false = 1.0: only when the game stops "
