@@ -328,6 +328,10 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 - **FBX sur une tenue ou comme tenue d'entrée : EXPÉRIMENTAL (1.3, 2026-11-10, syntaxe seulement)** : « Importer sur la
   tenue N » / « Importer comme tenue d'entrée » (`fbx_star::FbxToAttire`), curseur « Sommets au plus » (4 000-30 000,
   défaut 12 000) ; avertissement `FbxWarning` ; l'utilisateur ne l'essaiera pas.
+- **Noms des catcheurs 2K** (`strings2k::SuperstarNames`, 2026-12-28) : une fiche parasite de 262 octets dans le `chEtc.pac`
+  de 2K14 à 2K17 faisait ignorer tous les vrais noms (depuis l'ajout de Legends of WrestleMania). Corrigé : 102 / 102 (2K14),
+  90 / 90 (2K15), 168 / 168 (2K16), 162 / 231 (2K17 : les autres n'ont pas de fiche nommée sur le disque ; nom deviné « ? » ou
+  `chNNN`). La page CATCHEURS prend la même liste que NOUVEAU CATCHEUR (`star_port::ListGame`).
 - **Retouche** (page CATCHEURS) : images de la tenue, Matières (brillance × `g_fSpecLev` / `g_fSpecLvBase`, teinte ×
   `g_f4MatDifCol`, en lot ; vu en jeu), panoplies.
 - **Panoplies (Superstar Threads)** : `EDIT/SSTL` (fiches de 484 o) ; le pack ajoute `edit_dlc05.pac` avec une fiche par
