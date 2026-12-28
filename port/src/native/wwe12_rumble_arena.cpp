@@ -407,3 +407,31 @@ extern "C" REX_FUNC(sub_828A97A0) {
     BD_INFO("[chamber entrances] menu: ENTRANCE set to {}", ctx.r4.u32 ? "ON" : "OFF");
   __imp__sub_828A97A0(ctx, base);
 }
+
+// The Match Creator's ENVIRONMENT page (vtable 0x820281B4; the match type at +24). Its row 0 is ENTRANCE: value +372
+// (0 OFF, 1 ON), allowed +376 (0 = greyed and put to OFF, 50 = the player's), DEFAULT's value +368. sub_82594188 (the page
+// opened, the saved choice already in +372) puts both to 0 when the ring is the Chamber; sub_82594B60 draws the rows and
+// their grey (also after DEFAULT, sub_82594080, which reads the table's 0 again). Test 5, 2026-12-28.
+REX_EXTERN(__imp__sub_82594B60);
+extern "C" REX_FUNC(sub_82594B60) {
+  const u32 page = ctx.r3.u32;
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(page + 24)))
+    bd::mem::store<u32>(page + 376, 50);
+  __imp__sub_82594B60(ctx, base);
+}
+REX_EXTERN(__imp__sub_82594188);
+REX_EXTERN(__imp__sub_82593BD0);
+extern "C" REX_FUNC(sub_82594188) {
+  const u32 page = ctx.r3.u32;
+  const bool ours = bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(page + 24));
+  const u32 chosen = ours ? bd::mem::try_load<u32>(page + 372) : 0;
+  __imp__sub_82594188(ctx, base);
+  if (!ours)
+    return;
+  bd::mem::store<u32>(page + 368, 1);
+  bd::mem::store<u32>(page + 372, chosen == 1 ? 1 : 0);
+  bd::mem::store<u32>(page + 376, 50);
+  GuestCall(ctx, base, __imp__sub_82593BD0, page, 0);  // the grey of the rows
+  GuestCall(ctx, base, __imp__sub_82594B60, page, 0);  // the rows
+  BD_INFO("[chamber entrances] Match Creator: ENTRANCE opened, now {}", chosen == 1 ? "ON" : "OFF");
+}

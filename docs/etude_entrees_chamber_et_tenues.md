@@ -69,3 +69,7 @@ Vu par l'utilisateur au troisième essai : la plaque du nom s'affiche et le matc
 celle d'un autre écran. En Exhibition, c'est l'écran de choix des catcheurs : `sub_828AB2E0` (réglable ?), `sub_828A9A50` (valeur imposée),
 `sub_828A97A0` (choix du joueur). Tous lisent l'octet 38 du bloc d'options de la règle (`sub_82A30688`), 0x80 pour le Chamber : c'est lui qui est
 maintenant ouvert, en mémoire seulement.
+
+**Cinquième essai (2026-12-28, `test_chamber5.log`)** : l'utilisateur règle ENTRANCE dans le **MATCH CREATOR**, page ENVIRONMENT, une troisième
+page avec son propre verrou : `sub_82594188` remet la ligne à OFF et la grise dès que le ring est le Chamber. La ligne y est maintenant ouverte
+(valeur +372, permission +376), et garde la valeur sauvée du type de match, OFF tant qu'il n'a rien choisi.
