@@ -54,3 +54,13 @@ match. Deux manques, corrigés dans le code le même jour, pas encore vus en jeu
 
 Reste : voir si le match démarre bien après les entrées, et respecter ENTRANCE sur OFF avant d'allumer l'option (l'option force ce choix pour
 l'instant ; le journal donne la valeur du match et celle des options sauvées, pour savoir laquelle lire).
+
+**Troisième essai (2026-12-28, `test_chamber3.log`)** : le journal confirme que le jeu ne dessine pas le métal pendant les entrées (0 fois avant
+les vitres), et que le match démarre ensuite. ENTRANCE était sur OFF : la ligne est grisée pour ce match (`sub_82603C10` lit l'option 38, 0x80
+pour le Chamber). Avec l'option, elle est maintenant réglable, sur ON au départ, et le match suit ce choix ; plus rien ne le force. À voir en jeu.
+
+Vu par l'utilisateur au troisième essai : la plaque du nom s'affiche et le match démarre normalement. Deux défauts :
+- **mur noir** : les trous des chaînes sont dans la transparence de la texture, que notre dessin ajouté n'activait pas. Il reçoit maintenant les
+  réglages que la fonction des vitres donne à ses propres grillages ;
+- **caméra dans les chaînes** : les caméras d'entrée sont placées sans tenir compte de la cage. À moins de 1,50 m du mur (cylindre de 7 m de
+  rayon), le mur seul n'est plus dessiné ; le sol et les cabines restent. Les caméras elles-mêmes ne bougent pas. À voir en jeu.

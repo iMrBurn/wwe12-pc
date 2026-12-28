@@ -25,6 +25,7 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 
 #include <rex/runtime.h>
 
@@ -225,7 +226,6 @@ extern "C" REX_FUNC(sub_82A38718) {
             bd::mem::try_load<u32>(set + 4));
     bd::mem::store<u32>(set + 456, 1);
     bd::mem::store<u8>(set + 50, 1);
-    bd::mem::store<u8>(set + 333, 1);
   }
   __imp__sub_82A38718(ctx, base);
   if (ours)
@@ -275,8 +275,7 @@ bool Wwe12ChamberEntrances() {
 
 // The structure (bgEtc.pac's /STG/CHAI) has two drawing functions: the metal, sub_823C0EF0 (display layer 3), and the
 // panes, sub_823C1E68 (layer 36, after). In the entrances (phase 5) the user's test showed the panes alone. So there,
-// when the metal has not been drawn since the panes were last, it is drawn just before them. The log says, once per
-// phase, whether the game drew it.
+// when the metal has not been drawn since the panes were last, it is drawn just before them (the log says it).
 namespace {
 constexpr u32 kPhaseWord = 0x8317B7BC;
 std::atomic<int> g_metal_since{0};  // the game's own drawings of the metal since the panes' last
@@ -286,21 +285,114 @@ extern "C" REX_FUNC(sub_823C0EF0) {
   g_metal_since.fetch_add(1);
   __imp__sub_823C0EF0(ctx, base);
 }
+// The holes between the chains are in the textures' alpha (chem_yoko_temae, model 7: posts and net in one). Drawn there
+// with the states left by another layer, they came out black (test 3, 2026-12-28), so the metal gets the states the
+// panes' function gives its own nets (sub_823C1660), with depth written: blending +8, alpha test +12 (reference +84 = 1,
+// function +88 = 5), both faces +16 = 0, depth write +72 (names deduced from the game's use of these setters).
+//
+// The entrances' cameras are placed as if there were no structure, and some come right against its wall (radius 700
+// round the ring's centre, in cm, y -115 to -790: read in the models). Near it, the wall alone is left out: models 2 and
+// 7 (posts) and 3 (net); the base, the floor and the pods stay.
+REX_EXTERN(sub_82818B30);  // the calling thread's view matrix (row vectors)
+REX_EXTERN(sub_82828DB0);  // depth write: read
+REX_EXTERN(sub_828280B8);
+REX_EXTERN(sub_82828100);
+REX_EXTERN(sub_82828148);
+REX_EXTERN(sub_82828190);
+REX_EXTERN(sub_82828440);
+REX_EXTERN(sub_828285F0);
+namespace {
+constexpr u32 kDrawStates = 0x8324CE70;     // -> the object the setters take
+constexpr u32 kStructure = 0x8317AB70;      // -> the structure, its models from +76
+constexpr float kWallRadius = 707.0f, kWallNear = 150.0f, kWallTop = -940.0f;
+thread_local u32 t_wall_instead = ~0u;  // the model drawn instead of the wall's (~0: none, the wall is drawn)
+
+u32 GuestCall(PPCContext &ctx, u8 *base, void (*f)(PPCContext &, u8 *), u32 r3, u32 r4) {
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  c.r3.u64 = r3;
+  c.r4.u64 = r4;
+  f(c, base);
+  return c.r3.u32;
+}
+
+bool CameraAtTheWall(PPCContext &ctx, u8 *base) {
+  const u32 m = GuestCall(ctx, base, sub_82818B30, 0, 0);
+  if (!m)
+    return false;
+  float eye[3];
+  for (u32 i = 0; i < 3; ++i) {
+    eye[i] = 0;
+    for (u32 j = 0; j < 3; ++j)
+      eye[i] -= bd::mem::load<float>(m + 48 + j * 4) * bd::mem::load<float>(m + i * 16 + j * 4);
+  }
+  const float r = std::sqrt(eye[0] * eye[0] + eye[2] * eye[2]);
+  const bool at_wall = std::fabs(r - kWallRadius) < kWallNear && eye[1] > kWallTop;
+  static std::atomic<int> s_last{-1}, s_said{0};
+  if (s_last.exchange(at_wall) != int(at_wall) && s_said.fetch_add(1) < 60)
+    BD_INFO("[chamber entrances] camera ({:.0f}, {:.0f}, {:.0f}), {:.0f} from the centre: wall {}", eye[0], eye[1],
+            eye[2], r, at_wall ? "left out" : "drawn");
+  return at_wall;
+}
+}  // namespace
+REX_EXTERN(__imp__sub_823BFCD8);
+extern "C" REX_FUNC(sub_823BFCD8) {  // the structure's model r4
+  const u32 i = ctx.r4.u32;
+  if (t_wall_instead != ~0u && (i == 2 || i == 3 || i == 7))
+    ctx.r4.u64 = t_wall_instead;
+  __imp__sub_823BFCD8(ctx, base);
+}
 REX_EXTERN(__imp__sub_823C1E68);
 extern "C" REX_FUNC(sub_823C1E68) {
-  if (Wwe12ChamberEntrances()) {
-    const u32 phase = bd::mem::try_load<u32>(kPhaseWord);
-    const int metal = g_metal_since.exchange(0);
-    static std::atomic<u32> s_said{0};
-    const u32 now = (phase << 1) | (metal ? 1u : 0u) | 0x100u;
-    if (s_said.exchange(now) != now)
-      BD_INFO("[chamber entrances] structure, phase {}: the metal drawn {} time(s) by the game before the panes", phase,
-              metal);
-    if (phase == 5 && !metal) {
-      PPCContext c = ctx;
-      c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
-      __imp__sub_823C0EF0(c, base);
-    }
+  if (!Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5) {
+    g_metal_since.store(0);
+    __imp__sub_823C1E68(ctx, base);
+    return;
   }
+  const int metal = g_metal_since.exchange(0);
+  static std::atomic<int> s_said{-1};
+  if (s_said.exchange(metal != 0) != int(metal != 0))
+    BD_INFO("[chamber entrances] structure, entrances: the metal drawn {} time(s) by the game before the panes", metal);
+  const bool at_wall = CameraAtTheWall(ctx, base);
+  const u32 states = bd::mem::try_load<u32>(kDrawStates), structure = bd::mem::try_load<u32>(kStructure);
+  if (!metal && states && structure) {
+    const u32 depth_write = GuestCall(ctx, base, sub_82828DB0, states, 0);
+    GuestCall(ctx, base, sub_828280B8, states, 1);
+    GuestCall(ctx, base, sub_82828100, states, 1);
+    GuestCall(ctx, base, sub_82828440, states, 1);
+    GuestCall(ctx, base, sub_82828190, states, 5);
+    GuestCall(ctx, base, sub_82828148, states, 0);
+    GuestCall(ctx, base, sub_828285F0, states, 1);
+    if (at_wall)
+      t_wall_instead = 0;  // the base, drawn anyway
+    GuestCall(ctx, base, __imp__sub_823C0EF0, ctx.r3.u32, ctx.r4.u32);
+    t_wall_instead = ~0u;
+    GuestCall(ctx, base, sub_828285F0, states, depth_write);
+  }
+  // The panes: the floor's net (1) instead of the wall's; they write their fading to the model, so it is put back.
+  const u32 floor = at_wall && structure ? bd::mem::try_load<u32>(structure + (1 + 19) * 4) : 0;
+  const u32 alpha = floor ? bd::mem::try_load<u32>(floor + 236) : 0;
+  if (floor)
+    t_wall_instead = 1;
   __imp__sub_823C1E68(ctx, base);
+  t_wall_instead = ~0u;
+  if (floor)
+    bd::mem::store<u32>(floor + 236, alpha);
+}
+
+// The match options' ENTRANCE row: sub_82603C10(select, match type; 119 = the select's own, +36) says whether the type
+// has entrances (option 38 = 1; the Chamber's is 0x80: row greyed, OFF). It feeds the row's look (sub_825F3EA8), its
+// starting value (sub_82603C80 -> select +48) and LEFT / RIGHT (sub_82604D48). Opened for the Chamber, ON at first as
+// in the other matches; the player's choice then decides (sub_82A38718 above no longer forces it).
+REX_EXTERN(__imp__sub_82603C10);
+extern "C" REX_FUNC(sub_82603C10) {
+  const u32 select = ctx.r3.u32;
+  u32 type = ctx.r4.u32;
+  __imp__sub_82603C10(ctx, base);
+  if (!REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+    return;
+  if (type == 119)
+    type = bd::mem::try_load<u32>(select + 36);
+  if (ChamberEntrances(type))
+    ctx.r3.u64 = 1;
 }
