@@ -199,6 +199,7 @@ struct OutMesh {
   std::vector<std::array<double, 2>> uv;
   std::vector<std::vector<std::pair<int, double>>> w;  // (output bone, weight)
   std::vector<std::array<int, 3>> tris;
+  bool cut = false;  // (on the base's hair model: SrcMesh::cut)
 };
 
 // Fewer vertices (Kaiko's): quadric error half-edge collapses - a vertex merges into a neighbour, so the kept ones
@@ -605,10 +606,12 @@ struct SrcMesh {
   std::vector<std::vector<SrcInfl>> infl;
   std::vector<std::array<double, 2>> uv;  // (v down)
   std::vector<std::array<int, 3>> tris;   // (counter-clockwise seen from outside)
+  bool cut = false;  // (hair cards: drawn with the base's hair material, cut out by the picture's alpha)
 };
 struct SrcPicture {
   svrfmt::Image color, normal;
   bool has_normal = false;
+  bool cut = false;  // (its alpha is where it is see-through)
 };
 struct Source {
   std::vector<std::string> names, targets;  // targets: the SvR 2011 bone each maps to, "" none (folds up)
@@ -617,6 +620,7 @@ struct Source {
   std::vector<bool> skinned;
   std::vector<SrcMesh> meshes;
   std::map<std::string, SrcPicture> pictures;
+  bool face_with_head = false;   // (the jaw, the eyes... moved with the head, not each onto the base's own joint)
   std::set<std::string> no_aim;  // (bones not turned to the base's direction: kAimPairs' first names)
 };
 
@@ -1041,7 +1045,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   std::vector<OutMesh> meshes;
   for (const auto &sm : src.meshes) {
     OutMesh om;
-    om.name = sm.name, om.kind = sm.kind, om.texture_key = sm.texture_key;
+    om.name = sm.name, om.kind = sm.kind, om.texture_key = sm.texture_key, om.cut = sm.cut;
     om.uv = sm.uv;
     om.tris = sm.tris;
     for (const auto &inf : sm.infl) {
@@ -1130,6 +1134,14 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       break;
     }
   }
+  // (each onto the base's joint, the face came apart: the jaw dropped, the eyes under their lids; Carlito and Kane of
+  // the PS2 games, 2026-12-28)
+  if (src.face_with_head)
+    if (const auto head = out_index.find("atama"); head != out_index.end())
+      for (size_t b = 0; b < out_bones.size(); ++b)
+        for (std::string n = Parent2011(out_bones[b]); !n.empty(); n = Parent2011(n))
+          if (n == "atama")
+            shift[b] = shift[size_t(head->second)];
   // The neck and the head with the chest's move when theirs is over 3 cm more: else the head went up to the base's
   // and the neck stretched after it (a giraffe: GTA San Andreas' CJ on Cena, his head 15 cm higher there above the
   // chest, 2026-11-06). The head then turns about the base's joint a few cm off, hardly seen.
@@ -1197,6 +1209,41 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
     }
   }
 
+  // The hair cards on the base's hair model (10000: the material that cuts them out). Its skeleton is the trunk and the
+  // head only: a piece on the arms or the legs (boot laces) stays on the body, solid. So does all of it on a bald base.
+  svrfmt::ArcNode *hair_node = opts.keep_extras ? nullptr : child(10000);
+  svrfmt::Model hair;
+  std::vector<int> hair_bone(out_bones.size(), -1);  // (output bone -> the hair model's node)
+  int hair_tm = -1;
+  if (hair_node && svrfmt::JboyRead(svrfmt::ArchiveData(*hair_node), hair, nullptr) && hair.w12 && !hair.parts.empty()) {
+    for (size_t i = 0; i < hair.meshes.size(); ++i)
+      if (hair_tm < 0 || hair.meshes[i].verts.size() > hair.meshes[size_t(hair_tm)].verts.size())
+        hair_tm = int(i);
+    for (size_t b = 0; b < out_bones.size(); ++b)
+      for (std::string n = out_bones[b]; !n.empty() && hair_bone[b] < 0; n = Parent2011(n)) {
+        if (n.rfind("l_sakotsu", 0) == 0 || n.rfind("r_sakotsu", 0) == 0 || n.rfind("l_momo", 0) == 0 || n.rfind("r_momo", 0) == 0)
+          break;
+        for (size_t k = 0; k < hair.nodes.size(); ++k)
+          if (hair.nodes[k].name == port_svr::MapBone(n))
+            hair_bone[b] = int(k);
+      }
+  }
+  {
+    int solid = 0;
+    for (auto &m : meshes) {
+      if (!m.cut)
+        continue;
+      double off = 0;
+      for (const auto &l : m.w)
+        for (const auto &[b, w] : l)
+          off += hair_bone[size_t(b)] < 0 ? w : 0;
+      m.cut = hair_tm >= 0 && off <= 0.02 * double(m.w.size());
+      solid += !m.cut && hair_tm < 0;
+    }
+    if (solid)
+      rep.warnings.push_back("the base has no hair of its own: the hair is drawn solid (choose a base with hair)");
+  }
+
   // Pictures: every colour (and normal) map in one sheet the size of the base's colour picture, UVs moved into it.
   svrfmt::ArcNode *col_node = child(12), *nrm_node = child(10);
   std::vector<svrfmt::BundleTexture> col_bundle, nrm_bundle;
@@ -1208,7 +1255,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   const int AW = col_info.w, AH = col_info.h;
   struct Sheet {
     svrfmt::Image color, normal;
-    bool has_normal = false;
+    bool has_normal = false, cut = false;
     int x = 0, y = 0, w = 0, h = 0;
   };
   std::map<std::string, Sheet> sheets;
@@ -1217,6 +1264,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
     s.color = std::move(pic.color);
     s.normal = std::move(pic.normal);
     s.has_normal = pic.has_normal;
+    s.cut = pic.cut && std::any_of(meshes.begin(), meshes.end(), [&](const OutMesh &m) { return m.cut && m.texture_key == key; });
     sheets.emplace(key, std::move(s));
   }
   bool any_plain = false;
@@ -1285,6 +1333,20 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
         for (int ch = 0; ch < 3; ++ch)
           color.rgba[d + size_t(ch)] = c.rgba[src + size_t(ch)];
       }
+    if (s.cut && normal.w > 0) {  // (the hair shader cuts by the normal map's alpha, its blue the colour's brightness:
+                                  // port_svr.h HairCut)
+      const double kx = double(normal.w) / AW, ky = double(normal.h) / AH;
+      const int nx = int((s.x - 4) * kx), ny = int((s.y - 4) * ky);
+      const int nw = std::max(1, int((s.w + 8) * kx)), nh = std::max(1, int((s.h + 8) * ky));
+      for (int y = 0; y < nh && ny + y < normal.h; ++y)
+        for (int x = 0; x < nw && nx + x < normal.w; ++x) {
+          const int cx = std::clamp(int((nx + x + 0.5) / kx) - s.x, 0, s.w - 1);
+          const int cy = std::clamp(int((ny + y + 0.5) / ky) - s.y, 0, s.h - 1);
+          const uint8_t *q = &c.rgba[(size_t(cy) * s.w + size_t(cx)) * 4];
+          uint8_t *d = &normal.rgba[(size_t(ny + y) * normal.w + size_t(nx + x)) * 4];
+          d[2] = uint8_t(0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2] + 0.5), d[3] = q[3];
+        }
+    }
     if (s.has_normal && normal.w > 0) {  // (in the normal map, at its own size)
       const double kx = double(normal.w) / AW, ky = double(normal.h) / AH;
       const int nx = int(s.x * kx), ny = int(s.y * ky), nw = std::max(1, int(s.w * kx)), nh = std::max(1, int(s.h * ky));
@@ -1360,15 +1422,18 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   svrfmt::Model out = base;
   out.meshes.clear();
   std::vector<std::pair<int, svrfmt::Mesh>> built;  // (part, mesh)
+  std::vector<svrfmt::Mesh> built_hair;
   for (const auto &m : meshes) {
-    const int tm = m.kind == "eye" ? eye_tm : m.kind == "gear" ? gear_tm : skin_tm;
-    const int part = part_index(part_named(tm, "body"));
+    const int tm = m.cut ? hair_tm : m.kind == "eye" ? eye_tm : m.kind == "gear" ? gear_tm : skin_tm;
+    const int part = m.cut ? 0 : part_index(part_named(tm, "body"));
+    const std::vector<int> &nodes_of = m.cut ? hair_bone : bone_node;
     // Each vertex: its 4 strongest bones (as base nodes), renormalised.
     std::vector<std::vector<std::pair<int, double>>> vw(m.pos.size());
     for (size_t k = 0; k < m.pos.size(); ++k) {
       std::map<int, double> by_node;
       for (const auto &[b, w] : m.w[k])
-        by_node[bone_node[size_t(b)]] += w;
+        if (nodes_of[size_t(b)] >= 0)
+          by_node[nodes_of[size_t(b)]] += w;
       std::vector<std::pair<int, double>> l(by_node.begin(), by_node.end());
       std::sort(l.begin(), l.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
       if (l.size() > 4)
@@ -1379,7 +1444,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       for (auto &x : l)
         x.second = s > 0 ? x.second / s : 1.0 / l.size();
       if (l.empty())
-        l.push_back({bone_node[0], 1.0});
+        l.push_back({m.cut ? int(hair.nodes.size()) - 1 : bone_node[0], 1.0});
       vw[k] = std::move(l);
     }
     // Split: at most 20 bones (the palette) and 32,767 vertices a mesh.
@@ -1388,7 +1453,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       std::vector<int> palette;
       std::map<int, int> remap;
       svrfmt::Mesh dst;
-      const svrfmt::Mesh &t = base.meshes[size_t(tm)];
+      const svrfmt::Mesh &t = (m.cut ? hair : base).meshes[size_t(tm)];
       dst.raw = t.raw, dst.shader = t.shader, dst.vfmt = t.vfmt, dst.material = t.material, dst.params = t.params;
       std::vector<std::array<uint16_t, 3>> tris;
       for (size_t ti = first; ti < m.tris.size(); ++ti) {
@@ -1460,7 +1525,10 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       dst.sphere[3] = float(std::sqrt(rad));
       port_svr::detail::Tangents(dst);
       rep.vertices += int(nv), rep.triangles += int(tris.size());
-      built.push_back({part, std::move(dst)});
+      if (m.cut)
+        built_hair.push_back(std::move(dst));
+      else
+        built.push_back({part, std::move(dst)});
     }
     rep.lines.push_back(m.name + " (" + m.kind + "): " + std::to_string(m.pos.size()) + " vertices");
   }
@@ -1485,6 +1553,19 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   rep.meshes = int(out.meshes.size());
   out.w12 = true;
   svrfmt::ArchiveReplace(*model_node, svrfmt::JboyWrite(out));
+  if (!built_hair.empty()) {
+    hair.meshes = std::move(built_hair);
+    hair.parts.resize(1);
+    hair.parts[0].meshes = uint32_t(hair.meshes.size());
+    for (auto &mesh : hair.meshes)
+      if (mesh.raw.size() >= 0x64)
+        svrfmt::PutBe32(&mesh.raw[0x60], 0);
+    if (hair.header.size() >= 0x30)
+      svrfmt::PutBe32(&hair.header[0x2C], 1);  // (the file's +0x34: the parts' count)
+    svrfmt::ArchiveReplace(*hair_node, svrfmt::JboyWrite(hair));
+    rep.meshes += int(hair.meshes.size());
+  }
+  const bool own_hair = std::any_of(meshes.begin(), meshes.end(), [](const OutMesh &m) { return m.cut; });
 
   // The pictures.
   col_bundle[0].data = svrfmt::DdsEncode(color, col_info.format, col_info.mips > 1);
@@ -1509,7 +1590,7 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   }
   for (uint32_t id : {15u, 10000u, 20000u})
     for (size_t i = 0; i < attire.kids.size() && !opts.keep_extras; ++i)
-      if (attire.kids[i].id == id) {
+      if (attire.kids[i].id == id && !(id == 10000 && own_hair)) {
         svrfmt::ArchiveRemove(attire, i);
         break;
       }

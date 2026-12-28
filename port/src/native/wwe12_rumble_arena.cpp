@@ -25,6 +25,7 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 
 #include <rex/runtime.h>
 
@@ -97,6 +98,7 @@ static u32 SetupEntry(u32 setup) {
   return setup ? setup + bd::mem::load<u32>(setup + 15960) * 1596 : 0;
 }
 
+static bool ChamberReadyScreen(u32 screen);  // (the Elimination Chamber's ENTRANCE, below)
 REX_EXTERN(__imp__sub_82575688);
 void Wwe12MysteryOpponentReady(const PPCContext &ctx, uint8_t *base, uint32_t flags);  // wwe12_mystery_opponent.cpp
 extern "C" REX_FUNC(sub_82575688) {
@@ -112,7 +114,9 @@ extern "C" REX_FUNC(sub_82575688) {
               flags, flags | 4);
     }
   }
+  const u32 screen = ctx.r3.u32;
   __imp__sub_82575688(ctx, base);
+  ChamberReadyScreen(screen);
 }
 
 REX_EXTERN(__imp__sub_828AC150);
@@ -181,4 +185,296 @@ extern "C" REX_FUNC(sub_82A2FA48) {
   __imp__sub_82A2FA48(ctx, base);
   if (REXCVAR_GET(wwe12_rumble_arena_trace) && ctx.r3.u32 && FirstTime(lr ^ 0x80000000u))
     BD_INFO("[rumble arena] trace: is-Rumble = 1 asked from lr {:08X}", lr);
+}
+
+// ---- Entrances in the Elimination Chamber (the user's wish, 2026-12-28; docs/etude_entrees_chamber_et_tenues.md) ----
+// Option 38 of a rule's OPT record says whether the match has entrances; the Chamber's rules (39, 40) have it locked off
+// (0x80), and sub_82A3E090(rule, out, player's options) would turn it off again for a Chamber ring if it were only
+// unlocked. So: set in the options that function hands out (the match set-up's + 12, then G + 12), the record untouched.
+REXCVAR_DEFINE_BOOL(wwe12_chamber_entrances, false, "WWE12",
+                    "Elimination Chamber: the Superstars' entrances are played (off until seen in game)");
+REX_EXTERN(__imp__sub_82A3E090);
+extern "C" REX_FUNC(sub_82A3E090) {
+  const u32 rule = ctx.r3.u32, out = ctx.r4.u32;
+  __imp__sub_82A3E090(ctx, base);
+  if ((rule != 39 && rule != 40) || !out || !REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+    return;
+  const u32 before = bd::mem::try_load<u8>(out + 38);
+  bd::mem::store<u8>(out + 38, 1);
+  BD_INFO("[chamber entrances] rule {}: entrances {} -> 1", rule, before);
+}
+
+// The first test (2026-12-28) showed no entrance with that option alone. sub_82A38718(match set-up) decides at last: its
+// G + 311 ("no entrances") is cleared only when the set-up's + 456, its option 38 (+ 50) and the player's ENTRANCE
+// choice (+ 333, options + 1) all say yes - so the two others are set too, for the Chamber's rules (+ 8) only. The log
+// lines say how far it goes: the choice, the entrants (sub_828D35B8, 0x44 bytes each), the steps, a skip.
+namespace {
+bool ChamberEntrances(u32 rule) {
+  return (rule == 39 || rule == 40) && REXCVAR_GET(wwe12_chamber_entrances) && bd::mem::ready();
+}
+constexpr u32 kMatchG = 0x8317C850;
+u32 ChamberSkip() { return bd::mem::try_load<u8>(kMatchG + 311); }
+}  // namespace
+
+REX_EXTERN(__imp__sub_82A38718);
+extern "C" REX_FUNC(sub_82A38718) {
+  const u32 set = ctx.r3.u32;
+  const bool ours = set && bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(set + 8));
+  if (ours) {
+    // (the saved options sub_82A39AC0 takes when a match brings none: sub_82684BE8 + 0x57720)
+    BD_INFO("[chamber entrances] match set-up: allowed {}, option 38 = {}, player's ENTRANCE = {} (saved options {}), "
+            "arena {}, kind {}",
+            bd::mem::try_load<u32>(set + 456), bd::mem::try_load<u8>(set + 50), bd::mem::try_load<u8>(set + 333),
+            bd::mem::try_load<u8>(0x831CEEA8 + 0x57720 + 1), bd::mem::try_load<u32>(set + 508),
+            bd::mem::try_load<u32>(set + 4));
+    bd::mem::store<u32>(set + 456, 1);
+    bd::mem::store<u8>(set + 50, 1);
+  }
+  __imp__sub_82A38718(ctx, base);
+  if (ours)
+    BD_INFO("[chamber entrances] match set-up done: no entrances = {}", ChamberSkip());
+}
+
+REX_EXTERN(__imp__sub_828D35B8);
+REX_EXTERN(__imp__sub_8267CD60);
+extern "C" REX_FUNC(sub_828D35B8) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG))) {
+    PPCContext c = ctx;
+    c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+    __imp__sub_8267CD60(c, base);
+    const u32 list = c.r3.u32;
+    std::string text;
+    for (u32 i = 0; list && i < 6; ++i)
+      text += fmt::format(" {}:{}", bd::mem::try_load<u32>(list + i * 68), bd::mem::try_load<u32>(list + i * 68 + 8));
+    BD_INFO("[chamber entrances] loading the entrances: no entrances = {}, entrants (kind:superstar){}", ChamberSkip(), text);
+  }
+  __imp__sub_828D35B8(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_823DC978);  // the match flow's next step (2: the entrances, 24: none)
+extern "C" REX_FUNC(sub_823DC978) {
+  __imp__sub_823DC978(ctx, base);
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] next step of the match: {} (no entrances = {})", ctx.r3.u32, ChamberSkip());
+}
+
+REX_EXTERN(__imp__sub_828C1D38);  // the entrances are skipped
+extern "C" REX_FUNC(sub_828C1D38) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] skip asked (from {:08X})", u32(ctx.lr));
+  __imp__sub_828C1D38(ctx, base);
+}
+REX_EXTERN(__imp__sub_82405E60);
+extern "C" REX_FUNC(sub_82405E60) {
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    BD_INFO("[chamber entrances] entrances ended / skipped (from {:08X})", u32(ctx.lr));
+  __imp__sub_82405E60(ctx, base);
+}
+
+// The Chamber's option and a Chamber match set up or on (wwe12_arena_pages.cpp: its missing name plates).
+bool Wwe12ChamberEntrances() {
+  return bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG));
+}
+
+// The structure (bgEtc.pac's /STG/CHAI) has two drawing functions: the metal, sub_823C0EF0 (display layer 3), and the
+// panes, sub_823C1E68 (layer 36, after). In the entrances (phase 5) the user's test showed the panes alone. So there,
+// when the metal has not been drawn since the panes were last, it is drawn just before them (the log says it).
+namespace {
+constexpr u32 kPhaseWord = 0x8317B7BC;
+std::atomic<int> g_metal_since{0};  // the game's own drawings of the metal since the panes' last
+}  // namespace
+REX_EXTERN(__imp__sub_823C0EF0);
+extern "C" REX_FUNC(sub_823C0EF0) {
+  g_metal_since.fetch_add(1);
+  __imp__sub_823C0EF0(ctx, base);
+}
+// The holes between the chains are in the textures' alpha (chem_yoko_temae, model 7: posts and net in one). Drawn there
+// with the states left by another layer, they came out black (test 3, 2026-12-28), so the metal gets the states the
+// panes' function gives its own nets (sub_823C1660), with depth written: blending +8, alpha test +12 (reference +84 = 1,
+// function +88 = 5), both faces +16 = 0, depth write +72 (names deduced from the game's use of these setters).
+//
+// The entrances' cameras are placed as if there were no structure, and some come right against its wall (radius 700
+// round the ring's centre, in cm, y -115 to -790: read in the models). Near it, the wall alone is left out: models 2 and
+// 7 (posts) and 3 (net); the base, the floor and the pods stay.
+REX_EXTERN(sub_82818B30);  // the calling thread's view matrix (row vectors)
+REX_EXTERN(sub_82828DB0);  // depth write: read
+REX_EXTERN(sub_828280B8);
+REX_EXTERN(sub_82828100);
+REX_EXTERN(sub_82828148);
+REX_EXTERN(sub_82828190);
+REX_EXTERN(sub_82828440);
+REX_EXTERN(sub_828285F0);
+namespace {
+constexpr u32 kDrawStates = 0x8324CE70;     // -> the object the setters take
+constexpr u32 kStructure = 0x8317AB70;      // -> the structure, its models from +76
+constexpr float kWallRadius = 707.0f, kWallNear = 150.0f, kWallTop = -940.0f;
+thread_local u32 t_wall_instead = ~0u;  // the model drawn instead of the wall's (~0: none, the wall is drawn)
+
+u32 GuestCall(PPCContext &ctx, u8 *base, void (*f)(PPCContext &, u8 *), u32 r3, u32 r4) {
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  c.r3.u64 = r3;
+  c.r4.u64 = r4;
+  f(c, base);
+  return c.r3.u32;
+}
+
+bool CameraAtTheWall(PPCContext &ctx, u8 *base) {
+  const u32 m = GuestCall(ctx, base, sub_82818B30, 0, 0);
+  if (!m)
+    return false;
+  float eye[3];
+  for (u32 i = 0; i < 3; ++i) {
+    eye[i] = 0;
+    for (u32 j = 0; j < 3; ++j)
+      eye[i] -= bd::mem::load<float>(m + 48 + j * 4) * bd::mem::load<float>(m + i * 16 + j * 4);
+  }
+  const float r = std::sqrt(eye[0] * eye[0] + eye[2] * eye[2]);
+  const bool at_wall = std::fabs(r - kWallRadius) < kWallNear && eye[1] > kWallTop;
+  static std::atomic<int> s_last{-1}, s_said{0};
+  if (s_last.exchange(at_wall) != int(at_wall) && s_said.fetch_add(1) < 60)
+    BD_INFO("[chamber entrances] camera ({:.0f}, {:.0f}, {:.0f}), {:.0f} from the centre: wall {}", eye[0], eye[1],
+            eye[2], r, at_wall ? "left out" : "drawn");
+  return at_wall;
+}
+}  // namespace
+REX_EXTERN(__imp__sub_823BFCD8);
+extern "C" REX_FUNC(sub_823BFCD8) {  // the structure's model r4
+  const u32 i = ctx.r4.u32;
+  if (t_wall_instead != ~0u && (i == 2 || i == 3 || i == 7))
+    ctx.r4.u64 = t_wall_instead;
+  __imp__sub_823BFCD8(ctx, base);
+}
+REX_EXTERN(__imp__sub_823C1E68);
+extern "C" REX_FUNC(sub_823C1E68) {
+  if (!Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5) {
+    g_metal_since.store(0);
+    __imp__sub_823C1E68(ctx, base);
+    return;
+  }
+  const int metal = g_metal_since.exchange(0);
+  static std::atomic<int> s_said{-1};
+  if (s_said.exchange(metal != 0) != int(metal != 0))
+    BD_INFO("[chamber entrances] structure, entrances: the metal drawn {} time(s) by the game before the panes", metal);
+  const bool at_wall = CameraAtTheWall(ctx, base);
+  const u32 states = bd::mem::try_load<u32>(kDrawStates), structure = bd::mem::try_load<u32>(kStructure);
+  if (!metal && states && structure) {
+    const u32 depth_write = GuestCall(ctx, base, sub_82828DB0, states, 0);
+    GuestCall(ctx, base, sub_828280B8, states, 1);
+    GuestCall(ctx, base, sub_82828100, states, 1);
+    GuestCall(ctx, base, sub_82828440, states, 1);
+    GuestCall(ctx, base, sub_82828190, states, 5);
+    GuestCall(ctx, base, sub_82828148, states, 0);
+    GuestCall(ctx, base, sub_828285F0, states, 1);
+    if (at_wall)
+      t_wall_instead = 0;  // the base, drawn anyway
+    GuestCall(ctx, base, __imp__sub_823C0EF0, ctx.r3.u32, ctx.r4.u32);
+    t_wall_instead = ~0u;
+    GuestCall(ctx, base, sub_828285F0, states, depth_write);
+  }
+  // The panes: the floor's net (1) instead of the wall's; they write their fading to the model, so it is put back.
+  const u32 floor = at_wall && structure ? bd::mem::try_load<u32>(structure + (1 + 19) * 4) : 0;
+  const u32 alpha = floor ? bd::mem::try_load<u32>(floor + 236) : 0;
+  if (floor)
+    t_wall_instead = 1;
+  __imp__sub_823C1E68(ctx, base);
+  t_wall_instead = ~0u;
+  if (floor)
+    bd::mem::store<u32>(floor + 236, alpha);
+}
+
+// The menus' ENTRANCE. sub_82A30688(rule) gives a rule's option block; its byte 38 is the entrances' (bit 7 = kept by
+// the rule, the rest = its value): 1 in a normal match, 0x80 for the Chamber, so locked and OFF. Every menu asks there:
+//  - the exhibition's own screen (superstar select): sub_828AB2E0 = "may the player change it", sub_828A9A50 = the value
+//    put in the match's record (+9) when the rule is locked, sub_828A97A0 = the player's change (test 4, 2026-12-28);
+//  - the other match options page (sub_82603C10, which only this file opened before: not the screen used).
+// So the byte itself becomes a normal match's, in the game's memory only: the player's ON / OFF then goes to the match,
+// and nothing forces it.
+REX_EXTERN(__imp__sub_82A30688);
+extern "C" REX_FUNC(sub_82A30688) {
+  const u32 rule = ctx.r3.u32;
+  __imp__sub_82A30688(ctx, base);
+  if (!ChamberEntrances(rule))
+    return;
+  const u32 at = ctx.r3.u32 + 38;
+  if (bd::mem::try_load<u8>(at) == 0x80) {
+    bd::mem::store<u8>(at, u8(1));
+    BD_INFO("[chamber entrances] rule {}: the menus' ENTRANCE opened (was locked, OFF)", rule);
+  }
+}
+
+// The exhibition's ENTRANCE changed by the player: r4 = ON.
+REX_EXTERN(__imp__sub_828A97A0);
+extern "C" REX_FUNC(sub_828A97A0) {
+  if (REXCVAR_GET(wwe12_chamber_entrances))
+    BD_INFO("[chamber entrances] menu: ENTRANCE set to {}", ctx.r4.u32 ? "ON" : "OFF");
+  __imp__sub_828A97A0(ctx, base);
+}
+
+// The Match Creator's ENVIRONMENT page (vtable 0x820281B4; the match type at +24). Its row 0 is ENTRANCE: value +372
+// (0 OFF, 1 ON), allowed +376 (0 = greyed and put to OFF, 50 = the player's), DEFAULT's value +368. sub_82594188 (the page
+// opened, the saved choice already in +372) puts both to 0 when the ring is the Chamber; sub_82594B60 draws the rows and
+// their grey (also after DEFAULT, sub_82594080, which reads the table's 0 again). Test 5, 2026-12-28.
+REX_EXTERN(__imp__sub_82594B60);
+extern "C" REX_FUNC(sub_82594B60) {
+  const u32 page = ctx.r3.u32;
+  if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(page + 24)))
+    bd::mem::store<u32>(page + 376, 50);
+  __imp__sub_82594B60(ctx, base);
+}
+REX_EXTERN(__imp__sub_82594188);
+REX_EXTERN(__imp__sub_82593BD0);
+extern "C" REX_FUNC(sub_82594188) {
+  const u32 page = ctx.r3.u32;
+  const bool ours = bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u32>(page + 24));
+  const u32 chosen = ours ? bd::mem::try_load<u32>(page + 372) : 0;
+  __imp__sub_82594188(ctx, base);
+  if (!ours)
+    return;
+  bd::mem::store<u32>(page + 368, 1);
+  bd::mem::store<u32>(page + 372, chosen == 1 ? 1 : 0);
+  bd::mem::store<u32>(page + 376, 50);
+  GuestCall(ctx, base, __imp__sub_82593BD0, page, 0);  // the grey of the rows
+  GuestCall(ctx, base, __imp__sub_82594B60, page, 0);  // the rows
+  BD_INFO("[chamber entrances] Match Creator: ENTRANCE opened, now {}", chosen == 1 ? "ON" : "OFF");
+}
+
+// The ready screen (PLAY / MATCH CREATOR): in the other matches its help line at the bottom has ENTRANCE ON / OFF
+// (sub_828942C0's lines 28 = ON, 30 = OFF) beside SELECT / BACK, changed by the player (sub_82575E78). The screen: +56 its
+// value, +68 "may be changed", +336 -> the match's Match Creator choices (its type, then at +8 the ring). With ring 3, the
+// Chamber, the game puts +68 to 0 and line 9 (SELECT / BACK alone) in three places, whatever the match's option says:
+// the build (sub_82574BD8), the line (sub_825749F8), the return from the Match Creator (sub_82576120).
+static bool ChamberReadyScreen(u32 screen) {
+  if (!REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+    return false;
+  const u32 match = bd::mem::try_load<u32>(screen + 336);
+  if (!match || bd::mem::try_load<u8>(match + 8) != 3 || !ChamberEntrances(bd::mem::try_load<u32>(match)))
+    return false;
+  bd::mem::store<u32>(screen + 68, 1);
+  return true;
+}
+
+REX_EXTERN(sub_828942C0);
+REX_EXTERN(sub_828AB2C0);  // the match's ENTRANCE: 1 = ON
+REX_EXTERN(__imp__sub_825749F8);
+extern "C" REX_FUNC(sub_825749F8) {
+  const u32 screen = ctx.r3.u32;
+  if (!ChamberReadyScreen(screen)) {
+    __imp__sub_825749F8(ctx, base);
+    return;
+  }
+  const u32 on = GuestCall(ctx, base, sub_828AB2C0, bd::mem::try_load<u32>(kSetupPtr), 0);
+  GuestCall(ctx, base, sub_828942C0, on ? 28 : 30, 0);
+  bd::mem::store<u32>(screen + 56, on);
+  BD_INFO("[chamber entrances] ready screen: ENTRANCE {} shown", on ? "ON" : "OFF");
+}
+
+REX_EXTERN(__imp__sub_82576120);
+extern "C" REX_FUNC(sub_82576120) {  // a page opened from the screen closed; row 2 = MATCH CREATOR
+  const u32 screen = ctx.r3.u32;
+  const bool creator = REXCVAR_GET(wwe12_chamber_entrances) && bd::mem::ready() &&
+                       bd::mem::try_load<u32>(screen + 276 + 4 * bd::mem::try_load<u32>(screen + 72)) == 2;
+  __imp__sub_82576120(ctx, base);
+  if (creator && ChamberReadyScreen(screen))
+    GuestCall(ctx, base, sub_825749F8, screen, 0);
 }

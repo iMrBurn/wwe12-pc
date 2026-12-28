@@ -704,9 +704,18 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
   // The markers: each pad's superstar (actor + 1760 = 0-3), a point above his body's bone (+ 120; the world's y points
   // down: 65 higher - just over the head, user's test of 2026-12-07: 95 floated well above it), on screen. Shown all
   // the time with 3 superstars or more in the match, in a 1 on 1 only 2 s after a switch (the user's rule, same day).
-  int people = 0;
+  // One player alone: only around a switch, whatever the match (his "P1" was in his way, 2026-12-28).
+  int people = 0, players = 0;
   for (int i = 0; i < 6; ++i)
     people += Actor(i) && !g_out[i].load() ? 1 : 0;
+  for (u32 p = 0; p < 4; ++p) {
+    bool plays = g_nobody[p].load();  // (a pad that left everyone to the computer is still a player)
+    for (int i = 0; i < 6 && !plays; ++i) {
+      const u32 a = Actor(i);
+      plays = a && bd::mem::try_load<u32>(a + 1760) == p && Method(ctx, base, a, 92) == 0;
+    }
+    players += plays ? 1 : 0;
+  }
   const bool way_2k = REXCVAR_GET(wwe12_tag_switch_2k);
   std::vector<NameTag> tags;
   int help = -1;
@@ -720,14 +729,16 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     g_tags = std::move(tags), g_tags_help = help, g_tags_no_one = no_one;
   }
   g_tags_on = names;
-  const bool marks = match && !g_over.load() && (people >= 3 || names || NowMs() - g_switched_ms <= 2000);
+  const bool marks = match && !g_over.load() &&
+                     ((people >= 3 && players >= 2) || names || NowMs() - g_switched_ms <= 2000);
   g_marks_on = marks;
   for (int p = 0; p < 4; ++p) {
     float sx = -1.f, sy = -1.f, world[3];
     bool ok = false;
     for (int i = 0; i < 6 && marks && !ok; ++i) {
       const u32 a = Actor(i);
-      if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Bone(a, 120, world)) {
+      // (not the computer's: some keep a pad number below 4 in these matches - issue #110, quinoesteban555)
+      if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Method(ctx, base, a, 92) == 0 && Bone(a, 120, world)) {
         world[1] -= 65.f;
         ok = OnScreen(ctx, base, world, sx, sy);
       }

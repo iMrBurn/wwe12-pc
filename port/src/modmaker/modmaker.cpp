@@ -369,8 +369,8 @@ void PageHome() {
        "Les logos du Paint Tool, 10 pages de 20 : importer n'importe quelle image comme logo, en exporter un en PNG."},
       {kObjects, "Belts & weapons", "Ceintures et armes", "The pictures of the title belts, weapons and other objects; belts of other games.",
        "Les images des ceintures, des armes et des autres objets du jeu ; les ceintures des autres jeux."},
-      {kMedia, "Media", "Média", "The game's superstars' portraits and entrance songs, in one pack.",
-       "Les portraits et les musiques d'entrée des catcheurs du jeu, en un seul pack."},
+      {kMedia, "Media", "Média", "The superstars' portraits, entrance songs and announced names, in one pack.",
+       "Les portraits, les musiques d'entrée et les noms annoncés des catcheurs, en un seul pack."},
       {kSigns, "Crowd signs", "Pancartes", "The signs the crowd holds up for a superstar during his match.",
        "Les pancartes que la foule brandit pour un catcheur pendant son match."},
       {kBackgrounds, "Menu backgrounds", "Fonds du menu", "The superstar on the main menu and title screen, drawn at each start.",
@@ -734,7 +734,7 @@ const Guide kGuides[] = {
       "Les vidéos de WWE All Stars : MES DISQUES, « Jumbotrons... », puis prenez ici les vidéos enregistrées."}},
     {"Portraits, songs, crowd signs, menu backgrounds",
      "Portraits, musiques, pancartes, fonds du menu",
-     {"MEDIA: portraits and entrance songs for the game's superstars, as many as you like in one pack.",
+     {"MEDIA: portraits, entrance songs and announced names (your own recording) for the superstars, as many as you like in one pack.",
       "A song (mp3, m4a, wav, wma, flac) is added to your music. In the game: CREATIONS, Create an Entrance, pick the "
       "superstar, then the music in USER PLAYLIST.",
       "To take only the theme of another game's superstar: MOVES & ENTRANCES, \"From another game\", then \"Put his "
@@ -742,7 +742,7 @@ const Guide kGuides[] = {
       "SIGNS: the signs the crowd holds up during a superstar's match, four each. Added superstars have their base's.",
       "BACKGROUNDS: the superstar on the main menu and the title screen. At each start, the game draws one of yours or "
       "its own."},
-     {"MÉDIA : des portraits et des musiques d'entrée pour les catcheurs du jeu, autant que vous voulez dans un pack.",
+     {"MÉDIA : des portraits, des musiques d'entrée et des noms annoncés (votre enregistrement) pour les catcheurs, autant que vous voulez dans un pack.",
       "Une musique (mp3, m4a, wav, wma, flac) est ajoutée aux vôtres. Dans le jeu : CREATIONS, Create an Entrance, "
       "choisissez le catcheur, puis la musique dans USER PLAYLIST.",
       "Pour prendre seulement la musique d'un catcheur d'un autre jeu : PRISES & ENTRÉES, « Depuis un autre jeu », "
@@ -1318,6 +1318,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   g_stars.user_root_ = UserRoot();
   g_new_star.user_root_ = UserRoot();
   g_media.user_root_ = UserRoot();
+  g_media.mods_dir_ = ExeDir() / "mods";
   g_moves_page.user_root_ = UserRoot();
   // (test aid: WWE12_MM_PAGE=<page number> opens on that page)
   if (const char *pg = getenv("WWE12_MM_PAGE"))

@@ -76,13 +76,16 @@ public class SavesActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);
-        root.setBackgroundColor(LauncherActivity.BG);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(LauncherActivity.BG);
-        scroll.setFitsSystemWindows(true);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(LauncherActivity.BG));
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(root);
-        setContentView(scroll);
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        all.setFitsSystemWindows(true);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(LauncherActivity.BG));
+        all.addView(Ui.header(this, "SAVES", v -> finish(), null));
+        all.addView(scroll, Ui.lp(Ui.FILL, 0, 1f));
+        setContentView(all);
         rebuild();
     }
 
@@ -96,7 +99,6 @@ public class SavesActivity extends Activity {
 
     void rebuild() {
         root.removeAllViews();
-        root.addView(text("MY SAVES", 28, LauncherActivity.YELLOW, true));
         root.addView(text("A backup copies your save and your achievements (not the DLC). Restoring, deleting or "
                 + "importing always backs up your current save first.", 13, Color.LTGRAY, false));
         status = text("", 13, LauncherActivity.YELLOW, false);
@@ -212,14 +214,18 @@ public class SavesActivity extends Activity {
                     });
                 }
             }), weight());
+            for (int k = 0; k < row.getChildCount(); k++) {  // three in a row: smaller text, slants fitting into each other
+                Button each = (Button) row.getChildAt(k);
+                each.setTextSize(14);
+                each.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+                if (k > 0) ((LinearLayout.LayoutParams) each.getLayoutParams()).leftMargin = -Ui.dp(this, 10);
+            }
             list.addView(row);
         }
     }
 
     LinearLayout.LayoutParams weight() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-        lp.setMargins(4, 4, 4, 4);
-        return lp;
+        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
     }
 
     TextView text(String s, int sp, int color, boolean bold) {

@@ -37,6 +37,14 @@
 // over; when the game stops the menu music itself (a match, Create an Entrance's preview), the
 // jukebox stops its theme and waits for the menus to come back.
 
+// The player's own songs (wwe12_jukebox_my_music, 2026-12-27): the "music" folder's files, the ones of Create an
+// Entrance's USER PLAYLIST, are themes too (random order, THEME row, MY PLAYLIST). One plays on the PC's own music
+// player (the runtime's xmp_music.cpp) while the game's slots 0-2 stay stopped, at the volume the game itself gives
+// the console's music player: sub_827304C8 multiplies the volume (+32) of the sound category 27 ([[0x83231754] + 44],
+// sub_8272DA88) by its parents' (+44). The game is told nothing: a music player notification makes it drop its own
+// mix (xmp_app.cpp). Idea: KaikoClanworth1's SvR 2011 PC port ("MY MUSIC" of its jukebox, jukebox.cpp, MIT License,
+// Copyright (c) 2026 KaikoClanworth1 and the SvR 2011 PC port contributors), written for WWE '12's jukebox.
+
 #include "wwe12_jukebox.h"
 
 #include <algorithm>
@@ -59,6 +67,7 @@
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
+#include <rex/platform.h>
 
 #include "../launcher/toml_file.h"
 #include "core/logging.h"
@@ -77,6 +86,8 @@ REXCVAR_DEFINE_BOOL(wwe12_jukebox_r3_skip, true, "WWE12",
                     "Jukebox: clicking the right stick (R3) in the menus skips to the next song (Jay's idea, 2026-12-19; on by default since 2026-12-20, user).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_game_music, true, "WWE12",
                     "Jukebox: the game's own menu music also comes up in the random order.");
+REXCVAR_DEFINE_BOOL(wwe12_jukebox_my_music, true, "WWE12",
+                    "Jukebox: the songs of the \"music\" folder (Create an Entrance's USER PLAYLIST) play too (Windows).");
 REXCVAR_DEFINE_BOOL(wwe12_jukebox_stop_on_load, true, "WWE12",
                     "Jukebox: its theme stops on every loading screen (false = 1.0: only when the game stops "
                     "the menu music itself; Universe's NEXT MATCH then kept it over the match).");
@@ -99,6 +110,23 @@ REX_EXTERN(__imp__sub_8271BF58);
 REX_EXTERN(__imp__sub_8271BD28);
 REX_EXTERN(__imp__sub_8271BEE0);
 REX_EXTERN(__imp__sub_821D6368);
+REX_EXTERN(__imp__sub_8272DA88);
+
+// The runtime's player of the "music" folder (rexglue-sdk, src/kernel/xam/apps/xmp_music.h, not installed with its
+// headers; exported by rexruntime.dll).
+namespace rex::kernel::xam::apps::music {
+struct Track {
+  std::u16string name;
+  std::filesystem::path path;
+  uint32_t id = 0;  // from the file's name: the same in every session
+};
+std::vector<Track> ListTracks();
+void Play(const Track &track);
+void Stop();
+void SetVolume(float volume);
+bool IsPlaying();
+}  // namespace rex::kernel::xam::apps::music
+namespace music = rex::kernel::xam::apps::music;
 
 #include "wwe12_jukebox_page.inc"
 
@@ -160,6 +188,7 @@ struct Theme {
   u32 number;
   std::string name;
   bool mod = false;  // an added superstar's theme (Mod Maker)
+  bool mine = false; // a song of the player's "music" folder
 };
 std::vector<Theme> g_themes;  // game thread
 
@@ -194,6 +223,50 @@ u32 OwnedState(u32 number) {
   return 0;
 }
 
+// ---- the player's own songs (wwe12_jukebox_my_music) ----------------------------------------
+//
+// Their numbers: 0x40000000 + 30 bits of the file name's id, far from the game's; they fit the wwe12_jukebox_theme
+// setting and jukebox_playlist.txt as the others do.
+constexpr u32 kMySong = 0x40000000u;
+constexpr size_t kMaxMySongs = 500;  // (the THEME row's text ids stop before the game's 45000)
+std::vector<music::Track> g_my_songs;  // game thread
+
+bool IsMySong(u32 number) { return (number & kMySong) != 0; }
+u32 MySongNumber(const music::Track &t) { return kMySong | (t.id & (kMySong - 1)); }
+
+void LoadMySongs() {
+  g_my_songs.clear();
+#if REX_PLATFORM_WIN32
+  if (!REXCVAR_GET(wwe12_jukebox_my_music))
+    return;
+  try {  // (a file name that is not proper text must not stop the game)
+    g_my_songs = music::ListTracks();
+  } catch (const std::exception &e) {
+    BD_WARN("[jukebox] my music: the folder could not be read ({})", e.what());
+  }
+  if (g_my_songs.size() > kMaxMySongs) {
+    BD_WARN("[jukebox] my music: {} songs, the first {} are used", g_my_songs.size(), kMaxMySongs);
+    g_my_songs.resize(kMaxMySongs);
+  }
+  for (const music::Track &t : g_my_songs) {
+    std::u16string name = t.name;
+    if (!name.empty() && name.back() >= 0xD800 && name.back() < 0xDC00)
+      name.pop_back();  // (half a character, cut by the 39-character limit)
+    for (char16_t &c : name)  // (capitals as the other names, the accented letters of western Europe too)
+      if ((c >= u'a' && c <= u'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
+        c = char16_t(c - 0x20);
+    std::string up;
+    try {
+      up = rex::path_to_utf8(std::filesystem::path(name));
+    } catch (const std::exception &) {
+    }
+    if (up.empty())
+      up = "?";
+    g_themes.push_back({MySongNumber(t), up, false, true});
+  }
+#endif
+}
+
 // The game's menu music, then the game's theme numbers with their superstars' names (themes
 // without one: "THEME n"), then the owned DLC superstars' (numbers 50-99).
 void LoadThemes() {
@@ -224,7 +297,9 @@ void LoadThemes() {
       up += char(std::toupper(static_cast<unsigned char>(c)));
     g_themes.push_back({n, up, true});
   }
-  BD_INFO("[jukebox] {} themes (first {} {}, last {} {})", g_themes.size(),
+  LoadMySongs();
+  BD_INFO("[jukebox] {} themes, {} of them the player's songs (first {} {}, last {} {})", g_themes.size(),
+          g_my_songs.size(),
           g_themes.empty() ? 0 : g_themes.front().number, g_themes.empty() ? "" : g_themes.front().name,
           g_themes.empty() ? 0 : g_themes.back().number, g_themes.empty() ? "" : g_themes.back().name);
 }
@@ -335,6 +410,59 @@ void StopSlot(PPCContext &ctx, u8 *base, u32 m, int slot) {
   g_own_call = false;
 }
 
+// The volume the game gives the console's music player (sub_827304C8), from its own sound options.
+float MyMusicVolume(PPCContext &ctx, u8 *base) {
+  const u32 holder = bd::mem::try_load<u32>(0x83231754u);
+  const u32 categories = holder ? bd::mem::try_load<u32>(holder + 44) : 0;
+  if (!categories)
+    return 1.0f;
+  float volume = 1.0f;
+  u32 node = Call(__imp__sub_8272DA88, ctx, base, categories, 27);
+  for (int i = 0; node && i < 16; ++i) {
+    const u32 bits = bd::mem::try_load<u32>(node + 32);
+    float v;
+    std::memcpy(&v, &bits, 4);
+    volume *= v;
+    node = bd::mem::try_load<u32>(node + 44);
+  }
+  return volume >= 0.0f && volume <= 1.0f ? volume : 1.0f;
+}
+
+bool g_my_song_on = false;  // the player's song playing is ours (not an entrance's: those are the game's)
+
+void StopMySong() {
+  if (!g_my_song_on)
+    return;
+  g_my_song_on = false;
+#if REX_PLATFORM_WIN32
+  music::Stop();
+#endif
+}
+
+// Starts song g_playing on the PC's player; false = its file is gone.
+bool PlayMySong(PPCContext &ctx, u8 *base) {
+#if REX_PLATFORM_WIN32
+  for (const music::Track &t : g_my_songs)
+    if (MySongNumber(t) == g_playing) {
+      const float volume = MyMusicVolume(ctx, base);
+      music::Stop();  // (the same song again starts over)
+      music::SetVolume(volume);
+      music::Play(t);
+      g_my_song_on = true;
+      BD_INFO("[jukebox] now playing my song {:08X} ({}), volume {:.2f}", g_playing,
+              g_themes.empty() ? "" : g_themes[ThemeIndex(g_playing)].name, volume);
+      return true;
+    }
+#endif
+  return false;
+}
+
+// The theme or the player's song that plays, stopped.
+void StopTheme(PPCContext &ctx, u8 *base, u32 m) {
+  StopSlot(ctx, base, m, kThemeSlot);
+  StopMySong();
+}
+
 bool SlotBusy(PPCContext &ctx, u8 *base, u32 m, int slot) {
   const u32 st = SlotState(ctx, base, m, slot);
   return st != 0 && !(st & 0x21);
@@ -396,8 +524,12 @@ u32 NextTheme() {
   const u32 chosen = u32(REXCVAR_GET(wwe12_jukebox_theme));
   const bool play_chosen = g_play_chosen;
   g_play_chosen = false;
-  if (REXCVAR_GET(wwe12_jukebox_order) == 1 || play_chosen)
-    return g_themes[ThemeIndex(chosen)].number;
+  if (REXCVAR_GET(wwe12_jukebox_order) == 1 || play_chosen) {
+    const u32 number = g_themes[ThemeIndex(chosen)].number;
+    // (a song file that can't be played: the game's menu music instead, not the same try again and again)
+    const bool failed = IsMySong(number) && std::find(g_failed.begin(), g_failed.end(), number) != g_failed.end();
+    return failed ? kGameMusic : number;
+  }
   LoadPlaylist();
   std::vector<u32> pool;
   for (int pass = 0; pass < 2 && pool.empty(); ++pass) {  // (pass 1: nothing left in the playlist, every theme)
@@ -422,6 +554,15 @@ void Run(PPCContext &ctx, u8 *base, u32 m) {
   ++g_frames;
   switch (g_step) {
   case Step::Stop:
+    if (g_my_song_on) {  // (the player's song fades out first, as the game's do)
+#if REX_PLATFORM_WIN32
+      if (g_frames < 30) {
+        music::SetVolume(MyMusicVolume(ctx, base) * float(30 - g_frames) / 30.0f);
+        break;
+      }
+#endif
+      StopMySong();
+    }
     for (int slot = 0; slot <= 2; ++slot)
       StopSlot(ctx, base, m, slot);
     Go(Step::WaitStop);
@@ -452,6 +593,15 @@ void Run(PPCContext &ctx, u8 *base, u32 m) {
       Go(Step::GameSong);
       break;
     }
+    if (IsMySong(g_playing)) {
+      if (PlayMySong(ctx, base)) {
+        Go(Step::Playing);
+      } else {
+        BD_WARN("[jukebox] my song {:08X} is not in the music folder any more: next one", g_playing);
+        g_failed.push_back(g_playing);  // (tried again at the next Prepare, with another one)
+      }
+      break;
+    }
     const u32 desc = Scratch(ctx) + 16;
     for (u32 i = 0; i < 160; i += 4)
       bd::mem::store<u32>(desc + i, 0);
@@ -480,6 +630,22 @@ void Run(PPCContext &ctx, u8 *base, u32 m) {
     break;
   case Step::Playing:
     GuardTheme(ctx, base, m);
+    if (g_my_song_on) {
+#if REX_PLATFORM_WIN32
+      if (g_frames % 15 == 0) {  // (the game's sound options can change while it plays)
+        music::SetVolume(MyMusicVolume(ctx, base));
+        if (!music::IsPlaying()) {
+          g_my_song_on = false;
+          if (g_frames <= 60) {  // (over at once: a file Windows cannot read)
+            BD_WARN("[jukebox] my song {:08X} could not be played: next one", g_playing);
+            g_failed.push_back(g_playing);
+          }
+          Go(Step::Prepare);
+        }
+      }
+#endif
+      break;
+    }
     if (g_frames > 30 && !Call(__imp__sub_8271BEE0, ctx, base, m, kThemeSlot))
       Go(Step::Prepare);  // the theme ended: the next one
     break;
@@ -491,7 +657,7 @@ void Run(PPCContext &ctx, u8 *base, u32 m) {
 // The menus' music back (the jukebox turned off): our theme stopped, [M+32] set so the update
 // restarts the menu music.
 void GiveBack(PPCContext &ctx, u8 *base, u32 m) {
-  StopSlot(ctx, base, m, kThemeSlot);
+  StopTheme(ctx, base, m);
   bd::mem::store<u32>(m + 32, 1);
   g_menus = false;
   g_playing = 0;
@@ -524,28 +690,28 @@ void Save() {
 // The buttons still held when it closes stay hidden until released (B would leave the page behind it).
 
 struct PlaylistWords {
-  const char *title, *count, *help, *page, *nothing, *listen_off, *mod;
+  const char *title, *count, *help, *page, *nothing, *listen_off, *mod, *mine;
 };
 constexpr PlaylistWords kPlaylistWords[] = {
     {"MY PLAYLIST", "%d / %d IN THE PLAYLIST",
      "A  ADD / REMOVE      X  LISTEN      Y  ALL / NONE      LB / RB  PAGE      B  BACK", "PAGE %d / %d",
-     "Nothing checked: every theme plays.", "Turn the JUKEBOX on (and confirm the page) to listen.", "MOD"},
+     "Nothing checked: every theme plays.", "Turn the JUKEBOX on (and confirm the page) to listen.", "MOD", "MY MUSIC"},
     {"MA PLAYLIST", "%d / %d DANS LA PLAYLIST",
      "A  AJOUTER / RETIRER      X  \xC3\x89" "COUTER      Y  TOUT / RIEN      LB / RB  PAGE      B  RETOUR",
      "PAGE %d / %d", "Rien de coch\xC3\xA9 : tous les th\xC3\xA8mes passent.",
-     "Activez le JUKEBOX (et validez la page) pour \xC3\xA9" "couter.", "MOD"},
+     "Activez le JUKEBOX (et validez la page) pour \xC3\xA9" "couter.", "MOD", "MA MUSIQUE"},
     {"MEINE PLAYLIST", "%d / %d IN DER PLAYLIST",
      "A  HINZUF\xC3\x9CGEN / ENTFERNEN      X  ANH\xC3\x96REN      Y  ALLE / KEINE      LB / RB  SEITE      B  ZUR\xC3\x9C" "CK",
      "SEITE %d / %d", "Nichts ausgew\xC3\xA4hlt: alle Themes laufen.",
-     "Schalte die JUKEBOX ein (und best\xC3\xA4tige die Seite), um zuzuh\xC3\xB6ren.", "MOD"},
+     "Schalte die JUKEBOX ein (und best\xC3\xA4tige die Seite), um zuzuh\xC3\xB6ren.", "MOD", "MEINE MUSIK"},
     {"MI LISTA", "%d / %d EN LA LISTA",
      "A  A\xC3\x91" "ADIR / QUITAR      X  ESCUCHAR      Y  TODO / NADA      LB / RB  P\xC3\x81GINA      B  VOLVER",
      "P\xC3\x81GINA %d / %d", "Nada marcado: suenan todos los temas.",
-     "Activa el JUKEBOX (y confirma la p\xC3\xA1gina) para escuchar.", "MOD"},
+     "Activa el JUKEBOX (y confirma la p\xC3\xA1gina) para escuchar.", "MOD", "MI M\xC3\x9ASICA"},
     {"LA MIA PLAYLIST", "%d / %d NELLA PLAYLIST",
      "A  AGGIUNGI / TOGLI      X  ASCOLTA      Y  TUTTI / NESSUNO      LB / RB  PAGINA      B  INDIETRO",
      "PAGINA %d / %d", "Niente selezionato: suonano tutti i temi.",
-     "Attiva il JUKEBOX (e conferma la pagina) per ascoltare.", "MOD"},
+     "Attiva il JUKEBOX (e conferma la pagina) per ascoltare.", "MOD", "LA MIA MUSICA"},
 };
 const PlaylistWords &PW() {
   switch (REXCVAR_GET(user_language)) {
@@ -643,10 +809,11 @@ class PlaylistOverlay final : public rex::ui::ImGuiDialog {
       }
       const float nx = bx + box + 12 * k, right = cx + cw - 16 * k;
       float name_right = right;
-      if (t.mod) {
-        const ImVec2 ms = text->CalcTextSizeA(name_px * 0.7f, FLT_MAX, 0.f, w.mod);
+      if (t.mod || t.mine) {
+        const char *tag = t.mine ? w.mine : w.mod;
+        const ImVec2 ms = text->CalcTextSizeA(name_px * 0.7f, FLT_MAX, 0.f, tag);
         name_right = right - ms.x - 10 * k;
-        dl->AddText(text, name_px * 0.7f, ImVec2(right - ms.x, cy + (ch - ms.y) * 0.5f), IM_COL32(120, 190, 255, 255), w.mod);
+        dl->AddText(text, name_px * 0.7f, ImVec2(right - ms.x, cy + (ch - ms.y) * 0.5f), IM_COL32(120, 190, 255, 255), tag);
       }
       dl->PushClipRect(ImVec2(nx, cy), ImVec2(name_right, cy + ch), true);
       const ImVec2 ns = text->CalcTextSizeA(name_px, FLT_MAX, 0.f, t.name.c_str());
@@ -749,7 +916,7 @@ extern "C" REX_FUNC(sub_8271BB60) {
   if (!g_own_call && slot == 0 && g_menus && REXCVAR_GET(wwe12_jukebox)) {
     PPCContext c = ctx;
     if (g_step != Step::Idle) {
-      StopSlot(c, base, m, kThemeSlot);
+      StopTheme(c, base, m);
       BD_INFO("[jukebox] the game stopped the menu music: theme {} stopped", g_playing);
     }
     g_menus = false;
@@ -783,7 +950,7 @@ extern "C" REX_FUNC(sub_8271BFD0) {
     BD_INFO("[jukebox] loading-screen call without a loading screen up: theme {} goes on", g_playing);
   if (load_screen && g_menus && REXCVAR_GET(wwe12_jukebox_stop_on_load)) {
     if (g_step != Step::Idle)
-      StopSlot(saved, base, m, kThemeSlot);
+      StopTheme(saved, base, m);
     BD_INFO("[jukebox] loading screen: theme {} stopped", g_playing);
     g_menus = false;
     g_playing = 0;

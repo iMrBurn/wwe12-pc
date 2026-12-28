@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <iterator>
@@ -35,6 +36,7 @@
 #include "imgui.h"
 #include "mod_version.h"
 #include "entrance13.h"
+#include "entrance_add.h"
 #include "entrance_preview.h"
 #include "svr_scenes.h"
 #include "screens_ui.h"
@@ -48,6 +50,8 @@
 #include "port13_star.h"
 #include "attire_mod.h"
 #include "fbx_star.h"
+#include "model_portrait.h"
+#include "ps2_media.h"
 #include "ps2_star.h"
 #include "port_svr.h"
 #include "hair_donor.h"
@@ -81,6 +85,8 @@ class Page {
                                   "tile). It can start from a base superstar (moves, ratings and portraits), else from an "
                                   "average one; its look can be the base's, another superstar file, or an attire ported "
                                   "from SvR (2007 to 2011), WWE '13 or a 2K game.");
+    movie_.Poll();
+    PollPs2Entrance(false);
     if (movie_.Finished())
       Finished(fr, mods);
     if (!disc.Found()) {
@@ -211,7 +217,7 @@ class Page {
     twok_movie_file_ = file;
     twok_mini_file_ = mini_tmp.empty() ? std::string() : mini;
     twok_movie_ = own_movie_ = true;
-    svr_movie_ = false;
+    svr_movie_ = ps2_movie_ = false;
     movie_.UseOwnBink2(tmp, mini_tmp);
   }
 
@@ -245,12 +251,19 @@ class Page {
         svr_attires_.clear();
         ported_.clear();
       }
+      if (look_ == 5) {  // (what its disc gave: gone with it)
+        ps2_media_of_.clear();
+        SetPs2Media({});
+      }
       look_ = look;
       note_.clear();
+      DropDrawnPortrait();
       if (look_ == 0)
         SetModel(base_file_);
       else
         SetModel(look_ == 1 ? other_ : ported_);
+      if (look_ == 5 && ps2_pick_ >= 0)
+        PortPs2(fr);
     }
     if (look_ == 1) {
       if (ImGui::Button(fr ? "Choisir le fichier (chNNN.pac)..." : "Choose the file (chNNN.pac)...")) {
@@ -322,7 +335,7 @@ class Page {
             if (ImGui::Selectable(roster[size_t(i)].name.c_str(), i == ps2_pick_) && i != ps2_pick_) {
               ps2_pick_ = i;
               ps2_attire_ = 0;
-              PortPs2(fr);
+              Ps2Base(fr, roster[size_t(i)].name);
               if (!name_[0])
                 snprintf(name_, sizeof(name_), "%s", roster[size_t(i)].name.c_str());
             }
@@ -534,7 +547,9 @@ class Page {
     if (face_.srv) {
       ImGui::Checkbox(fr ? "Garder ce portrait (sinon celui de la base)" : "Keep this portrait (else the base's)",
                       &keep_portraits_);
-      if (!custom_portrait_.empty())
+      if (drawn_portrait_)
+        ImGui::TextDisabled("%s", fr ? "(dessiné à partir de son modèle)" : "(drawn from its model)");
+      else if (!custom_portrait_.empty())
         ImGui::TextDisabled("%s", media::Utf8(custom_portrait_.filename().wstring()).c_str());
       else if (game_title_ == 0x545408BA && look_ == 3)
         ImGui::TextDisabled("%s", fr ? "(WWE 2K17 : trouvé par ressemblance ; vérifiez que c'est le bon)"
@@ -612,6 +627,7 @@ class Page {
               for (int k = 0; k < 3; ++k)
                 portraits_[hd][k] = got[hd][k];
             custom_portrait_.clear();
+            drawn_portrait_ = false;
             keep_portraits_ = true;
             render_scale_ = 1, render_shift_ = 0, render_width_ = 1;
             face_dirty_ = true;
@@ -625,6 +641,15 @@ class Page {
       svrfmt::Image img;
       if (!pick.empty() && wic_image::Load(pick, img) && img.w > 0 && img.h > 0)
         CustomPortrait(img, pick);
+    }
+    if (!custom_portrait_.empty()) {
+      ImGui::SameLine();
+      if (ImGui::Checkbox(fr ? "Enlever le fond uni" : "Remove a plain background", &cut_background_)) {
+        svrfmt::Image img;
+        const fs::path from = custom_portrait_;
+        if (wic_image::Load(from, img) && img.w > 0 && img.h > 0)
+          CustomPortrait(img, from);
+      }
     }
     ImGui::TextDisabled("%s", fr ? "(de préférence le catcheur détouré, fond transparent, en PNG)"
                                  : "(best: the superstar cut out, transparent background, as a PNG)");
@@ -657,7 +682,26 @@ class Page {
   // A picture of the player's as its portraits: fitted whole into the square (transparent around it, standing on
   // the bottom edge), as WWE '12's (DXT5, no mips): HD SSFA / SSFB 512 x 512, SSFC 256 x 256; SD SSFA / SSFB the
   // square squeezed to 512 x 256, SSFC 256 x 256.
-  void CustomPortrait(const svrfmt::Image &img, const fs::path &from) {
+  void CustomPortrait(svrfmt::Image img, const fs::path &from) {
+    if (cut_background_)
+      model_portrait::TakeOffBackground(img);
+    SetPortraits(img);
+    custom_portrait_ = from;
+    drawn_portrait_ = false;
+  }
+
+  // A portrait drawn from the model (model_portrait.h) taken away: another look.
+  void DropDrawnPortrait() {
+    if (!drawn_portrait_)
+      return;
+    drawn_portrait_ = false;
+    for (auto &hd : portraits_)
+      for (auto &b : hd)
+        b.clear();
+    face_ = {};
+  }
+
+  void SetPortraits(const svrfmt::Image &img) {
     const double k = (std::min)(512.0 / img.w, 512.0 / img.h);
     const int w = (std::max)(1, int(img.w * k + 0.5)), h = (std::max)(1, int(img.h * k + 0.5));
     const svrfmt::Image fitted = svrfmt::Resize(img, w, h);
@@ -672,7 +716,6 @@ class Page {
       for (int i = 0; i < 3; ++i)
         portraits_[hd][i] = svrfmt::DdsEncode(svrfmt::Resize(sq, size[hd][i][0], size[hd][i][1]),
                                               svrfmt::DxtFormat::kDxt5, false);
-    custom_portrait_ = from;
     keep_portraits_ = true;
     render_scale_ = 1, render_shift_ = 0, render_width_ = 1;
     face_dirty_ = true;  // (made before it is drawn next: this runs from a button drawn after it)
@@ -837,6 +880,23 @@ class Page {
         return true;
       }
     return false;
+  }
+
+  // A PS2 superstar's base, as Kaiko's Mod Maker does (ps2_port.py; the user, 2026-12-28): the one of the same name in
+  // WWE '12, with its moves, ratings and entrance; none: the average superstar, not the one before's namesake.
+  void Ps2Base(bool fr, const std::string &name) {
+    if (SameNameBase(fr, name)) {
+      if (ported_.empty() || ps2_ported_ != ps2_pick_)  // (its base was that one already: nothing ported yet)
+        PortPs2(fr);
+      return;
+    }
+    if (!base_by_player_ && chosen_ && default_ >= 0 && disc12_) {
+      base_ = default_;
+      chosen_ = false;
+      OpenBase(fr, *disc12_);  // (the look ported over it)
+      return;
+    }
+    PortPs2(fr);
   }
 
   void ChooseBase(bool fr, const disc::GameDisc &disc) {
@@ -1081,7 +1141,7 @@ class Page {
                                 : "The titantron and minitron during its entrance: the base's, or its own.");
     ImGui::BeginDisabled(movie_.Busy());
     if (ImGui::RadioButton(fr ? "Celle de la base" : "The base's", !own_movie_ && !svr_movie_))
-      own_movie_ = svr_movie_ = twok_movie_ = false;
+      own_movie_ = svr_movie_ = twok_movie_ = ps2_movie_ = false;
     // (SvR 2008-2011's entrance movies are WWE '12's kind, Bink 1 at 320 x 320: taken as they are; the 2K games' are
     // Bink 2, made into its own movie with the player's tool, bink2.h; WWE '13's and 2K14's can't be read)
     if (look_ != 2)
@@ -1113,10 +1173,18 @@ class Page {
       if (ImGui::RadioButton(label, twok_movie_) && !twok_movie_)
         UseTwoKMovie(twok_movie_file_, twok_minis_.empty() ? std::string() : twok_minis_[0]);
     }
+    // a PS2 game's (ps2_media.h: read by our own ps2_movie.h)
+    if (look_ == 5 && !ps2_movie_data_.empty()) {
+      ImGui::SameLine();
+      char label[96];
+      snprintf(label, sizeof(label), fr ? "La sienne dans %s" : "Its own in %s", GameName(ps2_game_));
+      if (ImGui::RadioButton(label, ps2_movie_) && !ps2_movie_)
+        UsePs2Movie();
+    }
     ImGui::SameLine();
-    if (ImGui::RadioButton(fr ? "Une vidéo à vous" : "One of yours", own_movie_ && !twok_movie_)) {
+    if (ImGui::RadioButton(fr ? "Une vidéo à vous" : "One of yours", own_movie_ && !twok_movie_ && !ps2_movie_)) {
       own_movie_ = true;
-      svr_movie_ = twok_movie_ = false;
+      svr_movie_ = twok_movie_ = ps2_movie_ = false;
     }
     // its versions (the 2K games keep several titantrons for some superstars: eras, attires): one to choose
     if (twok_movie_ && twok_movies_.size() > 1) {
@@ -1145,6 +1213,9 @@ class Page {
     if (look_ == 2 && svr_movie_file_.empty() && !svr_attires_.empty())
       ImGui::TextDisabled(fr ? "(ce catcheur n'a pas de vidéo à lui dans %s)" : "(this superstar has no movie of its own in %s)",
                           GameName(svr_game_));
+    if (look_ == 5 && ps2_movie_data_.empty() && ps2_pick_ >= 0)
+      ImGui::TextDisabled(fr ? "(ce catcheur n'a pas de vidéo à lui dans %s)" : "(this superstar has no movie of its own in %s)",
+                          GameName(ps2_game_));
     if (svr_movie_) {
       ImGui::Dummy(ImVec2(0, 6));
       ImGui::TextDisabled(fr ? "Sa vidéo de %s, titantron et minitron, reprise telle quelle :"
@@ -1286,7 +1357,7 @@ class Page {
       const auto it = names.find(s.id);
       if (it == names.end())
         continue;
-      s.name = it->second;
+      s.name = dlc_stars::DiscName(s.id, it->second);
       stars_.push_back(s);
     }
     // the official DLC the player installed (Jay's report n°2: Shawn Michaels missing as a base)
@@ -1610,6 +1681,7 @@ class Page {
         b.clear();
     face_ = {};
     keep_portraits_ = true;
+    drawn_portrait_ = false;
     custom_portrait_.clear();
     if (svr_attires_.empty())
       return;  // (the refusal stays shown)
@@ -1764,15 +1836,20 @@ class Page {
 
   // Step 2's part: its own WWE '13 / 2K14 entrance.
   void DrawOwnEntrance(bool fr) {
+    if (look_ == 5 && ps2_entrance_.valid())
+      ImGui::TextDisabled("%s", fr ? "Lecture de son entrée sur le disque PS2..." : "Reading its entrance on the PS2 disc...");
+    else if (look_ == 5 && ps2_pick_ >= 0 && own_entrance_.empty())
+      ImGui::TextDisabled(fr ? "(son entrée de %s ne peut pas être reprise : celle choisie ci-dessus)"
+                             : "(its %s entrance can't be taken: the one chosen above)", GameName(ps2_game_));
     if (own_entrance_.empty())
       return;
     char label[200];
     snprintf(label, sizeof(label),
              fr ? "Sa propre entrée de %s (n° %d, %d variantes ; essai)"
                 : "Its own %s entrance (no. %d, %d variants; a test)",
-             GameName(own_moves_game_), own_entrance_number_,
+             GameName(own_moves_game_), look_ == 5 ? ps2_entrance_no_ : own_entrance_number_,
              int(std::count_if(own_entrance_.begin(), own_entrance_.end(), [](const auto &p) { return p.kind == "EVP"; })));
-    ImGui::Checkbox(label, &use_own_entrance_);
+    ImGui::Checkbox(label, look_ == 5 ? &use_ps2_entrance_ : &use_own_entrance_);
     ImGui::SameLine();
     if (ImGui::SmallButton(fr ? "Regarder l'entrée" : "Watch the entrance") && disc12_) {
       // (entrance_preview.h: on the base superstar's model, another one can be picked there)
@@ -1781,8 +1858,9 @@ class Page {
         if (st.dlc.empty())
           stars.push_back({st.id, st.name});
       // (its own titantron, wall and ribbon from its game; the titantron: the 2K movie picked on the page)
-      entrance_preview::Sources screens = entrance_preview::FromGame(game_disc_, game_title_, disc_pick_);
-      if (!twok_movie_file_.empty()) {
+      entrance_preview::Sources screens =
+          look_ == 5 ? entrance_preview::Sources{} : entrance_preview::FromGame(game_disc_, game_title_, disc_pick_);
+      if (look_ != 5 && !twok_movie_file_.empty()) {
         const disc::GameDisc &g = twok_movie_game_ == game_title_ ? game_disc_ : twok_disc_;
         Bytes movie;
         if (g.Read("movies/titantron/" + twok_movie_file_, movie))
@@ -1795,7 +1873,7 @@ class Page {
                   base_ >= 0 ? stars_[size_t(base_)].id : (stars.empty() ? 0 : stars[0].id), stars, theme_, Vgmstream(),
                   screens);
     }
-    if (disc12_ && discs_)  // (its champion's entrance: its game's, or one picked)
+    if (disc12_ && discs_ && look_ != 5)  // (its champion's entrance: its game's, or one picked)
       champ_.Draw(fr, *disc12_, *discs_, own_moves_game_, base_ >= 0 ? stars_[size_t(base_)].id : -1, music12_, champ_parts_);
     if (own_entrance_one_take_)
       ImGui::TextDisabled("%s", fr ? "(entrée de 2K15 d'un seul tenant : sortie de l'intro cachée de WWE '12, avec la foule et l'annonceur)"
@@ -1819,12 +1897,12 @@ class Page {
 
   // Step 2's part: its own theme from its game (theme_source.h), made PCM with the player's vgmstream.
   void DrawOwnTheme(bool fr) {
-    if (theme_.stream.empty())
+    if (theme_.stream.empty() || (look_ != 2 && look_ != 3 && look_ != 5))
       return;
     const bool tool = !Vgmstream().empty();
     char label[200];
     snprintf(label, sizeof(label), fr ? "Sa propre musique d'entrée de %s (%s)" : "Its own entrance theme from %s (%s)",
-             GameName(look_ == 2 ? svr_game_ : game_title_), theme_.what.c_str());
+             GameName(look_ == 5 ? ps2_game_ : look_ == 2 ? svr_game_ : game_title_), theme_.what.c_str());
     ImGui::BeginDisabled(!tool);
     bool on = use_theme_ && tool;
     if (ImGui::Checkbox(label, &on))
@@ -2219,7 +2297,7 @@ class Page {
                          ? ps2_load_->roster[size_t(ps2_pick_)].name
                          : std::string()) +
                     "\nps2_attire=" + std::to_string(ps2_attire_) + "\nportrait=" +
-                    u8(custom_portrait_) + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
+                    u8(custom_portrait_) + "\ncut_background=" + (cut_background_ ? "1" : "0") + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
                     (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + AttireEntranceLines() + "\nown_attributes=" +
                     (own_attributes_ ? "1" : "0") + "\nattributes=";
     for (size_t i = 0; i < attributes_.size(); ++i)
@@ -2344,6 +2422,7 @@ class Page {
         at = c == std::string::npos ? a.size() : c + 1;
       }
     }
+    cut_background_ = value("cut_background") != "0";
     if (const fs::path pic = path(value("portrait")); !pic.empty()) {
       svrfmt::Image img;
       if (wic_image::Load(pic, img) && img.w > 0 && img.h > 0)
@@ -2381,6 +2460,8 @@ class Page {
     ps2_game_ = title;
     ps2_pick_ = -1;
     ps2_attire_ = 0;
+    ps2_media_of_.clear();
+    SetPs2Media({});
     ported_.clear();
     fbx_lines_.clear();
     note_.clear();
@@ -2395,7 +2476,8 @@ class Page {
         load->why = why.empty() ? "the disc can't be read" : why;
       } else {
         load->game.Characters([&](size_t at, size_t total) { load->at = at, load->total = total; });
-        load->roster = ps2_star::Roster(load->game, title, ps2_star::Names(*load->disc, title));
+        load->names = ps2_star::Names(*load->disc, title);
+        load->roster = ps2_star::Roster(load->game, title, load->names);
         if (load->roster.empty())
           load->why = "no superstar found on this disc";
       }
@@ -2407,8 +2489,78 @@ class Page {
       std::thread(work).detach();  // (the load kept alive by its shared pointer)
   }
 
+  // What its PS2 disc has for the superstar besides its look (ps2_media.h).
+  void SetPs2Media(ps2_media::Media m) {
+    OwnMoves(-1);  // (and no moves, entrance or victory scene left of another game's superstar)
+    own_new_moves_.clear();
+    own_entrance_.clear();
+    own_entrance_number_ = 0;
+    own_entrance_one_take_ = false;
+    own_victory_.clear();
+    own_objects_.clear();
+    own_hidden_people_ = 0;
+    champ_parts_ = {};
+    champ_.Reset();
+    ps2_entrance_why_.clear();
+    ps2_entrance_no_ = 0;
+    theme_ = std::move(m.theme);
+    themes_.clear();
+    if (!theme_.stream.empty())
+      themes_.push_back(theme_);
+    theme_pick_ = 0;
+    // (its movie taken at once, unless the player chose one of theirs)
+    ps2_movie_data_ = std::move(m.movie);
+    if (ps2_movie_data_.empty()) {
+      if (ps2_movie_)
+        movie_.StopConverting(), ps2_movie_ = own_movie_ = false;
+    } else if (!own_movie_ || ps2_movie_ || twok_movie_) {
+      UsePs2Movie();
+    }
+  }
+  // Its own entrance on that disc, made WWE '12's in the background (entrance_add::Port, as Add an entrance does), under
+  // a free number: the mod gives it to the superstar by itself.
+  void StartPs2Entrance(int cid) {
+    if (ps2_entrance_.valid())
+      ps2_entrance_.get();  // (the one of the superstar chosen before)
+    if (!disc12_ || !discs_)
+      return;
+    const disc::GameDisc *w = disc12_;
+    const game_discs::Discs *d = discs_;
+    const uint32_t game = ps2_game_;
+    star_port::Music12 *music = &ps2_music12_;
+    ps2_entrance_ = std::async(std::launch::async, [w, d, game, cid, music, load = ps2_load_] {
+      std::pair<int, entrance_add::Ported> r;
+      disc::GameDisc own;  // (not load->disc: the window's, read at the same time)
+      if (!own.OpenPath(d->PathOf(game)))
+        return r;
+      r.first = ps2_media::EntranceOf(own, game, cid, load->names);
+      if (r.first > 0)
+        r.second = entrance_add::Port(*w, *d, game, r.first, *music);
+      return r;
+    });
+  }
+  void PollPs2Entrance(bool wait) {
+    if (!ps2_entrance_.valid() || (!wait && ps2_entrance_.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+      return;
+    auto r = ps2_entrance_.get();
+    ps2_entrance_no_ = r.first;
+    ps2_entrance_why_ = r.second.why;
+    if (look_ != 5 || r.second.parts.empty())
+      return;
+    own_moves_game_ = ps2_game_;
+    own_entrance_ = std::move(r.second.parts);
+    own_entrance_number_ = r.second.number;
+    own_objects_ = std::move(r.second.objects);
+  }
+  void UsePs2Movie() {
+    own_movie_ = ps2_movie_ = true;
+    svr_movie_ = twok_movie_ = false;
+    movie_.UseOwnPs2(ps2_movie_data_, L"star");
+  }
+
   // The chosen PS2 superstar's attire over the base's attire 1 (ps2_star::ToSource, fbx_star::SourceToAttire).
   void PortPs2(bool fr) {
+    ps2_ported_ = ps2_pick_;
     note_.clear();
     ported_.clear();
     fbx_lines_.clear();
@@ -2417,6 +2569,12 @@ class Page {
     const auto &s = ps2_load_->roster[size_t(ps2_pick_)];
     if (s.models.empty())
       return;
+    // (its own theme, once per superstar: not for each attire or detail)
+    if (const std::string of = std::to_string(ps2_game_) + " " + s.name; of != ps2_media_of_) {
+      ps2_media_of_ = of;
+      SetPs2Media(ps2_media::Find(*ps2_load_->disc, ps2_game_, s.cid, ps2_load_->names));
+      StartPs2Entrance(s.cid);
+    }
     const uint32_t model = s.models[size_t(std::clamp(ps2_attire_, 0, int(s.models.size()) - 1))];
     ps2_star::Yobj body;
     std::vector<ps2_star::Yobj> parts;
@@ -2430,7 +2588,9 @@ class Page {
     fbx_star::Report rep;
     rep.rig = "PS2";
     rep.bones = 0;
-    if (!ps2_load_->game.Model(model, body, parts, tex, &why) || !ps2_star::ToSource(body, parts, tex, src, warnings, &why) ||
+    if (!ps2_load_->game.Model(model, body, parts, tex, &why) || 
+        !ps2_star::ToSource(body, parts, tex, src, warnings, &why,
+                            ps2_load_->game.OldMaterials() || ps2_game_ == 0x50320003 /* HCTP */) ||
         !svrfmt::ArchiveOpen(base_file_, w, &why) || w.root.kids.empty() ||
         !fbx_star::SourceToAttire(src, w.root.kids[0], opts, rep, &why)) {
       note_ok_ = false;
@@ -2441,6 +2601,16 @@ class Page {
     rep.bones = int(src.bind.size());
     rep.textures = int(src.pictures.size());
     rep.warnings.insert(rep.warnings.begin(), warnings.begin(), warnings.end());
+    // (no portraits taken from the PS2 discs: one drawn from the model, unless the player chose another)
+    if (portraits_[1][0].empty() || drawn_portrait_) {
+      svrfmt::Image face;
+      const bool keep = !drawn_portrait_ || keep_portraits_;
+      if (model_portrait::Draw(w.root.kids[0], face)) {
+        SetPortraits(face);
+        drawn_portrait_ = true;
+        keep_portraits_ = keep;
+      }
+    }
     FinishImport(fr, w, rep);
   }
 
@@ -2531,6 +2701,7 @@ class Page {
       return;
     if (look_ != 2)
       svr_movie_ = false;
+    PollPs2Entrance(true);
     if (own_movie_) {
       made_ = media::TempDir() / L"made_new_superstar.bik";
       movie_.Start(made_);
@@ -2618,7 +2789,7 @@ class Page {
     if (look_ == 3 && all_attires_ && attires_made_ >= 2)  // (an attire's own, only when chosen)
       if (const std::string a = AttireEntranceLines(attires_made_); !a.empty())
         manifest += a.substr(1) + "\n";
-    const bool own_entrance = use_own_entrance_ && own_entrance_number_ > 0 && !own_entrance_.empty();
+    const bool own_entrance = (look_ == 5 ? use_ps2_entrance_ : use_own_entrance_) && own_entrance_number_ > 0 && !own_entrance_.empty();
     if (own_entrance)  // (its WWE '13 entrance: superstar/entrance/, served by the game under that number)
       manifest += "entrance_own=" + std::to_string(own_entrance_number_) + "\n";
     const bool champ = (look_ == 2 || look_ == 3) && champ_.On(champ_parts_);
@@ -2634,6 +2805,7 @@ class Page {
                               : "") +
                 (movie.empty()  ? ""
                  : svr_movie_ ? ", its " + std::string(GameName(svr_game_)) + " entrance video"
+                 : ps2_movie_ ? ", its " + std::string(GameName(ps2_game_)) + " entrance video"
                  : twok_movie_ ? ", its entrance video from " + std::string(GameName(game_title_))
                               : ", its own entrance video (" + movie_.Parts() + ")") +
                 ", made with the WWE '12 Mod Maker.\n";
@@ -2665,10 +2837,10 @@ class Page {
     if (own_entrance || use_own_victory_ || champ)  // (their objects WWE '12 hasn't: the game adds them to evtobj.pac)
       for (const auto &part : own_objects_)
         entries.push_back({entrance13::ModPath(part), part.data});
-    if (use_theme_ && !theme_.stream.empty() && (look_ == 2 || look_ == 3)) {  // (its theme: Wwise Vorbis as the game's, else PCM)
+    if (use_theme_ && !theme_.stream.empty() && (look_ == 2 || look_ == 3 || look_ == 5)) {  // (its theme: Wwise Vorbis as the game's, else PCM)
       // (with its 2K video's sound first when its entrance plays that video full screen: star_port::ThemeWem)
       Bytes video;
-      if (own_entrance && !twok_movie_file_.empty())
+      if (own_entrance && look_ != 5 && !twok_movie_file_.empty())
         game_disc_.Read("movies/titantron/" + twok_movie_file_, video);
       Bytes pcm = star_port::ThemeWem(Vgmstream(), theme_, own_entrance ? &own_entrance_ : nullptr, own_entrance_number_,
                                       video, entries);
@@ -2818,6 +2990,8 @@ class Page {
   arena_page::Thumb face_;         // the portrait found, shown at step 1
   bool keep_portraits_ = true;     // ... kept (else the base's)
   fs::path custom_portrait_;       // the player's picture they were made from, "" if from its game
+  bool drawn_portrait_ = false;    // ... drawn from its model (a PS2 superstar)
+  bool cut_background_ = true;     // (the player's picture: its plain background taken off)
   std::string menu2_of_;
   Bytes portraits_[2][3];  // a SvR 2011 / WWE '13 superstar's portraits ([SD / HD][SSFA, SSFB, SSFC]), else empty
   fs::path fbx_path_;                   // the FBX model (look 4)
@@ -2833,11 +3007,21 @@ class Page {
     std::atomic<size_t> at{0}, total{1};
     std::unique_ptr<disc::GameDisc> disc;
     ps2_star::Game game;
+    std::map<int, std::string> names;
     std::vector<ps2_star::Superstar> roster;
     std::string why;
   };
   uint32_t ps2_game_ = 0;                // its disc's title (game_discs.h: 0x50320001-0x5032000A)
   std::shared_ptr<Ps2Load> ps2_load_;    // ... its superstars, read in the background
+  Bytes ps2_movie_data_;                 // ... its entrance movie on that disc, empty if none
+  bool ps2_movie_ = false;               // ... made into its own (own_movie_ too)
+  star_port::Music12 ps2_music12_;       // (before the future, which uses it until it ends)
+  std::future<std::pair<int, entrance_add::Ported>> ps2_entrance_;  // ... its entrance being read and made WWE '12's
+  bool use_ps2_entrance_ = true;         // ... used unless the player says no: else its base's, as Kaiko's Mod Maker
+  int ps2_ported_ = -1;                  // ... the superstar PortPs2 last took
+  int ps2_entrance_no_ = 0;              // ... its number in its game, 0 if none
+  std::string ps2_entrance_why_;         // ... why it couldn't be
+  std::string ps2_media_of_;             // ... the game and superstar theme_ was read for
   int ps2_pick_ = -1, ps2_attire_ = 0;   // ... the one chosen (roster index), its attire
 };
 

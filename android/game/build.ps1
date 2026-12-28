@@ -59,6 +59,8 @@ if ($LASTEXITCODE -ne 0) { throw "échec de d8" }
 Copy-Item "$Root\port\config\wwe12.toml" "$Out\assets\wwe12.toml"
 # 2.0 : manettes Android (lignes platform:Android de SDL_GameControllerDB, licence zlib, voir THIRD_PARTY.md).
 Copy-Item "$PSScriptRoot\gamecontrollerdb.txt" "$Out\assets\gamecontrollerdb.txt"
+# Launcher : logo détouré et flammes (tirés de port/res/wwe12.png), police Anton et sa licence (OFL).
+Copy-Item "$PSScriptRoot\art\*" "$Out\assets"
 # Pipelines déjà rencontrées (comme tools/package.ps1 pour le zip PC) : préparées dès le premier
 # lancement, moins de gels au premier match. Empreintes et états de rendu, aucune donnée du jeu.
 $Seed = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "wwe12\cache\pipelines.bin"

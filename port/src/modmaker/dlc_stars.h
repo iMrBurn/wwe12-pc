@@ -32,6 +32,19 @@ inline bool DiscStarFile(const std::string &f) {
          !_stricmp(f.c_str() + f.size() - 4, ".pac");
 }
 
+// Edge and Christian are on the disc twice: 110 / 276, and their DLC versions 54 / 55 (ch54.pac, ch55.pac), with the
+// same name in the game. The lists tag the second ones (Jamie's report, 2026-12-27).
+// Michael Cole and Jerry Lawler too: 50 / 51 are the ones to play (their own ratings), 150 / 153 the ones at the
+// commentary table (every rating 50, as the referee and the ring announcers); both are kept, the second ones tagged
+// (the user, 2026-12-28). No other name is on the disc twice.
+inline std::string DiscName(int id, const std::string &name) {
+  if (id == 54 || id == 55)
+    return name + " (DLC)";
+  if (id == 150 || id == 153)
+    return name + " (commentator)";
+  return name;
+}
+
 // Those not already in `have` (the disc's), in package order.
 inline std::vector<Star> List(const fs::path &user_root, const std::set<int> &have) {
   std::vector<Star> out;

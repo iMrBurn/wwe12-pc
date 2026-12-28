@@ -21,7 +21,7 @@ final class GameLoading {
     static final String[] TIPS = {
         "The first matches can stutter while the game builds its graphics cache.",
         "Phone getting warm? Lower the resolution in the launcher (SETTINGS).",
-        "Your save is kept on the phone: MANAGE MY SAVES in the launcher can back it up.",
+        "Your save is kept on the phone: SAVES in the launcher can back it up.",
         "A Bluetooth or USB controller works too: pair it in Android's settings."
     };
 

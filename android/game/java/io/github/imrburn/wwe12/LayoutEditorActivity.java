@@ -88,7 +88,7 @@ public class LayoutEditorActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.argb(232, 12, 12, 13));
         bg.setStroke((int) (1 * dp), Ui.YELLOW_DIM);
-        bg.setCornerRadius(8 * dp);
+        bg.setCornerRadius(3 * dp);
         panel.setBackground(bg);
 
         final Button toggle = small("LAYOUT EDITOR  ▾", true);
@@ -375,22 +375,8 @@ public class LayoutEditorActivity extends Activity {
     }
 
     Button small(String s, boolean accent) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(12);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(accent ? Color.BLACK : Color.WHITE);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setMinHeight((int) (36 * dp));
-        b.setMinimumHeight((int) (36 * dp));
-        b.setPadding((int) (10 * dp), 0, (int) (10 * dp), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(accent ? YELLOW : Ui.SURFACE2);
-        if (!accent) bg.setStroke((int) (1 * dp), Ui.LINE);
-        bg.setCornerRadius(6 * dp);
-        b.setBackground(bg);
+        Button b = Ui.bar(this, s, 14, 36, accent);
+        b.setPadding((int) (12 * dp), 0, (int) (12 * dp), 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins((int) (3 * dp), (int) (3 * dp), (int) (3 * dp), (int) (3 * dp));

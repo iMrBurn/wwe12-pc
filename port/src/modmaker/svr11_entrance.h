@@ -2307,7 +2307,8 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
         want = 1, first = 11, avoid = 10;
       // (a prop on another kind's record kept as Max's tool does: on a rope record it gets its own 2011 motion, Cena's
       // 17; only one without a record gets a prop's)
-      if (want >= 0 && (!bl || (bkind != want && want != 130))) {
+      // (nor for the water bottle 2049, held in a hand: a prop's record)
+      if (want >= 0 && (!bl || (bkind != want && (want != 130 || o.model == 2049)))) {
         auto fits = [&](uint32_t id) {
           int k = -1;
           std::vector<BlockRef> bb;
@@ -2413,6 +2414,48 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
         b.events.push_back({2 * int(m->frames), {{254, 0, {}}}});  // (the end marker every camera block has)
         blocks.push_back(std::move(b));
       }
+    } else if (bl && IsType(o, 0x100, 0) && !donor_block.empty() &&
+               [&] {
+                 // (ours, 2026-12-28) a prop that is a person: Melina's photographers, 2074 (SvR 2008-2011; WWE '12's
+                 // entrance 571 has them). SvR moves them with a body's track, WWE '12 with its own bones (Bip...): made
+                 // as the entrant's body, on the bones of WWE '12's record. The donor's one block for every segment
+                 // stood the four of them at the same place, arms out once its keys were over (the user's pictures).
+                 std::vector<TemplateTrack> body;
+                 Ctx c2;
+                 if (!BodyTemplate(*bl, body, c2))
+                   return false;
+                 for (const char *bone : {"Bip", "Bip Pelvis", "Bip Spine"})
+                   if (std::none_of(body.begin(), body.end(),
+                                    [h = yanm::NameHash(bone)](const auto &t) { return t.hash == h; }))
+                     return false;
+                 std::vector<BlockOut> mine;
+                 for (auto &[xy, m] : tr) {
+                   std::vector<BodyKey> keys;
+                   if (!BodyKeys(m->data, T, keys, c2))
+                     return false;
+                   std::map<int, std::vector<Span>> fe;
+                   std::vector<std::pair<int, Span>> recs;
+                   if (!Records(m->data, recs, c2))
+                     return false;
+                   for (auto &[f, r] : recs) {
+                     Span ev, pose;
+                     SplitRecord(r, ev, pose);
+                     FrameEvents(f, ev, T, fe);
+                   }
+                   BlockOut b;
+                   b.name = name_of(xy.first, xy.second);
+                   if (!BodyBlock(body, keys, 2 * int(m->frames) + 1, {}, b.raw, c2))
+                     return false;
+                   b.events = ConvertEvents(fe, kProp);
+                   mine.push_back(std::move(b));
+                 }
+                 if (mine.empty())
+                   return false;
+                 hdr.assign(bl->begin(), bl->begin() + 0x70);
+                 blocks = std::move(mine);
+                 return true;
+               }()) {
+      // (done above)
     } else if (bl && IsType(o, 0x100, 0) && donor_block.empty() && prop_nodes && prop_nodes->count(o.model) &&
                [&] {
                  // (ours) a prop with bones that no WWE '12 entrance holds: its own motion (PropBlock)
@@ -2426,6 +2469,12 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
                                   GripOf(o.model)))
                      return false;
                    b.events = ConvertEvents(fe, kHeldProp);
+                   // (the bottle in a hand: no 179 / 180, as WWE '12's held props - SvR 2006 has one)
+                   if (o.model == 2049 && !b.events.empty()) {
+                     auto &c0 = b.events.front().cmds;
+                     if (std::any_of(c0.begin(), c0.end(), [](const Cmd &c) { return c.id == 166 || c.id == 167; }))
+                       std::erase_if(c0, [](const Cmd &c) { return c.id == 179 || c.id == 180; });
+                   }
                    if (!b.events.empty() && b.events.front().frame == 0) {  // (179 + 180, as below)
                      auto &c0 = b.events.front().cmds;
                      if (std::any_of(c0.begin(), c0.end(), [](const Cmd &c) { return c.id == 179; }) &&
@@ -2519,8 +2568,17 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
       if (all && !lights.empty())
         blocks = std::move(lights);
     }
-    if (!blocks.empty())
+    if (!blocks.empty()) {
+      // (ours) the record's name is its object's number, "250NN" at +0x4C: the game finds an object's motion by it. A
+      // header taken from another record (a prop's donor, another index) kept that one's: Melina's four photographers
+      // were all "25022", one moved and three stood arms out in the ring; her red carpet floated (2026-12-28)
+      if (hdr.size() >= 0x70 && hdr[0x4C] == '2') {
+        char name[16];
+        snprintf(name, sizeof(name), "%05u", 25000 + unsigned(n));
+        memcpy(&hdr[0x4C], name, 5);
+      }
       out.back().data = BuildRecord(hdr, blocks, ctx);
+    }
   }
   if (!ctx.ok)
     return fail(ctx.why);

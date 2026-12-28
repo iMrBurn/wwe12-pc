@@ -35,6 +35,7 @@
 #include "mods.h"
 #include "port13_star.h"
 #include "port_svr.h"
+#include "star_port.h"
 #include "strings2k.h"
 #include "hair_donor.h"
 #include "wic_image.h"
@@ -277,7 +278,7 @@ class Page {
       s.id = atoi(f.c_str() + 2);
       s.file = "pac/ch/" + f;
       const auto it = names.find(s.id);
-      s.name = it != names.end() ? it->second : "Superstar " + std::to_string(s.id);
+      s.name = it != names.end() ? dlc_stars::DiscName(s.id, it->second) : "Superstar " + std::to_string(s.id);
       stars_.push_back(s);
     }
     // The official DLC the game installed (Documents\wwe12\...\54510890\00000002\<package>, not our pack
@@ -637,30 +638,15 @@ class Page {
       svr_note_ = fr ? "Ce n'est pas un fichier de catcheur." : "Not a superstar file.";
   }
 
-  // The superstars of game svr_game_ on My game discs: its pac/ch files, named from its strings.
+  // The superstars of game svr_game_ on My game discs: its pac/ch files, named from its strings (a 2K game's number
+  // without a name there: WWE '13's or WWE '12's with a "?", as on the New superstar page).
   void ListSvrGame() { ListGame(svr_game_, svr_list_); }
-  void ListGame(uint32_t title, std::vector<std::pair<std::string, std::string>> &svr_list_) const {
-    svr_list_.clear();
-    disc::GameDisc d;
-    if (!discs_ || !d.OpenPath(discs_->PathOf(title)))
-      return;
-    const auto names = strings2k::SuperstarNames(d);
-    std::set<int> seen;
-    for (const auto &f : d.List("pac/ch")) {
-      size_t k = 2;
-      while (k < f.size() && isdigit(static_cast<unsigned char>(f[k])))
-        ++k;
-      if (k == 2 || k > 5 || _strnicmp(f.c_str(), "ch", 2) != 0 || f.size() < 4 ||
-          _stricmp(f.c_str() + f.size() - 4, ".pac") != 0 ||
-          (k != f.size() - 4 && _strnicmp(f.c_str() + k, "_dlc", 4) != 0))
-        continue;
-      const int n = atoi(f.c_str() + 2);
-      if (!seen.insert(n).second)
-        continue;
-      const auto it = names.find(n);
-      svr_list_.push_back({f, it != names.end() && it->second.size() > 1 ? it->second : f.substr(0, f.size() - 4)});
-    }
-    std::sort(svr_list_.begin(), svr_list_.end(), [](const auto &x, const auto &y) { return x.second < y.second; });
+  void ListGame(uint32_t title, std::vector<std::pair<std::string, std::string>> &out) const {
+    out.clear();
+    star_port::GameList g;
+    star_port::ListGame(discs_, disc_, title, g);
+    for (const auto &[n, nm] : g.list)
+      out.push_back({g.files[n], nm});
   }
 
   void PortSvr(bool fr) {

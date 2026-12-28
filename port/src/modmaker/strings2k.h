@@ -164,9 +164,9 @@ inline std::map<int, std::string> ArenaNames(const disc::GameDisc &g) {
 // are shorter names, +9000 the Twitter name), in the game's strings (Strings).
 inline void Names2K(const disc::GameDisc &g, const std::map<int, std::vector<int>> &ids,
                     std::map<int, std::string> &names) {
-  const auto strings = Strings(g, 6000);
+  const auto strings = Strings(g, 1000);
   for (const auto &[number, ks] : ids)
-    for (int k : {64000, 6000})
+    for (int k : {64000, 6000, 1000})  // (2K16's William Regal: the shorter name alone)
       if (std::find(ks.begin(), ks.end(), k) != ks.end())
         if (const auto it = strings.find(uint32_t(number + k)); it != strings.end() && !it->second.empty()) {
           names[number] = it->second;
@@ -218,8 +218,12 @@ inline std::map<int, std::string> SuperstarNames(const disc::GameDisc &g) {
     };
     walk(walk, a.root, 0);
   }
-  if (names.empty() && !ids.empty())  // (SvR 2011, WWE '12, WWE '13: names in the records)
+  // (a 2K game: its records' names are in its strings, SvR 2011's, WWE '12's and '13's in the records. 2K14 to 2K17 have one
+  // 262-byte entry that isn't a superstar's: taken for a name, it left all of them unnamed, 2026-12-28)
+  if (ids.size() > names.size()) {
+    names.clear();
     Names2K(g, ids, names);
+  }
   return names;
 }
 

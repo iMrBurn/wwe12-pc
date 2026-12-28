@@ -51,3 +51,8 @@ touchent (100 se chargent déjà), elle se règle sans toucher au format de la s
 une table à agrandir (faisable) ou un tableau de la sauvegarde (à laisser). Méthode : 100 copies de test (outil déjà
 utilisé le 2026-11-13, `SaveBackups/pack_test_copies_2026-11-13`), journal de l'écran de choix, puis lecture du code qui
 remplit la grille. Ensuite, s'il reste du temps : plus de 13 entrées tag team (facile), puis la taille des arènes (risqué).
+
+## À faire plus tard
+
+- Catcheurs repris de SvR 2009 qui brillaient trop : corrigé et validé en jeu le 2026-12-28 (`docs/mod_maker.md`,
+  « Brillance des catcheurs repris de SvR »).

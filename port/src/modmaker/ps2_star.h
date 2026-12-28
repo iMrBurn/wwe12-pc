@@ -634,6 +634,46 @@ class Game {
 
 // ---- the superstars' names (Kaiko's ps2_records.py / ps2_port.py)
 
+// The records of a disc's CHAR group in `file` (its directory at 0x800, the data at 0x4000): the entry `entry`'s ("ALL",
+// "DAT", "PRO": a PAC of records), or without one the entries named by a number; by record number. Empty if none.
+inline std::map<int, Bytes> CharRecords(const disc::GameDisc &d, const char *file, const char *entry) {
+  using namespace detail;
+  std::map<int, Bytes> recs;
+  Bytes head;
+  if (d.SizeOf(file) < 0x4000 || !d.ReadPart(file, 0, 0x4000, head))
+    return recs;
+  size_t i = 0x800;
+  while (i + 8 <= 0x4000 && (head[i] | head[i + 1] | head[i + 2] | head[i + 3])) {
+    const std::string tag = CStr(head, i, 4);
+    const uint16_t n = U16(head, i + 4);
+    if (n & 0x8000) {
+      i += 8 + 4 * size_t(n & 0x7FFF);
+      continue;
+    }
+    for (size_t k = 0; k < size_t(n / 2); ++k) {
+      const size_t q = i + 8 + 8 * k;
+      std::string name = CStr(head, q, 4);
+      while (!name.empty() && name.back() == ' ')
+        name.pop_back();
+      if (tag != "CHAR")
+        continue;
+      const uint64_t off = 0x4000 + uint64_t(U16(head, q + 4)) * 0x800;
+      const uint32_t size = uint32_t(U16(head, q + 6)) * 0x100;
+      Bytes b;
+      if (!entry) {
+        if (!name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
+            d.ReadPart(file, off, size, b))
+          recs[std::stoi(name)] = std::move(b);
+      } else if (name == entry && d.ReadPart(file, off, size, b)) {
+        for (auto &[id, r] : Pac(b))
+          recs[id] = std::move(r);
+      }
+    }
+    i += 8 + 8 * size_t(n / 2);
+  }
+  return recs;
+}
+
 // The game's CHAR records -> {record number: name}, people only (edit slots, DLC, dummies, staff left out). Where:
 // JBI M.PAC, SYM PAC/M.PAC (CHAR entries "0000".. = records), HCTP / SvR 2004 PAC/M.PAC "ALL ", SvR 2006 PAC/M.PAC
 // "DAT ", PS2 2007 / 2008 PAC/MISC.PAC "DAT ", PS2 2009-2011 PAC/CH/CHETC.PAC "DAT " (a PAC of BPE'd records).
@@ -656,39 +696,9 @@ inline std::map<int, std::string> Names(const disc::GameDisc &d, uint32_t title)
   for (const auto &k : kSpecs)
     if (k.title == title)
       s = &k;
-  Bytes head;
-  if (!s || d.SizeOf(s->file) < 0x4000 || !d.ReadPart(s->file, 0, 0x4000, head))
+  if (!s)
     return out;
-  std::map<int, Bytes> recs;
-  size_t i = 0x800;
-  while (i + 8 <= 0x4000 && (head[i] | head[i + 1] | head[i + 2] | head[i + 3])) {
-    const std::string tag = CStr(head, i, 4);
-    const uint16_t n = U16(head, i + 4);
-    if (n & 0x8000) {
-      i += 8 + 4 * size_t(n & 0x7FFF);
-      continue;
-    }
-    for (size_t k = 0; k < size_t(n / 2); ++k) {
-      const size_t q = i + 8 + 8 * k;
-      std::string name = CStr(head, q, 4);
-      while (!name.empty() && name.back() == ' ')
-        name.pop_back();
-      if (tag != "CHAR")
-        continue;
-      const uint64_t off = 0x4000 + uint64_t(U16(head, q + 4)) * 0x800;
-      const uint32_t size = uint32_t(U16(head, q + 6)) * 0x100;
-      Bytes b;
-      if (!s->entry) {
-        if (!name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
-            d.ReadPart(s->file, off, size, b))
-          recs[std::stoi(name)] = std::move(b);
-      } else if (name == s->entry && d.ReadPart(s->file, off, size, b)) {
-        for (auto &[id, r] : Pac(b))
-          recs[id] = std::move(r);
-      }
-    }
-    i += 8 + 8 * size_t(n / 2);
-  }
+  const std::map<int, Bytes> recs = CharRecords(d, s->file, s->entry);
   for (const auto &[n, r] : recs) {
     std::string nm = CStr(r, s->at, s->len);
     while (!nm.empty() && nm.back() == ' ')
@@ -808,20 +818,189 @@ inline void Bleed(svrfmt::Image &img, int passes = 48) {
   }
 }
 
+// Whether a submesh is a cut-out: hair cards, eyelashes, hair lines (Kaiko's ps2_char.py cutout / see_through). Its
+// material's flags (+0x24): SvR 2004 on, 0x10 = blended; before (old), 0x02 clear in a model that has it elsewhere
+// (mixed). Or, SvR 2004 on, a see-through-or-solid picture with over 15 % of the triangles' middles on its clear texels.
+// Not one whose picture's alpha is no opacity (a gloss level: never solid, or nearly every triangle on clear texels).
+inline bool CutOut(const Sub &sub, const svrfmt::Image &img, const std::vector<std::array<double, 2>> &uv,
+                   const std::vector<std::array<int, 3>> &tris, bool old, bool mixed) {
+  if (img.w <= 0 || img.h <= 0 || tris.empty())
+    return false;
+  size_t clear = 0, solid = 0;
+  const size_t n = size_t(img.w) * img.h;
+  for (size_t i = 0; i < n; ++i)
+    clear += img.rgba[i * 4 + 3] < 16, solid += img.rgba[i * 4 + 3] > 240;
+  size_t on_clear = 0, on_half = 0;
+  for (const auto &t : tris) {
+    double u = 0, v = 0;
+    for (int k : t)
+      u += uv[size_t(k)][0] / 3, v += uv[size_t(k)][1] / 3;
+    const int x = std::clamp(int((u - std::floor(u)) * img.w), 0, img.w - 1), y = std::clamp(int((v - std::floor(v)) * img.h), 0, img.h - 1);
+    const uint8_t a = img.rgba[(size_t(y) * img.w + x) * 4 + 3];
+    on_clear += a < 16, on_half += a < 128;
+  }
+  const uint32_t flags = sub.mat.size() >= 0x28 ? U32(sub.mat, 0x24) : old ? 0x02 : 0;
+  if (!old)
+    return (flags & 0x10) || ((clear + solid) * 10 >= n * 9 && double(on_half) > 0.15 * double(tris.size()));
+  if ((flags & 0x02) || !mixed || (tris.size() >= 8 && on_clear * 10 >= tris.size() * 9))
+    return false;
+  uint8_t most = 0;
+  for (size_t i = 0; i < n; ++i)
+    most = std::max(most, img.rgba[i * 4 + 3]);
+  return most >= 128 && !(solid * 100 < n && (n - clear - solid) * 10 > n * 9);
+}
+
+// The nearest point of triangle abc to p: its weights w, and how far (squared). (Ericson, Real-Time Collision Detection)
+inline double Nearest(const fbx_star::detail::V3 &p, const fbx_star::detail::V3 &a, const fbx_star::detail::V3 &b,
+                      const fbx_star::detail::V3 &c, double w[3]) {
+  using fbx_star::detail::Dot, fbx_star::detail::V3;
+  auto to = [](const V3 &x, const V3 &y) { return V3{y[0] - x[0], y[1] - x[1], y[2] - x[2]}; };
+  const V3 ab = to(a, b), ac = to(a, c), ap = to(a, p), bp = to(b, p), cp = to(c, p);
+  const double d1 = Dot(ab, ap), d2 = Dot(ac, ap), d3 = Dot(ab, bp), d4 = Dot(ac, bp), d5 = Dot(ab, cp), d6 = Dot(ac, cp);
+  const double va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
+  double v = 0, u = 0;  // (of b, of c)
+  if (d1 <= 0 && d2 <= 0)
+    ;
+  else if (d3 >= 0 && d4 <= d3)
+    v = 1;
+  else if (vc <= 0 && d1 >= 0 && d3 <= 0)
+    v = d1 / (d1 - d3);
+  else if (d6 >= 0 && d5 <= d6)
+    u = 1;
+  else if (vb <= 0 && d2 >= 0 && d6 <= 0)
+    u = d2 / (d2 - d6);
+  else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0)
+    u = (d4 - d3) / ((d4 - d3) + (d5 - d6)), v = 1 - u;
+  else if (va + vb + vc > 0)
+    v = vb / (va + vb + vc), u = vc / (va + vb + vc);
+  w[0] = 1 - v - u, w[1] = v, w[2] = u;
+  double d = 0;
+  for (size_t k = 0; k < 3; ++k) {
+    const double q = w[0] * a[k] + w[1] * b[k] + w[2] * c[k] - p[k];
+    d += q * q;
+  }
+  return d;
+}
+
+// The solid triangles around a mesh's: {mesh, triangle} within `near` of a box.
+struct Under {
+  const fbx_star::detail::Source &src;
+  explicit Under(const fbx_star::detail::Source &s) : src(s) {}
+  const fbx_star::detail::V3 &P(size_t m, int v) const { return src.meshes[m].infl[size_t(v)][0].p; }
+  std::vector<std::pair<size_t, size_t>> Around(const fbx_star::detail::V3 (&t)[3], double near_by) const {
+    std::vector<std::pair<size_t, size_t>> out;
+    for (size_t m = 0; m < src.meshes.size(); ++m) {
+      if (src.meshes[m].cut)
+        continue;
+      for (size_t i = 0; i < src.meshes[m].tris.size(); ++i) {
+        const auto &q = src.meshes[m].tris[i];
+        bool in = true;
+        for (size_t k = 0; k < 3 && in; ++k) {
+          const double a = P(m, q[0])[k], b = P(m, q[1])[k], c = P(m, q[2])[k];
+          in = std::min({a, b, c}) <= std::max({t[0][k], t[1][k], t[2][k]}) + near_by &&
+               std::max({a, b, c}) >= std::min({t[0][k], t[1][k], t[2][k]}) - near_by;
+        }
+        if (in)
+          out.push_back({m, i});
+      }
+    }
+    return out;
+  }
+};
+
+// A logo or a pattern laid on the clothes (see-through around its lines, off the head: the hair's material isn't for
+// it, and drawn solid it was a plain patch - Bret Hart's heart, Triple H's name, The Rock's bull): its clear texels
+// take the colour of what lies under them (within 4 cm), and it is solid from then on.
+inline void BakeOver(fbx_star::detail::Source &src, size_t mi) {
+  using fbx_star::detail::V3;
+  auto &m = src.meshes[mi];
+  svrfmt::Image &img = src.pictures[m.texture_key].color;
+  const Under under(src);
+  std::vector<uint8_t> done(size_t(img.w) * img.h);
+  const svrfmt::Image own = img;
+  constexpr double kNear = 0.4;
+  for (const auto &t : m.tris) {
+    const V3 p[3] = {under.P(mi, t[0]), under.P(mi, t[1]), under.P(mi, t[2])};
+    const auto around = under.Around(p, kNear);
+    double x[3], y[3];
+    for (int k = 0; k < 3; ++k)
+      x[k] = m.uv[size_t(t[size_t(k)])][0] * img.w, y[k] = m.uv[size_t(t[size_t(k)])][1] * img.h;
+    const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+    if (std::fabs(area) < 1e-9)
+      continue;
+    const int x0 = std::max(0, int(std::min({x[0], x[1], x[2]})) - 1), x1 = std::min(img.w - 1, int(std::max({x[0], x[1], x[2]})) + 1);
+    const int y0 = std::max(0, int(std::min({y[0], y[1], y[2]})) - 1), y1 = std::min(img.h - 1, int(std::max({y[0], y[1], y[2]})) + 1);
+    for (int py = y0; py <= y1; ++py)
+      for (int px = x0; px <= x1; ++px) {
+        const double cx = px + 0.5, cy = py + 0.5;
+        const double a = ((x[1] - cx) * (y[2] - cy) - (x[2] - cx) * (y[1] - cy)) / area;
+        const double b = ((x[2] - cx) * (y[0] - cy) - (x[0] - cx) * (y[2] - cy)) / area, c = 1 - a - b;
+        const size_t at = size_t(py) * img.w + size_t(px);
+        if (a < -1e-6 || b < -1e-6 || c < -1e-6 || done[at])
+          continue;
+        const double alpha = own.rgba[at * 4 + 3] / 255.0;
+        if (alpha > 0.98) {
+          done[at] = 1;
+          continue;
+        }
+        V3 q;
+        for (size_t k = 0; k < 3; ++k)
+          q[k] = a * p[0][k] + b * p[1][k] + c * p[2][k];
+        double best = kNear * kNear, uv[2] = {};
+        size_t from = src.meshes.size();
+        for (const auto &[om, oi] : around) {
+          const auto &ot = src.meshes[om].tris[oi];
+          double w[3];
+          const double d = Nearest(q, under.P(om, ot[0]), under.P(om, ot[1]), under.P(om, ot[2]), w);
+          if (d >= best)
+            continue;
+          best = d, from = om;
+          for (size_t k = 0; k < 2; ++k)
+            uv[k] = w[0] * src.meshes[om].uv[size_t(ot[0])][k] + w[1] * src.meshes[om].uv[size_t(ot[1])][k] +
+                    w[2] * src.meshes[om].uv[size_t(ot[2])][k];
+        }
+        if (from == src.meshes.size())
+          continue;
+        const auto pic = src.pictures.find(src.meshes[from].texture_key);
+        if (pic == src.pictures.end() || pic->second.color.w <= 0)
+          continue;
+        const svrfmt::Image &u = pic->second.color;
+        const int ux = std::clamp(int(uv[0] * u.w), 0, u.w - 1), uy = std::clamp(int(uv[1] * u.h), 0, u.h - 1);
+        for (size_t k = 0; k < 3; ++k)
+          img.rgba[at * 4 + k] = uint8_t(alpha * own.rgba[at * 4 + k] + (1 - alpha) * u.rgba[(size_t(uy) * u.w + size_t(ux)) * 4 + k] + 0.5);
+        done[at] = 1;
+      }
+  }
+  for (size_t i = 0; i < done.size(); ++i)  // (the rest: its neighbours' colour, or its own where it is solid)
+    img.rgba[i * 4 + 3] = done[i] || own.rgba[i * 4 + 3] >= 128 ? 255 : 0;
+  Bleed(img);
+  m.cut = false, m.kind = "skin";
+  src.pictures[m.texture_key].cut = false;
+}
+
 }  // namespace detail
 
 // A PS2 model (its body and attached parts) as the builder's Source: the bones as they are (Yuke's names, as SvR
 // 2011's: the ones 2011 lacks fold into their parent), the T-pose in the source's axes (y up), one mesh per submesh,
 // its picture by texture name (see-through texels bled, wrapped UVs given a picture of their own). warnings: what was
-// left out.
+// left out. old_materials: a game before SvR 2004 (CutOut).
 inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std::map<std::string, svrfmt::Image> &tex,
-                     fbx_star::detail::Source &src, std::vector<std::string> &warnings, std::string *why = nullptr) {
+                     fbx_star::detail::Source &src, std::vector<std::string> &warnings, std::string *why = nullptr,
+                     bool old_materials = false) {
   using fbx_star::detail::V3;
   src = {};
   if (body.nodes.empty() || body.meshes.empty())
     return why && (*why = "the model has no skeleton or meshes", true), false;
   // y down, -z front -> y up, +z front (the FBX's): x stays.
   auto flip = [](const std::array<double, 3> &p) { return V3{p[0], -p[1], -p[2]}; };
+  // (the PS2's normals and faces point in, as SvR 2011's and WWE '12's: turned out, as an FBX's - the builder turns
+  // them back. Left as they were, every PS2 superstar came out inside out: his back seen through his chest, his shirt
+  // gone in the middle; a player's Carlito of SvR 2006, 2026-12-28)
+  auto flip_n = [](const std::array<double, 3> &p) { return V3{-p[0], p[1], p[2]}; };
+  bool mixed = false;
+  for (const auto &m : body.meshes)
+    for (const auto &sub : m.subs)
+      mixed |= sub.mat.size() >= 0x28 && (detail::U32(sub.mat, 0x24) & 0x02);
   const std::vector<std::string> &known = mm::TargetBones();
   const std::set<std::string> k2011(known.begin(), known.end());
   const size_t nb = body.nodes.size();
@@ -845,6 +1024,7 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
   // (the neck not turned onto the base's neck line: the PS2 head joint isn't where theirs is - HCTP / SYM: low and
   // back - and the head tipped back, looking up; Kaiko's ps2_char SEGMENT. The head keeps the chest's turn.)
   src.no_aim = {"kubi"};
+  src.face_with_head = true;
   if (!has_root)  // (the topmost bone: the hips)
     for (size_t i = 0; i < nb; ++i)
       if (body.nodes[i].parent < 0 && (body.nodes[i].name == "root" || i == 0)) {
@@ -854,7 +1034,45 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
   std::map<std::string, int> bidx;
   for (size_t i = 0; i < nb; ++i)
     bidx.emplace(body.nodes[i].name, int(i));
+  // Just Bring It's weight helpers ("l_ninoude_w00": at l_ninoude's joint, a child of l_ninoude's parent): folded into
+  // their parent they left most of the arms on the collarbone, bent at the elbows. To the bone they name when their
+  // vertices are past its joint, else half and half with the parent (Kaiko's ps2_char.py weight_helpers).
+  std::vector<std::vector<std::pair<int, double>>> helper(nb);
+  {
+    std::vector<std::array<double, 4>> acc(nb);
+    for (const auto &m : body.meshes)
+      for (size_t v = 0; v < m.pos.size(); ++v)
+        for (const auto &[n, w] : m.infl[v])
+          if (n >= 0 && size_t(n) < nb) {
+            acc[size_t(n)][3] += w;
+            for (size_t k = 0; k < 3; ++k)
+              acc[size_t(n)][k] += w * m.pos[v][k];
+          }
+    for (size_t i = 0; i < nb; ++i) {
+      const std::string &n = body.nodes[i].name;
+      const size_t cut = n.rfind("_w");
+      if (cut == std::string::npos || cut + 2 >= n.size() || n.find_first_not_of("0123456789", cut + 2) != std::string::npos ||
+          k2011.count(n) || !k2011.count(n.substr(0, cut)) || body.nodes[i].parent < 0)
+        continue;
+      const auto it = bidx.find(n.substr(0, cut));
+      if (it == bidx.end())
+        continue;
+      const Node &to = body.nodes[size_t(it->second)];
+      bool half = false;
+      if (to.parent >= 0 && acc[i][3] > 0) {
+        double len = 0, along = 0;
+        for (size_t k = 0; k < 3; ++k) {
+          const double seg = to.world[3][k] - body.nodes[size_t(to.parent)].world[3][k];
+          len += seg * seg, along += (acc[i][k] / acc[i][3] - to.world[3][k]) * seg;
+        }
+        half = len > 1e-12 && along <= 0.05 * std::sqrt(len);
+      }
+      helper[i] = half ? std::vector<std::pair<int, double>>{{it->second, 0.5}, {body.nodes[i].parent, 0.5}}
+                       : std::vector<std::pair<int, double>>{{it->second, 1.0}};
+    }
+  }
   int blood = 0;
+  static constexpr const char *kCut = "#cut";  // (a picture's see-through copy: solid meshes may use it too)
   std::map<std::string, std::vector<size_t>> by_texture;  // (meshes per picture: their UV range)
   std::map<std::string, size_t> merged;  // (picture and kind -> its mesh)
   for (size_t si = 0; si <= parts.size(); ++si) {
@@ -882,7 +1100,15 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
         double agree = 0;
         for (const auto &strip : sub.strips) {
           std::vector<int> ids;
-          for (const auto &sv : strip) {
+          // (the picture repeats: each strip brought near its first copy. Carlito's hair runs over more copies than the
+          // four kept below: smeared)
+          float s0 = 1e30f, t0 = 1e30f;
+          for (const auto &sv : strip)
+            s0 = std::min(s0, sv.s), t0 = std::min(t0, sv.t);
+          s0 = std::floor(s0 + 0.05f), t0 = std::floor(t0 + 0.05f);
+          for (const auto &sv0 : strip) {
+            StripVertex sv = sv0;
+            sv.s -= s0, sv.t -= t0;
             if (sv.v >= m.pos.size())
               continue;
             const auto k = std::make_tuple(sv.v, sv.s, sv.t);
@@ -895,11 +1121,14 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
                 tot += w;
               for (const auto &[node, w] : m.infl[sv.v]) {
                 const int b = std::clamp(node >= 0 && size_t(node) < nmap.size() ? nmap[size_t(node)] : 0, 0, int(nb) - 1);
-                src.skinned[size_t(b)] = true;
-                inf.push_back({b, tot > 0 ? w / tot : 1.0, flip(m.pos[sv.v]), flip(m.nrm[sv.v])});
+                const auto &to = helper[size_t(b)];
+                for (const auto &[b2, f] : to.empty() ? std::vector<std::pair<int, double>>{{b, 1.0}} : to) {
+                  src.skinned[size_t(b2)] = true;
+                  inf.push_back({b2, (tot > 0 ? w / tot : 1.0) * f, flip(m.pos[sv.v]), flip_n(m.nrm[sv.v])});
+                }
               }
               if (inf.empty())
-                inf.push_back({-1, 1.0, flip(m.pos[sv.v]), flip(m.nrm[sv.v])});
+                inf.push_back({-1, 1.0, flip(m.pos[sv.v]), flip_n(m.nrm[sv.v])});
               sm.infl.push_back(std::move(inf));
               sm.uv.push_back({sv.s, sv.t});
             }
@@ -925,6 +1154,8 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
         if (agree < 0)  // (counter-clockwise outside, as an FBX's)
           for (auto &t : sm.tris)
             std::swap(t[1], t[2]);
+        if (!sm.texture_key.empty() && detail::CutOut(sub, tex.at(tname), sm.uv, sm.tris, old_materials, mixed))
+          sm.cut = true, sm.kind = "hair", sm.texture_key += kCut;
         // (one mesh per picture: fewer meshes for the game to draw)
         const auto [mt, fresh] = merged.emplace(sm.texture_key + "|" + sm.kind, src.meshes.size());
         if (fresh) {
@@ -951,7 +1182,8 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
   for (const auto &[name, ms] : by_texture) {
     if (name.empty())
       continue;
-    svrfmt::Image img = tex.at(name);
+    const bool cut = name.ends_with(kCut);
+    svrfmt::Image img = tex.at(cut ? name.substr(0, name.size() - strlen(kCut)) : name);
     detail::Bleed(img);
     double lo[2] = {0, 0}, hi[2] = {1, 1};
     for (size_t mi : ms)
@@ -977,7 +1209,44 @@ inline bool ToSource(const Yobj &body, const std::vector<Yobj> &parts, const std
             uv[size_t(k)] = std::clamp((uv[size_t(k)] - lo[k]) / (hi[k] - lo[k]), 0.0, 1.0);
       img = std::move(wr);
     }
+    if (cut && img.w <= 256 && img.h <= 256)  // (larger: smooth edges once cut out)
+      img = svrfmt::Resize(img, img.w * 4, img.h * 4);
     src.pictures[name].color = std::move(img);
+    src.pictures[name].cut = cut;
+  }
+  // The see-through pieces off the head: baked over what they lie on; hanging free of it (a fringe on the trunk), left
+  // to the hair's material, which only knows the trunk and the head.
+  for (size_t mi = 0; mi < src.meshes.size(); ++mi) {
+    const auto &m = src.meshes[mi];
+    if (!m.cut)
+      continue;
+    double head = 0, limb = 0;
+    size_t on = 0;
+    const detail::Under under(src);
+    for (size_t v = 0; v < m.infl.size(); ++v)
+      for (const auto &in : m.infl[v]) {
+        bool h = false, l = false;
+        for (int p = in.bone, n = 0; p >= 0 && n <= int(nb); p = src.parent[size_t(p)], ++n) {
+          const std::string &t = src.names[size_t(p)];
+          h |= t == "atama", l |= t.ends_with("_momo") || t.ends_with("_sakotsu");
+        }
+        head += h ? in.w : 0, limb += l ? in.w : 0;
+      }
+    if (head * 2 > double(m.infl.size()))
+      continue;
+    for (size_t v = 0; v < m.infl.size(); ++v) {
+      const fbx_star::detail::V3 &p = m.infl[v][0].p, box[3] = {p, p, p};
+      for (const auto &[om, oi] : under.Around(box, 0.3)) {
+        const auto &t = src.meshes[om].tris[oi];
+        double w[3];
+        if (detail::Nearest(p, under.P(om, t[0]), under.P(om, t[1]), under.P(om, t[2]), w) < 0.09) {
+          ++on;
+          break;
+        }
+      }
+    }
+    if (on * 2 > m.infl.size() || limb > 0.02 * double(m.infl.size()))
+      detail::BakeOver(src, mi);
   }
   return true;
 }

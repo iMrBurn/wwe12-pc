@@ -19283,7 +19283,8 @@ extern "C" REX_FUNC(sub_826E9338) {
 //   (sub_826D3218 at 0x826CFE94), and the show then had nobody for its matches. Answered "yes" for nobody there: the
 //   list is made, without a champion; its first two take the places of a title match (champion = rank 1).
 //   (The RANKINGS screens still get the empty list: they draw rank 1 as the champion.)
-// - Tag rankings (sub_826D1C88) take every team, no brand asked: with one tag title per brand, the others' are dropped.
+// - Tag rankings (sub_826D1C88) take every team, no brand asked: with one tag title per brand, the others' are dropped
+//   (not when the brand has no contender of its own: the page was empty).
 REX_EXTERN(__imp__sub_826D1C88);
 REX_EXTERN(__imp__sub_826D7D90);
 namespace {
@@ -19387,7 +19388,7 @@ const TitleSetupWords &TsWords() {
        "ONE TITLE FOR BOTH", "ONE TITLE PER BRAND", "RAW and SmackDown share one title:\n%s",
        "RAW: %s\nSmackDown: %s",
        "KEEP THE CHAMPION", "MAKE A NEW TEAM", "%s\nNew team: who is the first?", "%s\nWho is the partner?",
-       "\nTeams: RAW %u, SmackDown %u. 2 each are needed\nfor title matches: see %s.",
+       "\nTeams: RAW %u, SmackDown %u. With fewer than 2,\nthe other brand's teams fill in: see %s.",
        "%s is vacant.\nIts match at the next PPV?", "FIRST AGAINST SECOND", "MAKE THE MATCH", "%s\nHow many Superstars?",
        "%s SUPERSTARS", "%s\nWhich match?", "BEST OF THE RANKING", "CHOOSE THEM", "%s\nWho is in the match? (%s)",
        "%s\nAt the next PPV: %s", "The best of the ranking"},
@@ -19400,7 +19401,7 @@ const TitleSetupWords &TsWords() {
        "UN TITRE PAR MARQUE", "RAW et SmackDown partagent un seul titre :\n%s", "RAW : %s\nSmackDown : %s",
        "GARDER LE CHAMPION", "CR\xC3\x89" "ER UNE \xC3\x89QUIPE", "%s\nNouvelle \xC3\xA9quipe : qui est le premier ?",
        "%s\nQui est son partenaire ?",
-       "\n\xC3\x89quipes : RAW %u, SmackDown %u. Il en faut 2\npar marque pour les matchs de titre : voir %s.",
+       "\n\xC3\x89quipes : RAW %u, SmackDown %u. \xC3\x80 moins de 2,\ncelles de l'autre marque compl\xC3\xA8tent : voir %s.",
        "%s : titre vacant.\nSon match au prochain PPV ?", "LE PREMIER CONTRE LE DEUXI\xC3\x88ME", "COMPOSER LE MATCH",
        "%s\nCombien de Superstars ?", "%s SUPERSTARS", "%s\nQuel match ?", "LES MEILLEURS DU CLASSEMENT", "LES CHOISIR",
        "%s\nQui participe ? (%s)", "%s\nAu prochain PPV : %s", "Les meilleurs du classement"},
@@ -19411,7 +19412,7 @@ const TitleSetupWords &TsWords() {
        "EIN TITEL F\xC3\x9CR BEIDE", "EIN TITEL PRO MARKE", "RAW und SmackDown teilen sich einen Titel:\n%s",
        "RAW: %s\nSmackDown: %s",
        "CHAMPION BEHALTEN", "NEUES TEAM BILDEN", "%s\nNeues Team: wer ist der erste?", "%s\nWer ist der Partner?",
-       "\nTeams: RAW %u, SmackDown %u. Je 2 sind n\xC3\xB6tig\nf\xC3\xBCr Titelmatches: siehe %s.",
+       "\nTeams: RAW %u, SmackDown %u. Bei weniger als 2\nr\xC3\xBC" "cken Teams der anderen Marke nach: siehe %s.",
        "%s ist vakant.\nSein Match beim n\xC3\xA4" "chsten PPV?", "ERSTER GEGEN ZWEITEN", "MATCH ERSTELLEN",
        "%s\nWie viele Superstars?", "%s SUPERSTARS", "%s\nWelches Match?", "DIE BESTEN DER RANGLISTE", "AUSW\xC3\x84HLEN",
        "%s\nWer nimmt teil? (%s)", "%s\nBeim n\xC3\xA4" "chsten PPV: %s", "Die Besten der Rangliste"},
@@ -19424,7 +19425,7 @@ const TitleSetupWords &TsWords() {
        "UN T\xC3\x8DTULO POR MARCA", "RAW y SmackDown comparten un t\xC3\xADtulo:\n%s", "RAW: %s\nSmackDown: %s",
        "MANTENER AL CAMPE\xC3\x93N", "CREAR UNA PAREJA", "%s\nNueva pareja: \xC2\xBFqui\xC3\xA9n es el primero?",
        "%s\n\xC2\xBFQui\xC3\xA9n es su compa\xC3\xB1" "ero?",
-       "\nParejas: RAW %u, SmackDown %u. Hacen falta 2\npor marca para los combates: ver %s.",
+       "\nParejas: RAW %u, SmackDown %u. Con menos de 2\nse suman las de la otra marca: ver %s.",
        "%s: vacante.\n\xC2\xBFSu combate en el pr\xC3\xB3ximo PPV?", "EL PRIMERO CONTRA EL SEGUNDO", "CREAR EL COMBATE",
        "%s\n\xC2\xBF" "Cu\xC3\xA1ntas Superstars?", "%s SUPERSTARS", "%s\n\xC2\xBFQu\xC3\xA9 combate?",
        "LOS MEJORES DE LA CLASIFICACI\xC3\x93N", "ELEGIRLOS", "%s\n\xC2\xBFQui\xC3\xA9n participa? (%s)",
@@ -19436,7 +19437,7 @@ const TitleSetupWords &TsWords() {
        "Titoli di coppia di RAW e SmackDown\nOra: %s", "UN SOLO TITOLO PER ENTRAMBI", "UN TITOLO PER BRAND",
        "RAW e SmackDown condividono un titolo:\n%s", "RAW: %s\nSmackDown: %s",
        "TIENI IL CAMPIONE", "CREA UN TEAM", "%s\nNuovo team: chi \xC3\xA8 il primo?", "%s\nChi \xC3\xA8 il partner?",
-       "\nTeam: RAW %u, SmackDown %u. Ne servono 2\nper brand per gli incontri titolati: vedi %s.",
+       "\nTeam: RAW %u, SmackDown %u. Con meno di 2\nsi aggiungono quelli dell'altro brand: vedi %s.",
        "%s: vacante.\nIl suo incontro al prossimo PPV?", "IL PRIMO CONTRO IL SECONDO", "CREA L'INCONTRO",
        "%s\nQuante Superstar?", "%s SUPERSTAR", "%s\nQuale incontro?", "I MIGLIORI DELLA CLASSIFICA", "SCEGLILI",
        "%s\nChi partecipa? (%s)", "%s\nAl prossimo PPV: %s", "I migliori della classifica"}};
@@ -20190,9 +20191,22 @@ void TitleSetupTick(const PPCContext &in, u8 *base, u32 screen) {
 // A title's ranking (view, title, out, max): which screen asks (see above).
 extern "C" REX_FUNC(sub_826D2508) {
   const bool was = t_ranking_screen;
-  t_ranking_screen = ctx.lr == 0x825530DC || ctx.lr == 0x82555124;
+  const u32 title = ctx.r4.u32, out = ctx.r5.u32, max = ctx.r6.u32;
+  const bool screen = ctx.lr == 0x825530DC;
+  const PPCContext in = ctx;
+  t_ranking_screen = screen || ctx.lr == 0x82555124;
   __imp__sub_826D2508(ctx, base);
   t_ranking_screen = was;
+  // A vacant tag title: RANKINGS drew the first contenders as the champions (seen 2026-12-28). An empty place before
+  // them, with the most points of both weeks (the screen sorts by +28, then +24): CHAMPIONS stays without a name.
+  const u32 n = ctx.r3.u32;
+  if (!screen || !out || !n || n >= max || title >= 23 || !TitleSetupOn() || bd::mem::load<u32>(kInUniverseFlag) != 1 ||
+      TitleHolder(title, 0) < 512 || !Call(in, base, __imp__sub_82A39CE8, title))
+    return;
+  std::memmove(bd::mem::at<u8>(out + 32), bd::mem::at<u8>(out), n * 32);
+  for (u32 w = 0; w < 8; ++w)
+    bd::mem::store<u32>(out + w * 4, w < 5 ? u32(kNobody) : w == 5 ? 0u : 0x100000u);
+  ctx.r3.u64 = n + 1;
 }
 extern "C" REX_FUNC(sub_826D3218) {
   if (ctx.lr == 0x826CFE94 && (ctx.r3.u32 & 0xFFFF) == kNobody && !t_ranking_screen && TitleSetupOn() &&
@@ -20219,17 +20233,46 @@ extern "C" REX_FUNC(sub_826D1C88) {
   }
   const u32 all = x.r1.u32 + 0x100;  // (70 teams at most)
   const u32 n = std::min<u32>(Call(x, base, __imp__sub_826D1C88, ctx.r3.u32, title, all, 70, ctx.r7.u32), 70);
-  u32 kept = 0;
-  for (u32 k = 0; k < n && kept < max; ++k) {
+  // The champions always stay, then the teams of its brands. A brand without a contender (its teams split, were drafted
+  // apart or never existed) had an empty ranking (a player's, 2026-12-28): every team is ranked then, as in the game,
+  // the champions of the other tag titles left out.
+  const auto has = [&](u32 at, u32 t) {
+    for (u32 p = 0; p < 2; ++p) {
+      const u32 id = TitleHolder(t, p);
+      if (id >= 512 || (bd::mem::load<u32>(at) != id && bd::mem::load<u32>(at + 4) != id))
+        return false;
+    }
+    return true;
+  };
+  std::vector<u32> others;  // the other tag titles in use
+  for (u32 t = 0; t < 23; ++t)
+    if (t != title && TitleBrands(u, t) && Call(x, base, __imp__sub_82A39CE8, t))
+      others.push_back(t);
+  std::array<u8, 70> kind{};  // 0 champions, 1 of its brands, 2 another, 3 another title's champions
+  u32 own = 0;
+  for (u32 k = 0; k < n; ++k) {
     const u32 at = all + k * 32;
+    if (has(at, title))
+      continue;
     bool ours = true;
     for (u32 m = 0; m < 2 && ours; ++m) {
       const u32 id = bd::mem::load<u32>(at + m * 4);
       const u32 b = id < 512 ? Call(x, base, __imp__sub_826D2B50, id) : 99;
       ours = b < 32 && (brands >> b & 1);
     }
-    if (ours)
-      std::memcpy(bd::mem::at<u8>(out + kept++ * 32), bd::mem::at<u8>(at), 32);
+    own += ours;
+    kind[k] = ours ? 1 : std::any_of(others.begin(), others.end(), [&](u32 t) { return has(at, t); }) ? 3 : 2;
+  }
+  const bool open = own < (TitleHolder(title, 0) < 512 ? 1u : 2u);
+  u32 kept = 0;
+  for (u32 k = 0; k < n && kept < max; ++k)
+    if (kind[k] < (open ? 3 : 2))
+      std::memcpy(bd::mem::at<u8>(out + kept++ * 32), bd::mem::at<u8>(all + k * 32), 32);
+  static std::array<u32, 23> s_said{};
+  if (const u32 say = 1 + own + (open ? 1000 : 0) + kept * 10000; s_said[title] != say) {
+    s_said[title] = say;
+    BD_INFO("[univers] titles: tag title {}: {} team(s) of its brands, {} in all, {} ranked{}", title, own, n, kept,
+            open ? " (every brand's)" : "");
   }
   for (u32 k = kept; k < max; ++k)  // (the empty entries, as the game's)
     for (u32 w = 0; w < 8; ++w)

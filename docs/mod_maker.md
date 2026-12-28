@@ -95,7 +95,20 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   **PS2 (2.0, d'après Kaiko, MIT)** : bloc « PlayStation 2 » (10 jeux, de Just Bring It à SvR 2011 PS2), ISO 9660 ou dossier, reconnus par le numéro de série de `SYSTEM.CNF` (identifiants à nous `5032000N`) ; « non réglé » / « Choisir... » par ligne ; recherche en arrière-plan avec barre. Ce qui vient d'un disque PS2 reste à usage perso, jamais partagé. Ce qu'on peut en tirer : voir `docs/etude_sources_ps2_mod_maker_2_0.md`.
   **Lot 1 (entrées PS2 SvR 2007-2010)** : « Ajouter une entrée » prend ces disques ; `svr_old_entrance.h` lit les DPAC / DPK8 et les scripts en ordre PS2 (`ParseEvpPs2`), règles du jeu 360 (`Rules360`) ; sans noms ni objets propres ; mod marqué `private=1`. Vérifié sur des disques PS2 fabriqués depuis les 360 (scripts identiques, pistes identiques sauf le remplissage de zéros des entrées PS2). **Vérifié le 2026-12-07 sur les ISO PS2 PAL de l'utilisateur** contre ses ISO 360 : scripts identiques (2007 147/147, 2008 138/138, 2009 167/167, 2010 210/210), pistes identiques en 2007 (le remplissage de la dernière piste retiré, `ConvertEvt(..., ps2)`), 2008 136/138, 2009 167/167 ; 2010 : pistes PS2 allégées (valides, différentes). Entrées refusées : les mêmes que sur 360. Les 10 ISO PS2 sont reconnues (numéro de série) et lues.
 
-  **Lot 2 (catcheurs PS2, 2026-12-07)** : NOUVEAU CATCHEUR, apparence « PS2 » : on choisit un disque PS2 de MES DISQUES, puis le catcheur (noms lus dans les fiches CHAR du jeu, `ps2_star::Names`) et sa tenue ; la liste est lue en arrière-plan avec une barre. `ps2_star.h` (d'après `ps2_char.py` de Kaiko, MIT) lit CH.PAC (DPAC / DPK8), les modèles YOBJ, les images RTX3 / TIM2 ; `ToSource` en fait une `fbx_star::detail::Source` et `fbx_star::SourceToAttire` (l'import FBX coupé en deux : `LoadFbx` + `SourceToAttire`) pose et met à la taille sur le squelette de la base, une seule image de couleur. Le cou n'est pas tourné (`Source::no_aim`, sinon la tête de HCTP / SYM part en arrière) ; superpositions de sang / pansement retirées ; une maille par image. Mod marqué `private=1`. Vérifié hors jeu sur les 10 ISO PAL : 53 à 82 catcheurs nommés par jeu, rendus de face corrects (Kane 2008, Undertaker HCTP / SYM / 2011, RVD 2004 / 2006, Kane JBI). Limites : cheveux sans transparence (dessinés pleins), pas d'accessoires d'entrée ni de portraits PS2. Pas encore vu en jeu.
+  **Lot 2 (catcheurs PS2, 2026-12-07)** : NOUVEAU CATCHEUR, apparence « PS2 » : on choisit un disque PS2 de MES DISQUES, puis le catcheur (noms lus dans les fiches CHAR du jeu, `ps2_star::Names`) et sa tenue ; la liste est lue en arrière-plan avec une barre. `ps2_star.h` (d'après `ps2_char.py` de Kaiko, MIT) lit CH.PAC (DPAC / DPK8), les modèles YOBJ, les images RTX3 / TIM2 ; `ToSource` en fait une `fbx_star::detail::Source` et `fbx_star::SourceToAttire` (l'import FBX coupé en deux : `LoadFbx` + `SourceToAttire`) pose et met à la taille sur le squelette de la base, une seule image de couleur. Le cou n'est pas tourné (`Source::no_aim`, sinon la tête de HCTP / SYM part en arrière) ; superpositions de sang / pansement retirées ; une maille par image. Mod marqué `private=1`. Vérifié hors jeu sur les 10 ISO PAL : 53 à 82 catcheurs nommés par jeu, rendus de face corrects (Kane 2008, Undertaker HCTP / SYM / 2011, RVD 2004 / 2006, Kane JBI). Limites : pas d'accessoires d'entrée. **Corrigé le 2026-12-28** (Carlito de SvR 2006, signalé par un joueur : vu en jeu à l'envers) : 1) les normales PS2 rentrent dans le corps comme celles de SvR 2011 ; `ToSource` les donne maintenant sortantes (`flip_n`), sinon **tous** les catcheurs PS2 sortaient retournés comme un gant (dos vu à travers le torse) ; 2) cheveux et cils découpés (`CutOut`, règles de Kaiko) mis sur le modèle de cheveux 10000 de la base, alpha dans la normal map (base chauve : pleins, avec un avertissement) ; 3) logos et motifs transparents posés sur les vêtements fondus dans la couleur du dessous (`BakeOver`) ; 4) mâchoire et yeux suivent la tête (`face_with_head`) ; 5) UV ramenés bande par bande (coupe afro) ; 6) os `_wNN` de Just Bring It rendus au bon os (bras pliés) ; 7) portrait dessiné à partir du modèle, détouré (`model_portrait.h`, idée de Kaiko : SvR 2006 et suivants n'ont pas d'images de sélection sur le disque). « Une image à vous » : fond uni enlevé tout seul (case pour le garder ; un trou fermé, comme entre un bras et le corps, reste). Vérifié hors jeu : 294 catcheurs de SYM, HCTP, 2006 et 2008 convertis sans échec, 7 comparés au disque ; Carlito de SvR 2006 validé en jeu le 2026-12-28 (entrée, écran VS). Les mods PS2 déjà faits sont à refaire.
+
+  **Musique, vidéo et entrée du catcheur PS2 (2.1, 2026-12-28)** : choisir un catcheur PS2 reprend aussi, tout seul, ce que son disque a de lui.
+  - Musique : `ps2_media.h` (`Find`) la trouve (AFS / YAF / dossiers selon le jeu) ; lue par vgmstream, baissée à -18 dBFS si elle est plus forte.
+  - Vidéo : `ps2_movie.h`, lecteur MPEG-1 et IPU à nous, puis Bink 1 ; image 4:3 entière étirée sur l'écran, première minute (l'attente au moment de créer va de 15 à 50 s environ).
+  - Entrée : `ps2_media::EntranceOf` lit son numéro dans la fiche (JBI +0xE8, SYM +0xE4, HCTP +0xEC, 2004 +0x10C, 2006 PRO +0x128, 2009 +0xE8, 2010 +0x17C ; 2007 / 2008 : 4000 + numéro), puis `entrance_add::Port` en fait une entrée WWE '12 sous un numéro libre, écrite `entrance_own=` dans le mod.
+  - Pas repris : le disque SvR 2011 PS2 n'a pas d'entrée lisible ; Undertaker de HCTP (moto) ; les arbitres, commentateurs et quelques catcheurs n'ont ni vidéo ni entrée à eux. Leur entrée reste alors celle choisie sur la page. Objets propres à une entrée PS2 : pas repris, sauf ceux que WWE '12 a aussi.
+  - Vérifié hors jeu sur les dix disques : une vidéo par jeu regardée en images, quatre jouées jusqu'au fichier final ; presque toutes les entrées trouvées se convertissent. Vu en jeu le 2026-12-28 (Triple H de HCTP : musique, vidéo, entrée, « ça marche »). Les mods déjà créés sont à refaire.
+  - Mains (2026-12-28, d'après `hand_tracks.py` / `svr06_hands.py` de Kaiko) : les doigts restaient ouverts pendant l'entrée. JBI, SYM, HCTP et 2004 changent la forme des mains par événement (op 16) ; les formes sont lues sur le disque du joueur (M.PAC MOT/GAME n° 6, MOT/PTS pour JBI et SYM), 2006 a ses propres pistes. Refait pour toutes les personnes de l'entrée. Vaut aussi pour AJOUTER UNE ENTRÉE. Pas encore vu en jeu.
+  - Bouteille de Triple H : objet 2044 (HCTP, 2004) ou 69 (SYM), devient la 2049 de WWE '12, tenue dans la main droite d'après son propre mouvement (`PropBlock`, événement 188 repris ; au 1er essai elle suivait la trajectoire de l'entrée 102 de WWE '12 et restait au bord de la scène). Même mouvement propre pour les entrées SvR 2006 à 2011 : celle de SvR 2011 tombe à 1 mm de celle de WWE '12. L'eau crachée n'est pas reprise (effet propre à chaque jeu). Pas encore vu en jeu.
+  - Base : comme chez Kaiko (`ps2_port.py`), le catcheur du même nom dans WWE '12 (prises, notes), sinon le catcheur moyen ; une base choisie par le joueur est gardée.
+  - Visages figés (limite connue de la 2.1) : SYM à 2006 ont des os de lèvres, paupières et sourcils, aux mêmes noms que WWE '12, mais `ps2_star::ToSource` les rattache à la tête (seuls la mâchoire et les yeux sont gardés) ; JBI n'a qu'un os de tête. Piste : les garder (`Parent2011`, noms de `TargetBones`), puis vérifier en jeu que le visage ne se déforme pas (articulations à quelques cm).
+  L'entrée PS2 reste cochée d'office ; décochée, c'est celle de la base.
+  - Noms des entrées de Just Bring It corrigés à partir du n° 18 (la liste suivait l'ordre du programme, pas celui des fiches).
 
   **Lot 3, partie 1 (entrées HCTP / SvR 2004, 2026-12-07)** : AJOUTER UNE ENTRÉE propose Here Comes the Pain et SvR 2004 (PS2). `ps2_old_entrance.h` (d'après `hctp_entrance.py` / `hctp_motion.py` de Kaiko, MIT) lit PAC/EVTENT.PAC (scripts SEVP, pistes EVET), nomme les entrées depuis PAC/MOVES.PAC et en fait une entrée SvR 2011 (poses ré-encodées, scène et rampe surélevées de HCTP ramenées au sol, caméras 29 octets, événements gardés seulement quand 2011 fait la même chose, segment 0 de HCTP coupé à la première coupe caméra, SvR 2004 : sous-scènes regroupées en 5 segments) ; `svr_scenes` la finit en WWE '12 comme une SvR 2007-2010. Nos ajouts : pas de piste vide dans la banque (elle prenait les octets de la suivante, SvR 2004 3155) ; dans `svr11_entrance.h`, les positions du bassin triées quand une clé est atteinte après la suivante (pas de temps négatif) et l'échelle d'une piste de cordes sans biais agrandie si la première clé dépasse un s16 (seulement là où ça échouait avant). Vérifié hors jeu sur les ISO PAL : HCTP 181 / 185 entrées faites WWE '12 (les 4 entrées en moto refusées pour l'instant), SvR 2004 96 / 96. Limites : pas de mains animées (HCTP change les mains par événement), pas d'accessoires propres, pas de parties Create-An-Entrance. Mod `private=1`. Pas encore vu en jeu.
 
@@ -158,6 +171,12 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
   d'un jeu. 2K15-2K17 : une image 16:9 écrasée dans 320 × 320 → convertie en 512 × 288 ; 2K17 minitron `pac\mov\ss_mini`.
 - **MÉDIA** : portrait (SSFA/B/C HD et SD, vu en jeu) et musique d'entrée d'un catcheur du jeu (`media/music/NNN.mp3`,
   copiée au démarrage dans `music`, à choisir dans Créer une entrée). Remplacer le thème d'un catcheur du jeu : pas fait.
+- **MÉDIA, nom annoncé** (2.1, 2026-12-27, **à essayer en jeu**) : `media/names/NNN.wav` (catcheur du jeu) ou
+  `media/names/<dossier du mod>.wav` (catcheur ajouté, numéro lu dans `superstar_slots.txt`). Le Mod Maker décode le MP3
+  (vgmstream), coupe les silences, 30 s au plus, pic à -7 dB (niveau des voix du jeu) puis le réglage du volume. Dans le
+  jeu : `wwe12_announcer_names.cpp` (cvar `wwe12_announcer_names`, OFF tant que pas essayé). Remplace la
+  présentation complète à l'entrée, le nom seul (équipe, victoire) et la voix de Ricardo Rodriguez pour Del Rio (322).
+  Pas les équipes nommées, ni les commentateurs, ni les catcheurs créés. PC seulement. Idée de Kaiko (`voice=`).
 
 ## 7. Arènes
 
@@ -322,6 +341,10 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 - **FBX sur une tenue ou comme tenue d'entrée : EXPÉRIMENTAL (1.3, 2026-11-10, syntaxe seulement)** : « Importer sur la
   tenue N » / « Importer comme tenue d'entrée » (`fbx_star::FbxToAttire`), curseur « Sommets au plus » (4 000-30 000,
   défaut 12 000) ; avertissement `FbxWarning` ; l'utilisateur ne l'essaiera pas.
+- **Noms des catcheurs 2K** (`strings2k::SuperstarNames`, 2026-12-28) : une fiche parasite de 262 octets dans le `chEtc.pac`
+  de 2K14 à 2K17 faisait ignorer tous les vrais noms (depuis l'ajout de Legends of WrestleMania). Corrigé : 102 / 102 (2K14),
+  90 / 90 (2K15), 168 / 168 (2K16), 162 / 231 (2K17 : les autres n'ont pas de fiche nommée sur le disque ; nom deviné « ? » ou
+  `chNNN`). La page CATCHEURS prend la même liste que NOUVEAU CATCHEUR (`star_port::ListGame`).
 - **Retouche** (page CATCHEURS) : images de la tenue, Matières (brillance × `g_fSpecLev` / `g_fSpecLvBase`, teinte ×
   `g_f4MatDifCol`, en lot ; vu en jeu), panoplies.
 - **Panoplies (Superstar Threads)** : `EDIT/SSTL` (fiches de 484 o) ; le pack ajoute `edit_dlc05.pac` avec une fiche par
@@ -732,6 +755,44 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   Pas repris : son aperçu des scènes dans le Mod Maker, et le refus de partager une histoire qui utilise ces scènes.
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
   est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
+
+## Noms en double dans les listes (2026-12-28, demande de l'utilisateur)
+
+- Le disque a quatre noms en double : Edge 110 / 54 et Christian 276 / 55 (« (DLC) »), Michael Cole 50 / 150 et Jerry
+  Lawler 51 / 153. 50 et 51 sont les jouables (leurs vraies notes, fiche `chEtc.pac`) ; 150 et 153 les commentateurs
+  (toutes les notes à 50, comme l'arbitre 255), marqués « (commentator) ». Aucun n'est retiré.
+- Un seul endroit : `dlc_stars::DiscName`, aussi utilisé maintenant par la page des pancartes et la liste des vidéos.
+
+## Brillance des catcheurs repris de SvR (2026-12-28, demande de l'utilisateur : « se baser sur ceux de WWE '12 »)
+
+- Cause : chaque morceau du modèle prend la matière du morceau de WWE '12 le plus proche. SvR 2011 marque souvent sa peau
+  (`g_iMuscleParts`), SvR 2009 et 2010 jamais : bras, torses et jambes prenaient la matière des vêtements (`yCh_gear`,
+  spéculaire 5 à 50 + base 3). Sur 28 catcheurs communs aux deux jeux, 11 de SvR 2009 avaient 17 à 99 % de cette matière
+  sur de la peau (Beth Phoenix 34 %) ; chez WWE '12, presque rien.
+- Corrigé (`port_svr.h`) : `MarkSkin` reconnaît la peau à sa couleur (60 % de la surface du morceau) et lui donne une
+  matière de peau de WWE '12. Contrôle sur les modèles de WWE '12 : moins de 0,2 % des vêtements pris pour de la peau.
+  Après : 0 à 8 %, sauf ch137 (24 %, inchangé). Un modèle de base sans matière de peau (costumes : 187, 188) ne change pas.
+- `Shine` : la moyenne de toute l'image comptait cheveux et yeux (255). La peau ne dépasse plus celle du modèle de
+  WWE '12 ; ne fait que baisser. Vaut aussi pour SvR 2007, 2008, 2010 et 2011.
+- Image de relief nommée autrement (2009 ch154 « 5402Norm », 2008 ch12 « 1202bump ») : maintenant trouvée.
+- Validé en jeu par l'utilisateur (2026-12-28). Un catcheur déjà porté doit être refait dans le Mod Maker.
+
+## Photographes de Melina (2026-12-28, captures de l'utilisateur : « cameraman » en T)
+
+- Les quatre photographes sont un **objet** (2074, type 0x100), pas des personnages. SvR les anime avec une piste de corps
+  (21 os) ; WWE '12 avec ses propres os (Bip...). Le convertisseur leur donnait à tous le même bloc de WWE '12 (son entrée
+  571, premier photographe, premier segment) pour tous les segments : tous au même endroit, puis bras écartés.
+- Corrigé (`svr11_entrance.h`, `Convert`) : un objet dont le modèle de WWE '12 a un corps est converti comme le catcheur.
+  Vérifié hors jeu contre l'entrée 571 de WWE '12, la même : positions identiques à 1 cm près au début des segments, poses proches.
+- Entrées touchées : Melina, Nitro et Melina, MNM (et Joey Mercury en 2008), de SvR 2008 à 2011. 2074 est le seul objet de ce genre.
+  Une entrée déjà ajoutée doit être refaite dans le Mod Maker.
+- Premier essai en jeu (2026-12-28) : un seul photographe bougeait, un homme restait en T dans le ring. Cause : chaque
+  piste porte le numéro de son objet en texte (« 250NN », à +0x4C de l'en-tête) et le jeu cherche le mouvement par ce
+  numéro. Le convertisseur gardait celui de la piste copiée : les quatre photographes étaient tous « 25022 ». Les 2 415
+  pistes des 247 entrées de WWE '12 suivent la règle ; 92 entrées de SvR 2010, 73 de 2009 et 68 de 2008 avaient au moins
+  un mauvais numéro (objets, cordes, second catcheur). Corrigé dans `Convert`, plus aucun écart de SvR 2008 à 2011.
+- Tapis rouge (objet 2073 : Melina, MNM, Joey Mercury 2008) : jamais montré (`HideCarpet`, `svr_scenes.h`). Le mouvement
+  de WWE '12 (entrée 751) le tient à 1,20 m du sol et WWE '12 l'a retiré de son entrée de Melina (571). Validé en jeu par l'utilisateur (2026-12-28).
 
 ## Objets tenus en main des entrées SvR 2011 (2026-12-25)
 
