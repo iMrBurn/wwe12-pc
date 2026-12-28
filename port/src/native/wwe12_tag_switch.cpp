@@ -727,7 +727,8 @@ void Wwe12TagSwitchTick(const PPCContext &ctx, u8 *base) {
     bool ok = false;
     for (int i = 0; i < 6 && marks && !ok; ++i) {
       const u32 a = Actor(i);
-      if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Bone(a, 120, world)) {
+      // (not the computer's: some keep a pad number below 4 in these matches - issue #110, quinoesteban555)
+      if (a && bd::mem::try_load<u32>(a + 1760) == u32(p) && Method(ctx, base, a, 92) == 0 && Bone(a, 120, world)) {
         world[1] -= 65.f;
         ok = OnScreen(ctx, base, world, sx, sy);
       }
