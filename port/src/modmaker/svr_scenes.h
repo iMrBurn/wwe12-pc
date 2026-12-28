@@ -257,6 +257,22 @@ inline svr11_entrance::detail::PropNodes PropNodesOf(const disc::GameDisc &w12, 
   return out;
 }
 
+// The red carpet of Melina's and MNM's entrances (prop 2073): never shown. WWE '12's motion for it holds it 1.2 m above
+// the floor (its entrance 751) and WWE '12 took it out of its own Melina entrance (571): it cut her at the chest in a
+// match (the user's picture, 2026-12-28). An object's slots: 212 bytes, byte 2 set in the segments that show it.
+inline void HideCarpet(Bytes &evp) {
+  if (evp.size() < 0x4C)
+    return;
+  const size_t table = size_t(svrfmt::Be32(&evp[0x48])) + 8;
+  for (uint32_t i = 0, n = svrfmt::Be32(&evp[0x40]) & 0xffff; i < n && table + 32 * size_t(i + 1) <= evp.size(); ++i) {
+    const size_t q = table + 32 * size_t(i), slots = size_t(svrfmt::Be32(&evp[q + 28])) + 8;
+    if (svrfmt::Be32(&evp[q + 4]) != 2073 || svrfmt::Be32(&evp[q + 8]) != 0x100)
+      continue;
+    for (uint32_t s = 0; s < svrfmt::Be32(&evp[q + 24]) >> 16 && slots + 212 * size_t(s + 1) <= evp.size(); ++s)
+      evp[slots + 212 * size_t(s) + 2] = 0;
+  }
+}
+
 inline bool Convert(const disc::GameDisc &w12, int number, const Bytes &evp11, const Bytes &evt11,
                     std::vector<Part> &out, std::string *why, const disc::GameDisc *src = nullptr) {
   const Bytes &base = Base12(w12);
@@ -273,6 +289,7 @@ inline bool Convert(const disc::GameDisc &w12, int number, const Bytes &evp11, c
   const auto nodes = kSvrPropMotion ? PropNodesOf(w12, src, props, donors) : svr11_entrance::detail::PropNodes();
   if (!svr11_entrance::Convert(evt11, evp11, base, evz, evp, why, &donors, &nodes))
     return false;
+  HideCarpet(evp);
   out.push_back({number, "EVP", std::move(evp)});
   out.push_back({number, "EVZ", std::move(evz)});
   return true;

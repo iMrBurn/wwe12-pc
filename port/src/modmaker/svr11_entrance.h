@@ -2561,8 +2561,17 @@ inline bool Convert(const Bytes &ymks, const Bytes &evp11, const Bytes &base_evz
       if (all && !lights.empty())
         blocks = std::move(lights);
     }
-    if (!blocks.empty())
+    if (!blocks.empty()) {
+      // (ours) the record's name is its object's number, "250NN" at +0x4C: the game finds an object's motion by it. A
+      // header taken from another record (a prop's donor, another index) kept that one's: Melina's four photographers
+      // were all "25022", one moved and three stood arms out in the ring; her red carpet floated (2026-12-28)
+      if (hdr.size() >= 0x70 && hdr[0x4C] == '2') {
+        char name[16];
+        snprintf(name, sizeof(name), "%05u", 25000 + unsigned(n));
+        memcpy(&hdr[0x4C], name, 5);
+      }
       out.back().data = BuildRecord(hdr, blocks, ctx);
+    }
   }
   if (!ctx.ok)
     return fail(ctx.why);

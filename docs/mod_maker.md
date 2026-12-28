@@ -751,7 +751,14 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - Corrigé (`svr11_entrance.h`, `Convert`) : un objet dont le modèle de WWE '12 a un corps est converti comme le catcheur.
   Vérifié hors jeu contre l'entrée 571 de WWE '12, la même : positions identiques à 1 cm près au début des segments, poses proches.
 - Entrées touchées : Melina, Nitro et Melina, MNM (et Joey Mercury en 2008), de SvR 2008 à 2011. 2074 est le seul objet de ce genre.
-  Une entrée déjà ajoutée doit être refaite dans le Mod Maker. À voir en jeu.
+  Une entrée déjà ajoutée doit être refaite dans le Mod Maker.
+- Premier essai en jeu (2026-12-28) : un seul photographe bougeait, un homme restait en T dans le ring. Cause : chaque
+  piste porte le numéro de son objet en texte (« 250NN », à +0x4C de l'en-tête) et le jeu cherche le mouvement par ce
+  numéro. Le convertisseur gardait celui de la piste copiée : les quatre photographes étaient tous « 25022 ». Les 2 415
+  pistes des 247 entrées de WWE '12 suivent la règle ; 92 entrées de SvR 2010, 73 de 2009 et 68 de 2008 avaient au moins
+  un mauvais numéro (objets, cordes, second catcheur). Corrigé dans `Convert`, plus aucun écart de SvR 2008 à 2011.
+- Tapis rouge (objet 2073 : Melina, MNM, Joey Mercury 2008) : jamais montré (`HideCarpet`, `svr_scenes.h`). Le mouvement
+  de WWE '12 (entrée 751) le tient à 1,20 m du sol et WWE '12 l'a retiré de son entrée de Melina (571). À voir en jeu.
 
 ## Objets tenus en main des entrées SvR 2011 (2026-12-25)
 
