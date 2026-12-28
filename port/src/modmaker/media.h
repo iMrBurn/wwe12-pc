@@ -28,6 +28,7 @@
 #include "imgui.h"
 #include "mod_version.h"
 #include "bink2.h"
+#include "ps2_movie.h"
 #include "game_discs.h"
 #include "mods.h"
 #include "screens_ui.h"
@@ -125,14 +126,8 @@ class MovieEditor {
   }
   // (the titantron at 512 x 288; the minitron, e.g. WWE 2K17's 256 x 128, at its own size; either may be "")
   void UseBink2(const fs::path &top, const fs::path &bottom) {
-    if (conv_.joinable()) {
-      conv_cancel_ = true;
-      conv_.join();
-      conv_cancel_ = false;
-    }
-    conv_err_.clear();
-    conv_done_ = false;
-    conv_progress_ = 0;
+    StopConverting();
+    conv_ps2_ = false;
     conv_top_out_ = top.empty() ? fs::path() : TempDir() / (top.stem().wstring() + L"_t.bik");
     conv_bottom_out_ = bottom.empty() ? fs::path() : TempDir() / (bottom.stem().wstring() + L"_b.bik");
     conv_ = std::thread([this, top, bottom] {
@@ -152,6 +147,35 @@ class MovieEditor {
     });
   }
   void UseBink2(const fs::path &bk2, bool bottom) { UseBink2(bottom ? fs::path() : bk2, bottom ? bk2 : fs::path()); }
+  // Stops a conversion under way, if any.
+  void StopConverting() {
+    if (conv_.joinable()) {
+      conv_cancel_ = true;
+      conv_.join();
+      conv_cancel_ = false;
+    }
+    conv_err_.clear();
+    conv_done_ = false;
+    conv_progress_ = 0;
+  }
+  // Its own titantron from a PS2 disc's movie (ps2_movie.h: .sfd or .ipu), made into a 4:3 Bink 1 on a worker thread;
+  // the minitron as the titantron.
+  void UseOwnPs2(std::vector<uint8_t> movie, const std::wstring &stem) {
+    StopConverting();
+    conv_ps2_ = true;
+    top_ = kOwn;
+    bottom_ = kSameAsTop;
+    fit_ = MOVIE_STRETCH;  // (its whole 4:3 picture: filling the 16:9 screen cut heads off, 2026-12-28)
+    top_file_.clear();
+    conv_top_out_ = TempDir() / (L"ps2_" + stem + L".bik");
+    conv_bottom_out_.clear();
+    conv_ = std::thread([this, movie = std::move(movie)] {
+      std::wstring err;
+      const bool ok = ps2_movie::ToBink(movie, conv_top_out_, 320, 240, &conv_progress_, &conv_cancel_, &err);
+      conv_err_ = ok ? std::wstring() : (err.empty() ? L"?" : err);
+      conv_done_ = true;
+    });
+  }
   bool Converting() const { return conv_.joinable(); }
   // Its own titantron and minitron from movies laid out like the game's (e.g. SvR 2011's .bik: its top and bottom).
   void UseOwnFiles(const fs::path &top, const fs::path &bottom) {
@@ -170,28 +194,36 @@ class MovieEditor {
     UseBink2(bk2, mini);
   }
 
+  // A movie converted (UseBink2, UseOwnPs2): taken, whichever step of a page is shown.
+  void Poll() {
+    if (!conv_.joinable() || !conv_done_)
+      return;
+    conv_.join();
+    if (!conv_err_.empty())
+      return;
+    if (!conv_top_out_.empty())
+      top_file_ = conv_top_out_;
+    if (!conv_bottom_out_.empty())
+      bottom_file_ = conv_bottom_out_;
+    MakePreview();
+  }
+
   // The choices and the pictures. Returns nothing: Ready() says whether there is something to make.
   void Draw(bool fr, const char *id) {
     ImGui::PushID(id);
-    if (conv_.joinable() && conv_done_) {  // (a Bink 2 movie converted)
-      conv_.join();
-      if (conv_err_.empty()) {
-        if (!conv_top_out_.empty())
-          top_file_ = conv_top_out_;
-        if (!conv_bottom_out_.empty())
-          bottom_file_ = conv_bottom_out_;
-        MakePreview();
-      }
-    }
+    Poll();
     if (conv_.joinable()) {
-      ImGui::TextDisabled("%s", fr ? "Lecture de la vidéo Bink 2..." : "Reading the Bink 2 movie...");
+      ImGui::TextDisabled("%s", conv_ps2_ ? (fr ? "Lecture de la vidéo du disque PS2..." : "Reading the PS2 disc's movie...")
+                                          : (fr ? "Lecture de la vidéo Bink 2..." : "Reading the Bink 2 movie..."));
       ImGui::SameLine();
       ImGui::ProgressBar(conv_progress_ / 100.0f, ImVec2(220, 0));
     } else if (!conv_err_.empty()) {
       ImGui::PushTextWrapPos(0);
       ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s%s",
-                         fr ? "Vidéo Bink 2 non lue : " : "Bink 2 movie not read: ", Utf8(conv_err_).c_str());
-      if (bink2::Found().kind == bink2::Kind::kNone)
+                         conv_ps2_ ? (fr ? "Vidéo du disque PS2 non lue : " : "PS2 disc's movie not read: ")
+                                   : (fr ? "Vidéo Bink 2 non lue : " : "Bink 2 movie not read: "),
+                         Utf8(conv_err_).c_str());
+      if (!conv_ps2_ && bink2::Found().kind == bink2::Kind::kNone)
         ImGui::TextDisabled("%s", fr ? "Installez RAD Video Tools (gratuit) : voir MES DISQUES."
                                      : "Install RAD Video Tools (free): see MY GAME DISCS.");
       ImGui::PopTextWrapPos();
@@ -493,6 +525,7 @@ class MovieEditor {
   std::atomic<int> conv_progress_{0};
   fs::path conv_top_out_, conv_bottom_out_;
   std::wstring conv_err_;
+  bool conv_ps2_ = false;  // (from a PS2 disc: UseOwnPs2)
 };
 
 // The temporary folder for movies being made and game movies copied out.

@@ -2337,6 +2337,21 @@ inline void JbiElfNames(const disc::GameDisc &g, std::map<int, std::string> &ros
         break;
       roster[i] = nm;
     }
+  // (the scripts' people are the superstars' record numbers, M.PAC's CHAR "0000".., name at +0xF2: from 18 on not the
+  // program's roster order - entrance 40 was called Shane McMahon's and is Trish Stratus' -, 2026-12-28)
+  std::vector<Row> rows;
+  if (Dpac(g, "M.PAC", rows, true))
+    for (const auto &r : rows) {
+      Bytes d;
+      if (r.group == "CHAR" && !r.name.empty() && r.name.find_first_not_of("0123456789 ") == std::string::npos &&
+          ReadRow(g, "M.PAC", r, d) && d.size() == 512) {
+        std::string nm;
+        for (size_t i = 0xF2; i < 0xF2 + 30 && d[i]; ++i)
+          nm += char(d[i]);
+        if (!nm.empty())
+          roster[std::atoi(r.name.c_str())] = nm;
+      }
+    }
   auto alpha = [](const std::string &s) { return !s.empty() && std::isalpha(uint8_t(s[0])); };
   auto s16at = [&](long o) { return o >= 0 && size_t(o) + 4 <= elf.size() ? int16_t(U16(elf, size_t(o) + 2)) : 0; };
   static const char tag[] = "Tag Original1", trio[] = "Trio Original1";

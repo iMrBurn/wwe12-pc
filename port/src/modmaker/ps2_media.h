@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "game_disc.h"
+#include "ps2_old_entrance.h"
 #include "ps2_star.h"
 #include "theme_source.h"
 
@@ -196,6 +197,61 @@ inline Media Find(const disc::GameDisc &d, uint32_t title, int cid, const std::m
       out.movie.clear(), out.movie_what.clear();
   }
   return out;
+}
+
+// The number of superstar `cid`'s own entrance in its game (entrance_add::Port's), 0 if none: u16 in its record, JBI
+// +0xE8, SYM +0xE4, HCTP +0xEC, SvR (2004) +0x10C, 2006 PRO +0x128 (ours, 2026-12-28: checked against the entrances'
+// names and people), 2009 +0xE8 and 2010 +0x17C (after its music and movie, svr_old_entrance::EntranceOf); 4000 + its
+// number in 2007 / 2008. SvR 2011's disc has none the converter reads.
+inline int EntranceOf(const disc::GameDisc &d, uint32_t title, int cid, const std::map<int, std::string> &names) {
+  using namespace detail;
+  struct Spec {
+    uint32_t title;
+    const char *file, *entry;
+    size_t at;
+  };
+  static constexpr Spec kSpecs[] = {
+      {0x50320001, "M.PAC", nullptr, 0xE8},    {0x50320002, "PAC/M.PAC", "ALL", 0xE4},
+      {0x50320003, "PAC/M.PAC", "ALL", 0xEC},  {0x50320004, "PAC/M.PAC", "ALL", 0x10C},
+      {0x50320005, "PAC/M.PAC", "PRO", 0x128}, {0x50320008, "PAC/CH/CHETC.PAC", "PRO", 0xE8},
+      {0x50320009, "PAC/CH/CHETC.PAC", "PRO", 0x17C},
+  };
+  const int number = ps2_star::RecordNumber(title, cid);
+  if (number < 0)
+    return 0;
+  if (title == 0x50320006 || title == 0x50320007)
+    return 4000 + number;
+  for (const auto &s : kSpecs) {
+    if (s.title != title)
+      continue;
+    const auto recs = ps2_star::CharRecords(d, s.file, s.entry);
+    const auto me = recs.find(number);
+    if (me == recs.end() || me->second.size() < s.at + 2)
+      return 0;
+    const int e = U16(me->second, s.at);
+    std::set<std::string> with;  // (who has it, by name)
+    for (const auto &[n, r] : recs)
+      if (r.size() >= s.at + 2 && U16(r, s.at) == e)
+        if (const auto nm = names.find(n); nm != names.end())
+          with.insert(Lower(nm->second));
+    if (with.size() < 4)
+      return e;
+    // (the game's stand-in, the staff's: The Rock's in SvR 2006, Chris Benoit's in JBI; only its owner's then)
+    auto plain = [](const std::string &t) {
+      std::string o;
+      for (char c : Lower(t))
+        if (std::isalnum(uint8_t(c)))
+          o += c;
+      return o;
+    };
+    const auto mine = names.find(number);
+    if (!ps2_old_entrance::Handles(title) || mine == names.end())
+      return 0;
+    const auto list = ps2_old_entrance::List(d, title);
+    const auto it = list.find(e);
+    return it != list.end() && plain(it->second).find(plain(mine->second)) != std::string::npos ? e : 0;
+  }
+  return 0;
 }
 
 }  // namespace ps2_media

@@ -132,3 +132,5 @@ Lecture seule, sur les 10 ISO PAL et l'outil de Kaiko `ps2_media.py` (MIT). Rien
 Où lire le numéro de la musique et de la vidéo d'un catcheur : l'en-tête de `ps2_media.py` (un octet ou un u16 de sa
 fiche, selon le jeu). Un numéro partagé par 4 catcheurs ou plus est un bouche-trou du jeu : garder celui de la base.
 Reste à vérifier : SvR 2011 PS2 (pas couvert par Kaiko), et si Windows lit ces `.sfd` sans lecteur à nous.
+
+**Fait le 2026-12-28 pour la 2.1** : musique, vidéo et entrée, voir `docs/mod_maker.md`. Correction : vgmstream, livré avec le Mod Maker, lit déjà l'ADX et l'ADS ; aucun décodeur de son à nous n'a été nécessaire.
