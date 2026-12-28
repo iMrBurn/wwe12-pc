@@ -380,19 +380,30 @@ extern "C" REX_FUNC(sub_823C1E68) {
     bd::mem::store<u32>(floor + 236, alpha);
 }
 
-// The match options' ENTRANCE row: sub_82603C10(select, match type; 119 = the select's own, +36) says whether the type
-// has entrances (option 38 = 1; the Chamber's is 0x80: row greyed, OFF). It feeds the row's look (sub_825F3EA8), its
-// starting value (sub_82603C80 -> select +48) and LEFT / RIGHT (sub_82604D48). Opened for the Chamber, ON at first as
-// in the other matches; the player's choice then decides (sub_82A38718 above no longer forces it).
-REX_EXTERN(__imp__sub_82603C10);
-extern "C" REX_FUNC(sub_82603C10) {
-  const u32 select = ctx.r3.u32;
-  u32 type = ctx.r4.u32;
-  __imp__sub_82603C10(ctx, base);
-  if (!REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+// The menus' ENTRANCE. sub_82A30688(rule) gives a rule's option block; its byte 38 is the entrances' (bit 7 = kept by
+// the rule, the rest = its value): 1 in a normal match, 0x80 for the Chamber, so locked and OFF. Every menu asks there:
+//  - the exhibition's own screen (superstar select): sub_828AB2E0 = "may the player change it", sub_828A9A50 = the value
+//    put in the match's record (+9) when the rule is locked, sub_828A97A0 = the player's change (test 4, 2026-12-28);
+//  - the other match options page (sub_82603C10, which only this file opened before: not the screen used).
+// So the byte itself becomes a normal match's, in the game's memory only: the player's ON / OFF then goes to the match,
+// and nothing forces it.
+REX_EXTERN(__imp__sub_82A30688);
+extern "C" REX_FUNC(sub_82A30688) {
+  const u32 rule = ctx.r3.u32;
+  __imp__sub_82A30688(ctx, base);
+  if (!ChamberEntrances(rule))
     return;
-  if (type == 119)
-    type = bd::mem::try_load<u32>(select + 36);
-  if (ChamberEntrances(type))
-    ctx.r3.u64 = 1;
+  const u32 at = ctx.r3.u32 + 38;
+  if (bd::mem::try_load<u8>(at) == 0x80) {
+    bd::mem::store<u8>(at, u8(1));
+    BD_INFO("[chamber entrances] rule {}: the menus' ENTRANCE opened (was locked, OFF)", rule);
+  }
+}
+
+// The exhibition's ENTRANCE changed by the player: r4 = ON.
+REX_EXTERN(__imp__sub_828A97A0);
+extern "C" REX_FUNC(sub_828A97A0) {
+  if (REXCVAR_GET(wwe12_chamber_entrances))
+    BD_INFO("[chamber entrances] menu: ENTRANCE set to {}", ctx.r4.u32 ? "ON" : "OFF");
+  __imp__sub_828A97A0(ctx, base);
 }

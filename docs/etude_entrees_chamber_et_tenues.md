@@ -64,3 +64,8 @@ Vu par l'utilisateur au troisième essai : la plaque du nom s'affiche et le matc
   réglages que la fonction des vitres donne à ses propres grillages ;
 - **caméra dans les chaînes** : les caméras d'entrée sont placées sans tenir compte de la cage. À moins de 1,50 m du mur (cylindre de 7 m de
   rayon), le mur seul n'est plus dessiné ; le sol et les cabines restent. Les caméras elles-mêmes ne bougent pas. À voir en jeu.
+
+**Quatrième essai (2026-12-28, `test_chamber4.log`)** : ENTRANCE toujours pas réglable, donc aucune entrée. La ligne ouverte (`sub_82603C10`) est
+celle d'un autre écran. En Exhibition, c'est l'écran de choix des catcheurs : `sub_828AB2E0` (réglable ?), `sub_828A9A50` (valeur imposée),
+`sub_828A97A0` (choix du joueur). Tous lisent l'octet 38 du bloc d'options de la règle (`sub_82A30688`), 0x80 pour le Chamber : c'est lui qui est
+maintenant ouvert, en mémoire seulement.
