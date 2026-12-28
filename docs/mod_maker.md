@@ -743,6 +743,20 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
 - Arbitre et annonceur : même règle de taille, même principe. Chez lui l'arène nomme son arbitre et un modèle trop gros
   est refusé ; chez nous le modèle est réduit (et l'arène nomme aussi son arbitre depuis le 2026-12-23). Rien à corriger.
 
+## Brillance des catcheurs repris de SvR (2026-12-28, demande de l'utilisateur : « se baser sur ceux de WWE '12 »)
+
+- Cause : chaque morceau du modèle prend la matière du morceau de WWE '12 le plus proche. SvR 2011 marque souvent sa peau
+  (`g_iMuscleParts`), SvR 2009 et 2010 jamais : bras, torses et jambes prenaient la matière des vêtements (`yCh_gear`,
+  spéculaire 5 à 50 + base 3). Sur 28 catcheurs communs aux deux jeux, 11 de SvR 2009 avaient 17 à 99 % de cette matière
+  sur de la peau (Beth Phoenix 34 %) ; chez WWE '12, presque rien.
+- Corrigé (`port_svr.h`) : `MarkSkin` reconnaît la peau à sa couleur (60 % de la surface du morceau) et lui donne une
+  matière de peau de WWE '12. Contrôle sur les modèles de WWE '12 : moins de 0,2 % des vêtements pris pour de la peau.
+  Après : 0 à 8 %, sauf ch137 (24 %, inchangé). Un modèle de base sans matière de peau (costumes : 187, 188) ne change pas.
+- `Shine` : la moyenne de toute l'image comptait cheveux et yeux (255). La peau ne dépasse plus celle du modèle de
+  WWE '12 ; ne fait que baisser. Vaut aussi pour SvR 2007, 2008, 2010 et 2011.
+- Image de relief nommée autrement (2009 ch154 « 5402Norm », 2008 ch12 « 1202bump ») : maintenant trouvée.
+- Mesuré hors jeu seulement. Un catcheur déjà porté doit être refait dans le Mod Maker.
+
 ## Photographes de Melina (2026-12-28, captures de l'utilisateur : « cameraman » en T)
 
 - Les quatre photographes sont un **objet** (2074, type 0x100), pas des personnages. SvR les anime avec une piste de corps
@@ -758,7 +772,7 @@ manifest et crée le show (CREATE A SHOW, `wwe12_universe.cpp`), option `wwe12_u
   pistes des 247 entrées de WWE '12 suivent la règle ; 92 entrées de SvR 2010, 73 de 2009 et 68 de 2008 avaient au moins
   un mauvais numéro (objets, cordes, second catcheur). Corrigé dans `Convert`, plus aucun écart de SvR 2008 à 2011.
 - Tapis rouge (objet 2073 : Melina, MNM, Joey Mercury 2008) : jamais montré (`HideCarpet`, `svr_scenes.h`). Le mouvement
-  de WWE '12 (entrée 751) le tient à 1,20 m du sol et WWE '12 l'a retiré de son entrée de Melina (571). À voir en jeu.
+  de WWE '12 (entrée 751) le tient à 1,20 m du sol et WWE '12 l'a retiré de son entrée de Melina (571). Validé en jeu par l'utilisateur (2026-12-28).
 
 ## Objets tenus en main des entrées SvR 2011 (2026-12-25)
 

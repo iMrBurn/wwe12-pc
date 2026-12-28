@@ -283,6 +283,7 @@ inline void KeepChains(const svrfmt::Model &svr, const std::vector<M4> &ws, cons
 // and the eyes' pieces move as the body does: each model's own children gave the head another turn, and its own
 // skeleton another place: SvR 2011 Big Show's eye pieces 35 cm over his head, his body taller than their skeleton).
 using Turns = std::map<std::string, std::array<M4, 2>>;  // name -> {turn, move}
+constexpr const char *kSkinMark = "(skin)";  // (a parameter MarkSkin adds to a mesh in memory, never written)
 inline bool ConvertModel(const svrfmt::Model &svr, const svrfmt::Model &base, svrfmt::Model &out, Report *rep,
                          bool keep_chains = false, const Turns *turns_in = nullptr, Turns *turns_out = nullptr) {
   if (!base.w12 || base.meshes.empty() || svr.meshes.empty())
@@ -539,6 +540,10 @@ inline bool ConvertModel(const svrfmt::Model &svr, const svrfmt::Model &base, sv
     for (const auto &p : src.params)
       if (p.name == "g_iMuscleParts" && p.value.size() >= 4 && svrfmt::Be32(p.value.data()) != 0)
         muscle = true;
+    // (skin by its colour, MarkSkin: never the clothes' material, 5 to 50 times shinier)
+    bool skin = false;
+    for (const auto &p : src.params)
+      skin = skin || p.name == kSkinMark;
     const std::string part = out.parts.empty() ? "" : out.parts[size_t(part_of[mi])].name;
     const auto c = detail::Centroid(dst);
     int best = -1;
@@ -550,6 +555,8 @@ inline bool ConvertModel(const svrfmt::Model &svr, const svrfmt::Model &base, sv
           continue;  // (the body is skin: the base's gear there is tape, pads...)
         if (muscle && b.shader != "yCh_skin")
           continue;  // (a muscle region is skin)
+        if (skin && b.shader.rfind("yCh_skin", 0) != 0)
+          continue;
         if (pass == 0 && (base_part[bi] < 0 || base.parts[size_t(base_part[bi])].name != part))
           continue;
         const auto bc = detail::Centroid(b);
@@ -636,11 +643,114 @@ inline bool ConvertModel(const svrfmt::Model &svr, const svrfmt::Model &base, sv
   return true;
 }
 
+using UvTri = std::array<std::array<float, 2>, 3>;
+
+// The texels of a w x h picture inside UV triangles (one over half the picture is skipped: wrapped UVs).
+inline std::vector<uint8_t> UvMask(const std::vector<UvTri> &tris, int w, int h) {
+  std::vector<uint8_t> keep(size_t(w) * h, 0);
+  for (const auto &t : tris) {
+    float x[3], y[3];
+    for (int c = 0; c < 3; ++c) {
+      x[c] = t[size_t(c)][0] * w;
+      y[c] = t[size_t(c)][1] * h;
+    }
+    const int x0 = std::max(0, int(std::floor(std::min({x[0], x[1], x[2]})))),
+              x1 = std::min(w - 1, int(std::ceil(std::max({x[0], x[1], x[2]})))),
+              y0 = std::max(0, int(std::floor(std::min({y[0], y[1], y[2]})))),
+              y1 = std::min(h - 1, int(std::ceil(std::max({y[0], y[1], y[2]}))));
+    const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+    if (std::abs(area) < 1e-6f || x1 - x0 > w / 2 || y1 - y0 > h / 2)
+      continue;
+    for (int py = y0; py <= y1; ++py)
+      for (int px = x0; px <= x1; ++px) {
+        const float cx = px + 0.5f, cy = py + 0.5f;
+        const float w0 = (x[1] - cx) * (y[2] - cy) - (x[2] - cx) * (y[1] - cy);
+        const float w1 = (x[2] - cx) * (y[0] - cy) - (x[0] - cx) * (y[2] - cy);
+        const float w2 = (x[0] - cx) * (y[1] - cy) - (x[1] - cx) * (y[0] - cy);
+        if ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0))
+          keep[size_t(py) * w + px] = 1;
+      }
+  }
+  return keep;
+}
+
+// A mesh's triangles on its picture.
+inline std::vector<UvTri> UvTris(const svrfmt::Mesh &m) {
+  std::vector<UvTri> out;
+  for (const auto &st : m.strips)
+    for (size_t q = 0; q + 2 < st.indices.size(); q += st.IsStrip() ? 1 : 3)
+      if (const auto &ix = st.indices; ix[q] < m.uvs.size() && ix[q + 1] < m.uvs.size() && ix[q + 2] < m.uvs.size())
+        out.push_back({m.uvs[ix[q]], m.uvs[ix[q + 1]], m.uvs[ix[q + 2]]});
+  return out;
+}
+
+inline std::vector<UvTri> SkinTris(const svrfmt::Model &m) {
+  std::vector<UvTri> out;
+  for (const auto &q : m.meshes)
+    if (q.shader.rfind("yCh_skin", 0) == 0) {
+      const auto t = UvTris(q);
+      out.insert(out.end(), t.begin(), t.end());
+    }
+  return out;
+}
+
+// A skin colour, dark or light: red over green over blue, its hue (8 to 30 degrees) and saturation (0.22 to 0.7).
+inline bool SkinColour(const uint8_t *p) {
+  const int r = p[0], g = p[1], b = p[2], d = r - b;
+  if (r < 40 || g < b || g > r || d * 100 < r * 22 || d * 100 > r * 70)
+    return false;
+  const int hue = 60 * (g - b) / d;
+  return hue >= 8 && hue <= 30;
+}
+
+// Skin by its colour. SvR 2009 has no muscle regions (g_iMuscleParts, SvR 2011's mark of the skin), and a base's
+// clothes were often the nearest mesh: arms, chests and legs took yCh_gear (specular level 5 to 50 and a base level
+// of 3, for skin's 5 and 0) and shone like leather (the user, 2026-12-28). A mesh drawn with the attire's colour
+// picture, 60% of its places skin-coloured, gets kSkinMark; ConvertModel then gives it a skin material of the base.
+// Not when the base has no skin material (managers in suits: their faces are yCh_gear in WWE '12 too).
+inline int MarkSkin(svrfmt::Model &svr, const svrfmt::Model &base, const svrfmt::Image &colour) {
+  bool any = false;
+  for (const auto &b : base.meshes)
+    any = any || b.shader.rfind("yCh_skin", 0) == 0;
+  if (!any || colour.w <= 0 || colour.h <= 0)
+    return 0;
+  constexpr int kSize = 256;
+  int marked = 0;
+  for (auto &m : svr.meshes) {
+    if (m.shader == "yReflect")
+      continue;
+    bool own = true;
+    for (const auto &p : m.params)
+      if (p.name == "texDiffuse" && p.type == 15 && p.value.size() >= 4)
+        if (const uint32_t v = svrfmt::Be32(p.value.data()); v < svr.textures.size())
+          own = SameName(svr.textures[v], "color");
+    if (!own)
+      continue;
+    const auto mask = UvMask(UvTris(m), kSize, kSize);
+    size_t all = 0, skin = 0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x)
+        if (mask[size_t(y) * kSize + x]) {
+          ++all;
+          skin += SkinColour(&colour.rgba[(size_t(y * colour.h / kSize) * colour.w + x * colour.w / kSize) * 4]);
+        }
+    if (all && skin * 10 >= all * 6) {
+      m.params.push_back({kSkinMark, 0, {}});
+      ++marked;
+    }
+  }
+  return marked;
+}
+
 // WWE '12 reads how much the skin shines in the normal map's alpha (Orton's chest: 16 in WWE '12, 45 in SvR 2011's:
 // the ported Orton shone too much). SvR's normal map with its alpha scaled to 0.8 of the base's mean, in the base's
 // format: SvR's is more contrasted, so at the base's mean its bright patches still shone more (Drew McIntyre of SvR,
 // skin: p90 38 for WWE '12's 31, "a bit too shiny", 2026-10-27); 0.8 brings them to the base's.
-inline Bytes Shine(const Bytes &svr_normal, const Bytes &base_normal) {
+// svr_skin / base_skin (UV triangles of the two skins): no more than the base's skin either. The whole picture's mean
+// takes in the hair and the eyes, 255 there: over Beth Phoenix (39, her skin 20) the skin came out nearly twice hers
+// (SvR 2009, "they shine too much", 2026-12-28). Only ever lowers.
+inline Bytes Shine(const Bytes &svr_normal, const Bytes &base_normal, const std::vector<UvTri> &svr_skin = {},
+                   const std::vector<UvTri> &base_skin = {}) {
   svrfmt::Image s, b;
   svrfmt::DdsInfo si, bi;
   if (!svrfmt::DdsDecode(svr_normal, s) || !svrfmt::DdsDecode(base_normal, b) || !svrfmt::DdsInfoOf(svr_normal, si) ||
@@ -652,10 +762,22 @@ inline Bytes Shine(const Bytes &svr_normal, const Bytes &base_normal) {
       t += im.rgba[q];
     return t / std::max<size_t>(1, im.rgba.size() / 4);
   };
+  auto skin_mean = [](const svrfmt::Image &im, const std::vector<UvTri> &tris) {
+    const auto mask = UvMask(tris, im.w, im.h);
+    double t = 0, n = 0;
+    for (size_t q = 0; q < mask.size(); ++q)
+      if (mask[q])
+        t += im.rgba[q * 4 + 3], ++n;
+    return n ? t / n : 0;
+  };
   const double ms = mean(s), mb = mean(b) * 0.8;
-  if (ms < 1 || std::abs(ms - mb) < 2)
+  if (ms < 1)
     return svr_normal;
-  const double k = mb / ms;
+  double k = std::abs(ms - mb) < 2 ? 1 : mb / ms;
+  if (const double ss = skin_mean(s, svr_skin), sb = skin_mean(b, base_skin); ss >= 1 && sb >= 1)
+    k = std::min(k, sb / ss);
+  if (k == 1)
+    return svr_normal;
   for (size_t q = 3; q < s.rgba.size(); q += 4)
     s.rgba[q] = uint8_t(std::min(255.0, s.rgba[q] * k + 0.5));
   return svrfmt::DdsEncode(s, bi.format, si.mips > 1);
@@ -855,37 +977,6 @@ inline void HangHair(const svrfmt::Model &svr, svrfmt::Model &out, const svrfmt:
       }
     }
   }
-}
-
-using UvTri = std::array<std::array<float, 2>, 3>;
-
-// The texels of a w x h picture inside UV triangles (one over half the picture is skipped: wrapped UVs).
-inline std::vector<uint8_t> UvMask(const std::vector<UvTri> &tris, int w, int h) {
-  std::vector<uint8_t> keep(size_t(w) * h, 0);
-  for (const auto &t : tris) {
-    float x[3], y[3];
-    for (int c = 0; c < 3; ++c) {
-      x[c] = t[size_t(c)][0] * w;
-      y[c] = t[size_t(c)][1] * h;
-    }
-    const int x0 = std::max(0, int(std::floor(std::min({x[0], x[1], x[2]})))),
-              x1 = std::min(w - 1, int(std::ceil(std::max({x[0], x[1], x[2]})))),
-              y0 = std::max(0, int(std::floor(std::min({y[0], y[1], y[2]})))),
-              y1 = std::min(h - 1, int(std::ceil(std::max({y[0], y[1], y[2]}))));
-    const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-    if (std::abs(area) < 1e-6f || x1 - x0 > w / 2 || y1 - y0 > h / 2)
-      continue;
-    for (int py = y0; py <= y1; ++py)
-      for (int px = x0; px <= x1; ++px) {
-        const float cx = px + 0.5f, cy = py + 0.5f;
-        const float w0 = (x[1] - cx) * (y[2] - cy) - (x[2] - cx) * (y[1] - cy);
-        const float w1 = (x[2] - cx) * (y[0] - cy) - (x[0] - cx) * (y[2] - cy);
-        const float w2 = (x[0] - cx) * (y[1] - cy) - (x[1] - cx) * (y[0] - cy);
-        if ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0))
-          keep[size_t(py) * w + px] = 1;
-      }
-  }
-  return keep;
 }
 
 // WWE '12's hair shader cuts the hair out with the NORMAL map's alpha (the base's: white strands with their tips),
@@ -1236,6 +1327,14 @@ inline bool OldSvrPictures(svrfmt::ArcNode &svr) {
     }
   if (colour < 0)
     return false;
+  // (a normal map under another name: 2009 ch154's "5402Norm", 2008 ch12's "1202bump": unseen, the base's stayed, its
+  // relief and shine on another body's places)
+  for (size_t i = 0; i < st.size() && normal < 0; ++i) {
+    const std::string n = lower(st[i].name);
+    if (int(i) != colour && n.find("blood") == std::string::npos &&
+        (n.find("norm") != std::string::npos || n.find("bump") != std::string::npos || n.ends_with("_n")))
+      normal = int(i);
+  }
   std::vector<svrfmt::BundleTexture> rest;
   for (size_t i = 0; i < st.size(); ++i)
     if (int(i) != colour) {
@@ -1370,6 +1469,14 @@ inline bool PortAttire(svrfmt::ArcNode &svr, svrfmt::ArcNode &base, Report *rep,
     rep->notes.push_back("already a WWE '12 attire: taken as it is");
     return true;
   }
+  svrfmt::Image sheet;  // (its colour picture)
+  if (const svrfmt::ArcNode *n = child(svr, 12)) {
+    std::vector<svrfmt::BundleTexture> st;
+    if (svrfmt::BundleRead(svrfmt::ArchiveData(*n), st) && !st.empty() && !svrfmt::DdsDecode(st[0].data, sheet))
+      sheet = {};
+  }
+  if (const int n = MarkSkin(ms, mb, sheet); n > 0)
+    rep->notes.push_back(std::to_string(n) + " mesh(es) of skin by their colour");
   Turns turns;  // (the body's, for its other models)
   if (!ConvertModel(ms, mb, mo, rep, false, nullptr, &turns))
     return fail("the model can't be converted");
@@ -1383,7 +1490,8 @@ inline bool PortAttire(svrfmt::ArcNode &svr, svrfmt::ArcNode &base, Report *rep,
   // his hair model, both on the shins, stood off the legs - those models' WWE '12 skeletons have the head alone; Jay,
   // 2026-11-07)
   {
-    auto merge = [&](const svrfmt::Model &xs, const std::string &what) {
+    auto merge = [&](svrfmt::Model xs, const std::string &what) {
+      MarkSkin(xs, mb, sheet);
       svrfmt::Model xo;
       Report extra;
       if (!ConvertModel(xs, mb, xo, &extra, false, &turns))
@@ -1621,7 +1729,7 @@ inline bool PortAttire(svrfmt::ArcNode &svr, svrfmt::ArcNode &base, Report *rep,
       for (auto &t : bt)
         for (const auto &u : st)
           if (t.name == "normal" && u.name == "normal") {
-            t.data = Shine(u.data, t.data);
+            t.data = Shine(u.data, t.data, SkinTris(mo), SkinTris(mb));
             if (colour)
               // (the eyes' pieces too: WWE '12 cuts them out by the normal map's alpha as well - its own eyelashes are
               // opaque in the colour - SvR 2011 Big Show's goatee was cut away, 2026-10-31)
