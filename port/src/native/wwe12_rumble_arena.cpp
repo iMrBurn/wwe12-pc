@@ -182,3 +182,20 @@ extern "C" REX_FUNC(sub_82A2FA48) {
   if (REXCVAR_GET(wwe12_rumble_arena_trace) && ctx.r3.u32 && FirstTime(lr ^ 0x80000000u))
     BD_INFO("[rumble arena] trace: is-Rumble = 1 asked from lr {:08X}", lr);
 }
+
+// ---- Entrances in the Elimination Chamber (the user's wish, 2026-12-28; docs/etude_entrees_chamber_et_tenues.md) ----
+// Option 38 of a rule's OPT record says whether the match has entrances; the Chamber's rules (39, 40) have it locked off
+// (0x80), and sub_82A3E090(rule, out, player's options) would turn it off again for a Chamber ring if it were only
+// unlocked. So: set in the options that function hands out (the match set-up's + 12, then G + 12), the record untouched.
+REXCVAR_DEFINE_BOOL(wwe12_chamber_entrances, false, "WWE12",
+                    "Elimination Chamber: the Superstars' entrances are played (off until seen in game)");
+REX_EXTERN(__imp__sub_82A3E090);
+extern "C" REX_FUNC(sub_82A3E090) {
+  const u32 rule = ctx.r3.u32, out = ctx.r4.u32;
+  __imp__sub_82A3E090(ctx, base);
+  if ((rule != 39 && rule != 40) || !out || !REXCVAR_GET(wwe12_chamber_entrances) || !bd::mem::ready())
+    return;
+  const u32 before = bd::mem::try_load<u8>(out + 38);
+  bd::mem::store<u8>(out + 38, 1);
+  BD_INFO("[chamber entrances] rule {}: entrances {} -> 1", rule, before);
+}

@@ -13,7 +13,7 @@ Demande de l'utilisateur (via la Main). Lecture du code et des fichiers seulemen
 - **Ce qu'on ne sait pas** : `bg21` a moins d'écrans que la 14 (modèle 800 seul, pas 801-809) ; la rampe du Chamber est notée à 2,73 m contre
   1,80 m ailleurs (`docs/mod_maker.md`, sans dire si c'est la 14 ou la 21) : pieds dans le vide ou dans le sol possibles ; la mise en place des cabines après
   les entrées ; la mémoire à 6 catcheurs.
-- **Premier pas** : une option coupée par défaut qui met cet octet à 1 pour 39 et 40, puis un seul essai.
+- **Premier pas, codé et compilé le 2026-12-28, pas encore vu en jeu** : `wwe12_chamber_entrances` (coupée par défaut, `wwe12_rumble_arena.cpp`) : l'octet mis à 1 pour les règles 39 et 40 à la sortie de `sub_82A3E090` (journal « [chamber entrances] »).
 - **Repli** si la 21 ne va pas : jouer les entrées dans l'arène 14, puis charger la 21 pour le match. Bien plus gros.
 
 ## 2. Plus de 4 tenues
@@ -32,3 +32,5 @@ Demande de l'utilisateur (via la Main). Lecture du code et des fichiers seulemen
 - **À vérifier pour 2** : le chargement d'un fichier `000NNN42` et plus, les images du menu, nos propres limites à 4 (Mod Maker, `superstar_pack.h`,
   entrées par tenue, SUPERSTAR LOOKS, Univers).
 - Sauvegarde : rien vu qui garde ce choix en exhibition ; l'Univers le garde dans notre fichier texte `universe_attires.txt`.
+
+Décision de l'utilisateur (2026-12-28, via la Main) : 4 tenues suffisent, point abandonné.
