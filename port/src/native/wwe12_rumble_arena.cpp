@@ -333,9 +333,9 @@ static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
 // Its height (the user's test, 2026-12-29: that cage "a bit too high"). In an arena with a raised ramp each prop of an
 // entrance has its floor's height put in +756 by sub_828D9980 (its component: +32 -> the prop, whose +80 is its model); the
 // cage's is that plus wwe12_chamber_door_drop. For the test, numpad - / + or Page Down / Page Up (down / up, 1 cm, held: repeated) move it.
-// 125: the user's own setting in game (16:45, 2026-12-29). The log showed why: the "base" node stays at 0, the 120 of its
+// 120: the user put it about there in game (125, 2026-12-29). The log showed why: the "base" node stays at 0, the 120 of its
 // track (chamber_door::Cage) is not taken, so the cage stood 1.20 m too high.
-REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 125, "WWE12",
+REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 120, "WWE12",
                      "Chamber entrance through the door: the cage lower by this many cm");
 REXCVAR_DEFINE_BOOL(wwe12_chamber_door_adjust, false, "WWE12",
                     "Test: numpad - / + or Page Down / Page Up move the cage of the Chamber's door entrance down / up, its height in the log");

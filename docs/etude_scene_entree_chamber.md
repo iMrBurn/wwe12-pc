@@ -72,7 +72,7 @@ Option `wwe12_chamber_door`, éteinte, avec `wwe12_chamber_entrances`. Essai : `
 
 ### Retours de l'utilisateur (2026-12-29)
 
-- Premier essai en jeu : la scène se joue avec sa cage. « La cage un peu trop haute » : elle l'était de 1,20 m (le jeu ne prend pas la hauteur 120 de la piste « base ») ; fixé à 125 cm plus bas, valeur choisie par l'utilisateur en jeu (`wwe12_chamber_door_drop`) ; réglage en direct pour l'essai
+- Premier essai en jeu : la scène se joue avec sa cage. « La cage un peu trop haute » : elle l'était de 1,20 m (le jeu ne prend pas la hauteur 120 de la piste « base ») ; fixé à 120 cm plus bas, l'utilisateur l'avait mise à peu près là en jeu, à 125 ; « Sheamus traverse la cage » aux cordes venait de là : à la bonne hauteur, son squelette ne la touche sur aucune image, calcul hors du jeu (`wwe12_chamber_door_drop`) ; réglage en direct pour l'essai
   (`wwe12_chamber_door_adjust` : Page suivante / Page précédente ou pavé numérique - / +, hauteur dans le journal).
 - Porte ouverte tout au long de la scène (elle s'ouvrait à l'image 450).
 - **Écrans géants** (`wwe12_chamber_screens`, coupé, pas encore vu en jeu) : l'arène 21 a la même scène que la 14 (l'arène du PPV), au même
