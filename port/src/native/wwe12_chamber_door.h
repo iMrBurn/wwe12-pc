@@ -455,27 +455,31 @@ inline bool Play(const Scene &scene, const d::Raw &own, d::Raw &out, std::string
   return true;
 }
 
-// The steps up to the cage's floor, which WWE '12's scenes don't have: blocks of steel (its prop kStep), each from the
-// ground to its own height, one behind the other. The game draws a prop at the size its track says (its own entrances
-// 571 and 139 do).
+// The steps up to the cage's floor, which WWE '12's scenes don't have, made of its steel steps' upper part (its prop
+// kStep), turned with its front to the ramp. The prop is two steps by itself: the low one 34.8 deep and 0.516 of its
+// height, then the top, whole for 25.5 before the notch that takes the ring's post. So the first two steps are one prop,
+// and behind it each step is two, one a little further back to fill the other's notch; their low steps are inside the
+// props in front. The game draws a prop at the size its track says (its own entrances 571 and 139 do).
 constexpr uint32_t kStep = 2646;
 struct Stair {
-  double height, z0, z1;  // how high its top is from the ground; from where to where
+  double height, edge, deep, wide;  // its top from the ground; where the top starts (z); its depth's scale; its width
 };
-constexpr Stair kStairs[] = {{24, 806, 842}, {48, 775, 810}, {72, 743, 779}, {96, 709, 747}};
-constexpr double kStairX = 12, kStairWide = 130;
+constexpr Stair kStairs[] = {
+    {48, 810, 1.05, 132}, {72, 778.5, 0.9, 131}, {71.6, 765, 0.9, 130}, {96, 747, 0.9, 129}, {95.6, 732, 0.9, 128}};
+constexpr double kStairX = 12;
 inline d::Raw StairRaw(const Stair &s, int last) {
   d::Raw raw;
   d::RawTrack t;
   t.hash = yanm::NameHash("base"), t.flags = 0x2300;
   auto &rot = t.c[d::kRot16], &size = t.c[d::kScale], &pos = t.c[d::kPos16];
   rot.on = size.on = pos.on = true;
-  // (the prop as modelled: 98 wide, 49 high, 110 deep, on its base's middle)
+  // (as modelled: 98 wide, 49 high; its low step towards -z, the top from z -20.2)
   d::Key turn, big, still;
-  big.v[0] = int(kStairWide / 98 * 256), big.v[1] = int(s.height / 49 * 256), big.v[2] = int((s.z1 - s.z0) / 110 * 256);
+  turn.v[1] = -32768;
+  big.v[0] = int(s.wide / 98 * 256), big.v[1] = int(std::lround(s.height / 49 * 256)), big.v[2] = int(s.deep * 256);
   rot.keys = {turn, turn}, size.keys = {big, big}, pos.keys = {still, still};
   rot.keys[1].dt = size.keys[1].dt = pos.keys[1].dt = last;
-  pos.scale = 0, pos.bias = {kStairX, 120, (s.z0 + s.z1) / 2};
+  pos.scale = 0, pos.bias = {kStairX, 120, s.edge - 20.2 * s.deep};
   raw.tracks.push_back(t);
   return raw;
 }

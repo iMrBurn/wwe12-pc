@@ -103,7 +103,7 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
 - **Données de 2K19** : jamais dans le dépôt sans l'accord de l'utilisateur sur le risque de DMCA ; sinon, seulement depuis le jeu du joueur.
 - À regarder aussi : le plancher autour du ring se voit mal pendant la scène (retour de l'utilisateur).
 
-## La scène 25000 de WWE 2K19 convertie pour Sheamus (29/12/2026, pas encore vue en jeu)
+## La scène 25000 de WWE 2K19 convertie pour Sheamus (29/12/2026, vue en jeu : « nickel », escalier à retourner)
 
 - Rien de 2K19 n'est dans le dépôt ni dans l'exe : la conversion écrit `chamber_scene_279.bin` dans le dossier du joueur
   (ici `Documents\wwe12_test`), que `chamber_door::ReadScene` lit au démarrage. Sans ce fichier, l'ancienne scène reste.
@@ -115,6 +115,8 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
   2 degrés, bras droit et doigts 5 à 12). Une rotation fixe par os, en orientation du monde.
 - Montage : images 27 à 759 de 2K19 (plan large, puis caméra à côté des marches), et à leur coupe suivante la fin de
   l'entrée de Sheamus à partir de son image 733. Tout avance de 152 cm, car le sol de notre cage commence à la porte.
-- Escalier : quatre blocs du jeu (objet 2646) redimensionnés par leur piste d'échelle, marches de 24 cm sous ses pas.
+- Escalier : cinq blocs du jeu (objet 2646) redimensionnés par leur piste d'échelle, marches de 24 cm sous ses pas. Ce bloc
+  est déjà un petit escalier de deux marches avec une encoche derrière : il faut le tourner de 180 degrés (premier essai :
+  « à l'envers »), et doubler les blocs pour boucher les encoches.
 - Sol autour du ring : grillage à trous dont les faces regardent vers le bas dans la cage des scènes, donc très sombre ; le
   grillage du match (modèle 1) est dessiné en plus.

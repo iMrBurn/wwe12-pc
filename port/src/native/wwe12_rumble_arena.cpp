@@ -463,7 +463,7 @@ extern "C" REX_FUNC(sub_823BFCD8) {  // the structure's model r4
   const u32 i = ctx.r4.u32;
   if (t_glass_only && i == 3) {  // (the wall's net: the floor's in its place, below)
     ctx.r4.u64 = 1;
-  } else if (t_glass_only && i != 5 && i != 6) {
+  } else if (t_glass_only && i != 1 && i != 5 && i != 6) {  // (1, the floor's net: twice, it shows better)
     ctx.r3.u64 = EmptyModel();
     return;
   }
