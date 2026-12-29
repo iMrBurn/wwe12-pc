@@ -6,8 +6,9 @@ code du Mod Maker de WWE '12 et les trois recomps présents sur le PC. La copie 
 ## En bref
 
 - **Un seul Mod Maker pour les trois jeux**, avec une fiche par jeu.
-- **Commencer par 2K16.** C'est le seul qui sait déjà installer un mod **et** corriger le catalogue du jeu (partie 2).
-  Ensuite 2K15, puis 2K17, le plus difficile.
+- **Les trois jeux avancent ensemble** (décision de l'utilisateur, 2026-12-29) : chaque étape est validée sur 2K15,
+  2K16 et 2K17 avant la suivante. 2K16 sait déjà corriger le catalogue du jeu (partie 2) : sa méthode sert aux autres.
+  2K17 est le plus difficile ; s'il bloque, on le dit et on décide, on ne bricole pas.
 - Lire les fichiers de ces jeux : on sait déjà en grande partie. **Les réécrire pour que ces jeux les acceptent :
   jamais prouvé.** C'est la première chose à faire, avant toute page.
 - Première version : images et tenues, rien d'autre.
@@ -21,7 +22,7 @@ code du Mod Maker de WWE '12 et les trois recomps présents sur le PC. La copie 
 | Corrige le catalogue | **Non** | **Oui** (`launcher/ModStore.cs`) | **Non** |
 | Archives | EPAC, proche de WWE '12 | EPAC un peu différent, compressé | HSPC, nouveau : les noms sont **codés** |
 | Ajouter une entrée dans une archive | Oui | Oui | **Non pour l'instant** : on ne sait pas coder un nouveau nom |
-| Difficulté | Moyenne | **La plus simple pour commencer** | La plus élevée |
+| Difficulté | Moyenne | **La plus simple** | La plus élevée |
 
 ## 2. Le piège à connaître : le catalogue
 
@@ -66,17 +67,18 @@ On ne passe à l'étape suivante que si la précédente est validée.
 **Étape 0 : la preuve sans jeu.** Ouvrir toutes les archives des trois jeux et les réenregistrer sans rien changer.
 Il faut retrouver le même contenu partout. Noter chaque fichier qui échoue.
 
-**Étape 1 : la preuve en jeu (2K16).** Trois essais, un par un :
+**Étape 1 : préparer les recomps.** 2K15 : corriger le catalogue. 2K17 : un vrai dossier de mods, avec la correction
+du catalogue. 2K16 : déjà fait, vérifier seulement. Chaque changement se fait dans le recomp concerné.
+
+**Étape 2 : la preuve en jeu.** Trois essais **pour chaque jeu**, un par un :
 1. une archive réenregistrée sans changement : le jeu démarre et le match se joue ;
 2. la même avec une image changée, de même taille ;
 3. la même avec un contenu plus gros, catalogue corrigé.
 
 **Si l'essai 1 ou 3 échoue, on règle ça avant de dessiner la moindre page.**
 
-**Étape 2 : première version, 2K16 seulement.** Choisir un catcheur, voir sa tenue en 3D, exporter l'image, la
-remplacer, créer le mod, l'activer, le retirer. Avec « Vérifier mes mods ». La donner à quelques testeurs.
-
-**Étape 3 : 2K15 puis 2K17.** Mêmes pages. Pour 2K17, il faut d'abord un vrai dossier de mods dans le recomp.
+**Étape 3 : première version, pour les trois jeux.** Choisir le jeu, puis le catcheur, voir sa tenue en 3D, exporter
+l'image, la remplacer, créer le mod, l'activer, le retirer. Avec « Vérifier mes mods ». La donner à quelques testeurs.
 
 **Étape 4 : la suite, une chose à la fois :** tenue d'un autre jeu 2K, Blender, musiques, nouveaux catcheurs, prises
 et entrées, arènes. Vidéos quand on saura les écrire.
@@ -95,8 +97,12 @@ Sur WWE '12 on les a découvertes après coup (4 tenues par catcheur, 35 arènes
 
 1. **Où ranger ce projet ?** Conseil : un nouveau dépôt à part, car il sert trois jeux. Partir d'une copie des parties
    utiles, sans toucher au Mod Maker de WWE '12.
-2. **Quel jeu en premier ?** Conseil : 2K16. Je n'ai pas trouvé son image disque à côté des autres : il faudra
-   indiquer où est le jeu.
+
+Décidé le 2026-12-29 : les trois jeux dès la première version.
+
+Où sont les jeux sur ce PC (lecture seule) : 2K15 et 2K17 en image disque dans `Desktop\WWE ISOS`, 2K16 en image
+disque dans `Desktop\WWE 2K16 Recomp`. Les mises à jour de 2K16 et 2K17 sont dans le dossier `userdata\title_update`
+de chaque recomp.
 
 À respecter : aucune donnée de jeu dans le dépôt ni dans les zips ; licence GPL-3.0 comme les autres ; crédit à Kaiko
 (formats des archives, import `.fbx`) et aux autres auteurs repris dans `THIRD_PARTY.md`.
@@ -106,7 +112,7 @@ Sur WWE '12 on les a découvertes après coup (4 tenues par catcheur, 35 arènes
 ```
 On commence un Mod Maker commun pour WWE 2K15, 2K16 et 2K17 PC. Lis d'abord
 Documents\WWE12-PC\wwe12-pc\docs\plan_mod_maker_2k.md.
-Fais seulement l'étape 0 : un outil qui ouvre chaque archive des jeux (en lecture seule), la réenregistre en
+Les trois jeux avancent ensemble. Fais seulement l'étape 0 : un outil qui ouvre chaque archive des trois jeux (en lecture seule), la réenregistre en
 mémoire et compare. Réutilise port\src\modmaker\svrfmt de WWE '12, avec les crédits. Ne modifie aucun fichier du
 jeu, ne dessine aucune page. Donne-moi ensuite, pour chaque jeu : combien de fichiers passent, lesquels échouent
 et pourquoi. Réponds en français simple.
