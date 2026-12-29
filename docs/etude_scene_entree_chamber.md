@@ -134,3 +134,18 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
 - Ceux déjà entrés : chaque script d'entrée a cinq objets (1 à 5) pour eux, remplis par `sub_828CF1A0` depuis la liste de
   la place (+44), que `sub_82A3F2B0` ne prépare que jusqu'à 4 participants. À 6, on les remplit après `sub_828D11A0` :
   les quatre premiers dans les cabines (437, 437), le cinquième sur le ring. Pose : animation 25001 du fichier commun 100.
+
+## Une scène pour chacun (2026-12-29, à voir en jeu)
+
+- Demande de l'utilisateur : une scène de transition propre à certains, comme les entrées à la mallette. 2K19 a 40 scènes
+  à un seul catcheur ; le modèle de l'objet 0 du script (numéro x 100) dit à qui. Neuf existent dans WWE '12 : The Rock 100
+  (25422), Stone Cold 101 (25441), Triple H 102 (25424), Undertaker 103 (25428 ; aussi 25423), Randy Orton 161 (25418),
+  Daniel Bryan 324 (25400), Arn Anderson 334 (25419), Vader 337 (25429), Brock Lesnar 343 (25405).
+- Les autres se partagent six scènes d'hommes (25000 à 25005) et quatre de femmes (25100 à 25103), toujours la même pour un
+  catcheur. Femme : octet 238 de sa fiche CHAR/DAT = 1 ; dans les entrées, modèles 164 174 182 224 228 290 291 292 (174 :
+  la DIVA créée, 104 : le SUPERSTAR créé).
+- Fichiers `chamber_scene_<numéro | men_2-6 | women_1-4>.bin` dans le dossier du joueur ; 279 sert aussi de scène commune.
+  Chaque scène a sa longueur (5 à 48 s) : elle s'arrête à la première coupe de caméra une fois sur le plancher de la cage.
+- Une partie des fichiers est compressée en Oodle : lue avec la DLL du 2K19 du joueur, sur place (`k19/ood.py`).
+- Contrôles hors du jeu : 142 entrées, 0,51 degré et 0,06 cm d'écart au plus après la scène ; pieds sur les marches ;
+  catcheur à l'image d'un bout à l'autre (sauf le dernier quart de seconde du plan large de 25004).

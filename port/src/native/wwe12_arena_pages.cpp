@@ -733,17 +733,19 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                         (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "") +
-                                        (ChamberDoorOn() ? "d2" : "")};
+                                        (ChamberDoorOn() ? "d3" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
   }
   if (ChamberDoorOn()) {
-    std::error_code ec;
-    const fs::path f = user_root / ("chamber_scene_" + std::to_string(chamber_door::kNumber) + ".bin");
-    if (const auto size = fs::file_size(f, ec); !ec)
-      extra.push_back("scene " + std::to_string(size) + " " +
-                      std::to_string(static_cast<long long>(fs::last_write_time(f, ec).time_since_epoch().count())));
+    for (const char *name : chamber_door::kSceneFiles) {
+      std::error_code ec;
+      const fs::path f = user_root / ("chamber_scene_" + std::string(name) + ".bin");
+      if (const auto size = fs::file_size(f, ec); !ec)
+        extra.push_back("scene " + std::string(name) + " " + std::to_string(size) + " " +
+                        std::to_string(static_cast<long long>(fs::last_write_time(f, ec).time_since_epoch().count())));
+    }
   }
   if (Wwe12StoryScenesOn())  // (the library is made from the DLC's own)
     for (const auto &p : Wwe12StoryDlcLibraries(user_root / "0000000000000000" / "54510890" / "00000002")) {
@@ -1699,21 +1701,29 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     parts[l.rel].push_back(std::move(part));
   }
   if (ChamberDoorOn()) {
-    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_279.bin in the user folder;
+    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_*.bin in the user folder;
     // docs/etude_scene_entree_chamber.md): never part of the port. With it, every superstar's own entrance goes through the
-    // door (100-599: one superstar; the teams' are 600 and up); without it, Sheamus's alone, made from his own walk.
+    // door (100-599: one superstar; the teams' are 600 and up), some with a scene of their own (SceneOf); without it, Sheamus's alone, made from his own walk.
     const std::string first = std::to_string(chamber_door::kNumber);
-    chamber_door::Scene scene;
-    {
+    chamber_door::Scenes scenes;
+    std::string read;
+    for (const char *name : chamber_door::kSceneFiles) {
       std::vector<uint8_t> file;
-      const bool read = ReadHost(user_root / ("chamber_scene_" + first + ".bin"), file) && chamber_door::ReadScene(file, scene);
-      REXLOG_INFO("[chamber door] scene file: {}", file.empty() ? "none" : read ? "read" : "not as expected");
+      chamber_door::Scene one;
+      if (!ReadHost(user_root / ("chamber_scene_" + std::string(name) + ".bin"), file) || file.empty())
+        continue;
+      if (chamber_door::ReadScene(file, one))
+        scenes[name] = std::move(one), read += std::string(" ") + name;
+      else
+        REXLOG_WARN("[chamber door] scene file {} not as expected", name);
     }
+    REXLOG_INFO("[chamber door] scene files:{}", read.empty() ? " none" : read);
+    const bool scene = !scenes.empty();
     struct Job {
       std::string rel, group, name;
       std::vector<uint8_t> evp, evz, evp2, evz2;  // (as the game's file has them; made)
       bool made = false;
-      std::string why;
+      std::string why, scene;
     };
     std::vector<Job> jobs;
     for (int file = 0; file < 10; ++file) {
@@ -1743,7 +1753,9 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       for (size_t i; (i = next.fetch_add(1)) < jobs.size();) {
         Job &job = jobs[i];
         const bool packed[] = {svrfmt::IsBpe(job.evp), svrfmt::IsBpe(job.evz)};
-        job.made = chamber_door::Make(svrfmt::Unpack(job.evp), svrfmt::Unpack(job.evz), job.evp2, job.evz2, job.why, &scene);
+        const auto script = svrfmt::Unpack(job.evp);
+        job.made = chamber_door::Make(script, svrfmt::Unpack(job.evz), job.evp2, job.evz2, job.why,
+                                      chamber_door::SceneOf(scenes, script, atoi(job.name.c_str()), &job.scene));
         job.evp = {}, job.evz = {};
         if (job.made && packed[0])
           job.evp2 = svrfmt::BpeEncode(job.evp2);
@@ -1758,12 +1770,14 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     for (auto &t : threads)
       t.join();
     size_t made = 0;
+    std::map<std::string, std::string> with;  // (scene -> the entrances with it)
     for (auto &job : jobs) {
       if (!job.made) {
         REXLOG_WARN("[chamber door] entrance {} played as it is: {}", job.name, job.why);
         continue;
       }
       ++made;
+      with[job.scene] += " " + job.name;
       for (const bool script : {true, false}) {
         Part part;
         part.group = (script ? "EVP" : "EVZ") + job.group;
@@ -1774,6 +1788,8 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       }
     }
     REXLOG_INFO("[chamber door] {} entrances of {} made to go through the cage's door", made, jobs.size());
+    for (const auto &[name, of] : with)
+      REXLOG_INFO("[chamber door] scene {}:{}", name.empty() ? "his own walk" : name, of);
   }
   for (auto &s : Wwe12StoryScenes(mods, content, true, read_game)) {
     Part part;

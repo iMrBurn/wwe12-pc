@@ -221,11 +221,13 @@ inline d::V3 Cross(const d::V3 &a, const d::V3 &b) {
 // looks, column 2 = up, column 0 = their product (read in the game's own blocks).
 // (with a scene: its own camera instead of the shots)
 struct Scene;
+inline int Ropes(const Scene *scene);
 inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys);
 inline bool Turns(const d::RawTrack &o, int from, std::vector<At> &keys);
 inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys);
 inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, int join, d::Raw &out, std::string &why) {
   out = own;
+  const int ropes = Ropes(scene);
   int found = 0;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
     const uint32_t h = own.tracks[i].hash;
@@ -254,7 +256,7 @@ inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::
       if (!(k == d::kRot16 ? Turns(own.tracks[i], join, after) : Places(own.tracks[i], join, after)))
         return why = "an empty camera track", false;
       for (const auto &x : after)
-        keys.push_back({x.t + kRopes - join, x.v});
+        keys.push_back({x.t + ropes - join, x.v});
       d::Comp c;
       c.on = true;
       if (!Relative(k, keys, c, to.c[size_t(k)]))
@@ -294,20 +296,22 @@ inline d::Raw Cage(int last) {
 }
 
 // ---- a scene of its own for the frames before kRopes, in place of the clips above: every turn of his body, his way and
-// the camera. Read from a file made on the player's PC from the games they own (WWE 2K19's scene 25000); nothing of it is
-// here. Little endian: "CDS1", frames, body keys, body tracks, camera keys; the body keys' frames; per track its name's
+// the camera. Read from a file made on the player's PC from the games they own (WWE 2K19's scenes 25000 to 25452); nothing of
+// it is here. Little endian: "CDS1", frames, body keys, body tracks, camera keys; the body keys' frames; per track its name's
 // hash and an s16 x3 turn per key; his place, float x3 per key; per camera key: frame, eye, turn, target, fields.
 struct Scene {
   struct Eye {
     int f;
     d::V3 eye, turn, target, fov;
   };
+  int frames = 0;  // its length: his own entrance goes on there
   std::vector<int> at;
   std::map<uint32_t, std::vector<d::V3>> turns;
   std::vector<d::V3> root;
   std::vector<Eye> eyes;
   explicit operator bool() const { return !at.empty(); }
 };
+inline int Ropes(const Scene *scene) { return scene && *scene ? scene->frames : kRopes; }
 inline bool ReadScene(const Bytes &b, Scene &out) {
   out = {};
   size_t o = 4;
@@ -328,10 +332,11 @@ inline bool ReadScene(const Bytes &b, Scene &out) {
   if (b.size() < 20 || std::memcmp(b.data(), "CDS1", 4) != 0)
     return false;
   const uint32_t frames = get(uint32_t{}), keys = get(uint32_t{}), tracks = get(uint32_t{}), eyes = get(uint32_t{});
-  if (frames != uint32_t(kRopes) || keys < 2 || keys > frames || tracks > 200 || eyes < 2 || eyes > frames ||
+  if (frames < 60 || frames > 6000 || keys < 2 || keys > frames || tracks > 200 || eyes < 2 || eyes > frames ||
       b.size() != 20 + 4 * keys + tracks * (4 + 6 * size_t(keys)) + 12 * size_t(keys) + eyes * size_t(52))
     return false;
   Scene s;
+  s.frames = int(frames);
   for (uint32_t i = 0; i < keys; ++i)
     s.at.push_back(get(int32_t{}));
   for (uint32_t i = 0; i < tracks; ++i) {
@@ -350,9 +355,9 @@ inline bool ReadScene(const Bytes &b, Scene &out) {
     e.f = get(int32_t{}), e.eye = place(), e.turn = place(), e.target = place(), e.fov = place();
     s.eyes.push_back(e);
   }
-  const auto rising = [](const auto &v, const auto &f) {
+  const auto rising = [&](const auto &v, const auto &f) {
     for (size_t i = 0; i < v.size(); ++i)
-      if (f(v[i]) < (i ? f(v[i - 1]) + 1 : 0) || f(v[i]) >= kRopes)
+      if (f(v[i]) < (i ? f(v[i - 1]) + 1 : 0) || f(v[i]) >= int(frames))
         return false;
     return true;
   };
@@ -458,11 +463,11 @@ inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys) {
   return true;
 }
 // A segment's tracks for the way through the door: before kRopes the scene's (the superstar's body, and what is worn on
-// all of it, with the same bones), or what they are at `join`, held; then the segment's own from `join` on, at kRopes.
+// all of it, with the same bones), or what they are at `join`, held; then the segment's own from `join` on, at `ropes`.
 // `away`: out of sight before that (a thing carried or left on his way round the ring).
-inline bool Join(const Scene *scene, const d::Raw &own, int join, bool away, d::Raw &out, std::string &why) {
+inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, bool away, d::Raw &out, std::string &why) {
   out = own;
-  const int shift = kRopes - join;
+  const int shift = ropes - join;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
     const auto &o = own.tracks[i];
     auto &t = out.tracks[i];
@@ -492,7 +497,7 @@ inline bool Join(const Scene *scene, const d::Raw &own, int join, bool away, d::
         for (size_t j = 0; j < scene->at.size(); ++j)
           keys.push_back({scene->at[j], scene->root[j]});
       else
-        for (int f : {0, kRopes - 1})
+        for (int f : {0, ropes - 1})
           keys.push_back({f, {after[0].v[0], after[0].v[1] + (away ? 3000 : 0), after[0].v[2]}});
       for (const auto &x : after)
         keys.push_back({x.t + shift, x.v});
@@ -514,7 +519,7 @@ inline bool Join(const Scene *scene, const d::Raw &own, int join, bool away, d::
         else
           now.push_back(k), now.back().dt += shift;
       if (now.size() == 1)
-        now.push_back(now[0]), now[1].dt = kRopes;
+        now.push_back(now[0]), now[1].dt = ropes;
       size = now;
     }
   }
@@ -737,6 +742,37 @@ inline int JoinFrame(const d::Raw &body, const std::vector<const d::Raw *> &rope
   return std::max(1, std::min(last - 1, std::max(up, moved - 72)));
 }
 
+// The scenes the player has, by file name's end: his own (his number, "161"), else one of the men's or the women's (each
+// superstar always the same one). The entrance's script says whose it is: its first object's model, number x 100 + attire
+// (104 and 174: the created men's and women's).
+using Scenes = std::map<std::string, Scene>;
+inline const char *const kSceneFiles[] = {"279", "men_2", "men_3", "men_4", "men_5", "men_6", "women_1", "women_2", "women_3",
+                                          "women_4", "100", "101", "102", "103", "161", "324", "334", "337", "343"};
+constexpr int kMen = 6, kWomen = 4;
+inline const Scene *SceneOf(const Scenes &scenes, const Bytes &evp, int entrance, std::string *name = nullptr) {
+  d::Evp script;
+  if (scenes.empty() || !d::ParseEvp(evp, script) || script.objs.empty())
+    return nullptr;
+  const int who = int(script.objs[0].model / 100);
+  bool woman = false;
+  for (int n : {164, 174, 182, 224, 228, 290, 291, 292})
+    woman |= who == n;
+  const int spread = who == 104 || who == 174 ? entrance : who;
+  std::vector<std::string> ask{std::to_string(who)};
+  if (woman)
+    ask.push_back("women_" + std::to_string(1 + spread % kWomen));
+  else if (const int i = (spread + 3) % kMen)  // (0: "279", Sheamus's, the first one seen in the game)
+    ask.push_back("men_" + std::to_string(1 + i));
+  ask.push_back(std::to_string(kNumber));
+  for (const auto &a : ask)
+    if (const auto it = scenes.find(a); it != scenes.end()) {
+      if (name)
+        *name = a;
+      return &it->second;
+    }
+  return nullptr;
+}
+
 // The entrance's script and tracks (unpacked) -> the same with the scene. False, `why` said, when they aren't as expected
 // (a mod's own entrance under that number): it is then played as it is.
 inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_out, std::string &why,
@@ -791,7 +827,8 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (lasts.size() != std::size(kSegments))
     return why = "more segments than expected", false;
   const bool filmed = scene && *scene;
-  int join = kRopes;
+  const int start = Ropes(scene);
+  int join = start;
   std::vector<At> root;
   if (!filmed) {  // (his own walk, cut for Sheamus's segments)
     if (lasts[15] <= kRopes + 60 || lasts[10] < 593)
@@ -835,7 +872,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
         for (const auto &raw : x.raws)
           ropes.push_back(&raw);
     join = JoinFrame(own, ropes);
-    if (join < 1 || !Join(scene, own, join, false, made, why))
+    if (join < 1 || !Join(scene, start, own, join, false, made, why))
       return why = why.empty() ? "he has no way" : why, false;
     std::vector<At> his;
     for (const auto &t : own.tracks)
@@ -857,32 +894,32 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
             away |= std::hypot(p[0].v[0], p[0].v[2]) > 100;
         }
         d::Raw now;
-        if (!Join(same ? scene : nullptr, x.raws[i], join, away, now, why))
+        if (!Join(same ? scene : nullptr, start, x.raws[i], join, away, now, why))
           return false;
         std::vector<d::Ev> events = Events(x.blocks[i].data);
         for (auto &e : events)
-          e.frame = e.frame >= join ? e.frame + kRopes - join : std::min(e.frame, kRopes - 1);
+          e.frame = e.frame >= join ? e.frame + start - join : std::min(e.frame, start - 1);
         x.blocks[i].data = Data(now, events, ctx);
         changed = true;
       }
       if (changed)
         x.rec->data = Close(x.head, x.blocks);
     }
-    lasts[15] += kRopes - join;
+    lasts[15] += start - join;
   }
   {
     // Its sounds and blinks (1, 4, 215) stay; its faces and hands are for the gestures replaced: only the hands' last ones
     // before the ropes, there.
     std::vector<d::Ev> keep;
-    d::Ev hands{kRopes, {}};
+    d::Ev hands{start, {}};
     for (auto &e : Events(way->data)) {
       if (e.frame >= join)
-        e.frame += kRopes - join;
-      else if (e.frame >= kRopes)  // (his way was longer: the end of it isn't seen, only its hands kept)
-        e.frame = kRopes - 1, e.cmds.erase(std::remove_if(e.cmds.begin(), e.cmds.end(), [](const d::Cmd &c) {
+        e.frame += start - join;
+      else if (e.frame >= start)  // (his way was longer: the end of it isn't seen, only its hands kept)
+        e.frame = start - 1, e.cmds.erase(std::remove_if(e.cmds.begin(), e.cmds.end(), [](const d::Cmd &c) {
                                              return c.id == 1 || c.id == 4 || c.id == 215;
                                            }), e.cmds.end());
-      if (e.frame > 0 && e.frame < kRopes) {
+      if (e.frame > 0 && e.frame < start) {
         std::vector<d::Cmd> cmds, h;
         for (auto &c : e.cmds)
           (c.id == 1 || c.id == 4 || c.id == 215 || c.id == 212 ? cmds : h).push_back(c);
@@ -892,7 +929,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
         if (cmds.empty())
           continue;
         e.cmds = cmds;
-      } else if (e.frame >= kRopes && !hands.cmds.empty()) {
+      } else if (e.frame >= start && !hands.cmds.empty()) {
         keep.push_back(hands), hands.cmds.clear();
       }
       keep.push_back(e);
@@ -908,9 +945,9 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (filmed) {
     cuts.clear();
     for (size_t i = 1; i < scene->eyes.size(); ++i)
-      if (d::Norm3(Sub(scene->eyes[i].eye, scene->eyes[i - 1].eye)) > 100)
+      if (scene->eyes[i].f == scene->eyes[i - 1].f + 1 && d::Norm3(Sub(scene->eyes[i].eye, scene->eyes[i - 1].eye)) > 25)
         cuts.push_back(scene->eyes[i].f);
-    cuts.push_back(kRopes);
+    cuts.push_back(start);
   }
   int cameras = 0;
   for (auto &b : blocks) {
@@ -922,7 +959,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     std::vector<d::Ev> keep;
     for (auto &e : Events(b.data)) {
       if (e.frame > 0)
-        e.frame = e.frame > join ? e.frame + kRopes - join : 1;  // (1: not kept)
+        e.frame = e.frame > join ? e.frame + start - join : 1;  // (1: not kept)
       if (e.frame > 0 && keep.size() == 1)
         for (int cut : cuts) {  // (a cut's own commands, as the block's first ones: 200 and 194)
           d::Ev c{cut, {}};
@@ -931,7 +968,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
               c.cmds.push_back(x);
           keep.push_back(c);
         }
-      if (e.frame == 0 || e.frame > kRopes)
+      if (e.frame == 0 || e.frame > start)
         keep.push_back(e);
     }
     b.data = Data(cam, keep, ctx);
