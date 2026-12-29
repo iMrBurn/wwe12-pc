@@ -29,6 +29,16 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
 
 #include <rex/runtime.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "svr_hook.h"
 #include "core/logging.h"
 #include "core/memory_helpers.h"
@@ -319,6 +329,52 @@ static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
   if (s_last.exchange(playing) != int(playing))
     BD_INFO("[chamber door] entrance {} playing: the match's cage {}", c.r3.u32, playing ? "hidden" : "drawn");
   return playing;
+}
+// Its height (the user's test, 2026-12-29: that cage "a bit too high"). In an arena with a raised ramp each prop of an
+// entrance has its floor's height put in +756 by sub_828D9980 (its component: +32 -> the prop, whose +80 is its model); the
+// cage's is that plus wwe12_chamber_door_drop. For the test, numpad - / + or Page Down / Page Up (down / up, 1 cm, held: repeated) move it.
+REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 0, "WWE12",
+                     "Chamber entrance through the door: the cage lower by this many cm");
+REXCVAR_DEFINE_BOOL(wwe12_chamber_door_adjust, false, "WWE12",
+                    "Test: numpad - / + or Page Down / Page Up move the cage of the Chamber's door entrance down / up, its height in the log");
+REX_EXTERN(__imp__sub_828D9980);
+extern "C" REX_FUNC(sub_828D9980) {
+  const u32 prop = ctx.r3.u32 ? bd::mem::try_load<u32>(ctx.r3.u32 + 32) : 0;
+  __imp__sub_828D9980(ctx, base);
+  if (!prop || !Wwe12ChamberDoorEntrance() || bd::mem::try_load<u32>(prop + 80) != 2555 || !Wwe12ChamberEntrances())
+    return;
+  static u32 s_prop = 0;
+  static float s_game = 0, s_put = 0;
+  static int s_drop = 0;
+  const float now = bd::mem::try_load<float>(prop + 756);
+  if (prop != s_prop || now != s_put)  // (written by the game again, or left as we put it)
+    s_game = now;
+  if (prop != s_prop)
+    s_drop = REXCVAR_GET(wwe12_chamber_door_drop);
+  bool say = prop != s_prop;
+  s_prop = prop;
+#ifdef _WIN32
+  if (REXCVAR_GET(wwe12_chamber_door_adjust)) {
+    static int s_wait = 0;
+    const auto held = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    const int way = int(held(VK_SUBTRACT) || held(VK_NEXT)) - int(held(VK_ADD) || held(VK_PRIOR));
+    if (!way)
+      s_wait = 0;
+    else if (s_wait-- <= 0)
+      s_drop += way, s_wait = 3, say = true;
+  }
+#endif
+  s_put = s_game + float(s_drop);
+  bd::mem::store<float>(prop + 756, s_put);
+  if (say) {
+    const u32 model = bd::mem::try_load<u32>(prop + 84), nodes = model ? bd::mem::try_load<u32>(model + 180) : 0;
+    std::string at;
+    for (u32 n = 0; nodes && n < 3; ++n)
+      at += fmt::format(" ({:.1f}, {:.1f}, {:.1f})", bd::mem::try_load<float>(nodes + n * 64 + 48),
+                        bd::mem::try_load<float>(nodes + n * 64 + 52), bd::mem::try_load<float>(nodes + n * 64 + 56));
+    BD_INFO("[chamber door] cage {} cm lower: floor height {:.1f} (the game's {:.1f}), place ({:.1f}, {:.1f}, {:.1f}), nodes{}",
+            s_drop, s_put, s_game, bd::mem::try_load<float>(prop + 752), s_put, bd::mem::try_load<float>(prop + 760), at);
+  }
 }
 REX_EXTERN(__imp__sub_823C0EF0);
 extern "C" REX_FUNC(sub_823C0EF0) {
