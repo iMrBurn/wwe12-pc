@@ -128,7 +128,7 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
   accessoires, événements) sont décalés d'autant. 142 entrées sur 143 passent (563 : quelqu'un marche avec lui). Écart
   avec l'original après J : 0,06 cm et 0,8 degré au plus. Un accessoire qui avance seul le long du trajet est caché
   pendant la scène ; un masque ou une cape sur tout le corps suit la scène.
-- Les entrées 600 à 659 sont celles des équipes (segments en plus) : pas encore faites.
+- Les entrées 600 à 659 sont celles des champions (pas des équipes) : voir plus bas.
 - Escalier : la taille demandée par une piste n'est pas appliquée (tous les blocs restaient à 49 cm). Blocs empilés à leur
   taille : marches à 25, 49, 73 et 97 cm.
 - Ceux déjà entrés : chaque script d'entrée a cinq objets (1 à 5) pour eux, remplis par `sub_828CF1A0` depuis la liste de
@@ -149,3 +149,13 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
 - Une partie des fichiers est compressée en Oodle : lue avec la DLL du 2K19 du joueur, sur place (`k19/ood.py`).
 - Contrôles hors du jeu : 142 entrées, 0,51 degré et 0,06 cm d'écart au plus après la scène ; pieds sur les marches ;
   catcheur à l'image d'un bout à l'autre (sauf le dernier quart de seconde du plan large de 25004).
+
+Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton champion (604) n'avait pas la scène.
+
+- **Entrées de champion (600 à 659)** : un seul catcheur, avec des segments en plus (6, 8, 9, 11, 12 avant la scène, 16
+  après). La cage et l'escalier sont ajoutés dans tous ses segments. Dans 601, 605, 620, 621, 643 et 645, le segment 15
+  finit encore au sol et le 16 monte sur le ring : la scène est coupée en deux à sa première coupe de caméra.
+- Ceinture et accessoires tenus : visible / caché (148 / 149) et attache (161, 166, 167, 179, 180) sont mis dès le début
+  de la scène comme ils sont à l'image J. Quelqu'un qui l'accompagne (563, 616, 637, 651) n'apparaît qu'après la scène.
+- Les entrées de champion génériques ont le corps d'Orton ou de Big Show : elles prennent une scène commune. 179 entrées
+  faites sur 179.

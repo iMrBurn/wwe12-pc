@@ -225,7 +225,8 @@ inline int Ropes(const Scene *scene);
 inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys);
 inline bool Turns(const d::RawTrack &o, int from, std::vector<At> &keys);
 inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys);
-inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, int join, d::Raw &out, std::string &why) {
+inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, int join, bool tail, d::Raw &out,
+                   std::string &why) {
   out = own;
   const int ropes = Ropes(scene);
   int found = 0;
@@ -255,6 +256,8 @@ inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::
       }
       if (!(k == d::kRot16 ? Turns(own.tracks[i], join, after) : Places(own.tracks[i], join, after)))
         return why = "an empty camera track", false;
+      if (!tail && !keys.empty())
+        after.assign(1, {join, keys.back().v});
       for (const auto &x : after)
         keys.push_back({x.t + ropes - join, x.v});
       d::Comp c;
@@ -366,6 +369,31 @@ inline bool ReadScene(const Bytes &b, Scene &out) {
   out = std::move(s);
   return true;
 }
+// Its frames `from` to `to`, on their own.
+inline Scene Part(const Scene &s, int from, int to) {
+  Scene o;
+  o.frames = to - from;
+  size_t first = 0;
+  while (first + 1 < s.at.size() && s.at[first + 1] <= from)
+    ++first;
+  for (size_t i = first; i < s.at.size() && s.at[i] < to; ++i) {
+    o.at.push_back(std::max(0, s.at[i] - from)), o.root.push_back(s.root[i]);
+    for (const auto &[hash, v] : s.turns)
+      o.turns[hash].push_back(v[i]);
+  }
+  for (auto e : s.eyes)
+    if (e.f >= from && e.f < to)
+      e.f -= from, o.eyes.push_back(e);
+  return o;
+}
+// The frames where its camera cuts.
+inline std::vector<int> Cuts(const Scene &s) {
+  std::vector<int> cuts;
+  for (size_t i = 1; i < s.eyes.size(); ++i)
+    if (s.eyes[i].f == s.eyes[i - 1].f + 1 && d::Norm3(Sub(s.eyes[i].eye, s.eyes[i - 1].eye)) > 25)
+      cuts.push_back(s.eyes[i].f);
+  return cuts;
+}
 inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys) {
   if (!scene || !*scene)
     return false;
@@ -464,8 +492,9 @@ inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys) {
 }
 // A segment's tracks for the way through the door: before kRopes the scene's (the superstar's body, and what is worn on
 // all of it, with the same bones), or what they are at `join`, held; then the segment's own from `join` on, at `ropes`.
+// `tail` false: the scene alone, its last frame held at `ropes` (his own way goes on in the next segment).
 // `away`: out of sight before that (a thing carried or left on his way round the ring).
-inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, bool away, d::Raw &out, std::string &why) {
+inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, bool tail, bool away, d::Raw &out, std::string &why) {
   out = own;
   const int shift = ropes - join;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
@@ -485,6 +514,8 @@ inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, boo
           keys.push_back({scene->at[j], found->second[j]});
       else
         keys.push_back({0, after[0].v});
+      if (!tail)
+        after.assign(1, {join, keys.back().v});
       for (const auto &x : after)
         keys.push_back({x.t + shift, x.v});
       if (!Turned(o, keys, t))
@@ -499,6 +530,8 @@ inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, boo
       else
         for (int f : {0, ropes - 1})
           keys.push_back({f, {after[0].v[0], after[0].v[1] + (away ? 3000 : 0), after[0].v[2]}});
+      if (!tail)
+        after.assign(1, {join, keys.back().v});
       for (const auto &x : after)
         keys.push_back({x.t + shift, x.v});
       t.c[d::kPos8] = d::Comp{};
@@ -753,7 +786,14 @@ inline const Scene *SceneOf(const Scenes &scenes, const Bytes &evp, int entrance
   d::Evp script;
   if (scenes.empty() || !d::ParseEvp(evp, script) || script.objs.empty())
     return nullptr;
-  const int who = int(script.objs[0].model / 100);
+  int who = int(script.objs[0].model / 100);
+  if (entrance >= 600 && who != 174) {  // (the champions': these are somebody's, the others anybody's, in Orton's or Big Show's body)
+    bool his = false;
+    for (int n : {600, 601, 602, 604, 606, 607, 609, 616, 617, 618})
+      his |= entrance == n;
+    if (!his)
+      who = 104;
+  }
   bool woman = false;
   for (int n : {164, 174, 182, 224, 228, 290, 291, 292})
     woman |= who == n;
@@ -806,37 +846,65 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (!Open(svrfmt::Unpack(body->data), head, blocks))
     return why = "the superstar's record can't be read", false;
   std::map<int, int> lasts;  // (segment -> its last frame)
-  d::Raw walk, own, made;
-  Block *way = nullptr;
+  std::map<int, d::Raw> own;
+  std::map<int, Block *> way;
   for (auto &b : blocks) {
     const int segment = atoi(b.Name().substr(0, 4).c_str());
-    d::Raw raw;
     if (b.Name().substr(4) != "0000")
       return why = "a block of the superstar's not as expected", false;
-    if (!Parse(b.data, raw, ctx, why))
+    if (!Parse(b.data, own[segment], ctx, why))
       return false;
-    lasts[segment] = Last(raw);
-    if (segment == 10)
-      walk = raw;
-    else if (segment == 15)
-      own = raw, way = &b;
+    lasts[segment] = Last(own[segment]), way[segment] = &b;
   }
   for (int s : kSegments)
     if (!lasts.count(s))
       return why = "a segment missing", false;
-  if (lasts.size() != std::size(kSegments))
-    return why = "more segments than expected", false;
   const bool filmed = scene && *scene;
-  const int start = Ropes(scene);
-  int join = start;
+  if (!filmed && lasts.size() != std::size(kSegments))
+    return why = "more segments than expected", false;
+  // Where the scene goes: segment 15, up to his own way from `join` on. The champions' entrances (600 and up) have segments
+  // more; when 15 still ends on the ground and 16 takes him up, the scene is cut in two at its first change of camera.
+  struct Step {
+    int segment;
+    const Scene *scene;
+    int start, join;
+    bool tail;
+    d::Raw made;
+  };
+  std::vector<Step> steps;
+  Scene half[2];
+  const auto height = [&](int s) {
+    std::vector<At> p;
+    for (const auto &t : own[s].tracks)
+      if (t.hash == yanm::NameHash("Bip"))
+        Places(t, 0, p);
+    return p.empty() ? 1000.0 : p.back().v[1];
+  };
+  if (filmed && height(15) >= 40 && lasts.count(16) && height(16) < 40) {
+    const auto cuts = Cuts(*scene);
+    if (cuts.empty())
+      return why = "a scene in one shot", false;
+    half[0] = Part(*scene, 0, cuts[0]), half[1] = Part(*scene, cuts[0], scene->frames);
+    steps.push_back({15, &half[0], half[0].frames, lasts[15], false, {}});
+    steps.push_back({16, &half[1], half[1].frames, 0, true, {}});
+  } else {
+    steps.push_back({15, scene, Ropes(scene), Ropes(scene), true, {}});
+  }
+  const auto step_of = [&](const std::string &name) -> Step * {
+    for (auto &s : steps)
+      if (atoi(name.substr(0, 4).c_str()) == s.segment)
+        return &s;
+    return nullptr;
+  };
   std::vector<At> root;
   if (!filmed) {  // (his own walk, cut for Sheamus's segments)
     if (lasts[15] <= kRopes + 60 || lasts[10] < 593)
       return why = "its segments aren't Sheamus's", false;
-    if (!Body(walk, own, made, root, why))
+    if (!Body(own[10], own[15], steps[0].made, root, why))
       return false;
   } else {
-    // The others' tracks of that segment go with his: the ropes, the things he has, the lights.
+    // The others' tracks of that segment go with his: the ropes, the things he has, the lights. Somebody with them comes
+    // into sight after the scene.
     struct Other {
       svrfmt::PachEntry *rec;
       const d::EvpObj *obj;
@@ -855,10 +923,8 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
         bool in = false;
         for (auto &b : x.blocks) {
           x.raws.emplace_back();
-          if (b.Name().substr(0, 4) != "0015")
+          if (!step_of(b.Name()))
             continue;
-          if (o.t0 == 0x1000000 && o.slots.size() > 15 && o.slots[15][2])
-            return why = "somebody walks with them", false;
           if (!Parse(b.data, x.raws.back(), ctx, why))
             return false;
           in = true;
@@ -866,59 +932,95 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
         if (in)
           others.push_back(std::move(x));
       }
-    std::vector<const d::Raw *> ropes;
-    for (const auto &x : others)
-      if (x.obj->t0 == 1)
-        for (const auto &raw : x.raws)
-          ropes.push_back(&raw);
-    join = JoinFrame(own, ropes);
-    if (join < 1 || !Join(scene, start, own, join, false, made, why))
-      return why = why.empty() ? "he has no way" : why, false;
-    std::vector<At> his;
-    for (const auto &t : own.tracks)
-      if (t.hash == yanm::NameHash("Bip"))
-        Places(t, 0, his);
+    for (auto &step : steps) {
+      std::vector<const d::Raw *> ropes;
+      for (const auto &x : others)
+        if (x.obj->t0 == 1)
+          for (size_t i = 0; i < x.raws.size(); ++i)
+            if (step_of(x.blocks[i].Name()) == &step)
+              ropes.push_back(&x.raws[i]);
+      const auto &his = own[step.segment];
+      if (step.tail)
+        step.join = JoinFrame(his, ropes);
+      if (step.join < 1 || !Join(step.scene, step.start, his, step.join, step.tail, false, step.made, why))
+        return why = why.empty() ? "he has no way" : why, false;
+    }
     for (auto &x : others) {
       bool changed = false;
+      const bool person = x.obj->t0 == 0x1000000;
       for (size_t i = 0; i < x.blocks.size(); ++i) {
-        if (Last(x.raws[i]) <= join && x.obj->t0 != 1)  // (still, or over before: as it is)
+        const Step *step = step_of(x.blocks[i].Name());
+        if (!step || x.raws[i].tracks.empty())
           continue;
-        if (x.raws[i].tracks.empty())
+        const int join = step->join, start = step->start;
+        if (step->tail && !person && Last(x.raws[i]) <= join && x.obj->t0 != 1)  // (still, or over before: as it is)
           continue;
-        bool same = false, away = false;
+        bool same = false, away = person;
         for (const auto &t : x.raws[i].tracks) {
           std::vector<At> p;
           if (t.hash == yanm::NameHash("Bip"))
-            same = true;
+            same = !person;
           else if (x.obj->t0 == 0x100 && t.hash == yanm::NameHash("base") && Places(t, 0, p))
             away |= std::hypot(p[0].v[0], p[0].v[2]) > 100;
         }
         d::Raw now;
-        if (!Join(same ? scene : nullptr, start, x.raws[i], join, away, now, why))
+        if (!Join(same ? step->scene : nullptr, start, x.raws[i], join, step->tail, away, now, why))
           return false;
-        std::vector<d::Ev> events = Events(x.blocks[i].data);
-        for (auto &e : events)
+        // What he holds is held as at `join`: which of two belts is seen (148 shown, 149 hidden) and how it is attached
+        // (the others of these) are set at once, not on the way.
+        std::vector<d::Ev> events;
+        d::Ev first{0, {}};
+        for (auto &e : Events(x.blocks[i].data)) {
+          if (x.obj->t0 == 0x100 && e.frame < join) {
+            std::vector<d::Cmd> rest;
+            for (auto &c : e.cmds) {
+              const bool seen = c.id == 148 || c.id == 149;
+              if (!seen && c.id != 161 && c.id != 166 && c.id != 167 && c.id != 179 && c.id != 180) {
+                rest.push_back(c);
+                continue;
+              }
+              if (seen)
+                first.cmds.erase(std::remove_if(first.cmds.begin(), first.cmds.end(), [](const d::Cmd &p) {
+                                   return p.id == 148 || p.id == 149;
+                                 }), first.cmds.end());
+              first.cmds.push_back(c);
+            }
+            if (e.frame == 0) {
+              rest.insert(rest.end(), first.cmds.begin(), first.cmds.end());
+              first.cmds = rest;
+              continue;
+            }
+            e.cmds = rest;
+            if (rest.empty())
+              continue;
+          }
           e.frame = e.frame >= join ? e.frame + start - join : std::min(e.frame, start - 1);
+          events.push_back(e);
+        }
+        if (!first.cmds.empty())
+          events.insert(events.begin(), first);
         x.blocks[i].data = Data(now, events, ctx);
         changed = true;
       }
       if (changed)
         x.rec->data = Close(x.head, x.blocks);
     }
-    lasts[15] += start - join;
+    for (const auto &step : steps)
+      lasts[step.segment] += step.start - step.join;
   }
-  {
+  for (const auto &step : steps) {
     // Its sounds and blinks (1, 4, 215) stay; its faces and hands are for the gestures replaced: only the hands' last ones
     // before the ropes, there.
+    const int start = step.start, join = step.join;
     std::vector<d::Ev> keep;
     d::Ev hands{start, {}};
-    for (auto &e : Events(way->data)) {
+    for (auto &e : Events(way[step.segment]->data)) {
       if (e.frame >= join)
         e.frame += start - join;
       else if (e.frame >= start)  // (his way was longer: the end of it isn't seen, only its hands kept)
         e.frame = start - 1, e.cmds.erase(std::remove_if(e.cmds.begin(), e.cmds.end(), [](const d::Cmd &c) {
-                                             return c.id == 1 || c.id == 4 || c.id == 215;
-                                           }), e.cmds.end());
+                                            return c.id == 1 || c.id == 4 || c.id == 215;
+                                          }), e.cmds.end());
       if (e.frame > 0 && e.frame < start) {
         std::vector<d::Cmd> cmds, h;
         for (auto &c : e.cmds)
@@ -934,43 +1036,46 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
       }
       keep.push_back(e);
     }
-    way->data = Data(made, keep, ctx);
+    way[step.segment]->data = Data(step.made, keep, ctx);
   }
   body->data = Close(head, blocks);
 
   if (!Open(svrfmt::Unpack(camera->data), head, blocks))
     return why = "the camera's record can't be read", false;
   const auto shots = filmed ? std::vector<Shot>{} : Shots(root);
-  std::vector<int> cuts{kClose, kDoor, kRopes};
-  if (filmed) {
-    cuts.clear();
-    for (size_t i = 1; i < scene->eyes.size(); ++i)
-      if (scene->eyes[i].f == scene->eyes[i - 1].f + 1 && d::Norm3(Sub(scene->eyes[i].eye, scene->eyes[i - 1].eye)) > 25)
-        cuts.push_back(scene->eyes[i].f);
-    cuts.push_back(start);
-  }
   int cameras = 0;
   for (auto &b : blocks) {
-    if (b.Name().substr(0, 4) != "0015")
+    const Step *step = step_of(b.Name());
+    if (!step)
       continue;
+    const int start = step->start, join = step->join;
+    std::vector<int> cuts = filmed ? Cuts(*step->scene) : std::vector<int>{kClose, kDoor};
+    if (step->tail)
+      cuts.push_back(start);
     d::Raw raw, cam;
-    if (!Parse(b.data, raw, ctx, why) || !Camera(shots, scene, raw, join, cam, why))
+    if (!Parse(b.data, raw, ctx, why) || !Camera(shots, step->scene, raw, join, step->tail, cam, why))
       return false;
     std::vector<d::Ev> keep;
+    const auto cut_all = [&] {  // (a cut's own commands, as the block's first ones: 200 and 194)
+      for (int cut : cuts) {
+        d::Ev c{cut, {}};
+        for (const auto &x : keep[0].cmds)
+          if (x.id == 200 || x.id == 194)
+            c.cmds.push_back(x);
+        if (!c.cmds.empty())
+          keep.push_back(c);
+      }
+    };
     for (auto &e : Events(b.data)) {
       if (e.frame > 0)
         e.frame = e.frame > join ? e.frame + start - join : 1;  // (1: not kept)
       if (e.frame > 0 && keep.size() == 1)
-        for (int cut : cuts) {  // (a cut's own commands, as the block's first ones: 200 and 194)
-          d::Ev c{cut, {}};
-          for (const auto &x : keep[0].cmds)
-            if (x.id == 200 || x.id == 194)
-              c.cmds.push_back(x);
-          keep.push_back(c);
-        }
+        cut_all();
       if (e.frame == 0 || e.frame > start)
         keep.push_back(e);
     }
+    if (keep.size() == 1)
+      cut_all();
     b.data = Data(cam, keep, ctx);
     ++cameras;
   }
@@ -985,13 +1090,13 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   const d::EvpObj first = script.objs[0];
   const auto add = [&](uint32_t model, const auto &still) {
     blocks.clear();
-    for (int s : kSegments) {
+    for (const auto &[s, last] : lasts) {
       Block b;
       b.entry = entry;
       char name[12];
       snprintf(name, sizeof(name), "%04d0000", s);
       std::memcpy(&b.entry[4], name, 8);
-      b.data = Data(still(lasts[s]), {}, ctx);
+      b.data = Data(still(last), {}, ctx);
       blocks.push_back(std::move(b));
     }
     svrfmt::PachEntry rec = like;
@@ -1008,7 +1113,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     o.idx = next, o.model = model, o.t0 = 0x100, o.t1 = 0, o.w4 = 0xffffffff, o.w5 = 0;
     for (auto &slot : o.slots)
       slot.assign(212, 0);
-    for (int s : kSegments) {
+    for (const auto &[s, last] : lasts) {
       if (size_t(s) >= o.slots.size())
         return why = "a segment's slot missing", false;
       auto &slot = o.slots[size_t(s)];

@@ -733,7 +733,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                         (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "") +
-                                        (ChamberDoorOn() ? "d3" : "")};
+                                        (ChamberDoorOn() ? "d4" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -1703,7 +1703,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   if (ChamberDoorOn()) {
     // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_*.bin in the user folder;
     // docs/etude_scene_entree_chamber.md): never part of the port. With it, every superstar's own entrance goes through the
-    // door (100-599: one superstar; the teams' are 600 and up), some with a scene of their own (SceneOf); without it, Sheamus's alone, made from his own walk.
+    // door (100-599 and the champions', 600-659), some with a scene of their own (SceneOf); without it, Sheamus's alone, made from his own walk.
     const std::string first = std::to_string(chamber_door::kNumber);
     chamber_door::Scenes scenes;
     std::string read;
@@ -1737,7 +1737,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       for (const auto &k : a.root.kids) {
         const std::string name = Trimmed(k.name), of = Trimmed(k.group);
         const int n = atoi(name.c_str());
-        if (n < 100 || n > 599 || (!scene && name != first) || (of != "EVP" + group && of != "EVZ" + group))
+        if (n < 100 || n > 659 || (!scene && name != first) || (of != "EVP" + group && of != "EVZ" + group))
           continue;
         Job &job = here[name];
         job.rel = rel, job.group = group, job.name = name;
