@@ -1,0 +1,58 @@
+# Entrer dans l'Elimination Chamber par sa porte (étude, 2026-12-29)
+
+Demande de l'utilisateur : la rampe, un plan large de la cage, une courte scène où le catcheur entre dans la cage, puis la fin de son entrée
+dans le ring, comme les jeux 2K et le mod SvR 2008 de TheViper12. Étude seule : **rien codé**. À faire : son accord, puis un essai avec un seul
+catcheur. Suite de `etude_entrees_chamber_et_tenues.md` (les entrées en Chamber, option `wwe12_chamber_entrances`).
+
+**Conclusion : faisable**, sans nouveau modèle et avec les mouvements de WWE '12. Un seul geste n'a pas été trouvé : pousser la porte.
+
+## Le modèle : la vidéo du mod SvR 2008 (Orton et Punk, même découpage)
+
+Marche vers la cage (3 s), plan large de la cage à la grue (4-7 s), gros plan du catcheur devant elle (3-4 s), il franchit la porte **vu de dos à
+partir de la taille** (4-5 s), gros plan contre les cordes, il passe entre elles (3-7 s), puis sa fin d'entrée habituelle. On ne voit
+jamais ses pieds près de la porte : ni marches ni contact à régler.
+
+## Ce que le jeu contient [lu dans les fichiers]
+
+- **Une entrée = des morceaux séparés** (`Nyujyo*.pac`, blocs nommés par morceau, le même numéro pour le corps, les caméras et les cordes) :
+  0 et 5 la scène, 10 la rampe, 15 l'arrivée au ring et le passage des cordes, 20 les poses dans le ring. 227 des 247 entrées ont ces cinq-là,
+  certaines avec un morceau de plus (6, 11, 16...). La durée est dans les pistes, pas dans le script. On peut donc **remplacer le seul morceau 15**.
+- **Pourquoi c'est laid aujourd'hui** : le morceau 15 est fait pour un ring sans cage. Le catcheur monte au coin (x 395, z 465), où se trouve une
+  cabine, après avoir traversé le mur (rayon 705). Ses caméras sont à moins de 70 cm du mur 18 % du temps et dans une cabine 7 % du temps.
+  Morceau 20 : 11 % et 4 %, et 33 % du temps dehors, à travers les chaînes, ce qui reste joli (le mod fait pareil).
+- **La cage du match n'a pas de porte** : `bgEtc.pac` CHAI, un poteau tombe presque en face de la rampe. **La cage des scènes en a une** :
+  objet 2555 (`evtobj.pac`), même taille, pièce `bone01`, x -120 à 135, z 693 à 708, hauteur 5,4 m, son axe à x -120, face à la rampe. Elle sert
+  aux 8 scènes « EC » du Road to WrestleMania (1140, 1610, 2180 à 2210, 2960, 2970). Aucune ne l'ouvre : ouverture à écrire, une rotation.
+- **Les cordes** : 139 entrées les passent par le côté qui fait face à la porte, 64 par la droite, 10 par la gauche. Sheamus (279) les passe au
+  milieu (x 33, images 693 à 992 du morceau), debout, sans accessoire.
+- **Une caméra large de la cage** existe : les intros de show « Elimination Chamber » (4241, 3833).
+- **Le sol** : le plancher de la cage est à 1,19 m, la rampe finit à z 941, la porte est à z 705. Il manque des marches. Hors de l'image dans la
+  scène ; à ajouter seulement si on veut un plan des pieds.
+
+## Proposition (morceau 15 remplacé, environ 15 s ; de 2 à 51 s aujourd’hui, 14 s pour la moitié)
+
+1. Sa rampe, inchangée.
+2. Plan large de la cage (4 s).
+3. Gros plan devant la porte (3 s).
+4. La porte s'ouvre, il la franchit, vu de dos (4 s) : une marche du jeu, posée à la hauteur du plancher.
+5. Il passe les cordes (4 s) : son propre mouvement s'il les passe par ce côté, sinon celui d'une entrée générale.
+6. Un plan du public, puis sa fin d'entrée, inchangée.
+
+Pendant les entrées, la cage dessinée est la 2555 et celle du match est cachée ; celle du match revient après. Cela devrait aussi remplacer nos
+corrections d'image de la 2.1 (métal redessiné, mur enlevé près de la caméra). Tout est fait en mémoire depuis les fichiers du joueur :
+aucune donnée du jeu dans le dépôt. Derrière une option à part, éteinte.
+
+## Étapes
+
+- **A. Un catcheur, Sheamus** : la scène complète. Avant l'essai, contrôle hors du jeu : squelette, porte et caméras dessinés image par image (méthode
+  de la mallette, `univers.md`).
+- **B. Tout le monde en simple**, avec les ceintures, les objets tenus, les catcheuses et les très grands.
+- **C. Cas à part** : équipes, trios, véhicules (Cena et Tony, Palumbo), entrées créées ou ajoutées. En attendant, elles gardent l'entrée actuelle.
+
+## Pas encore prouvé
+
+- que la 2555 s'affiche bien comme objet d'une entrée (elle le fait dans les scènes ; mémoire à 6 catcheurs à regarder) ;
+- la hauteur de la caméra dans l'arène 21 (rampe à 1,80 m : la commande 338, voir la scène d'encaissement) ;
+- l'éclairage dans la cage, et la musique si la scène est plus courte ou plus longue que le morceau d'origine.
+
+Une vidéo de WWE 2K19 aide pour le rythme et les cadrages : référence visuelle seulement, aucune donnée reprise.
