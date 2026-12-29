@@ -317,7 +317,7 @@ extern "C" REX_FUNC(sub_828E8370) {
 // The entrance through the cage's door (wwe12_chamber_door.h) brings the scenes' cage, at the same place: the match's own,
 // which has no door, isn't drawn while it plays. The number of the entrance playing: sub_828C2208, once its manager
 // ([0x8324DF2C]) is there.
-int Wwe12ChamberDoorEntrance();  // (wwe12_arena_pages.cpp)
+bool Wwe12ChamberDoorEntrance(u32 number);  // (wwe12_arena_pages.cpp; 0: any)
 REX_EXTERN(sub_828C2208);
 // The pods' glass (the user's video: opaque, dark). The scenes' cage draws its own with the props, before the crowd, and
 // it hides the crowd behind it; the match's is drawn after everything. So the renderer leaves the scenes' glass out
@@ -339,18 +339,17 @@ static u32 EmptyModel() {
   return s_model;
 }
 static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
-  const int ours = Wwe12ChamberDoorEntrance();
-  if (!ours || !Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5 || !bd::mem::try_load<u32>(0x8324DF2C)) {
+  if (!Wwe12ChamberDoorEntrance(0) || !Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5 || !bd::mem::try_load<u32>(0x8324DF2C)) {
     g_wwe12_scene_cage = false;
     return false;
   }
   PPCContext c = ctx;
   c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
   sub_828C2208(c, base);
-  const bool playing = c.r3.u32 == u32(ours);
+  const bool playing = c.r3.u32 && Wwe12ChamberDoorEntrance(c.r3.u32);
   g_wwe12_scene_cage = playing;
   static std::atomic<int> s_last{-1};
-  if (s_last.exchange(playing) != int(playing))
+  if (const int now = playing ? int(c.r3.u32) : 0; s_last.exchange(now) != now)
     BD_INFO("[chamber door] entrance {} playing: the match's cage {}", c.r3.u32, playing ? "hidden" : "drawn");
   return playing;
 }
@@ -366,7 +365,7 @@ REX_EXTERN(__imp__sub_828D9980);
 extern "C" REX_FUNC(sub_828D9980) {
   const u32 prop = ctx.r3.u32 ? bd::mem::try_load<u32>(ctx.r3.u32 + 32) : 0;
   __imp__sub_828D9980(ctx, base);
-  if (!prop || !Wwe12ChamberDoorEntrance() || bd::mem::try_load<u32>(prop + 80) != 2555 || !Wwe12ChamberEntrances())
+  if (!prop || !Wwe12ChamberDoorEntrance(0) || bd::mem::try_load<u32>(prop + 80) != 2555 || !Wwe12ChamberEntrances())
     return;
   static u32 s_prop = 0;
   static float s_game = 0, s_put = 0;
@@ -400,6 +399,52 @@ extern "C" REX_FUNC(sub_828D9980) {
     BD_INFO("[chamber door] cage {} cm lower: floor height {:.1f} (the game's {:.1f}), place ({:.1f}, {:.1f}, {:.1f}), nodes{}",
             s_drop, s_put, s_game, bd::mem::try_load<float>(prop + 752), s_put, bd::mem::try_load<float>(prop + 760), at);
   }
+}
+// Those already in, seen during the next entrances (the user, 2026-12-29: "in their pods, and the 5th in the ring while the
+// 6th comes in"). Every entrance's script has five objects, 1 to 5, for them, which sub_828CF1A0 fills from the list of its
+// place (+44: who, which object, their actor), standing (animation 25001 of the common ones, 100); but sub_82A3F828 leaves
+// that list empty in a match of more than four (sub_82A3F2B0 isn't called). Filled here the same way, once the entrance of
+// a place has its people (sub_828D11A0: r3 + 16 the place, r4 + 12 -> the entrance, + 40 its objects, 32 bytes each: + 16
+// the actor, + 24 / + 28 the slots, 212 bytes), each at his own spot: slot + 16 = x, y (-120 = the mat, the cage's floor),
+// z and the turn (0 = towards -z).
+REXCVAR_DECLARE(bool, wwe12_chamber_door);
+REX_EXTERN(__imp__sub_828D11A0);
+extern "C" REX_FUNC(sub_828D11A0) {
+  const u32 self = ctx.r3.u32, entrance = ctx.r4.u32 ? bd::mem::try_load<u32>(ctx.r4.u32 + 12) : 0;
+  __imp__sub_828D11A0(ctx, base);
+  if (!self || !entrance || !REXCVAR_GET(wwe12_chamber_door) || !ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    return;
+  const u32 place = bd::mem::try_load<u32>(self + 16), objects = bd::mem::try_load<u32>(entrance + 40);
+  const u32 number = bd::mem::try_load<u16>(entrance), count = bd::mem::try_load<u16>(entrance + 34);
+  if (!place || place > 5 || !objects || count < 6 || (number >= 600 && number < 1000))
+    return;
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  __imp__sub_8267CD60(c, base);
+  const u32 list = c.r3.u32;
+  // the pods (their glass: 284 to 589 from the centre both ways), those by the ramp first; then the ring
+  static constexpr float kSpots[5][4] = {{-437, -120, 437, -0.785f}, {437, -120, 437, 0.785f},
+                                         {-437, -120, -437, -2.356f}, {437, -120, -437, 2.356f},
+                                         {75, -120, -215, 3.0f}};
+  std::string said;
+  for (u32 n = 0; list && n < place; ++n) {
+    const u32 from = list + n * 68, object = objects + 32 * (n + 1), slots = bd::mem::try_load<u32>(object + 28);
+    const u32 who = bd::mem::try_load<u32>(from + 8), many = bd::mem::try_load<u16>(object + 24);
+    if (!bd::mem::try_load<u32>(from) || who == 51200 || !slots || many > 64)
+      continue;
+    bd::mem::store<u32>(object + 16, u32(int32_t(int8_t(bd::mem::load<u8>(from + 38)))));
+    for (u32 i = 0; i < many; ++i) {
+      const u32 slot = slots + 212 * i;
+      bd::mem::store<u8>(slot + 2, 1);
+      bd::mem::store<u32>(slot + 4, 25001);
+      bd::mem::store<u32>(slot + 8, 0);
+      bd::mem::store<u32>(slot + 12, 100);
+      for (u32 k = 0; k < 4; ++k)
+        bd::mem::store<float>(slot + 16 + 4 * k, kSpots[n][k]);
+    }
+    said += fmt::format(" {}:{} actor {} ({} slots)", n + 1, who, int32_t(bd::mem::load<u32>(object + 16)), many);
+  }
+  BD_INFO("[chamber door] entrance {} of place {}: already in{}", number, place + 1, said);
 }
 REX_EXTERN(__imp__sub_823C0EF0);
 extern "C" REX_FUNC(sub_823C0EF0) {

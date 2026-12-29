@@ -120,3 +120,17 @@ Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc 
   « à l'envers »), et doubler les blocs pour boucher les encoches.
 - Sol autour du ring : grillage à trous dont les faces regardent vers le bas dans la cage des scènes, donc très sombre ; le
   grillage du match (modèle 1) est dessiné en plus.
+
+## Toutes les entrées solo, et ceux déjà entrés (2026-12-29, à voir en jeu)
+
+- Règle commune : chaque entrée (100 à 599) rejoint la scène à son image J, ramenée à 733 : debout au bord du ring pour
+  de bon (hauteur < 12), 72 images avant que les cordes bougent. Tous les objets de son segment 15 (cordes, caméra,
+  accessoires, événements) sont décalés d'autant. 142 entrées sur 143 passent (563 : quelqu'un marche avec lui). Écart
+  avec l'original après J : 0,06 cm et 0,8 degré au plus. Un accessoire qui avance seul le long du trajet est caché
+  pendant la scène ; un masque ou une cape sur tout le corps suit la scène.
+- Les entrées 600 à 659 sont celles des équipes (segments en plus) : pas encore faites.
+- Escalier : la taille demandée par une piste n'est pas appliquée (tous les blocs restaient à 49 cm). Blocs empilés à leur
+  taille : marches à 25, 49, 73 et 97 cm.
+- Ceux déjà entrés : chaque script d'entrée a cinq objets (1 à 5) pour eux, remplis par `sub_828CF1A0` depuis la liste de
+  la place (+44), que `sub_82A3F2B0` ne prépare que jusqu'à 4 participants. À 6, on les remplit après `sub_828D11A0` :
+  les quatre premiers dans les cabines (437, 437), le cinquième sur le ring. Pose : animation 25001 du fichier commun 100.

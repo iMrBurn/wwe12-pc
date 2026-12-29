@@ -82,6 +82,7 @@
 #include <span>
 #include <tuple>
 #include <string>
+#include <thread>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
@@ -265,10 +266,11 @@ std::map<std::string, AddedEntrance> g_replaced;
 std::map<std::string, AddedEntrance> g_mitb_blue;
 std::map<std::string, AddedEntrance> g_mitb_white;  // (2.0: the same with the white one, the women's)
 std::map<std::string, AddedEntrance> g_mitb_purple;  // (2.0: ... the purple one, a third brand's)
-// The entrance that goes through the Elimination Chamber's door (wwe12_chamber_door.h): "/EVP4/279" and "/EVZ4/279" -> the
-// place of their copies, given in a Chamber match only.
+// The entrances that go through the Elimination Chamber's door (wwe12_chamber_door.h): "/EVP4/279" and "/EVZ4/279"... ->
+// the place of their copies, given in a Chamber match only.
 std::map<std::string, AddedEntrance> g_chamber_door;
-std::atomic<int> g_chamber_door_given{0};  // bit 0 its script, bit 1 its tracks, bit 2 the scenes' cage found
+std::array<std::atomic<u8>, 1000> g_chamber_door_given{};  // by number: bit 0 its script, bit 1 its tracks given
+std::atomic<bool> g_chamber_door_cage{false};              // the scenes' cage found
 // The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
 // ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
 std::map<std::string, AddedEntrance> g_look_scripts;
@@ -731,7 +733,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                         (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "") +
-                                        (ChamberDoorOn() ? "d" : "")};
+                                        (ChamberDoorOn() ? "d2" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -1697,37 +1699,81 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     parts[l.rel].push_back(std::move(part));
   }
   if (ChamberDoorOn()) {
-    const std::string number = std::to_string(chamber_door::kNumber);
-    const int file = EntranceFile(chamber_door::kNumber);
-    const std::string rel = "pac/evt/Nyujyo" + std::to_string(file) + ".pac", group(1, kGroups[file]);
-    std::vector<uint8_t> pac, evp, evz, evp2, evz2;
-    svrfmt::Archive a;
-    std::string why = "it can't be read";
-    if (ReadForGame(vfs, mods, rel, pac) && svrfmt::ArchiveOpen(pac, a, nullptr))
-      for (const auto &k : a.root.kids)
-        if (Trimmed(k.name) == number)
-          (Trimmed(k.group) == "EVP" + group ? evp : evz) = svrfmt::Unpack(svrfmt::ArchiveData(k));
-    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_NNN.bin in the user folder;
-    // docs/etude_scene_entree_chamber.md): never part of the port. Without it, the scene made from his own walk.
+    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_279.bin in the user folder;
+    // docs/etude_scene_entree_chamber.md): never part of the port. With it, every superstar's own entrance goes through the
+    // door (100-599: one superstar; the teams' are 600 and up); without it, Sheamus's alone, made from his own walk.
+    const std::string first = std::to_string(chamber_door::kNumber);
     chamber_door::Scene scene;
     {
       std::vector<uint8_t> file;
-      const bool read = ReadHost(user_root / ("chamber_scene_" + number + ".bin"), file) && chamber_door::ReadScene(file, scene);
-      REXLOG_INFO("[chamber door] scene file for {}: {}", number, file.empty() ? "none" : read ? "read" : "not as expected");
+      const bool read = ReadHost(user_root / ("chamber_scene_" + first + ".bin"), file) && chamber_door::ReadScene(file, scene);
+      REXLOG_INFO("[chamber door] scene file: {}", file.empty() ? "none" : read ? "read" : "not as expected");
     }
-    if (!evp.empty() && !evz.empty() && chamber_door::Make(evp, evz, evp2, evz2, why, &scene)) {
+    struct Job {
+      std::string rel, group, name;
+      std::vector<uint8_t> evp, evz, evp2, evz2;  // (as the game's file has them; made)
+      bool made = false;
+      std::string why;
+    };
+    std::vector<Job> jobs;
+    for (int file = 0; file < 10; ++file) {
+      const std::string rel = "pac/evt/Nyujyo" + std::to_string(file) + ".pac", group(1, kGroups[file]);
+      std::vector<uint8_t> pac;
+      svrfmt::Archive a;
+      if ((!scene && file != EntranceFile(chamber_door::kNumber)) || !ReadForGame(vfs, mods, rel, pac) ||
+          !svrfmt::ArchiveOpen(pac, a, nullptr))
+        continue;
+      std::map<std::string, Job> here;
+      for (const auto &k : a.root.kids) {
+        const std::string name = Trimmed(k.name), of = Trimmed(k.group);
+        const int n = atoi(name.c_str());
+        if (n < 100 || n > 599 || (!scene && name != first) || (of != "EVP" + group && of != "EVZ" + group))
+          continue;
+        Job &job = here[name];
+        job.rel = rel, job.group = group, job.name = name;
+        const auto data = svrfmt::ArchiveData(k);
+        (of[2] == 'P' ? job.evp : job.evz).assign(data.begin(), data.end());
+      }
+      for (auto &[name, job] : here)
+        if (!job.evp.empty() && !job.evz.empty())
+          jobs.push_back(std::move(job));
+    }
+    std::atomic<size_t> next{0};
+    const auto work = [&] {
+      for (size_t i; (i = next.fetch_add(1)) < jobs.size();) {
+        Job &job = jobs[i];
+        const bool packed[] = {svrfmt::IsBpe(job.evp), svrfmt::IsBpe(job.evz)};
+        job.made = chamber_door::Make(svrfmt::Unpack(job.evp), svrfmt::Unpack(job.evz), job.evp2, job.evz2, job.why, &scene);
+        job.evp = {}, job.evz = {};
+        if (job.made && packed[0])
+          job.evp2 = svrfmt::BpeEncode(job.evp2);
+        if (job.made && packed[1])
+          job.evz2 = svrfmt::BpeEncode(job.evz2);
+      }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned t = 1, n = std::clamp(std::thread::hardware_concurrency(), 1u, 8u); t < n; ++t)
+      threads.emplace_back(work);
+    work();
+    for (auto &t : threads)
+      t.join();
+    size_t made = 0;
+    for (auto &job : jobs) {
+      if (!job.made) {
+        REXLOG_WARN("[chamber door] entrance {} played as it is: {}", job.name, job.why);
+        continue;
+      }
+      ++made;
       for (const bool script : {true, false}) {
         Part part;
-        part.group = (script ? "EVP" : "EVZ") + group;
-        part.name = number;
-        part.data = std::move(script ? evp2 : evz2);
+        part.group = (script ? "EVP" : "EVZ") + job.group;
+        part.name = job.name;
+        part.data = std::move(script ? job.evp2 : job.evz2);
         part.door = true;
-        parts[rel].push_back(std::move(part));
+        parts[job.rel].push_back(std::move(part));
       }
-      REXLOG_INFO("[chamber door] entrance {}: its copy through the cage's door made", number);
-    } else {
-      REXLOG_WARN("[chamber door] entrance {} played as it is: {}", number, why);
     }
+    REXLOG_INFO("[chamber door] {} entrances of {} made to go through the cage's door", made, jobs.size());
   }
   for (auto &s : Wwe12StoryScenes(mods, content, true, read_game)) {
     Part part;
@@ -1950,9 +1996,15 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 
 }  // namespace
 
-// The entrance through the Chamber's door has been given to the game, with its cage: its number (wwe12_rumble_arena.cpp
-// hides the match's cage while it plays), 0 if not.
-int Wwe12ChamberDoorEntrance() { return g_chamber_door_given.load() == 7 ? chamber_door::kNumber : 0; }
+// An entrance through the Chamber's door has been given to the game, with its cage (wwe12_rumble_arena.cpp hides the
+// match's while it plays): that number, or any of them (0).
+bool Wwe12ChamberDoorEntrance(u32 number) {
+  if (!g_chamber_door_cage)
+    return false;
+  if (number)
+    return number < g_chamber_door_given.size() && g_chamber_door_given[number] == 3;
+  return std::any_of(g_chamber_door_given.begin(), g_chamber_door_given.end(), [](const auto &g) { return g == 3; });
+}
 
 // Whether a media mod has a ribbon (kind 1) / wall (kind 2) for video number n (wwe12_superstar_mods.cpp).
 bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kind, n}) != 0; }
@@ -3231,10 +3283,11 @@ extern "C" REX_FUNC(sub_827F29F0) {
     if (const auto c = g_chamber_door.find(asked); c != g_chamber_door.end()) {
       bd::mem::store<u32>(out, c->second.sector);
       bd::mem::store<u32>(out + 8, c->second.units);
-      g_chamber_door_given.fetch_or(asked.compare(0, 4, "/EVP") == 0 ? 1 : 2);
+      if (const int n = atoi(asked.c_str() + 6); n > 0 && n < int(g_chamber_door_given.size()))
+        g_chamber_door_given[size_t(n)].fetch_or(asked.compare(0, 4, "/EVP") == 0 ? 1 : 2);
       REXLOG_INFO("[chamber door] {}: through the cage's door", asked);
     } else if (asked == "/SOBJ/2555") {
-      g_chamber_door_given.fetch_or(4);
+      g_chamber_door_cage = true;
       REXLOG_INFO("[chamber door] the scenes' cage found");
     }
   }

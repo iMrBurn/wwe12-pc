@@ -83,7 +83,7 @@ inline d::V3 Value(int kind, const std::vector<At> &k, int t) {
 inline bool Relative(int kind, const std::vector<At> &in, const d::Comp &like, d::Comp &out) {
   out = like;
   out.keys.clear();
-  const int maxdt = d::Is8(kind) ? 255 : 65535;
+  const int maxdt = d::Is8(kind) || d::IsHinge(kind) || kind == d::kPos8 ? 255 : 65535;
   if (d::IsPos(kind)) {
     double most = 1e-6;
     for (size_t i = 1; i < in.size(); ++i)
@@ -107,9 +107,7 @@ inline bool Relative(int kind, const std::vector<At> &in, const d::Comp &like, d
     int dt = in[i].t - t;
     t = in[i].t;
     if (i && dt > maxdt) {  // (steps longer than the field: the value before, held)
-      if (d::IsPos(kind))
-        return false;
-      d::Key hold = out.keys.back();
+      d::Key hold = d::IsPos(kind) ? d::Key{} : out.keys.back();  // (a place's keys are steps: none)
       for (; dt > maxdt; dt -= maxdt)
         hold.dt = maxdt, out.keys.push_back(hold);
     }
@@ -224,19 +222,22 @@ inline d::V3 Cross(const d::V3 &a, const d::V3 &b) {
 // (with a scene: its own camera instead of the shots)
 struct Scene;
 inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys);
-inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, d::Raw &out, std::string &why) {
+inline bool Turns(const d::RawTrack &o, int from, std::vector<At> &keys);
+inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys);
+inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, int join, d::Raw &out, std::string &why) {
   out = own;
   int found = 0;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
     const uint32_t h = own.tracks[i].hash;
     const int which = h == 0x5edfdf5f ? 0 : h == 0x70d146a5 ? 1 : h == 0x70d304a4 ? 2 : -1;
-    if (which < 0 || own.tracks[i].flags != (which == 2 ? 0x0100 : 0x2300))
+    if (which < 0)
       return why = "a camera track not known", false;
     ++found;
+    auto &to = out.tracks[i];
     for (int k : {int(d::kRot16), int(d::kPos16)}) {
       if (k == d::kRot16 && which != 0)
         continue;
-      std::vector<At> keys;
+      std::vector<At> keys, after;
       const bool played = SceneKeys(scene, which, k == d::kRot16, keys);
       for (const auto &s : played ? std::vector<Shot>{} : shots) {
         if (k == d::kRot16) {
@@ -250,18 +251,21 @@ inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::
           keys.push_back({s.f, which ? s.target : s.eye});
         }
       }
-      const auto b = Absolute(k, own.tracks[i].c[size_t(k)]);
-      if (b.empty())
+      if (!(k == d::kRot16 ? Turns(own.tracks[i], join, after) : Places(own.tracks[i], join, after)))
         return why = "an empty camera track", false;
-      keys.push_back({kRopes, Value(k, b, kRopes)});
-      for (const auto &x : b)
-        if (x.t > kRopes)
-          keys.push_back(x);
-      if (!Relative(k, keys, own.tracks[i].c[size_t(k)], out.tracks[i].c[size_t(k)]))
+      for (const auto &x : after)
+        keys.push_back({x.t + kRopes - join, x.v});
+      d::Comp c;
+      c.on = true;
+      if (!Relative(k, keys, c, to.c[size_t(k)]))
         return why = "a camera track's step too long", false;
     }
+    for (int k = 0; k < d::kKinds; ++k)
+      if (k != d::kScale && k != d::kPos16 && !(k == d::kRot16 && which == 0))
+        to.c[size_t(k)] = d::Comp{};
+    to.flags = uint16_t((to.flags & d::kBits[d::kScale]) | d::kBits[d::kPos16] | (which == 0 ? d::kBits[d::kRot16] : 0));
   }
-  return found == 3 ? true : (why = "a camera track missing", false);
+  return found >= 2 ? true : (why = "a camera track missing", false);  // (some have no target: the eye's turn is enough)
 }
 
 // The cage over a segment of `last` frames, its door open inwards all along (the user, 2026-12-29: open when he comes).
@@ -366,7 +370,8 @@ inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> 
 }
 // The turn kinds' units, in a circle's 65536ths (0: not a turn of three angles).
 inline double Unit16(int kind) {
-  return kind == d::kRot8 ? 256.0 : kind == d::kRot16 ? 1.0 : kind == d::kRot8f ? 32768.0 / 4608 : kind == d::kRot8ff ? 32768.0 / 11520 : 0.0;
+  return kind == d::kHinge ? 256.0 : kind == d::kHingeF ? 32768.0 / 4608 : kind == d::kHingeFf ? 32768.0 / 11520
+         : kind == d::kRot8 ? 256.0 : kind == d::kRot16 ? 1.0 : kind == d::kRot8f ? 32768.0 / 4608 : kind == d::kRot8ff ? 32768.0 / 11520 : 0.0;
 }
 // From one turn to another, the short way round, part `s` of it done.
 inline d::M3 Between(const d::M3 &a, const d::M3 &b, double s) {
@@ -383,89 +388,149 @@ inline d::M3 Between(const d::M3 &a, const d::M3 &b, double s) {
   return d::Mul3(a, {co + x * x * v, x * y * v - z * si, x * z * v + y * si, y * x * v + z * si, co + y * y * v,
                      y * z * v - x * si, z * x * v - y * si, z * y * v + x * si, co + z * z * v});
 }
-// Over the body already made: the scene's tracks, then the segment's own from kRopes on, its turns' parts put together.
-inline bool Play(const Scene &scene, const d::Raw &own, d::Raw &out, std::string &why) {
+// A track's turns from frame `from` on, its parts put together, as angles of 65536ths of a circle.
+inline bool Turns(const d::RawTrack &o, int from, std::vector<At> &keys) {
+  std::vector<std::pair<int, std::vector<At>>> parts;
+  std::map<int, bool> frames{{from, true}};
+  for (int k = 0; k < d::kKinds; ++k) {
+    if (!o.c[size_t(k)].on || k == d::kScale || d::IsPos(k))
+      continue;
+    if (Unit16(k) == 0 || o.c[size_t(k)].keys.empty())
+      return false;
+    parts.push_back({k, Absolute(k, o.c[size_t(k)])});
+    for (const auto &x : parts.back().second)
+      if (x.t > from)
+        frames[x.t] = true;
+  }
+  if (parts.size() > 1)  // (two turns put together don't go straight from key to key)
+    for (int f = from, last = frames.rbegin()->first; f < last; f += 2)
+      frames[f] = true;
+  const double unit = d::kPi / 32768;
+  for (const auto &[f, on] : frames) {
+    d::M3 m = d::Eye3();
+    for (const auto &[k, v] : parts) {
+      size_t j = 0;
+      while (j + 1 < v.size() && v[j + 1].t <= f)
+        ++j;
+      const double u = Unit16(k) * unit;
+      const auto at = [&, k = k, &v = v](size_t n) {
+        if (!d::IsHinge(k))
+          return d::Rotm(v[n].v[0] * u, v[n].v[1] * u, v[n].v[2] * u);
+        d::V3 a{0, 0, 0};
+        a[std::min<size_t>(2, o.c[size_t(k)].axis)] = v[n].v[0] * u;
+        return d::Rotm(a);
+      };
+      d::M3 turn = at(j);
+      if (j + 1 < v.size() && v[j + 1].t > v[j].t && f > v[j].t)
+        turn = Between(turn, at(j + 1), double(f - v[j].t) / (v[j + 1].t - v[j].t));
+      m = d::Mul3(m, turn);
+    }
+    const auto e = d::Eul16(m);
+    keys.push_back({f, {double(e[0]), double(e[1]), double(e[2])}});
+  }
+  return true;
+}
+// A track made of turns of 16 bits, its place and size kept.
+inline bool Turned(const d::RawTrack &o, const std::vector<At> &keys, d::RawTrack &t) {
+  t = o;
+  t.flags = 0x2000;
+  for (int k = 0; k < d::kKinds; ++k)
+    if (o.c[size_t(k)].on && (k == d::kScale || d::IsPos(k)))
+      t.flags |= d::kBits[k];
+    else
+      t.c[size_t(k)] = d::Comp{};
+  d::Comp turn;
+  turn.on = true;
+  return Relative(d::kRot16, keys, turn, t.c[d::kRot16]);
+}
+// A track's places from frame `from` on.
+inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys) {
+  const int kind = o.c[d::kPos16].on ? int(d::kPos16) : int(d::kPos8);
+  if (!o.c[size_t(kind)].on)
+    return false;
+  const auto b = Absolute(kind, o.c[size_t(kind)]);
+  if (b.empty())
+    return false;
+  keys.push_back({from, Value(kind, b, from)});
+  for (const auto &x : b)
+    if (x.t > from)
+      keys.push_back(x);
+  return true;
+}
+// A segment's tracks for the way through the door: before kRopes the scene's (the superstar's body, and what is worn on
+// all of it, with the same bones), or what they are at `join`, held; then the segment's own from `join` on, at kRopes.
+// `away`: out of sight before that (a thing carried or left on his way round the ring).
+inline bool Join(const Scene *scene, const d::Raw &own, int join, bool away, d::Raw &out, std::string &why) {
+  out = own;
+  const int shift = kRopes - join;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
     const auto &o = own.tracks[i];
-    const auto found = scene.turns.find(o.hash);
-    if (found == scene.turns.end())
-      continue;
-    std::vector<std::pair<int, std::vector<At>>> parts;
-    std::map<int, bool> frames{{kRopes, true}};
-    for (int k = 0; k < d::kKinds; ++k) {
-      if (!o.c[size_t(k)].on || k == d::kScale || d::IsPos(k))
-        continue;
-      if (Unit16(k) == 0)
-        return why = "a turn of a kind not known", false;
-      parts.push_back({k, Absolute(k, o.c[size_t(k)])});
-      for (const auto &x : parts.back().second)
-        if (x.t > kRopes)
-          frames[x.t] = true;
-    }
-    if (parts.size() > 1)  // (two turns put together don't go straight from key to key)
-      for (int f = kRopes, last = frames.rbegin()->first; f < last; f += 2)
-        frames[f] = true;
-    std::vector<At> keys;
-    for (size_t j = 0; j < scene.at.size(); ++j)
-      keys.push_back({scene.at[j], found->second[j]});
-    const double unit = d::kPi / 32768;
-    for (const auto &[f, on] : frames) {
-      d::M3 m = d::Eye3();
-      for (const auto &[k, v] : parts) {
-        size_t j = 0;
-        while (j + 1 < v.size() && v[j + 1].t <= f)
-          ++j;
-        const double u = Unit16(k) * unit;
-        const auto at = [&](size_t n) { return d::Rotm(v[n].v[0] * u, v[n].v[1] * u, v[n].v[2] * u); };
-        d::M3 turn = at(j);
-        if (j + 1 < v.size() && v[j + 1].t > v[j].t && f > v[j].t)
-          turn = Between(turn, at(j + 1), double(f - v[j].t) / (v[j + 1].t - v[j].t));
-        m = d::Mul3(m, turn);
-      }
-      const auto e = d::Eul16(m);
-      keys.push_back({f, {double(e[0]), double(e[1]), double(e[2])}});
-    }
     auto &t = out.tracks[i];
-    uint16_t flags = 0x2000;
-    for (int k = 0; k < d::kKinds; ++k)
-      if (o.c[size_t(k)].on && (k == d::kScale || d::IsPos(k)))
-        flags |= d::kBits[k];
-      else if (k != d::kRot16)
-        t.c[size_t(k)] = d::Comp{};
-    t.flags = flags;
-    d::Comp turn;
-    turn.on = true;
-    if (!Relative(d::kRot16, keys, turn, t.c[d::kRot16]))
-      return why = "a track's step too long", false;
-    if (o.hash == yanm::NameHash("Bip")) {
-      const auto b = Absolute(d::kPos16, o.c[d::kPos16]);
-      if (b.empty())
-        return why = "he has no place", false;
-      std::vector<At> way;
-      for (size_t j = 0; j < scene.at.size(); ++j)
-        way.push_back({scene.at[j], scene.root[j]});
-      way.push_back({kRopes, Value(d::kPos16, b, kRopes)});
-      for (const auto &x : b)
-        if (x.t > kRopes)
-          way.push_back(x);
-      if (!Relative(d::kPos16, way, o.c[d::kPos16], t.c[d::kPos16]))
+    const auto found = scene ? scene->turns.find(o.hash) : decltype(scene->turns.find(0)){};
+    const bool played = scene && found != scene->turns.end();
+    std::vector<At> after, keys;
+    const bool turns = (o.flags & ~(d::kBits[d::kScale] | d::kBits[d::kPos8] | d::kBits[d::kPos16])) != 0;
+    if (turns && !Turns(o, join, after))
+      return why = "a turn of a kind not known", false;
+    if (!turns && played)  // (a bone the entrance never turns: back straight for it)
+      after.push_back({join, {0, 0, 0}});
+    if (!after.empty()) {
+      if (played)
+        for (size_t j = 0; j < scene->at.size(); ++j)
+          keys.push_back({scene->at[j], found->second[j]});
+      else
+        keys.push_back({0, after[0].v});
+      for (const auto &x : after)
+        keys.push_back({x.t + shift, x.v});
+      if (!Turned(o, keys, t))
         return why = "a track's step too long", false;
+    }
+    after.clear(), keys.clear();
+    if (Places(o, join, after)) {
+      const bool body = scene && o.hash == yanm::NameHash("Bip");
+      if (body)
+        for (size_t j = 0; j < scene->at.size(); ++j)
+          keys.push_back({scene->at[j], scene->root[j]});
+      else
+        for (int f : {0, kRopes - 1})
+          keys.push_back({f, {after[0].v[0], after[0].v[1] + (away ? 3000 : 0), after[0].v[2]}});
+      for (const auto &x : after)
+        keys.push_back({x.t + shift, x.v});
+      t.c[d::kPos8] = d::Comp{};
+      t.flags = uint16_t((t.flags & ~d::kBits[d::kPos8]) | d::kBits[d::kPos16]);
+      d::Comp place;
+      place.on = true;
+      if (!Relative(d::kPos16, keys, place, t.c[d::kPos16]))
+        return why = "a track's step too long", false;
+    } else if (scene && o.hash == yanm::NameHash("Bip")) {
+      return why = "he has no place", false;
+    }
+    if (o.c[d::kScale].on) {  // (its keys' frames are absolute)
+      auto &size = t.c[d::kScale].keys;
+      std::vector<d::Key> now;
+      for (const auto &k : o.c[d::kScale].keys)
+        if (k.dt <= join || now.empty())
+          now.assign(1, k), now[0].dt = 0;
+        else
+          now.push_back(k), now.back().dt += shift;
+      if (now.size() == 1)
+        now.push_back(now[0]), now[1].dt = kRopes;
+      size = now;
     }
   }
   return true;
 }
 
 // The steps up to the cage's floor, which WWE '12's scenes don't have, made of its steel steps' upper part (its prop
-// kStep), turned with its front to the ramp. The prop is two steps by itself: the low one 34.8 deep and 0.516 of its
-// height, then the top, whole for 25.5 before the notch that takes the ring's post. So the first two steps are one prop,
-// and behind it each step is two, one a little further back to fill the other's notch; their low steps are inside the
-// props in front. The game draws a prop at the size its track says (its own entrances 571 and 139 do).
+// kStep), turned with its front to the ramp. The prop is two steps by itself: the low one 34.8 deep and 25.3 high, then
+// the top, 49 high, whole for 25.5 before the notch that takes the ring's post. Two of them, the second one 48 higher and
+// further back, make four steps of about 24, on a third one; the last fills the top's notch. The size a track asks for
+// isn't used: the game drew them all 49 high (the user, 2026-12-29: "it has only 2 steps").
 constexpr uint32_t kStep = 2646;
 struct Stair {
-  double height, edge, deep, wide;  // its top from the ground; where the top starts (z); its depth's scale; its width
+  double up, edge;  // its foot's height; where its top starts (z)
 };
-constexpr Stair kStairs[] = {
-    {48, 810, 1.05, 132}, {72, 778.5, 0.9, 131}, {71.6, 765, 0.9, 130}, {96, 747, 0.9, 129}, {95.6, 732, 0.9, 128}};
+constexpr Stair kStairs[] = {{0, 808}, {48, 747}, {-0.6, 746}, {47.4, 732}};
 constexpr double kStairX = 12;
 inline d::Raw StairRaw(const Stair &s, int last) {
   d::Raw raw;
@@ -473,13 +538,12 @@ inline d::Raw StairRaw(const Stair &s, int last) {
   t.hash = yanm::NameHash("base"), t.flags = 0x2300;
   auto &rot = t.c[d::kRot16], &size = t.c[d::kScale], &pos = t.c[d::kPos16];
   rot.on = size.on = pos.on = true;
-  // (as modelled: 98 wide, 49 high; its low step towards -z, the top from z -20.2)
-  d::Key turn, big, still;
+  d::Key turn, whole, still;  // (as modelled: 98 wide, its low step towards -z, the top from z -20.2)
   turn.v[1] = -32768;
-  big.v[0] = int(s.wide / 98 * 256), big.v[1] = int(std::lround(s.height / 49 * 256)), big.v[2] = int(s.deep * 256);
-  rot.keys = {turn, turn}, size.keys = {big, big}, pos.keys = {still, still};
+  whole.v[0] = whole.v[1] = whole.v[2] = 256;
+  rot.keys = {turn, turn}, size.keys = {whole, whole}, pos.keys = {still, still};
   rot.keys[1].dt = size.keys[1].dt = pos.keys[1].dt = last;
-  pos.scale = 0, pos.bias = {kStairX, 120, s.edge - 20.2 * s.deep};
+  pos.scale = 0, pos.bias = {kStairX, 120 - s.up, s.edge - 20.2};
   raw.tracks.push_back(t);
   return raw;
 }
@@ -568,6 +632,111 @@ inline int Last(const d::Raw &raw) {
   return last;
 }
 
+// A block's tracks, those of kind 0x0004 too (turns as curves: keys of ten s16, the time step, the value, its two control
+// points as three angles each; /32768 of half a turn), made turns of 16 bits, a key a frame.
+inline bool Parse(const Bytes &b, d::Raw &raw, d::Ctx &ctx, std::string &why) {
+  if (!d::ParseRaw(b, 0, raw, ctx))
+    return why = "a block not as expected", false;
+  uint16_t known = 0;
+  for (uint16_t bit : d::kBits)
+    known |= bit;
+  size_t o = 8 + svrfmt::Be32(&b[12]);
+  for (auto &t : raw.tracks) {
+    const size_t at = o;
+    o += svrfmt::Be16(&b[at + 2]);
+    if (!(t.flags & ~known))
+      continue;
+    size_t c = at + 8;
+    bool turns = false;
+    for (int k = 0; k < d::kKinds; ++k)
+      if (t.flags & d::kBits[k])
+        c += size_t(d::BodySize(k)), turns |= k != d::kScale && !d::IsPos(k);
+    if ((t.flags & ~known) != 4 || turns || c + 8 > b.size())
+      return why = "a track of a kind not known", false;
+    const size_t from = 8 + size_t(svrfmt::Be32(&b[c])), n = svrfmt::Be32(&b[c + 4]);
+    if (!n || n > 20000 || from + 20 * n > b.size())
+      return why = "a curve out of its block", false;
+    const auto get = [&](size_t i, size_t j) { return double(int16_t(svrfmt::Be16(&b[from + 20 * i + 2 * j]))); };
+    const auto wrap = [](double x) { return x - 65536 * std::floor((x + 32768) / 65536); };
+    std::vector<At> keys;
+    int f = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const d::V3 v{get(i, 1), get(i, 2), get(i, 3)};
+      const int dt = i ? int(get(i, 0)) : 0;
+      if (dt < 0)
+        return why = "a curve's step", false;
+      if (i) {
+        const d::V3 v0{get(i - 1, 1), get(i - 1, 2), get(i - 1, 3)};
+        const d::V3 other{v[0] + 32768, 32768 - v[1], v[2] + 32768};  // (the same turn, written the other way)
+        d::V3 a, e, a2, out, in;
+        double na = 0, ne = 0, most = 0;
+        for (size_t x = 0; x < 3; ++x) {
+          a[x] = wrap(v[x] - v0[x]), a2[x] = wrap(other[x] - v0[x]);
+          na += std::fabs(a[x]), ne += std::fabs(a2[x]);
+          out[x] = wrap(get(i - 1, 7 + x) - v0[x]), in[x] = wrap(get(i, 4 + x) - v[x]);
+        }
+        const bool flip = ne < na;
+        if (flip)
+          a = a2, in[1] = -in[1];
+        for (size_t x = 0; x < 3; ++x)
+          most = std::max({most, std::fabs(a[x]), std::fabs(out[x]), std::fabs(in[x])});
+        const double u = d::kPi / 32768;
+        for (int g = 1; g < dt; ++g) {
+          const double s = double(g) / dt, q = 1 - s;
+          if (most > 3000) {
+            const auto m = d::Eul16(Between(d::Rotm(v0[0] * u, v0[1] * u, v0[2] * u), d::Rotm(v[0] * u, v[1] * u, v[2] * u), s));
+            keys.push_back({f + g, {double(m[0]), double(m[1]), double(m[2])}});
+            continue;
+          }
+          d::V3 w;
+          for (size_t x = 0; x < 3; ++x)
+            w[x] = std::floor(wrap(v0[x] + 3 * q * q * s * out[x] + 3 * q * s * s * (a[x] + in[x]) + s * s * s * a[x]));
+          keys.push_back({f + g, w});
+        }
+      }
+      f += dt;
+      keys.push_back({f, v});
+    }
+    t.flags = uint16_t((t.flags & ~4) | d::kBits[d::kRot16]);
+    d::Comp like;
+    like.on = true;
+    if (!Relative(d::kRot16, keys, like, t.c[d::kRot16]))
+      return why = "a track's step too long", false;
+  }
+  return true;
+}
+// The frame of segment 15 where his own entrance goes on: up on the apron, 72 frames before the ropes move (Sheamus: 733),
+// or as soon as he is up when he takes hold of them on his way; at the segment's end when he isn't up in it.
+inline int JoinFrame(const d::Raw &body, const std::vector<const d::Raw *> &ropes) {
+  const int last = Last(body);
+  std::vector<At> way;
+  for (const auto &t : body.tracks)
+    if (t.hash == yanm::NameHash("Bip"))
+      Places(t, 0, way);
+  if (way.empty())
+    return -1;
+  const auto y = [&](int f) { return Value(d::kPos16, way, f)[1]; };
+  // (for good: some stop on the ring's steps first, 71 high, or get down again; the cage's floor is the mat's height)
+  int up = last;
+  while (up > 0 && y(up) < 40)
+    --up;
+  while (up < last && y(up) >= 12)
+    ++up;
+  int moved = last;
+  for (const auto *r : ropes)
+    for (const auto &t : r->tracks) {
+      std::vector<At> keys[2];
+      Turns(t, 0, keys[0]), Places(t, 0, keys[1]);
+      for (int k = 0; k < 2; ++k)
+        for (size_t i = 1; i < keys[k].size(); ++i)
+          if (d::Norm3(Sub(keys[k][i].v, keys[k][0].v)) > (k ? 1.0 : 200.0)) {
+            moved = std::min(moved, keys[k][i - 1].t);
+            break;
+          }
+    }
+  return std::max(1, std::min(last - 1, std::max(up, moved - 72)));
+}
+
 // The entrance's script and tracks (unpacked) -> the same with the scene. False, `why` said, when they aren't as expected
 // (a mod's own entrance under that number): it is then played as it is.
 inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_out, std::string &why,
@@ -606,8 +775,10 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   for (auto &b : blocks) {
     const int segment = atoi(b.Name().substr(0, 4).c_str());
     d::Raw raw;
-    if (b.Name().substr(4) != "0000" || !d::ParseRaw(b.data, 0, raw, ctx))
+    if (b.Name().substr(4) != "0000")
       return why = "a block of the superstar's not as expected", false;
+    if (!Parse(b.data, raw, ctx, why))
+      return false;
     lasts[segment] = Last(raw);
     if (segment == 10)
       walk = raw;
@@ -617,17 +788,100 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   for (int s : kSegments)
     if (!lasts.count(s))
       return why = "a segment missing", false;
-  if (lasts.size() != std::size(kSegments) || lasts[15] <= kRopes + 60 || lasts[10] < 593)
-    return why = "its segments aren't Sheamus's", false;
+  if (lasts.size() != std::size(kSegments))
+    return why = "more segments than expected", false;
+  const bool filmed = scene && *scene;
+  int join = kRopes;
   std::vector<At> root;
-  if (!Body(walk, own, made, root, why) || (scene && *scene && !Play(*scene, own, made, why)))
-    return false;
+  if (!filmed) {  // (his own walk, cut for Sheamus's segments)
+    if (lasts[15] <= kRopes + 60 || lasts[10] < 593)
+      return why = "its segments aren't Sheamus's", false;
+    if (!Body(walk, own, made, root, why))
+      return false;
+  } else {
+    // The others' tracks of that segment go with his: the ropes, the things he has, the lights.
+    struct Other {
+      svrfmt::PachEntry *rec;
+      const d::EvpObj *obj;
+      Bytes head;
+      std::vector<Block> blocks;
+      std::vector<d::Raw> raws;
+    };
+    std::vector<Other> others;
+    for (const auto &o : script.objs)
+      for (auto &r : recs) {
+        if (r.id != o.idx || &r == body || &r == camera)
+          continue;
+        Other x{&r, &o, {}, {}, {}};
+        if (!Open(svrfmt::Unpack(r.data), x.head, x.blocks))
+          continue;  // (kept as it is)
+        bool in = false;
+        for (auto &b : x.blocks) {
+          x.raws.emplace_back();
+          if (b.Name().substr(0, 4) != "0015")
+            continue;
+          if (o.t0 == 0x1000000 && o.slots.size() > 15 && o.slots[15][2])
+            return why = "somebody walks with them", false;
+          if (!Parse(b.data, x.raws.back(), ctx, why))
+            return false;
+          in = true;
+        }
+        if (in)
+          others.push_back(std::move(x));
+      }
+    std::vector<const d::Raw *> ropes;
+    for (const auto &x : others)
+      if (x.obj->t0 == 1)
+        for (const auto &raw : x.raws)
+          ropes.push_back(&raw);
+    join = JoinFrame(own, ropes);
+    if (join < 1 || !Join(scene, own, join, false, made, why))
+      return why = why.empty() ? "he has no way" : why, false;
+    std::vector<At> his;
+    for (const auto &t : own.tracks)
+      if (t.hash == yanm::NameHash("Bip"))
+        Places(t, 0, his);
+    for (auto &x : others) {
+      bool changed = false;
+      for (size_t i = 0; i < x.blocks.size(); ++i) {
+        if (Last(x.raws[i]) <= join && x.obj->t0 != 1)  // (still, or over before: as it is)
+          continue;
+        if (x.raws[i].tracks.empty())
+          continue;
+        bool same = false, away = false;
+        for (const auto &t : x.raws[i].tracks) {
+          std::vector<At> p;
+          if (t.hash == yanm::NameHash("Bip"))
+            same = true;
+          else if (x.obj->t0 == 0x100 && t.hash == yanm::NameHash("base") && Places(t, 0, p))
+            away |= std::hypot(p[0].v[0], p[0].v[2]) > 100;
+        }
+        d::Raw now;
+        if (!Join(same ? scene : nullptr, x.raws[i], join, away, now, why))
+          return false;
+        std::vector<d::Ev> events = Events(x.blocks[i].data);
+        for (auto &e : events)
+          e.frame = e.frame >= join ? e.frame + kRopes - join : std::min(e.frame, kRopes - 1);
+        x.blocks[i].data = Data(now, events, ctx);
+        changed = true;
+      }
+      if (changed)
+        x.rec->data = Close(x.head, x.blocks);
+    }
+    lasts[15] += kRopes - join;
+  }
   {
     // Its sounds and blinks (1, 4, 215) stay; its faces and hands are for the gestures replaced: only the hands' last ones
     // before the ropes, there.
     std::vector<d::Ev> keep;
     d::Ev hands{kRopes, {}};
     for (auto &e : Events(way->data)) {
+      if (e.frame >= join)
+        e.frame += kRopes - join;
+      else if (e.frame >= kRopes)  // (his way was longer: the end of it isn't seen, only its hands kept)
+        e.frame = kRopes - 1, e.cmds.erase(std::remove_if(e.cmds.begin(), e.cmds.end(), [](const d::Cmd &c) {
+                                             return c.id == 1 || c.id == 4 || c.id == 215;
+                                           }), e.cmds.end());
       if (e.frame > 0 && e.frame < kRopes) {
         std::vector<d::Cmd> cmds, h;
         for (auto &c : e.cmds)
@@ -649,9 +903,9 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
 
   if (!Open(svrfmt::Unpack(camera->data), head, blocks))
     return why = "the camera's record can't be read", false;
-  const auto shots = Shots(root);
+  const auto shots = filmed ? std::vector<Shot>{} : Shots(root);
   std::vector<int> cuts{kClose, kDoor, kRopes};
-  if (scene && *scene) {
+  if (filmed) {
     cuts.clear();
     for (size_t i = 1; i < scene->eyes.size(); ++i)
       if (d::Norm3(Sub(scene->eyes[i].eye, scene->eyes[i - 1].eye)) > 100)
@@ -663,10 +917,12 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     if (b.Name().substr(0, 4) != "0015")
       continue;
     d::Raw raw, cam;
-    if (!d::ParseRaw(b.data, 0, raw, ctx) || !Camera(shots, scene, raw, cam, why))
-      return why = why.empty() ? "a camera block can't be read" : why, false;
+    if (!Parse(b.data, raw, ctx, why) || !Camera(shots, scene, raw, join, cam, why))
+      return false;
     std::vector<d::Ev> keep;
     for (auto &e : Events(b.data)) {
+      if (e.frame > 0)
+        e.frame = e.frame > join ? e.frame + kRopes - join : 1;  // (1: not kept)
       if (e.frame > 0 && keep.size() == 1)
         for (int cut : cuts) {  // (a cut's own commands, as the block's first ones: 200 and 194)
           d::Ev c{cut, {}};
@@ -730,7 +986,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   };
   if (!add(kCage, [](int last) { return Cage(last); }))
     return false;
-  if (scene && *scene)
+  if (filmed)
     for (const auto &stair : kStairs)
       if (!add(kStep, [&](int last) { return StairRaw(stair, last); }))
         return false;
