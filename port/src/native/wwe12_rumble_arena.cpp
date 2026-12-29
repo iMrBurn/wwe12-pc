@@ -461,7 +461,9 @@ bool CameraAtTheWall(PPCContext &ctx, u8 *base) {
 REX_EXTERN(__imp__sub_823BFCD8);
 extern "C" REX_FUNC(sub_823BFCD8) {  // the structure's model r4
   const u32 i = ctx.r4.u32;
-  if (t_glass_only && i != 5 && i != 6) {
+  if (t_glass_only && i == 3) {  // (the wall's net: the floor's in its place, below)
+    ctx.r4.u64 = 1;
+  } else if (t_glass_only && i != 5 && i != 6) {
     ctx.r3.u64 = EmptyModel();
     return;
   }
@@ -480,9 +482,15 @@ extern "C" REX_FUNC(sub_823C1E68) {
   const int metal = g_metal_since.exchange(0);
   if (ChamberDoorPlaying(ctx, base)) {
     if (EmptyModel() && bd::mem::try_load<u32>(kStructure)) {
+      // and the floor's net round the ring: the scenes' one has its faces turned down, so it is hardly lit (the user,
+      // 2026-12-29). Its fading is put back after, as below.
+      const u32 net = bd::mem::try_load<u32>(bd::mem::try_load<u32>(kStructure) + (1 + 19) * 4);
+      const u32 fading = net ? bd::mem::try_load<u32>(net + 236) : 0;
       t_glass_only = true;
       __imp__sub_823C1E68(ctx, base);
       t_glass_only = false;
+      if (net)
+        bd::mem::store<u32>(net + 236, fading);
     }
     return;
   }

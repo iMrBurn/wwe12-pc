@@ -736,6 +736,13 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
   }
+  if (ChamberDoorOn()) {
+    std::error_code ec;
+    const fs::path f = user_root / ("chamber_scene_" + std::to_string(chamber_door::kNumber) + ".bin");
+    if (const auto size = fs::file_size(f, ec); !ec)
+      extra.push_back("scene " + std::to_string(size) + " " +
+                      std::to_string(static_cast<long long>(fs::last_write_time(f, ec).time_since_epoch().count())));
+  }
   if (Wwe12StoryScenesOn())  // (the library is made from the DLC's own)
     for (const auto &p : Wwe12StoryDlcLibraries(user_root / "0000000000000000" / "54510890" / "00000002")) {
       std::error_code ec;
@@ -1700,7 +1707,15 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       for (const auto &k : a.root.kids)
         if (Trimmed(k.name) == number)
           (Trimmed(k.group) == "EVP" + group ? evp : evz) = svrfmt::Unpack(svrfmt::ArchiveData(k));
-    if (!evp.empty() && !evz.empty() && chamber_door::Make(evp, evz, evp2, evz2, why)) {
+    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_NNN.bin in the user folder;
+    // docs/etude_scene_entree_chamber.md): never part of the port. Without it, the scene made from his own walk.
+    chamber_door::Scene scene;
+    {
+      std::vector<uint8_t> file;
+      const bool read = ReadHost(user_root / ("chamber_scene_" + number + ".bin"), file) && chamber_door::ReadScene(file, scene);
+      REXLOG_INFO("[chamber door] scene file for {}: {}", number, file.empty() ? "none" : read ? "read" : "not as expected");
+    }
+    if (!evp.empty() && !evz.empty() && chamber_door::Make(evp, evz, evp2, evz2, why, &scene)) {
       for (const bool script : {true, false}) {
         Part part;
         part.group = (script ? "EVP" : "EVZ") + group;

@@ -221,7 +221,10 @@ inline d::V3 Cross(const d::V3 &a, const d::V3 &b) {
 
 // Its three tracks: our shots, then the segment's own camera from kRopes on. The eye's rotation: column 1 = where it
 // looks, column 2 = up, column 0 = their product (read in the game's own blocks).
-inline bool Camera(const std::vector<Shot> &shots, const d::Raw &own, d::Raw &out, std::string &why) {
+// (with a scene: its own camera instead of the shots)
+struct Scene;
+inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys);
+inline bool Camera(const std::vector<Shot> &shots, const Scene *scene, const d::Raw &own, d::Raw &out, std::string &why) {
   out = own;
   int found = 0;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
@@ -234,7 +237,8 @@ inline bool Camera(const std::vector<Shot> &shots, const d::Raw &own, d::Raw &ou
       if (k == d::kRot16 && which != 0)
         continue;
       std::vector<At> keys;
-      for (const auto &s : shots) {
+      const bool played = SceneKeys(scene, which, k == d::kRot16, keys);
+      for (const auto &s : played ? std::vector<Shot>{} : shots) {
         if (k == d::kRot16) {
           const d::V3 look = Unit(Sub(s.target, s.eye)), side = Unit(Cross(look, {0, -1, 0})), up = Cross(side, look);
           const auto e = d::Eul16({side[0], look[0], up[0], side[1], look[1], up[1], side[2], look[2], up[2]});
@@ -282,6 +286,197 @@ inline d::Raw Cage(int last) {
     pos.keys = {key(0, 0, 0, 0), key(0, 0, 0, last)};
     raw.tracks.push_back(t);
   }
+  return raw;
+}
+
+// ---- a scene of its own for the frames before kRopes, in place of the clips above: every turn of his body, his way and
+// the camera. Read from a file made on the player's PC from the games they own (WWE 2K19's scene 25000); nothing of it is
+// here. Little endian: "CDS1", frames, body keys, body tracks, camera keys; the body keys' frames; per track its name's
+// hash and an s16 x3 turn per key; his place, float x3 per key; per camera key: frame, eye, turn, target, fields.
+struct Scene {
+  struct Eye {
+    int f;
+    d::V3 eye, turn, target, fov;
+  };
+  std::vector<int> at;
+  std::map<uint32_t, std::vector<d::V3>> turns;
+  std::vector<d::V3> root;
+  std::vector<Eye> eyes;
+  explicit operator bool() const { return !at.empty(); }
+};
+inline bool ReadScene(const Bytes &b, Scene &out) {
+  out = {};
+  size_t o = 4;
+  const auto get = [&](auto v) {
+    if (o + sizeof(v) <= b.size())
+      std::memcpy(&v, &b[o], sizeof(v));
+    else
+      v = {};
+    o += sizeof(v);
+    return v;
+  };
+  const auto place = [&] {
+    d::V3 v;
+    for (auto &x : v)
+      x = get(float{});
+    return v;
+  };
+  if (b.size() < 20 || std::memcmp(b.data(), "CDS1", 4) != 0)
+    return false;
+  const uint32_t frames = get(uint32_t{}), keys = get(uint32_t{}), tracks = get(uint32_t{}), eyes = get(uint32_t{});
+  if (frames != uint32_t(kRopes) || keys < 2 || keys > frames || tracks > 200 || eyes < 2 || eyes > frames ||
+      b.size() != 20 + 4 * keys + tracks * (4 + 6 * size_t(keys)) + 12 * size_t(keys) + eyes * size_t(52))
+    return false;
+  Scene s;
+  for (uint32_t i = 0; i < keys; ++i)
+    s.at.push_back(get(int32_t{}));
+  for (uint32_t i = 0; i < tracks; ++i) {
+    auto &t = s.turns[get(uint32_t{})];
+    for (uint32_t k = 0; k < keys; ++k) {
+      d::V3 v;
+      for (auto &x : v)
+        x = get(int16_t{});
+      t.push_back(v);
+    }
+  }
+  for (uint32_t i = 0; i < keys; ++i)
+    s.root.push_back(place());
+  for (uint32_t i = 0; i < eyes; ++i) {
+    Scene::Eye e;
+    e.f = get(int32_t{}), e.eye = place(), e.turn = place(), e.target = place(), e.fov = place();
+    s.eyes.push_back(e);
+  }
+  const auto rising = [](const auto &v, const auto &f) {
+    for (size_t i = 0; i < v.size(); ++i)
+      if (f(v[i]) < (i ? f(v[i - 1]) + 1 : 0) || f(v[i]) >= kRopes)
+        return false;
+    return true;
+  };
+  if (!rising(s.at, [](int x) { return x; }) || !rising(s.eyes, [](const Scene::Eye &e) { return e.f; }))
+    return false;
+  out = std::move(s);
+  return true;
+}
+inline bool SceneKeys(const Scene *scene, int which, bool turn, std::vector<At> &keys) {
+  if (!scene || !*scene)
+    return false;
+  for (const auto &e : scene->eyes)
+    keys.push_back({e.f, turn ? e.turn : which == 0 ? e.eye : which == 1 ? e.target : e.fov});
+  return true;
+}
+// The turn kinds' units, in a circle's 65536ths (0: not a turn of three angles).
+inline double Unit16(int kind) {
+  return kind == d::kRot8 ? 256.0 : kind == d::kRot16 ? 1.0 : kind == d::kRot8f ? 32768.0 / 4608 : kind == d::kRot8ff ? 32768.0 / 11520 : 0.0;
+}
+// From one turn to another, the short way round, part `s` of it done.
+inline d::M3 Between(const d::M3 &a, const d::M3 &b, double s) {
+  const d::M3 r = d::Mul3(d::Tr(a), b);
+  const double c = std::max(-1.0, std::min(1.0, (r[0] + r[4] + r[8] - 1) / 2)), angle = std::acos(c);
+  d::V3 axis{r[7] - r[5], r[2] - r[6], r[3] - r[1]};
+  const double n = d::Norm3(axis);
+  if (n < 1e-9)  // (the same, or half a turn: no way is the short one)
+    return s < 0.5 ? a : b;
+  for (auto &x : axis)
+    x /= n;
+  const double co = std::cos(angle * s), si = std::sin(angle * s), v = 1 - co;
+  const auto [x, y, z] = axis;
+  return d::Mul3(a, {co + x * x * v, x * y * v - z * si, x * z * v + y * si, y * x * v + z * si, co + y * y * v,
+                     y * z * v - x * si, z * x * v - y * si, z * y * v + x * si, co + z * z * v});
+}
+// Over the body already made: the scene's tracks, then the segment's own from kRopes on, its turns' parts put together.
+inline bool Play(const Scene &scene, const d::Raw &own, d::Raw &out, std::string &why) {
+  for (size_t i = 0; i < own.tracks.size(); ++i) {
+    const auto &o = own.tracks[i];
+    const auto found = scene.turns.find(o.hash);
+    if (found == scene.turns.end())
+      continue;
+    std::vector<std::pair<int, std::vector<At>>> parts;
+    std::map<int, bool> frames{{kRopes, true}};
+    for (int k = 0; k < d::kKinds; ++k) {
+      if (!o.c[size_t(k)].on || k == d::kScale || d::IsPos(k))
+        continue;
+      if (Unit16(k) == 0)
+        return why = "a turn of a kind not known", false;
+      parts.push_back({k, Absolute(k, o.c[size_t(k)])});
+      for (const auto &x : parts.back().second)
+        if (x.t > kRopes)
+          frames[x.t] = true;
+    }
+    if (parts.size() > 1)  // (two turns put together don't go straight from key to key)
+      for (int f = kRopes, last = frames.rbegin()->first; f < last; f += 2)
+        frames[f] = true;
+    std::vector<At> keys;
+    for (size_t j = 0; j < scene.at.size(); ++j)
+      keys.push_back({scene.at[j], found->second[j]});
+    const double unit = d::kPi / 32768;
+    for (const auto &[f, on] : frames) {
+      d::M3 m = d::Eye3();
+      for (const auto &[k, v] : parts) {
+        size_t j = 0;
+        while (j + 1 < v.size() && v[j + 1].t <= f)
+          ++j;
+        const double u = Unit16(k) * unit;
+        const auto at = [&](size_t n) { return d::Rotm(v[n].v[0] * u, v[n].v[1] * u, v[n].v[2] * u); };
+        d::M3 turn = at(j);
+        if (j + 1 < v.size() && v[j + 1].t > v[j].t && f > v[j].t)
+          turn = Between(turn, at(j + 1), double(f - v[j].t) / (v[j + 1].t - v[j].t));
+        m = d::Mul3(m, turn);
+      }
+      const auto e = d::Eul16(m);
+      keys.push_back({f, {double(e[0]), double(e[1]), double(e[2])}});
+    }
+    auto &t = out.tracks[i];
+    uint16_t flags = 0x2000;
+    for (int k = 0; k < d::kKinds; ++k)
+      if (o.c[size_t(k)].on && (k == d::kScale || d::IsPos(k)))
+        flags |= d::kBits[k];
+      else if (k != d::kRot16)
+        t.c[size_t(k)] = d::Comp{};
+    t.flags = flags;
+    d::Comp turn;
+    turn.on = true;
+    if (!Relative(d::kRot16, keys, turn, t.c[d::kRot16]))
+      return why = "a track's step too long", false;
+    if (o.hash == yanm::NameHash("Bip")) {
+      const auto b = Absolute(d::kPos16, o.c[d::kPos16]);
+      if (b.empty())
+        return why = "he has no place", false;
+      std::vector<At> way;
+      for (size_t j = 0; j < scene.at.size(); ++j)
+        way.push_back({scene.at[j], scene.root[j]});
+      way.push_back({kRopes, Value(d::kPos16, b, kRopes)});
+      for (const auto &x : b)
+        if (x.t > kRopes)
+          way.push_back(x);
+      if (!Relative(d::kPos16, way, o.c[d::kPos16], t.c[d::kPos16]))
+        return why = "a track's step too long", false;
+    }
+  }
+  return true;
+}
+
+// The steps up to the cage's floor, which WWE '12's scenes don't have: blocks of steel (its prop kStep), each from the
+// ground to its own height, one behind the other. The game draws a prop at the size its track says (its own entrances
+// 571 and 139 do).
+constexpr uint32_t kStep = 2646;
+struct Stair {
+  double height, z0, z1;  // how high its top is from the ground; from where to where
+};
+constexpr Stair kStairs[] = {{24, 806, 842}, {48, 775, 810}, {72, 743, 779}, {96, 709, 747}};
+constexpr double kStairX = 12, kStairWide = 130;
+inline d::Raw StairRaw(const Stair &s, int last) {
+  d::Raw raw;
+  d::RawTrack t;
+  t.hash = yanm::NameHash("base"), t.flags = 0x2300;
+  auto &rot = t.c[d::kRot16], &size = t.c[d::kScale], &pos = t.c[d::kPos16];
+  rot.on = size.on = pos.on = true;
+  // (the prop as modelled: 98 wide, 49 high, 110 deep, on its base's middle)
+  d::Key turn, big, still;
+  big.v[0] = int(kStairWide / 98 * 256), big.v[1] = int(s.height / 49 * 256), big.v[2] = int((s.z1 - s.z0) / 110 * 256);
+  rot.keys = {turn, turn}, size.keys = {big, big}, pos.keys = {still, still};
+  rot.keys[1].dt = size.keys[1].dt = pos.keys[1].dt = last;
+  pos.scale = 0, pos.bias = {kStairX, 120, (s.z0 + s.z1) / 2};
+  raw.tracks.push_back(t);
   return raw;
 }
 
@@ -371,7 +566,8 @@ inline int Last(const d::Raw &raw) {
 
 // The entrance's script and tracks (unpacked) -> the same with the scene. False, `why` said, when they aren't as expected
 // (a mod's own entrance under that number): it is then played as it is.
-inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_out, std::string &why) {
+inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_out, std::string &why,
+                 const Scene *scene = nullptr) {
   d::Ctx ctx;
   std::vector<svrfmt::PachEntry> recs;
   d::Evp script;
@@ -420,7 +616,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (lasts.size() != std::size(kSegments) || lasts[15] <= kRopes + 60 || lasts[10] < 593)
     return why = "its segments aren't Sheamus's", false;
   std::vector<At> root;
-  if (!Body(walk, own, made, root, why))
+  if (!Body(walk, own, made, root, why) || (scene && *scene && !Play(*scene, own, made, why)))
     return false;
   {
     // Its sounds and blinks (1, 4, 215) stay; its faces and hands are for the gestures replaced: only the hands' last ones
@@ -450,17 +646,25 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (!Open(svrfmt::Unpack(camera->data), head, blocks))
     return why = "the camera's record can't be read", false;
   const auto shots = Shots(root);
+  std::vector<int> cuts{kClose, kDoor, kRopes};
+  if (scene && *scene) {
+    cuts.clear();
+    for (size_t i = 1; i < scene->eyes.size(); ++i)
+      if (d::Norm3(Sub(scene->eyes[i].eye, scene->eyes[i - 1].eye)) > 100)
+        cuts.push_back(scene->eyes[i].f);
+    cuts.push_back(kRopes);
+  }
   int cameras = 0;
   for (auto &b : blocks) {
     if (b.Name().substr(0, 4) != "0015")
       continue;
     d::Raw raw, cam;
-    if (!d::ParseRaw(b.data, 0, raw, ctx) || !Camera(shots, raw, cam, why))
+    if (!d::ParseRaw(b.data, 0, raw, ctx) || !Camera(shots, scene, raw, cam, why))
       return why = why.empty() ? "a camera block can't be read" : why, false;
     std::vector<d::Ev> keep;
     for (auto &e : Events(b.data)) {
       if (e.frame > 0 && keep.size() == 1)
-        for (int cut : {kClose, kDoor, kRopes}) {  // (a cut's own commands, as the block's first ones: 200 and 194)
+        for (int cut : cuts) {  // (a cut's own commands, as the block's first ones: 200 and 194)
           d::Ev c{cut, {}};
           for (const auto &x : keep[0].cmds)
             if (x.id == 200 || x.id == 194)
@@ -480,40 +684,52 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   if (!Open(svrfmt::Unpack(title->data), head, blocks) || blocks.empty())
     return why = "a prop's record can't be read", false;
   const Bytes entry = blocks[0].entry;
-  blocks.clear();
-  for (int s : kSegments) {
-    Block b;
-    b.entry = entry;
-    char name[12];
-    snprintf(name, sizeof(name), "%04d0000", s);
-    std::memcpy(&b.entry[4], name, 8);
-    b.data = Data(Cage(lasts[s]), {}, ctx);
-    blocks.push_back(std::move(b));
-  }
-  svrfmt::PachEntry cage = *title;
-  cage.id = next;
-  // (its name, "250NN" for object NN: the game finds an object's animation by it. Left as the copied prop's, it was not
-  // found, and the cage stayed as modelled, its door closed and 1.20 m too high: the user's video, 2026-12-29)
-  char number[8] = {};
-  snprintf(number, sizeof(number), "%d", 25000 + int(next));
-  std::memcpy(&head[0x4c], number, sizeof(number));
-  cage.data = Close(head, blocks);
-  recs.push_back(std::move(cage));
+  const svrfmt::PachEntry like = *title;
+  const d::EvpObj first = script.objs[0];
+  const auto add = [&](uint32_t model, const auto &still) {
+    blocks.clear();
+    for (int s : kSegments) {
+      Block b;
+      b.entry = entry;
+      char name[12];
+      snprintf(name, sizeof(name), "%04d0000", s);
+      std::memcpy(&b.entry[4], name, 8);
+      b.data = Data(still(lasts[s]), {}, ctx);
+      blocks.push_back(std::move(b));
+    }
+    svrfmt::PachEntry rec = like;
+    rec.id = next;
+    // (its name, "250NN" for object NN: the game finds an object's animation by it. Left as the copied prop's, it was not
+    // found, and the cage stayed as modelled, its door closed and 1.20 m too high: the user's video, 2026-12-29)
+    char number[8] = {};
+    snprintf(number, sizeof(number), "%d", 25000 + int(next));
+    std::memcpy(&head[0x4c], number, sizeof(number));
+    rec.data = Close(head, blocks);
+    recs.push_back(std::move(rec));
 
-  d::EvpObj o = script.objs[0];
-  o.idx = next, o.model = kCage, o.t0 = 0x100, o.t1 = 0, o.w4 = 0xffffffff, o.w5 = 0;
-  for (auto &slot : o.slots)
-    slot.assign(212, 0);
-  for (int s : kSegments) {
-    if (size_t(s) >= o.slots.size())
-      return why = "a segment's slot missing", false;
-    auto &slot = o.slots[size_t(s)];
-    slot[1] = uint8_t(s), slot[2] = 1;
-    svrfmt::PutBe32(&slot[4], 25000 + next);
-    svrfmt::PutBe32(&slot[8], uint32_t(s));
-    svrfmt::PutBe32(&slot[208], 0x270f0000);
-  }
-  script.objs.push_back(std::move(o));
+    d::EvpObj o = first;
+    o.idx = next, o.model = model, o.t0 = 0x100, o.t1 = 0, o.w4 = 0xffffffff, o.w5 = 0;
+    for (auto &slot : o.slots)
+      slot.assign(212, 0);
+    for (int s : kSegments) {
+      if (size_t(s) >= o.slots.size())
+        return why = "a segment's slot missing", false;
+      auto &slot = o.slots[size_t(s)];
+      slot[1] = uint8_t(s), slot[2] = 1;
+      svrfmt::PutBe32(&slot[4], 25000 + next);
+      svrfmt::PutBe32(&slot[8], uint32_t(s));
+      svrfmt::PutBe32(&slot[208], 0x270f0000);
+    }
+    script.objs.push_back(std::move(o));
+    ++next;
+    return true;
+  };
+  if (!add(kCage, [](int last) { return Cage(last); }))
+    return false;
+  if (scene && *scene)
+    for (const auto &stair : kStairs)
+      if (!add(kStep, [&](int last) { return StairRaw(stair, last); }))
+        return false;
   if (!ctx.ok)
     return why = "a value out of its field", false;
   evp_out = d::BuildEvp(script);
