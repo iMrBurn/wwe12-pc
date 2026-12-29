@@ -301,8 +301,29 @@ extern "C" REX_FUNC(sub_828E8370) {
     return;
   __imp__sub_828E8370(ctx, base);
 }
+
+// The entrance through the cage's door (wwe12_chamber_door.h) brings the scenes' cage, at the same place: the match's own,
+// which has no door, isn't drawn while it plays. The number of the entrance playing: sub_828C2208, once its manager
+// ([0x8324DF2C]) is there.
+int Wwe12ChamberDoorEntrance();  // (wwe12_arena_pages.cpp)
+REX_EXTERN(sub_828C2208);
+static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
+  const int ours = Wwe12ChamberDoorEntrance();
+  if (!ours || !Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5 || !bd::mem::try_load<u32>(0x8324DF2C))
+    return false;
+  PPCContext c = ctx;
+  c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+  sub_828C2208(c, base);
+  const bool playing = c.r3.u32 == u32(ours);
+  static std::atomic<int> s_last{-1};
+  if (s_last.exchange(playing) != int(playing))
+    BD_INFO("[chamber door] entrance {} playing: the match's cage {}", c.r3.u32, playing ? "hidden" : "drawn");
+  return playing;
+}
 REX_EXTERN(__imp__sub_823C0EF0);
 extern "C" REX_FUNC(sub_823C0EF0) {
+  if (ChamberDoorPlaying(ctx, base))
+    return;
   g_metal_since.fetch_add(1);
   __imp__sub_823C0EF0(ctx, base);
 }
@@ -371,6 +392,8 @@ extern "C" REX_FUNC(sub_823C1E68) {
     return;
   }
   const int metal = g_metal_since.exchange(0);
+  if (ChamberDoorPlaying(ctx, base))
+    return;
   static std::atomic<int> s_said{-1};
   if (s_said.exchange(metal != 0) != int(metal != 0))
     BD_INFO("[chamber entrances] structure, entrances: the metal drawn {} time(s) by the game before the panes", metal);

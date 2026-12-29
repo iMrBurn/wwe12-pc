@@ -114,11 +114,15 @@
 #include "../modmaker/svrfmt/archive.h"
 #include "../modmaker/svrfmt/jboy.h"
 #include "../modmaker/svrfmt/texture.h"
+#include "wwe12_chamber_door.h"
 
 REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
                     "Added arenas (arena mods with slot=new) on more pages of the arena select screen (LB / RB).");
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
+REXCVAR_DECLARE(bool, wwe12_chamber_entrances);  // (wwe12_rumble_arena.cpp)
+REXCVAR_DEFINE_BOOL(wwe12_chamber_door, false, "WWE12",
+                    "Elimination Chamber entrances: Sheamus enters the cage through its door (a first try, off)");
 REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
                     "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
 REXCVAR_DECLARE(bool, wwe12_universe_mitb_entrance);  // (wwe12_universe_mitb_entrance.h)
@@ -259,6 +263,10 @@ std::map<std::string, AddedEntrance> g_replaced;
 std::map<std::string, AddedEntrance> g_mitb_blue;
 std::map<std::string, AddedEntrance> g_mitb_white;  // (2.0: the same with the white one, the women's)
 std::map<std::string, AddedEntrance> g_mitb_purple;  // (2.0: ... the purple one, a third brand's)
+// The entrance that goes through the Elimination Chamber's door (wwe12_chamber_door.h): "/EVP4/279" and "/EVZ4/279" -> the
+// place of their copies, given in a Chamber match only.
+std::map<std::string, AddedEntrance> g_chamber_door;
+std::atomic<int> g_chamber_door_given{0};  // bit 0 its script, bit 1 its tracks, bit 2 the scenes' cage found
 // The entrance scripts of superstars with a look (SUPERSTAR LOOKS), without his entrance's own hat or glasses: name asked
 // ("/EVP2/139") -> its place; like: his attires with the look ("02": the first and the third), the others keep the game's.
 std::map<std::string, AddedEntrance> g_look_scripts;
@@ -634,6 +642,8 @@ std::string InputsKey(const std::vector<std::string> &extra, const fs::path &mod
   return hex;
 }
 
+bool ChamberDoorOn() { return REXCVAR_GET(wwe12_chamber_door) && REXCVAR_GET(wwe12_chamber_entrances); }
+
 std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
@@ -641,7 +651,8 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                         std::to_string(int(Wwe12MitbCopies() >= 2)) +
                                         (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
-                                        (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "")};
+                                        (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "") +
+                                        (ChamberDoorOn() ? "d" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -698,6 +709,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
       case 'T':
       case 'U':
       case 'P':
+      case 'D':
       case 'W': {
         if (v.size() != 4) {
           ok = false;
@@ -707,7 +719,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
         e.sector = u32(strtoul(v[1].c_str(), nullptr, 10));
         e.units = u32(strtoul(v[2].c_str(), nullptr, 10));
         e.like = v[3];
-        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : l[0] == 'W' ? g_mitb_white : l[0] == 'P' ? g_mitb_purple : g_mitb_blue)[v[0]] = e;
+        (l[0] == 'E' ? g_entrances : l[0] == 'R' ? g_replaced : l[0] == 'L' ? g_look_scripts : l[0] == 'T' ? g_staff : l[0] == 'W' ? g_mitb_white : l[0] == 'P' ? g_mitb_purple : l[0] == 'D' ? g_chamber_door : g_mitb_blue)[v[0]] = e;
         break;
       }
       case 'S':
@@ -748,6 +760,7 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
     g_mitb_blue.clear();
     g_mitb_white.clear();
     g_mitb_purple.clear();
+    g_chamber_door.clear();
     g_look_scripts.clear();
     g_staff.clear();
     g_mod_screens.clear();
@@ -760,9 +773,9 @@ bool LoadEntrancesCache(const fs::path &out, const std::string &key) {
 void SaveEntrancesCache(const fs::path &out, const std::string &key,
                         const std::vector<std::pair<std::string, uint64_t>> &written) {
   std::string t = "key=" + key + "\n";
-  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_mitb_white, &g_mitb_purple, &g_look_scripts, &g_staff})
+  for (const auto *table : {&g_entrances, &g_replaced, &g_mitb_blue, &g_mitb_white, &g_mitb_purple, &g_chamber_door, &g_look_scripts, &g_staff})
     for (const auto &[name, e] : *table)
-      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : table == &g_mitb_white ? "W " : table == &g_mitb_purple ? "P " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
+      t += std::string(table == &g_entrances ? "E " : table == &g_replaced ? "R " : table == &g_look_scripts ? "L " : table == &g_staff ? "T " : table == &g_mitb_white ? "W " : table == &g_mitb_purple ? "P " : table == &g_chamber_door ? "D " : "U ") + name + "\t" + std::to_string(e.sector) + "\t" +
            std::to_string(e.units) + "\t" + e.like + "\n";
   for (const auto &[kind, n] : g_mod_screens)
     t += "S " + std::to_string(kind) + "\t" + std::to_string(n) + "\n";
@@ -783,7 +796,7 @@ void SaveEntrancesCache(const fs::path &out, const std::string &key,
 void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device, const fs::path &out) {
   // (every table whose places are in those copies: the scripts of a look, alone, were answered at the end of the disc's
   // Nyujyo1.pac, the copy not served, and the loading before John Cena's entrance waited forever, 2026-12-22)
-  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_mitb_white.empty() && g_mitb_purple.empty() && g_look_scripts.empty() && g_staff.empty())
+  if (g_entrances.empty() && g_replaced.empty() && g_mitb_blue.empty() && g_mitb_white.empty() && g_mitb_purple.empty() && g_chamber_door.empty() && g_look_scripts.empty() && g_staff.empty())
     return;
   auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, out, true);
   if (!overlay->Initialize() || !vfs->RegisterOverlay(game_device, std::move(overlay))) {
@@ -793,6 +806,7 @@ void ServeEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     g_mitb_blue.clear();
     g_mitb_white.clear();
     g_mitb_purple.clear();
+    g_chamber_door.clear();
     g_look_scripts.clear();
     g_staff.clear();
     g_mod_screens.clear();
@@ -1086,6 +1100,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
   g_mitb_blue.clear();
   g_mitb_white.clear();
   g_mitb_purple.clear();
+  g_chamber_door.clear();
   g_look_scripts.clear();
   g_staff.clear();
   g_mod_screens.clear();
@@ -1119,6 +1134,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     std::vector<std::string> staff;  // (a staff mod's model, for these added arenas)
     bool blue = false;     // (a Money in the Bank scene's copy with the blue briefcase: served when Wwe12MitbBlue says)
     int colour = 0;        // (... which one: MitbColour)
+    bool door = false;     // (through the Chamber's door: g_chamber_door)
   };
   std::map<std::string, std::vector<Part>> parts;
   // The added superstars' slots (wwe12_superstar_mods.cpp, which runs before: "<mod>=<number>"): a victory scene of
@@ -1594,6 +1610,31 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     part.look = l.attires;
     parts[l.rel].push_back(std::move(part));
   }
+  if (ChamberDoorOn()) {
+    const std::string number = std::to_string(chamber_door::kNumber);
+    const int file = EntranceFile(chamber_door::kNumber);
+    const std::string rel = "pac/evt/Nyujyo" + std::to_string(file) + ".pac", group(1, kGroups[file]);
+    std::vector<uint8_t> pac, evp, evz, evp2, evz2;
+    svrfmt::Archive a;
+    std::string why = "it can't be read";
+    if (ReadForGame(vfs, mods, rel, pac) && svrfmt::ArchiveOpen(pac, a, nullptr))
+      for (const auto &k : a.root.kids)
+        if (Trimmed(k.name) == number)
+          (Trimmed(k.group) == "EVP" + group ? evp : evz) = svrfmt::Unpack(svrfmt::ArchiveData(k));
+    if (!evp.empty() && !evz.empty() && chamber_door::Make(evp, evz, evp2, evz2, why)) {
+      for (const bool script : {true, false}) {
+        Part part;
+        part.group = (script ? "EVP" : "EVZ") + group;
+        part.name = number;
+        part.data = std::move(script ? evp2 : evz2);
+        part.door = true;
+        parts[rel].push_back(std::move(part));
+      }
+      REXLOG_INFO("[chamber door] entrance {}: its copy through the cage's door made", number);
+    } else {
+      REXLOG_WARN("[chamber door] entrance {} played as it is: {}", number, why);
+    }
+  }
   for (auto &s : Wwe12StoryScenes(mods, content, true, read_game)) {
     Part part;
     part.group = s.group;
@@ -1724,6 +1765,15 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
             g_staff[lead + group + "/" + name + "|" + arena] = e;
           continue;
         }
+        if (part.door) {  // (beside the game's own too)
+          if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
+            part.data = svrfmt::BpeEncode(part.data);
+          AddedEntrance e;
+          Append(pac, part.data.data(), part.data.size(), e.sector, e.units);
+          part.data = {};
+          g_chamber_door[lead + group + "/" + name] = e;
+          continue;
+        }
         if (part.blue) {  // (beside the game's own: the directory's answer gets its place when the scene is the blue one)
           if (packed.count(lead + group + "/" + name) && !svrfmt::IsBpe(part.data))
             part.data = svrfmt::BpeEncode(part.data);
@@ -1805,6 +1855,10 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
 }
 
 }  // namespace
+
+// The entrance through the Chamber's door has been given to the game, with its cage: its number (wwe12_rumble_arena.cpp
+// hides the match's cage while it plays), 0 if not.
+int Wwe12ChamberDoorEntrance() { return g_chamber_door_given.load() == 7 ? chamber_door::kNumber : 0; }
 
 // Whether a media mod has a ribbon (kind 1) / wall (kind 2) for video number n (wwe12_superstar_mods.cpp).
 bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kind, n}) != 0; }
@@ -3038,6 +3092,20 @@ extern "C" REX_FUNC(sub_827F29F0) {
         bd::mem::store<u32>(out + 8, l->second.units);
         REXLOG_INFO("[looks] {}: without its own hat or glasses", l->first);
       }
+    }
+  }
+  // The entrance through the Chamber's door (the last word: its copy is made from the player's own files).
+  if (name && out && ctx.r3.u32 && !g_chamber_door.empty() && (name < 0x82000000 || name >= 0x84000000) &&
+      Wwe12ChamberEntrances()) {
+    const std::string asked = bd::mem::str(name);
+    if (const auto c = g_chamber_door.find(asked); c != g_chamber_door.end()) {
+      bd::mem::store<u32>(out, c->second.sector);
+      bd::mem::store<u32>(out + 8, c->second.units);
+      g_chamber_door_given.fetch_or(asked.compare(0, 4, "/EVP") == 0 ? 1 : 2);
+      REXLOG_INFO("[chamber door] {}: through the cage's door", asked);
+    } else if (asked == "/SOBJ/2555") {
+      g_chamber_door_given.fetch_or(4);
+      REXLOG_INFO("[chamber door] the scenes' cage found");
     }
   }
   // An added entrance the directory hasn't: asked again as an entry of the same file and name length, then its own

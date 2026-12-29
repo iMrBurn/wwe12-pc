@@ -56,3 +56,16 @@ aucune donnée du jeu dans le dépôt. Derrière une option à part, éteinte.
 - l'éclairage dans la cage, et la musique si la scène est plus courte ou plus longue que le morceau d'origine.
 
 Une vidéo de WWE 2K19 aide pour le rythme et les cadrages : référence visuelle seulement, aucune donnée reprise.
+
+## Étape A codée (2026-12-29, accord de l'utilisateur), pas encore vue en jeu
+
+Option `wwe12_chamber_door`, éteinte, avec `wwe12_chamber_entrances`. Essai : `tools/dev/lancer_test_porte_chamber.bat`.
+
+- **La scène** : `port/src/native/wwe12_chamber_door.h` la fabrique au démarrage depuis les fichiers du joueur. Morceau 15 de Sheamus : images 0 à 270
+  plan large, 270 à 440 gros plan, 440 à 733 la porte ; à partir de 733, son passage des cordes d'origine, aux mêmes images. La marche est
+  celle de son morceau 10. La cage 2555 est un objet de plus du script, dans les cinq morceaux.
+- **Hauteurs** : dans une arène à rampe surélevée, le jeu ajoute aux gens et à la caméra 0 avant z 900, jusqu'à -180 à z 2380 (`sub_828D8EB8`,
+  `sub_828D9BA0`), chacun selon son propre z. À la porte (z 705) c'est donc 0.
+- **Servie** seulement dans un match de Chamber (`wwe12_arena_pages.cpp`, `g_chamber_door`). La cage du match n'est pas dessinée pendant que cette
+  entrée joue (numéro : `sub_828C2208`), et seulement si la 2555 a été trouvée.
+- **Contrôlé hors du jeu** : squelette du vrai Sheamus et vraie cage dessinés par les caméras de la scène ; les autres morceaux donnent les mêmes poses qu'avant.
