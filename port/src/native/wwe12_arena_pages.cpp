@@ -121,6 +121,8 @@ REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
 REXCVAR_DECLARE(bool, wwe12_chamber_entrances);  // (wwe12_rumble_arena.cpp)
+REXCVAR_DEFINE_BOOL(wwe12_chamber_screens, false, "WWE12",
+                    "Elimination Chamber entrances: the arena's video screens, taken from the show's arena (a first try, off)");
 REXCVAR_DEFINE_BOOL(wwe12_chamber_door, false, "WWE12",
                     "Elimination Chamber entrances: Sheamus enters the cage through its door (a first try, off)");
 REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
@@ -643,6 +645,83 @@ std::string InputsKey(const std::vector<std::string> &extra, const fs::path &mod
 }
 
 bool ChamberDoorOn() { return REXCVAR_GET(wwe12_chamber_door) && REXCVAR_GET(wwe12_chamber_entrances); }
+
+// ---- The Elimination Chamber's video screens (the user's wish, 2026-12-29). Its arena (stage 21) is the Elimination
+// Chamber show's (stage 14) with the same stage at the same place, but of the screens (models 800-809: the game gives
+// each its movie by number) only 800 is left, and the plain panels lying on the others (230-234, 288: "g" in 14's table
+// 50001, drawn in the match only) are drawn all the time. A copy of bg21.pac is made at startup from the player's own two
+// files: 14's screens put back and "g" on those panels; the directory answers "/STG/0021" with its place and size.
+bool ChamberScreensMake(const std::vector<uint8_t> &chamber, const std::vector<uint8_t> &show, std::vector<uint8_t> &out,
+                        u32 &sector, u32 &units, std::string &why) {
+  svrfmt::Archive a, b;
+  if (!svrfmt::ArchiveOpen(chamber, a, &why) || !svrfmt::ArchiveOpen(show, b, &why))
+    return false;
+  const auto stage = [](svrfmt::Archive &x) -> svrfmt::ArcNode * {
+    for (auto &k : x.root.kids)
+      if (k.group.compare(0, 3, "STG") == 0 && svrfmt::ArchiveExpand(k))
+        return &k;
+    return nullptr;
+  };
+  svrfmt::ArcNode *to = stage(a), *from = stage(b);
+  if (!to || !from)
+    return why = "no stage in it", false;
+  const auto lines = [](const svrfmt::ArcNode &n) {
+    const auto d = svrfmt::ArchiveData(n);
+    std::vector<std::string> v(1);
+    for (const uint8_t c : d)
+      if (v.back() += char(c); c == '\n')
+        v.emplace_back();
+    return v;
+  };
+  const auto trimmed = [](std::string s) {
+    while (!s.empty() && isspace(u8(s.back())))
+      s.pop_back();
+    return s;
+  };
+  int screens = 0, panels = 0;
+  std::set<std::string> theirs;
+  for (auto &k : from->kids) {
+    if (k.id == 50001)
+      for (const auto &l : lines(k))
+        theirs.insert(trimmed(l));
+    if (k.id > 800 && k.id <= 809 &&
+        std::none_of(to->kids.begin(), to->kids.end(), [&](const svrfmt::ArcNode &t) { return t.id == k.id; })) {
+      if (!svrfmt::ArchiveAdd(*to, "", "", k.id, svrfmt::ArchiveData(k), &why))
+        return false;
+      ++screens;
+    }
+  }
+  if (!screens)
+    return why = "no screens to add", false;
+  for (auto &k : to->kids) {
+    if (k.id != 50001)
+      continue;
+    std::vector<uint8_t> text;
+    for (auto l : lines(k)) {
+      const std::string t = trimmed(l);
+      if (!t.empty() && isdigit(u8(t[0])) && !theirs.count(t) && theirs.count(t + " g")) {
+        l.insert(t.size(), " g");
+        ++panels;
+      }
+      text.insert(text.end(), l.begin(), l.end());
+    }
+    svrfmt::ArchiveReplace(k, text);
+    to->dirty = true;
+  }
+  a.root.dirty = true;
+  out = svrfmt::ArchiveSave(a);
+  if (out.size() < 0x818 || memcmp(&out[0x800], "STG", 3) != 0)
+    return why = "not written as an arena file", false;
+  memcpy(&sector, &out[0x810], 4);
+  memcpy(&units, &out[0x814], 4);
+  sector += 8;  // (counted from the data, at 0x4000)
+  if (uint64_t(sector) * 0x800 + uint64_t(units) * 0x100 > out.size() + 0xFF)
+    return why = "its size is wrong", false;
+  out.resize((out.size() + 0x7FF) & ~size_t(0x7FF), 0);
+  why = std::to_string(screens) + " screens, " + std::to_string(panels) + " panels";
+  return true;
+}
+u32 g_chamber_stage_sector = 0, g_chamber_stage_units = 0;  // (units 0: not served)
 
 std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
@@ -2250,6 +2329,34 @@ void LoadsFromCards(const std::vector<uint8_t> &loadhd) {
 
 }  // namespace
 
+// (after Wwe12MountArenaSlots: an added arena that plays on stage 21 keeps the file for itself)
+void Wwe12MountChamberScreens(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
+                              const fs::path &user_root, const fs::path &mods) {
+  const fs::path dir = user_root / "chamber_screens";
+  std::error_code ec;
+  if (!REXCVAR_GET(wwe12_chamber_screens) || !REXCVAR_GET(wwe12_chamber_entrances) || user_root.empty() ||
+      g_served.count(21)) {
+    fs::remove_all(dir, ec);
+    return;
+  }
+  std::vector<uint8_t> chamber, show, made;
+  std::string why = "unreadable";
+  u32 sector = 0, units = 0;
+  if (!ReadForGame(vfs, mods, "pac/bg/bg21.pac", chamber) || !ReadForGame(vfs, mods, "pac/bg/bg14.pac", show) ||
+      !ChamberScreensMake(chamber, show, made, sector, units, why)) {
+    REXLOG_WARN("[chamber screens] the arena as it is: {}", why);
+    return;
+  }
+  auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, dir, true);
+  if (!WriteHost(dir / "pac" / "bg" / "bg21.pac", made) || !overlay->Initialize() ||
+      !vfs->RegisterOverlay(game_device, std::move(overlay))) {
+    REXLOG_WARN("[chamber screens] could not serve {}", rex::path_to_utf8(dir));
+    return;
+  }
+  g_chamber_stage_sector = sector, g_chamber_stage_units = units;
+  REXLOG_INFO("[chamber screens] made: {}, {} -> {} bytes", why, chamber.size(), made.size());
+}
+
 void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem *vfs, const std::string &game_device,
                           const fs::path &user_root, const fs::path &mods) {
   if (!REXCVAR_GET(wwe12_arena_pages) || user_root.empty())
@@ -3093,6 +3200,14 @@ extern "C" REX_FUNC(sub_827F29F0) {
         REXLOG_INFO("[looks] {}: without its own hat or glasses", l->first);
       }
     }
+  }
+  // The Elimination Chamber's arena with its screens (never less room than the game's: it is unpacked there).
+  if (g_chamber_stage_units && name && out && ctx.r3.u32 && (name < 0x82000000 || name >= 0x84000000) &&
+      strcmp(bd::mem::str(name), "/STG/0021") == 0) {
+    REXLOG_INFO("[chamber screens] /STG/0021 with its screens ({} -> {} units)", bd::mem::load<u32>(out + 8),
+                g_chamber_stage_units);
+    bd::mem::store<u32>(out, g_chamber_stage_sector);
+    bd::mem::store<u32>(out + 8, std::max(g_chamber_stage_units, bd::mem::load<u32>(out + 8)));
   }
   // The entrance through the Chamber's door (the last word: its copy is made from the player's own files).
   if (name && out && ctx.r3.u32 && !g_chamber_door.empty() && (name < 0x82000000 || name >= 0x84000000) &&

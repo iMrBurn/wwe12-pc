@@ -6,7 +6,7 @@
 // apron, the ropes, their sounds) kept at the same frame numbers, so the ropes' own tracks stay right:
 //   0-270    a wide shot of the cage, him at the end of the ramp;
 //   270-440  close, his face, in front of the door;
-//   440-733  the door opens and he goes through it, seen from behind, from the waist up (there are no steps to the cage's
+//   440-733  he goes through the open door, seen from behind, from the waist up (there are no steps to the cage's
 //            floor: his feet are never in the picture there).
 // His walk is his own, segment 10's. The cage is the scenes' (object 2555, the match's has no door): added as an object of
 // the script in the five segments; its part "bone01" is the door, on its hinge, turned here.
@@ -260,8 +260,8 @@ inline bool Camera(const std::vector<Shot> &shots, const d::Raw &own, d::Raw &ou
   return found == 3 ? true : (why = "a camera track missing", false);
 }
 
-// The cage over a segment of `last` frames; the door opens inwards in segment 15 and is closed in the others before it.
-inline d::Raw Cage(int segment, int last) {
+// The cage over a segment of `last` frames, its door open inwards all along (the user, 2026-12-29: open when he comes).
+inline d::Raw Cage(int last) {
   d::Raw raw;
   for (const char *name : {"base", "bone01"}) {
     const bool door = name[1] == 'o';
@@ -275,18 +275,8 @@ inline d::Raw Cage(int segment, int last) {
       return k;
     };
     const int open = int(100.0 / 180 * 32768);
-    if (door && segment == 15) {
-      const int from = kDoor + 10, len = 72;
-      rot.keys = {key(0, 0, 0, 0), key(0, 0, 0, from)};
-      for (int i = 1; i <= 12; ++i) {
-        const double a = i / 12.0;
-        rot.keys.push_back(key(0, int(open * a * a * (3 - 2 * a)), 0, len / 12));
-      }
-      rot.keys.push_back(key(0, open, 0, last - from - len));
-    } else {
-      const int y = door && segment > 15 ? open : 0;
-      rot.keys = {key(0, y, 0, 0), key(0, y, 0, last)};
-    }
+    const int y = door ? open : 0;
+    rot.keys = {key(0, y, 0, 0), key(0, y, 0, last)};
     size.keys = {key(256, 256, 256, 0), key(256, 256, 256, last)};
     pos.scale = 0, pos.bias = {0, door ? 0.0 : 120.0, 0};
     pos.keys = {key(0, 0, 0, 0), key(0, 0, 0, last)};
@@ -497,7 +487,7 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     char name[12];
     snprintf(name, sizeof(name), "%04d0000", s);
     std::memcpy(&b.entry[4], name, 8);
-    b.data = Data(Cage(s, lasts[s]), {}, ctx);
+    b.data = Data(Cage(lasts[s]), {}, ctx);
     blocks.push_back(std::move(b));
   }
   svrfmt::PachEntry cage = *title;

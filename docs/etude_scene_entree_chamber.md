@@ -69,3 +69,12 @@ Option `wwe12_chamber_door`, éteinte, avec `wwe12_chamber_entrances`. Essai : `
 - **Servie** seulement dans un match de Chamber (`wwe12_arena_pages.cpp`, `g_chamber_door`). La cage du match n'est pas dessinée pendant que cette
   entrée joue (numéro : `sub_828C2208`), et seulement si la 2555 a été trouvée.
 - **Contrôlé hors du jeu** : squelette du vrai Sheamus et vraie cage dessinés par les caméras de la scène ; les autres morceaux donnent les mêmes poses qu'avant.
+
+### Retours de l'utilisateur (2026-12-29)
+
+- Premier essai en jeu : la scène se joue avec sa cage. « La cage un peu trop haute » : cause pas trouvée ; réglage en direct pour l'essai
+  (`wwe12_chamber_door_adjust` : Page suivante / Page précédente ou pavé numérique - / +, hauteur dans le journal), valeur à fixer ensuite.
+- Porte ouverte tout au long de la scène (elle s'ouvrait à l'image 450).
+- **Écrans géants** (`wwe12_chamber_screens`, coupé, pas encore vu en jeu) : l'arène 21 a la même scène que la 14 (l'arène du PPV), au même
+  endroit, sans ses écrans 801, 803, 804, 806-809 ; ses caches 230-234 et 288 y sont dessinés tout le temps (dans la 14 : « g », en match
+  seulement). Une copie de `bg21.pac` est faite au démarrage avec les fichiers du joueur : écrans de la 14 et « g » sur ces caches.

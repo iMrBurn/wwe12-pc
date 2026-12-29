@@ -51,6 +51,9 @@ void Wwe12MountMenuPatch(rex::filesystem::VirtualFileSystem* fs, const std::stri
 // Arènes ajoutées (native/wwe12_arena_pages.cpp) : fichiers servis avant le dossier mods.
 void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem* fs, const std::string& game_device,
                           const std::filesystem::path& user_root, const std::filesystem::path& mods);
+// L'arène de l'Elimination Chamber avec ses écrans géants (même fichier, wwe12_chamber_screens).
+void Wwe12MountChamberScreens(rex::filesystem::VirtualFileSystem* fs, const std::string& game_device,
+                              const std::filesystem::path& user_root, const std::filesystem::path& mods);
 // Entrées, victoires, rubans, murs et objets des catcheurs ajoutés (même fichier) : après Wwe12MountSuperstarMods, qui
 // leur donne leurs numéros (sinon un catcheur ajouté ne les avait qu'au lancement suivant).
 void Wwe12MountEntrances(rex::filesystem::VirtualFileSystem* fs, const std::string& game_device,
@@ -80,6 +83,8 @@ inline void Wwe12MountMenuPatch(rex::filesystem::VirtualFileSystem*, const std::
                                 const std::filesystem::path&) {}
 inline void Wwe12MountArenaSlots(rex::filesystem::VirtualFileSystem*, const std::string&,
                                  const std::filesystem::path&, const std::filesystem::path&) {}
+inline void Wwe12MountChamberScreens(rex::filesystem::VirtualFileSystem*, const std::string&,
+                                     const std::filesystem::path&, const std::filesystem::path&) {}
 inline void Wwe12MountEntrances(rex::filesystem::VirtualFileSystem*, const std::string&,
                                 const std::filesystem::path&, const std::filesystem::path&) {}
 #endif
@@ -300,6 +305,7 @@ class Wwe12App : public rex::ReXApp {
     }
     // Arènes ajoutées : leurs fichiers passent avant ceux du dossier mods (wwe12_arena_pages.cpp).
     ModsGuarded("arènes ajoutées", [&] { Wwe12MountArenaSlots(fs, game_device, user_data_root_, mods); });
+    ModsGuarded("écrans de la Chamber", [&] { Wwe12MountChamberScreens(fs, game_device, user_data_root_, mods); });
     auto overlay = std::make_unique<rex::filesystem::HostPathDevice>(game_device, mods, true);
     if (!overlay->Initialize() || !fs->RegisterOverlay(game_device, std::move(overlay))) {
       REXLOG_WARN("Mods : impossible d'utiliser {}", rex::path_to_utf8(mods));
