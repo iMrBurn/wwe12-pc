@@ -492,6 +492,11 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   }
   svrfmt::PachEntry cage = *title;
   cage.id = next;
+  // (its name, "250NN" for object NN: the game finds an object's animation by it. Left as the copied prop's, it was not
+  // found, and the cage stayed as modelled, its door closed and 1.20 m too high: the user's video, 2026-12-29)
+  char number[8] = {};
+  snprintf(number, sizeof(number), "%d", 25000 + int(next));
+  std::memcpy(&head[0x4c], number, sizeof(number));
   cage.data = Close(head, blocks);
   recs.push_back(std::move(cage));
 

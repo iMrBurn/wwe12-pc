@@ -72,9 +72,15 @@ Option `wwe12_chamber_door`, éteinte, avec `wwe12_chamber_entrances`. Essai : `
 
 ### Retours de l'utilisateur (2026-12-29)
 
-- Premier essai en jeu : la scène se joue avec sa cage. « La cage un peu trop haute » : elle l'était de 1,20 m (le jeu ne prend pas la hauteur 120 de la piste « base ») ; fixé à 120 cm plus bas, l'utilisateur l'avait mise à peu près là en jeu, à 125 ; « Sheamus traverse la cage » aux cordes venait de là : à la bonne hauteur, son squelette ne la touche sur aucune image, calcul hors du jeu (`wwe12_chamber_door_drop`) ; réglage en direct pour l'essai
-  (`wwe12_chamber_door_adjust` : Page suivante / Page précédente ou pavé numérique - / +, hauteur dans le journal).
+- **La cage trop haute de 1,20 m et sa porte fermée** (deux essais, vidéo) : même cause. Le jeu retrouve l'animation d'un objet
+  par son nom, le texte « 25000 + numéro de l'objet » à 0x4c de l'enregistrement ; celui de la cage gardait le nom de l'accessoire copié
+  (« 25007 » au lieu de « 25014 »), donc ni la hauteur ni la porte n'étaient jouées. Corrigé dans `wwe12_chamber_door.h` ;
+  `wwe12_chamber_door_drop` revient à 0. Hauteur en direct pour l'essai : `wwe12_chamber_door_adjust` (Page suivante / précédente).
+- « Sheamus traverse la cage » aux cordes : venait de la hauteur (calcul sur le squelette, hors du jeu).
 - Porte ouverte tout au long de la scène (elle s'ouvrait à l'image 450).
-- **Écrans géants** (`wwe12_chamber_screens`, coupé, pas encore vu en jeu) : l'arène 21 a la même scène que la 14 (l'arène du PPV), au même
+- **Vitres des cabines opaques** : la cage des scènes dessine les siennes avec les accessoires, avec un reflet, et elles cachent le public. Elles
+  ne sont plus dessinées ; à la place, celles du match (modèles 5 et 6 de la structure), dessinées en dernier. Pas encore vu en jeu.
+- Le damier à l'avant de la scène est un décor du jeu (`elc_tile_core`, carreaux animés), pas un défaut.
+- **Écrans géants** (`wwe12_chamber_screens`, coupé, vu en jeu : « les trons marche ») : l'arène 21 a la même scène que la 14 (l'arène du PPV), au même
   endroit, sans ses écrans 801, 803, 804, 806-809 ; ses caches 230-234 et 288 y sont dessinés tout le temps (dans la 14 : « g », en match
   seulement). Une copie de `bg21.pac` est faite au démarrage avec les fichiers du joueur : écrans de la 14 et « g » sur ces caches.

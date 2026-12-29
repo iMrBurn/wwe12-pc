@@ -86,6 +86,7 @@ bool SvrSkipHiddenDraw();  // hooks/device.cpp (svr_test_half_frames, turbo load
 extern std::atomic<bool> g_wwe12_hide_hud;  // native/wwe12_match_camera.cpp (free camera, F7 / F8)
 bool Wwe12InMatchNow();                     // native/wwe12_match_camera.cpp: a match is being played (no scene)
 extern std::atomic<bd::gpu::GuestTexture *> g_wwe12_titan_logo;  // native/wwe12_titantron_logo.cpp
+extern std::atomic<bool> g_wwe12_scene_cage;  // native/wwe12_rumble_arena.cpp: the scenes' Chamber cage is on screen
 // The screen draw's texture slot 0 put back after the draw (the logo given to it for that draw only).
 struct SvrSlotSwap {
   bd::gpu::GuestTexture **slot = nullptr;
@@ -263,6 +264,20 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
       s.pipelineState.renderTargetFormat == plume::RenderFormat::R32_FLOAT &&
       s.pipelineState.depthStencilFormat != plume::RenderFormat::UNKNOWN)
     return;
+  // The scenes' cage's pods' glass, its model's two meshes (strips of 216 and 217 indices, with a reflection cube): the
+  // match's own is drawn instead (wwe12_rumble_arena.cpp).
+  if (g_wwe12_scene_cage.load(std::memory_order_relaxed) && args.indexed &&
+      (args.vertexOrIndexCount == 216 || args.vertexOrIndexCount == 217)) {
+    bool cube = false;
+    for (const auto *t : s.textures)
+      cube |= t && t->viewDimension == plume::RenderTextureViewDimension::TEXTURE_CUBE;
+    static std::atomic<int> s_said{0};
+    if (s_said.fetch_add(1) < 4)
+      BD_INFO("[chamber door] the scenes' cage's glass: {} indices, reflection cube {}: {}", args.vertexOrIndexCount,
+              cube, cube ? "left out" : "drawn");
+    if (cube)
+      return;
+  }
   SvrSlotSwap tex_swap;
   if (!REXCVAR_GET(wwe12_live_screen) && args.indexed && s.textures[0] &&
       s.textures[0]->format == plume::RenderFormat::R8G8B8A8_UNORM && s.textures[0]->width >= 1280 &&

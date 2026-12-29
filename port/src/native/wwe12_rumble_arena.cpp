@@ -26,8 +26,10 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 
 #include <rex/runtime.h>
+#include <rex/system/kernel_state.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -317,14 +319,36 @@ extern "C" REX_FUNC(sub_828E8370) {
 // ([0x8324DF2C]) is there.
 int Wwe12ChamberDoorEntrance();  // (wwe12_arena_pages.cpp)
 REX_EXTERN(sub_828C2208);
+// The pods' glass (the user's video: opaque, dark). The scenes' cage draws its own with the props, before the crowd, and
+// it hides the crowd behind it; the match's is drawn after everything. So the renderer leaves the scenes' glass out
+// (hooks/draw.cpp: g_wwe12_scene_cage) and the match's function draws its own two glass models, 5 and 6, at the same
+// places: its other models are replaced by an empty one (an object whose functions do nothing).
+std::atomic<bool> g_wwe12_scene_cage{false};
+thread_local bool t_glass_only = false;
+static u32 EmptyModel() {
+  static const u32 s_model = [] {
+    const u32 at = REX_KERNEL_MEMORY()->SystemHeapAlloc(1024, 16);
+    if (at) {
+      std::memset(bd::mem::at<u8>(at), 0, 1024);
+      bd::mem::store<u32>(at, at + 768);
+      for (u32 i = 0; i < 64; ++i)
+        bd::mem::store<u32>(at + 768 + i * 4, 0x82383D78);  // (a function of the game that only returns)
+    }
+    return at;
+  }();
+  return s_model;
+}
 static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
   const int ours = Wwe12ChamberDoorEntrance();
-  if (!ours || !Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5 || !bd::mem::try_load<u32>(0x8324DF2C))
+  if (!ours || !Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5 || !bd::mem::try_load<u32>(0x8324DF2C)) {
+    g_wwe12_scene_cage = false;
     return false;
+  }
   PPCContext c = ctx;
   c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
   sub_828C2208(c, base);
   const bool playing = c.r3.u32 == u32(ours);
+  g_wwe12_scene_cage = playing;
   static std::atomic<int> s_last{-1};
   if (s_last.exchange(playing) != int(playing))
     BD_INFO("[chamber door] entrance {} playing: the match's cage {}", c.r3.u32, playing ? "hidden" : "drawn");
@@ -333,9 +357,8 @@ static bool ChamberDoorPlaying(PPCContext &ctx, u8 *base) {
 // Its height (the user's test, 2026-12-29: that cage "a bit too high"). In an arena with a raised ramp each prop of an
 // entrance has its floor's height put in +756 by sub_828D9980 (its component: +32 -> the prop, whose +80 is its model); the
 // cage's is that plus wwe12_chamber_door_drop. For the test, numpad - / + or Page Down / Page Up (down / up, 1 cm, held: repeated) move it.
-// 120: the user put it about there in game (125, 2026-12-29). The log showed why: the "base" node stays at 0, the 120 of its
-// track (chamber_door::Cage) is not taken, so the cage stood 1.20 m too high.
-REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 120, "WWE12",
+// 0 since the cage's own animation is found (wwe12_chamber_door.h, "250NN"): its track puts it at its height.
+REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 0, "WWE12",
                      "Chamber entrance through the door: the cage lower by this many cm");
 REXCVAR_DEFINE_BOOL(wwe12_chamber_door_adjust, false, "WWE12",
                     "Test: numpad - / + or Page Down / Page Up move the cage of the Chamber's door entrance down / up, its height in the log");
@@ -438,6 +461,10 @@ bool CameraAtTheWall(PPCContext &ctx, u8 *base) {
 REX_EXTERN(__imp__sub_823BFCD8);
 extern "C" REX_FUNC(sub_823BFCD8) {  // the structure's model r4
   const u32 i = ctx.r4.u32;
+  if (t_glass_only && i != 5 && i != 6) {
+    ctx.r3.u64 = EmptyModel();
+    return;
+  }
   if (t_wall_instead != ~0u && (i == 2 || i == 3 || i == 7))
     ctx.r4.u64 = t_wall_instead;
   __imp__sub_823BFCD8(ctx, base);
@@ -446,12 +473,19 @@ REX_EXTERN(__imp__sub_823C1E68);
 extern "C" REX_FUNC(sub_823C1E68) {
   if (!Wwe12ChamberEntrances() || bd::mem::try_load<u32>(kPhaseWord) != 5) {
     g_metal_since.store(0);
+    g_wwe12_scene_cage = false;
     __imp__sub_823C1E68(ctx, base);
     return;
   }
   const int metal = g_metal_since.exchange(0);
-  if (ChamberDoorPlaying(ctx, base))
+  if (ChamberDoorPlaying(ctx, base)) {
+    if (EmptyModel() && bd::mem::try_load<u32>(kStructure)) {
+      t_glass_only = true;
+      __imp__sub_823C1E68(ctx, base);
+      t_glass_only = false;
+    }
     return;
+  }
   static std::atomic<int> s_said{-1};
   if (s_said.exchange(metal != 0) != int(metal != 0))
     BD_INFO("[chamber entrances] structure, entrances: the metal drawn {} time(s) by the game before the panes", metal);
