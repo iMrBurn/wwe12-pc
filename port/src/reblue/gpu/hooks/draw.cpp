@@ -24,6 +24,8 @@
 #include <rex/graphics/xenos.h>
 #include <rex/hook.h>
 #include <rex/runtime.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
 #include <rex/types.h>
 
 #include <plume_render_interface.h>
@@ -264,18 +266,23 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
       s.pipelineState.renderTargetFormat == plume::RenderFormat::R32_FLOAT &&
       s.pipelineState.depthStencilFormat != plume::RenderFormat::UNKNOWN)
     return;
-  // The scenes' cage's pods' glass, its model's two meshes (strips of 216 and 217 indices, with a reflection cube): the
-  // match's own is drawn instead (wwe12_rumble_arena.cpp).
+  // The scenes' cage's pods' glass, its model's two meshes (strips of 216 and 217 indices): the match's own is drawn
+  // instead (wwe12_rumble_arena.cpp). Known by their first vertex, the same in both: a count alone also took a piece of
+  // Sheamus's chest, 217 indices and a cube map too (the user's pictures, 2026-12-29).
   if (g_wwe12_scene_cage.load(std::memory_order_relaxed) && args.indexed &&
-      (args.vertexOrIndexCount == 216 || args.vertexOrIndexCount == 217)) {
-    bool cube = false;
-    for (const auto *t : s.textures)
-      cube |= t && t->viewDimension == plume::RenderTextureViewDimension::TEXTURE_CUBE;
-    static std::atomic<int> s_said{0};
-    if (s_said.fetch_add(1) < 4)
-      BD_INFO("[chamber door] the scenes' cage's glass: {} indices, reflection cube {}: {}", args.vertexOrIndexCount,
-              cube, cube ? "left out" : "drawn");
-    if (cube)
+      (args.vertexOrIndexCount == 216 || args.vertexOrIndexCount == 217) && args.baseVertexIndex == 0) {
+    static constexpr u32 kFirst[3] = {0xC3C5E334, 0xC3000000, 0xC3928000};  // (-395.775, -128, -293)
+    const auto *dev = bd::mem::at<const bd::gpu::D3DDevice>(device_guest);
+    const u32 fetch = dev ? u32(dev->fetchConstants[31].dword[4]) : 0;  // stream 0 = vertex fetch constant 95
+    auto *memory = REX_KERNEL_MEMORY();
+    const auto *vertex = (fetch & 3u) == 3u && memory ? memory->TranslatePhysical<const be_u32 *>(fetch & 0x1FFFFFFCu) : nullptr;
+    const bool glass = vertex && u32(vertex[0]) == kFirst[0] && u32(vertex[1]) == kFirst[1] && u32(vertex[2]) == kFirst[2];
+    static std::atomic<int> s_glass{0}, s_other{0};
+    if ((glass ? s_glass : s_other).fetch_add(1) < 4)
+      BD_INFO("[chamber door] {} indices, first vertex {:08X} {:08X} {:08X}: {}", args.vertexOrIndexCount,
+              vertex ? u32(vertex[0]) : 0, vertex ? u32(vertex[1]) : 0, vertex ? u32(vertex[2]) : 0,
+              glass ? "the scenes' cage's glass, left out" : "not the glass, drawn");
+    if (glass)
       return;
   }
   SvrSlotSwap tex_swap;

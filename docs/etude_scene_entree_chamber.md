@@ -79,8 +79,26 @@ Option `wwe12_chamber_door`, éteinte, avec `wwe12_chamber_entrances`. Essai : `
 - « Sheamus traverse la cage » aux cordes : venait de la hauteur (calcul sur le squelette, hors du jeu).
 - Porte ouverte tout au long de la scène (elle s'ouvrait à l'image 450).
 - **Vitres des cabines opaques** : la cage des scènes dessine les siennes avec les accessoires, avec un reflet, et elles cachent le public. Elles
-  ne sont plus dessinées ; à la place, celles du match (modèles 5 et 6 de la structure), dessinées en dernier. Pas encore vu en jeu.
+  ne sont plus dessinées ; à la place, celles du match (modèles 5 et 6 de la structure), dessinées en dernier. Vu en jeu : transparentes.
+  Le premier filtre (nombre d'indices, 216 / 217) enlevait aussi un morceau du torse de Sheamus (217) ; les vitres sont maintenant
+  reconnues à leur premier point. Correction compilée, pas encore vue en jeu.
 - Le damier à l'avant de la scène est un décor du jeu (`elc_tile_core`, carreaux animés), pas un défaut.
 - **Écrans géants** (`wwe12_chamber_screens`, coupé, vu en jeu : « les trons marche ») : l'arène 21 a la même scène que la 14 (l'arène du PPV), au même
   endroit, sans ses écrans 801, 803, 804, 806-809 ; ses caches 230-234 et 288 y sont dessinés tout le temps (dans la 14 : « g », en match
   seulement). Une copie de `bg21.pac` est faite au démarrage avec les fichiers du joueur : écrans de la 14 et « g » sur ces caches.
+
+## Les scènes de WWE 2K19 (étude du 2026-12-29, lecture seule, pas de code)
+
+Demande de l'utilisateur : il manque un escalier pour monter dans la cage, donc reprendre plutôt les scènes des nouveaux 2K.
+
+- **56 scènes** dans `pac/evt` de 2K19 PC : 25000-25005 (hommes, à pied ou en courant), 25100-25103 (femmes), 25200-25203 et 25300-25303 (avec un
+  titre), 25400-25452 (à un catcheur). Pas de scène propre à Sheamus : il prendrait une générique.
+- **Format** : conteneur petit-boutiste, compression BPE et ZLIB seulement (pas Oodle) ; le script et les animations (YANM) sont en gros-boutiste,
+  comme WWE '12 (`scene.py` les lit sans changement). Les os portent d'autres noms (3 en commun sur 70) : à passer par une conversion comme celle
+  des entrées de 2K17, à vérifier.
+- **25000** : 1292 images (la porte), puis 570 (les cordes). Départ à z 1115 ; devant la porte à z 704 (la nôtre est à 705) ; il monte de 107 cm
+  entre z 700 et 583 ; sur le plancher à la hauteur du ring ensuite. La cage de 2K19 est posée à 107, la nôtre à 120.
+- **La cage et l'escalier** (objet 2755) sont compressés en Oodle, avec des matières d'un autre genre : on garderait la cage de WWE '12, et il faut un
+  escalier, à trouver dans WWE '12 ou à faire. Chez 2K19 on monte derrière la porte ; chez nous le plancher y est déjà : décaler la montée devant.
+- **Données de 2K19** : jamais dans le dépôt sans l'accord de l'utilisateur sur le risque de DMCA ; sinon, seulement depuis le jeu du joueur.
+- À regarder aussi : le plancher autour du ring se voit mal pendant la scène (retour de l'utilisateur).
