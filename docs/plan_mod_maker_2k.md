@@ -104,6 +104,13 @@ Où sont les jeux sur ce PC (lecture seule) : 2K15 et 2K17 en image disque dans 
 disque dans `Desktop\WWE 2K16 Recomp`. Les mises à jour de 2K16 et 2K17 sont dans le dossier `userdata\title_update`
 de chaque recomp.
 
+**Deux PC (utilisateur, 2026-12-29) :** le recomp 2K15 à jour est sur son **autre PC** ; 2K16 et 2K17 sont sur celui-ci.
+La copie `Documents\wwe2k15-pc` d'ici est ancienne : ne pas la modifier.
+- Étape 0 : tout se fait ici, l'image disque de 2K15 suffit. Sa mise à jour (elle a son propre catalogue) n'a pas été
+  trouvée ici : à contrôler plus tard sur l'autre PC.
+- Étapes 1 et 2 pour 2K15 (catalogue, essais en jeu) : sur l'autre PC. Le Mod Maker y arrive par son dépôt GitHub, quand
+  l'utilisateur aura donné son accord pour le créer, ou par une copie du dossier.
+
 À respecter : aucune donnée de jeu dans le dépôt ni dans les zips ; licence GPL-3.0 comme les autres ; crédit à Kaiko
 (formats des archives, import `.fbx`) et aux autres auteurs repris dans `THIRD_PARTY.md`.
 
