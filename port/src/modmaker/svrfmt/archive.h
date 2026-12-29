@@ -50,6 +50,8 @@ struct ArcNode {
   uint32_t flags = 0;  // (HSPC entries) the location's flags
   int gi = -1;         // (EPAC entries) the group's index (a pac can have two groups of one type); -1: by type
   uint32_t align = 4;  // (PACH) its children's alignment in the file (some menus: 32)
+  uint32_t place = 0;  // (PACH / SHDC children, wwe2k-mod-maker) its own alignment in the file: the largest that gives
+                       // its place after the child before it; 0 = unknown (a new child: its container's align)
   uint64_t order = 0;  // (HSPC entries) where its data was (the rebuild keeps that order; new ones last)
   Bytes stored;        // as stored (wrapped); a container's rebuilt bytes after Save
   bool parsed = false; // a container's children are read (Expand)
@@ -107,5 +109,10 @@ Bytes ZlibStore(const Bytes& raw);
 // A new SHDC child id's index hash: MurmurHash64A of the id in decimal, seed 0x12345678 (the same id has the same
 // hash in every file; one seen in an SHDC read is used first).
 uint64_t ShdcHashFor(uint32_t id);
+
+// (wwe2k-mod-maker) The hash of an archive's entry in WWE 2K17's HSPC pacs and in the 2K16 / 2K17 catalogue
+// (plist360.arc): MurmurHash64A of "/GROUP/NAME", spaces at the end of both dropped, same seed. Found 2026-12-29 with
+// 2K16's plain names against its catalogue.
+uint64_t EntryHashFor(const std::string& group, const std::string& name);
 
 }  // namespace svrfmt

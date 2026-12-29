@@ -307,11 +307,14 @@ bool ReadAnyTable(const Bytes& in, uint64_t file_size, std::vector<RawGroup>& ou
   if (!IsArchive(in)) return false;
   const bool magic16 = !std::memcmp(in.data(), "EPK8", 4);
   const bool flag16 = Le32(&in[0x800]) && (Le16(&in[0x806]) & 1);
-  for (size_t e : {size_t(flag16 ? 16 : 12), size_t(magic16 ? 16 : 12), size_t(magic16 ? 12 : 16), size_t(20)})
-    if (ReadTable(in, e, file_size, out, &used)) {
-      esz = e;
-      return true;
-    }
+  // (wwe2k-mod-maker: first the layout whose table is as long as the header says, +4; a 2K16 pac of 20-byte entries with
+  // small sizes also reads as 16-byte ones, with the size taken for the sector.)
+  for (const bool exact : {true, false})
+    for (size_t e : {size_t(flag16 ? 16 : 12), size_t(magic16 ? 16 : 12), size_t(magic16 ? 12 : 16), size_t(20)})
+      if (ReadTable(in, e, file_size, out, &used) && (!exact || used == Le32(&in[4]))) {
+        esz = e;
+        return true;
+      }
   return false;
 }
 

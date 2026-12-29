@@ -48,6 +48,9 @@ In WWE12 Launcher.exe and WWE12 Mod Maker.exe
 - Bink 2 video decoder (Mod Maker): the decoder proposed to FFmpeg-devel on 2020-03-20 by Paul B Mahol
   (Copyright (c) 2014 Konstantin Shishkov, (c) 2019 Paul B Mahol), taken unchanged: LGPL 2.1 or later -
   licenses\FFmpeg-LGPL-2.1.txt. Its source is in this port's source code (port/src/modmaker/video/bink2).
+- libmspack's LZX decoder (Mod Maker; (C) 2003-2023 Stuart Caie), with one marked change in lzxd.c (odd stored
+  blocks): LGPL 2.1 - licenses\libmspack-LGPL-2.1.txt. Its source is in this port's source code
+  (port/src/modmaker/third_party/libmspack).
 
 
 In rexruntime.dll and rexgpu-xenos.dll (ReXGlue SDK)

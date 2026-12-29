@@ -1,7 +1,7 @@
 // WWE12-PC: taken from Kaiko's WWE SmackDown vs. Raw 2011 PC port (with his permission, credit given),
 // https://github.com/KaikoClanworth1/wwe-svr2011-pc, port/modmaker/svrfmt/wwe13.cpp at b2521fe (its LZX part):
-// XMemCompress'd files (WWE '13 and later), decoded with libmspack's LZX reader (LGPL 2.1, the copy in the ReXGlue
-// SDK's thirdparty/libmspack).
+// XMemCompress'd files (WWE '13 and later), decoded with libmspack's LZX reader (LGPL 2.1, the Mod Maker's copy in
+// ../third_party/libmspack, built with LZX_NO_ODD_PAD).
 #include "xcompress.h"
 
 #include <algorithm>
@@ -93,7 +93,8 @@ bool XcompressDecode(const Bytes& d, Bytes& out, std::string* error) {
       }
       if (!c || p + c > d.size()) return false;
       frames.insert(frames.end(), d.begin() + ptrdiff_t(p), d.begin() + ptrdiff_t(p + c));
-      if (c & 1) frames.push_back(0);  // the LZX reader works in 16-bit words
+      // (wwe2k-mod-maker: no byte added after an odd frame; it is odd because an odd stored block has no pad byte, and
+      // lzxd.c, built with LZX_NO_ODD_PAD, skips none)
       p += c;
       got += u ? u : 0x8000;
     }

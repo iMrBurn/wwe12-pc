@@ -36,6 +36,13 @@ bool Is(const Bytes& d, const char* magic) { return d.size() >= 4 && !std::memcm
 
 size_t Align(size_t v, size_t a) { return (v + a - 1) / a * a; }
 
+// The largest alignment (up to 0x800) that puts at `at` what comes after `end`; 0 if none does.
+uint32_t PlaceOf(size_t end, size_t at) {
+  for (uint32_t a = 0x800; a >= 4; a >>= 1)
+    if (Align(end, a) == at) return a;
+  return 0;
+}
+
 std::string Hex(uint64_t v, const char* fmt = "0x%llX") {
   char b[32];
   std::snprintf(b, sizeof b, fmt, static_cast<unsigned long long>(v));
@@ -101,10 +108,16 @@ bool ReadHspc(const Bytes& raw, ArcNode& n) {
   return true;
 }
 
+// +0x0C: the unit of the header's offsets (1; 16 in some nested SHDCs, e.g. WWE 2K17's SSFaceHD.pac icons; 0x40 in
+// evtgdHD_p40.pac, 0x800 in WWE 2K17's motions, m3.pac: wwe2k-mod-maker).
+size_t ShdcUnit(const uint8_t* h) {
+  const uint32_t u = Le32(h + 0x0C);
+  return u && u <= 0x1000 && !(u & (u - 1)) ? u : 1;
+}
+
 bool ReadShdc(const Bytes& raw, ArcNode& n) {
   if (raw.size() < 0x40 || !Is(raw, "SHDC")) return false;
-  // +0x0C: the unit of the header's offsets (1; 16 in some nested SHDCs, e.g. WWE 2K17's SSFaceHD.pac icons)
-  const size_t u = Le32(&raw[0x0C]) == 16 ? 16 : 1;
+  const size_t u = ShdcUnit(&raw[0]);
   const size_t ix = Le32(&raw[0x14]) * u, t = Le32(&raw[0x1C]) * u;
   const uint32_t cnt = Le32(&raw[0x38]);
   if (t + size_t(cnt) * 16 > raw.size() || ix + size_t(cnt) * 20 > raw.size()) {
@@ -118,11 +131,15 @@ bool ReadShdc(const Bytes& raw, ArcNode& n) {
   const size_t sec = Le32(&raw[0x24]) * u;
   if (sec && sec <= raw.size()) n.trailer.assign(raw.begin() + sec, raw.end());
   std::lock_guard<std::mutex> lock(g_hash_mutex);
+  n.align = 0x800;  // (its children's alignment: the largest power of two all their offsets keep, as in ReadPach)
   for (uint32_t i = 0; i < cnt; ++i) {
     const uint8_t* r = &raw[t + 16 * size_t(i)];
+    if (Le32(r + 8))
+      while (n.align > 4 && Le32(r + 4) % n.align) n.align >>= 1;
     const uint32_t id = Le32(r), off = Le32(r + 4), size = Le32(r + 8);
     if (size_t(off) + size > raw.size()) return false;
     ArcNode c = Child(Bytes(raw.begin() + off, raw.begin() + off + size));
+    c.place = PlaceOf(i ? size_t(Le32(r - 12)) + Le32(r - 8) : t + 16 * size_t(cnt), off);
     c.id = id;
     const uint8_t* h = &raw[ix + 20 * size_t(i)];
     c.hash = uint64_t(Le32(h)) | uint64_t(Le32(h + 4)) << 32;
@@ -130,6 +147,7 @@ bool ReadShdc(const Bytes& raw, ArcNode& n) {
     g_shdc_hash.emplace(id, c.hash);
     n.kids.push_back(std::move(c));
   }
+  if (cnt < 2) n.align = 4;  // (nothing to tell it from)
   return true;
 }
 
@@ -151,8 +169,13 @@ bool ReadPach(const Bytes& raw, ArcNode& n) {
   n.trailer.clear();
   if (std::any_of(raw.begin() + ptrdiff_t(end), raw.end(), [](uint8_t b) { return b != 0; }))
     n.trailer.assign(raw.begin() + ptrdiff_t(end), raw.end());
-  for (auto& e : es) {
+  size_t before = base;
+  for (size_t i = 0; i < es.size(); ++i) {
+    const auto& e = es[i];
     ArcNode c = Child(e.data);
+    const size_t at = base + Le32(&raw[8 + 12 * i + 4]);
+    c.place = PlaceOf(before, at);
+    before = at + e.data.size();
     c.id = e.id;
     c.name = Hex(e.id);
     n.kids.push_back(std::move(c));
@@ -179,7 +202,7 @@ Bytes BuildPach(ArcNode& n) {
   out.resize(base, 0);
   for (size_t i = 0; i < cnt; ++i) {
     const Bytes s = Serialize(n.kids[i]);
-    out.resize(Align(out.size(), s.empty() ? 4 : a), 0);   // (offsets are from the table's end; alignment is in the file)
+    out.resize(Align(out.size(), n.kids[i].place ? n.kids[i].place : s.empty() ? 4 : a), 0);   // (offsets are from the table's end; alignment is in the file)
     PutLe32(&out[8 + 12 * i], n.kids[i].id);
     PutLe32(&out[8 + 12 * i + 4], uint32_t(out.size() - base));
     PutLe32(&out[8 + 12 * i + 8], uint32_t(s.size()));
@@ -192,8 +215,10 @@ Bytes BuildPach(ArcNode& n) {
 
 Bytes BuildShdc(ArcNode& n) {
   const uint32_t cnt = uint32_t(n.kids.size());
-  const size_t u = Le32(&n.head[0x0C]) == 16 ? 16 : 1;   // (the offsets' unit, ReadShdc)
-  const size_t ix = Align(0x40, u), t = Align(ix + 20 * size_t(cnt), u), first = t + 16 * size_t(cnt);
+  const size_t u = ShdcUnit(&n.head[0]);
+  // (wwe2k-mod-maker: the index where the file has it, the first child on the unit, the children's own alignment)
+  const size_t ix = std::max<size_t>(0x40, Le32(&n.head[0x14]) * u), t = Align(ix + 20 * size_t(cnt), u), a = std::max<size_t>(4, n.align),
+               first = Align(t + 16 * size_t(cnt), cnt && n.kids[0].place ? n.kids[0].place : std::max(u, a));
   Bytes out(n.head);
   out.resize(first, 0);
   PutLe32(&out[0x14], uint32_t(ix / u));
@@ -204,7 +229,7 @@ Bytes BuildShdc(ArcNode& n) {
   for (uint32_t i = 0; i < cnt; ++i) {
     ArcNode& c = n.kids[i];
     const Bytes s = Serialize(c);
-    Pad(out, 4);
+    Pad(out, c.place ? c.place : s.empty() ? 4 : a);
     uint8_t* h = &out[ix + 20 * size_t(i)];
     PutLe32(h, uint32_t(c.hash));
     PutLe32(h + 4, uint32_t(c.hash >> 32));
@@ -219,7 +244,8 @@ Bytes BuildShdc(ArcNode& n) {
     App(out, s);
   }
   PutLe32(&out[0x3C], uint32_t(Align(out.size() - first, 4)));
-  if (!n.trailer.empty()) {   // the two sections after the data, moved with it
+  if (Le32(&n.head[0x24])) {   // the two sections after the data, moved with it (wwe2k-mod-maker: their place even when
+                                // the file stops before them, _startup.pac)
     Pad(out, std::max<size_t>(4, u));
     const uint32_t was = Le32(&n.head[0x24]), now = uint32_t(out.size() / u), second = Le32(&n.head[0x2C]);
     PutLe32(&out[0x24], now);
@@ -283,11 +309,14 @@ Bytes BuildHspc(ArcNode& n) {
   }
   App(out, n.trailer);
   Pad(out, 0x800);
-  const uint32_t sectors = uint32_t(out.size() / 0x800);
   PutLe32(&out[0x18], 20 * cnt);
   PutLe32(&out[0x20], 12 * cnt);
-  PutLe32(&out[0x24], sectors - 1);
-  PutLe32(&out[0x2C], sectors);
+  // (wwe2k-mod-maker: +0x24 = the note's sector, right after the data, +0x2C = the one after it; both move with the
+  // data. They aren't the file's last sectors: a title update's pac has none or one more.)
+  const size_t was_data = 0x800 + Align(Le32(&n.head[0x18]), 0x800) + Align(Le32(&n.head[0x20]), 0x800);
+  const uint32_t was = uint32_t((was_data + Le32(&n.head[0x3C])) / 0x800), now = uint32_t((data + dbytes) / 0x800);
+  PutLe32(&out[0x24], Le32(&n.head[0x24]) - was + now);
+  PutLe32(&out[0x2C], Le32(&n.head[0x2C]) - was + now);
   PutLe32(&out[0x38], cnt);
   PutLe32(&out[0x3C], uint32_t(dbytes));
   return out;
@@ -424,6 +453,15 @@ uint64_t ShdcHashFor(uint32_t id) {
     if (it != g_shdc_hash.end()) return it->second;
   }
   const std::string text = std::to_string(id);
+  return Murmur64A(text.data(), text.size(), 0x12345678);
+}
+
+uint64_t EntryHashFor(const std::string& group, const std::string& name) {
+  auto cut = [](std::string t) {
+    while (!t.empty() && t.back() == ' ') t.pop_back();
+    return t;
+  };
+  const std::string text = "/" + cut(group) + "/" + cut(name);
   return Murmur64A(text.data(), text.size(), 0x12345678);
 }
 

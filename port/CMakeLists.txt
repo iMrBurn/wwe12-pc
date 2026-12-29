@@ -117,7 +117,7 @@ if(WIN32)
         src/modmaker/svrfmt/pac.cpp
         src/modmaker/svrfmt/texture.cpp
         src/modmaker/svrfmt/xcompress.cpp
-        "${CMAKE_CURRENT_SOURCE_DIR}/../recomp/rexglue-sdk/thirdparty/libmspack/cabextract/mspack/lzxd.c"
+        src/modmaker/third_party/libmspack/lzxd.c
         src/modmaker/video/bink_decode.c
         src/modmaker/video/bink2_decode.c
         src/modmaker/video/bink_encode.c
@@ -130,16 +130,17 @@ if(WIN32)
         "${WWE12_IMGUI_DIR}/backends/imgui_impl_win32.cpp"
         "${WWE12_IMGUI_DIR}/backends/imgui_impl_dx11.cpp")
     # (ufbx.c: the FBX reader of the FBX import, MIT / public domain; rig_map.cpp: Kaiko's bone names.)
-    # (lzxd.c: libmspack's LZX reader, LGPL 2.1, the SDK's copy: WWE '13 files are XMemCompress'd.)
+    # (lzxd.c: libmspack's LZX reader, LGPL 2.1: WWE '13 files are XMemCompress'd. The Mod Maker's own copy, with
+    # LZX_NO_ODD_PAD: the Xbox 360 writes no pad byte after an odd stored block; the SDK's copy is unchanged.)
     # (bink2_decode.c: Bink 2 frames, Paul B Mahol's FFmpeg-devel decoder, LGPL 2.1+, video/bink2/.)
     target_include_directories(wwe12_modmaker PRIVATE src/modmaker src/launcher "${WWE12_IMGUI_DIR}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../recomp/rexglue-sdk/thirdparty/libmspack/cabextract/mspack"
+        src/modmaker/third_party/libmspack
         "${CMAKE_CURRENT_SOURCE_DIR}/../recomp/rexglue-sdk/thirdparty/xxHash"
         "${WWE12_IMGUI_DIR}/backends")
     target_link_libraries(wwe12_modmaker PRIVATE d3d11 dxgi d3dcompiler windowscodecs ole32 shell32
         mfplat mfreadwrite mfuuid propsys delayimp wwe12_vorbisenc)
     # svrfmt reads "ZLIB" entries (WWE '13's entrance graphics) with the launcher's inflate.
-    target_compile_definitions(wwe12_modmaker PRIVATE SVRFMT_INFLATE)
+    target_compile_definitions(wwe12_modmaker PRIVATE SVRFMT_INFLATE LZX_NO_ODD_PAD)
     # Media Foundation is missing on Windows "N" editions: loaded only when a movie is made.
     target_link_options(wwe12_modmaker PRIVATE -Wl,/DELAYLOAD:mfplat.dll -Wl,/DELAYLOAD:mfreadwrite.dll)
     set_target_properties(wwe12_modmaker PROPERTIES OUTPUT_NAME "WWE12 Mod Maker")
