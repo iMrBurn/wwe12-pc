@@ -7,7 +7,7 @@ code du Mod Maker de WWE '12 et les trois recomps présents sur le PC. La copie 
 
 - **Un seul Mod Maker pour les trois jeux**, avec une fiche par jeu.
 - **Les trois jeux avancent ensemble** (décision de l'utilisateur, 2026-12-29) : chaque étape est validée sur 2K15,
-  2K16 et 2K17 avant la suivante. 2K16 sait déjà corriger le catalogue du jeu (partie 2) : sa méthode sert aux autres.
+  2K16 et 2K17 avant la suivante. La correction du catalogue (partie 2) est à faire pour les trois.
   2K17 est le plus difficile ; s'il bloque, on le dit et on décide, on ne bricole pas.
 - Lire les fichiers de ces jeux : on sait déjà en grande partie. **Les réécrire pour que ces jeux les acceptent :
   jamais prouvé.** C'est la première chose à faire, avant toute page.
@@ -19,9 +19,9 @@ code du Mod Maker de WWE '12 et les trois recomps présents sur le PC. La copie 
 |---|---|---|---|
 | Version lue | 0.3.5 bêta | 2.0.2 | 0.2.0 bêta |
 | Charge des mods | Oui, dossier `mods` : un fichier en remplace un autre | Oui, un dossier par mod, à activer dans le launcher | **Non**, seulement des images (dossier `textures`) |
-| Corrige le catalogue | **Non** | **Oui** (`launcher/ModStore.cs`) | **Non** |
+| Corrige le catalogue | **Non** | Essaie (`launcher/ModStore.cs`), mais **à refaire** : voir partie 2 | **Non** |
 | Archives | EPAC, proche de WWE '12 | EPAC un peu différent, compressé | HSPC, nouveau : les noms sont **codés** |
-| Ajouter une entrée dans une archive | Oui | Oui | **Non pour l'instant** : on ne sait pas coder un nouveau nom |
+| Ajouter une entrée dans une archive | Oui | Oui | Possible : le code des noms a été trouvé (étape 0), l'ajout reste à brancher |
 | Difficulté | Moyenne | **La plus simple** | La plus élevée |
 
 ## 2. Le piège à connaître : le catalogue
@@ -29,8 +29,10 @@ code du Mod Maker de WWE '12 et les trois recomps présents sur le PC. La copie 
 Ces jeux ont un fichier `plist360.arc` qui dit où se trouve chaque morceau de chaque archive et quelle taille il fait.
 Si un mod change une taille sans corriger ce catalogue, le jeu lit au mauvais endroit et peut planter.
 
-Le launcher de 2K16 le corrige déjà. Il faut reprendre cette méthode pour 2K15 et 2K17, **avant** le premier mod de
-tenue. Vérifier aussi que la mise à jour du jeu n'apporte pas sa propre version du catalogue (c'est le cas sur 2K15).
+Le launcher de 2K16 essaie de le corriger, mais l'étape 0 a montré que son code ne traite pas les archives compressées,
+ne regarde que deux sortes de morceaux et peut écrire une mauvaise place (lu dans le code, pas essayé en jeu). Ne pas le
+recopier : partir de `src/catalog.h` du nouveau projet, **avant** le premier mod de tenue.
+Vérifier aussi que la mise à jour du jeu n'apporte pas sa propre version du catalogue (c'est le cas sur 2K15).
 
 ## 3. Ce qu'on réutilise du Mod Maker de WWE '12
 
@@ -64,11 +66,12 @@ tenue. Vérifier aussi que la mise à jour du jeu n'apporte pas sa propre versio
 
 On ne passe à l'étape suivante que si la précédente est validée.
 
-**Étape 0 : la preuve sans jeu.** Ouvrir toutes les archives des trois jeux et les réenregistrer sans rien changer.
+**Étape 0 : la preuve sans jeu. FAITE le 2026-12-29** (bilan : `docs/etape_0.md` du projet `wwe2k-mod-maker`) ; reste la
+mise à jour de 2K15, sur l'autre PC. Ouvrir toutes les archives des trois jeux et les réenregistrer sans rien changer.
 Il faut retrouver le même contenu partout. Noter chaque fichier qui échoue.
 
-**Étape 1 : préparer les recomps.** 2K15 : corriger le catalogue. 2K17 : un vrai dossier de mods, avec la correction
-du catalogue. 2K16 : déjà fait, vérifier seulement. Chaque changement se fait dans le recomp concerné.
+**Étape 1 : préparer les recomps.** Les trois : une correction du catalogue refaite proprement. 2K17 : en plus, un vrai
+dossier de mods. Chaque changement se fait dans le recomp concerné.
 
 **Étape 2 : la preuve en jeu.** Trois essais **pour chaque jeu**, un par un :
 1. une archive réenregistrée sans changement : le jeu démarre et le match se joue ;
