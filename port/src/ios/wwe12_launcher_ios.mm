@@ -10,6 +10,7 @@
 // What the game itself reads (port/src/wwe12_app.h, wwe12_dlc.cpp): the disc image as
 // Documents/game/<name>.iso, DLC packages in Documents/dlc, installed by the game at its next start.
 #import <AVFoundation/AVFoundation.h>
+#import <Metal/Metal.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -1904,6 +1905,15 @@ static std::string FreeSongPath(NSString* name, const std::string& type) {
 // Called at the start of main(), before the game makes its window: shows the launcher and returns when
 // Play is pressed (SDL already owns UIApplicationMain, so a nested run loop keeps UIKit alive).
 // While it is up, the on-screen controller (wwe12_touch_ios.mm) stays away so the buttons get the touches.
+// For wwe12_bc_decode.cpp: true when the GPU cannot sample BC (DXT) textures.
+extern "C" bool Wwe12IosLacksBC(void) {
+  bool has = false;
+  if (@available(iOS 16.4, *))
+    has = MTLCreateSystemDefaultDevice().supportsBCTextureCompression;
+  NSLog(@"[gpu] BC textures: %s", has ? "yes" : "no, decoded on the CPU");
+  return !has;
+}
+
 extern "C" volatile int Wwe12IosLauncherActive = 0;
 
 extern "C" void Wwe12IosLauncherShow(void) {

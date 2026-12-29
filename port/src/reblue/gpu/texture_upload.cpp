@@ -174,12 +174,32 @@ GuestTexture *BuildDecodedBC(const BCMirrorDesc &d, Wwe12BCKind kind,
                              const BCSubresourceUpload *uploads,
                              u32 upload_count) {
   const u32 block_bytes = kind == Wwe12BCKind::BC1 ? 8 : 16;
+  // Half size for the large 2D / cube textures (Wwe12HalveDecodedBC): with mips the first level is
+  // left out, without them each image is averaged 2x2.
+  BCMirrorDesc rgba = d;
+  rgba.format = plume::RenderFormat::R8G8B8A8_UNORM;
+  const bool halve = Wwe12HalveDecodedBC() && d.depth == 0 &&
+                     d.width >= 256 && d.height >= 256;
+  const bool drop_mip =
+      halve && d.mip_levels > 1 && d.array_size == 1 && upload_count > 1;
+  const bool average = halve && d.mip_levels == 1;
+  if (halve && (drop_mip || average)) {
+    rgba.width = d.width / 2;
+    rgba.height = d.height / 2;
+  }
+  if (drop_mip) {
+    --rgba.mip_levels;
+    ++uploads;
+    --upload_count;
+  }
   std::vector<std::vector<u8>> pixels(upload_count);
   std::vector<BCSubresourceUpload> ups(uploads, uploads + upload_count);
   for (u32 i = 0; i < upload_count; ++i) {
     BCSubresourceUpload &u = ups[i];
     const u32 mip_w = std::max(1u, d.width >> u.subresource);
     const u32 mip_h = std::max(1u, d.height >> u.subresource);
+    if (drop_mip)
+      --u.subresource;
     const u32 w = std::min(u.width, mip_w), h = std::min(u.height, mip_h);
     const u32 depth = std::max(1u, u.fp_depth);
     const u32 row_blocks = (std::max(u.row_width_texels, u.width) + 3) / 4;
@@ -195,20 +215,39 @@ GuestTexture *BuildDecodedBC(const BCMirrorDesc &d, Wwe12BCKind kind,
       Wwe12DecodeBCSlice(kind, static_cast<const u8 *>(u.data) + z * slice_bytes,
                          row_blocks, block_rows, w, h,
                          pixels[i].data() + size_t(z) * w * h * 4, w);
+    u32 out_w = w, out_h = h;
+    if (average) {
+      out_w = std::max(1u, w / 2);
+      out_h = std::max(1u, h / 2);
+      std::vector<u8> half(size_t(out_w) * out_h * 4);
+      for (u32 y = 0; y < out_h; ++y)
+        for (u32 x = 0; x < out_w; ++x) {
+          const u8 *top = pixels[i].data() + (size_t(2 * y) * w + 2 * x) * 4;
+          const u8 *bottom = top + (h > 1 ? size_t(w) * 4 : 0);
+          const u32 next = w > 1 ? 4 : 0;
+          for (u32 c = 0; c < 4; ++c)
+            half[(size_t(y) * out_w + x) * 4 + c] = u8(
+                (top[c] + top[next + c] + bottom[c] + bottom[next + c] + 2) / 4);
+        }
+      pixels[i] = std::move(half);
+    }
     u.data = pixels[i].data();
     u.size = pixels[i].size();
-    u.width = w;
-    u.height = h;
-    u.row_width_texels = w;
+    u.width = out_w;
+    u.height = out_h;
+    u.row_width_texels = out_w;
   }
   static std::atomic<u32> decoded{0};
   const u32 n = decoded.fetch_add(1, std::memory_order_relaxed) + 1;
   if ((n & (n - 1)) == 0)  // 1, 2, 4, 8...
     BD_INFO("BC textures decoded on the CPU: {}", n);
-  BCMirrorDesc rgba = d;
-  rgba.format = plume::RenderFormat::R8G8B8A8_UNORM;
   bool refused = false;
-  return BuildBCMirrorRaw(rgba, ups.data(), upload_count, refused);
+  GuestTexture *t = BuildBCMirrorRaw(rgba, ups.data(), upload_count, refused);
+  if (t) {  // the size the game knows
+    t->width = d.width;
+    t->height = d.height;
+  }
+  return t;
 }
 
 GuestTexture *BuildBCMirrorCore(const BCMirrorDesc &d,

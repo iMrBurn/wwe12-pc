@@ -17,6 +17,13 @@ REXCVAR_DEFINE_BOOL(wwe12_bc_decode, false, "WWE12",
                     "Decode BC (DXT) textures to RGBA8 on the CPU even when the GPU supports them "
                     "(for tests; GPUs without BC, like Mali, get it on their own).");
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+extern "C" bool Wwe12IosLacksBC(void);  // wwe12_launcher_ios.mm
+#endif
+#endif
+
 namespace {
 
 inline u32 Rgb565(u16 c) {
@@ -74,7 +81,18 @@ void AlphaBlock(const u8 *b, u8 out[16]) {
 
 }  // namespace
 
-bool Wwe12ForceBCDecode() { return REXCVAR_GET(wwe12_bc_decode); }
+// iPhones before the A17 have no BC, and MoltenVK stops the app (Metal assertion) instead of
+// refusing the image: ask Metal before the first texture.
+bool Wwe12HalveDecodedBC() {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+  static const bool lacks_bc = Wwe12IosLacksBC();
+  return lacks_bc;
+#else
+  return false;
+#endif
+}
+
+bool Wwe12ForceBCDecode() { return Wwe12HalveDecodedBC() || REXCVAR_GET(wwe12_bc_decode); }
 
 bool Wwe12DecodeBCSlice(Wwe12BCKind kind, const u8 *src, u32 row_blocks, u32 block_rows, u32 width,
                         u32 height, u8 *dst, u32 dst_row_texels) {
