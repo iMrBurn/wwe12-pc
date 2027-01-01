@@ -111,3 +111,54 @@ Limites qui restent : 65 535 points par morceau de modèle, et un match à 6 gro
 Commencer par **A**, un seul essai : un catcheur lourd en match, d'abord sans agrandir les places, puis avec. Si ça passe,
 faire **B + C + D** ensemble : cela règle le cas de Jamie et évite les images réduites pour rien. Ensuite, au choix de
 l'utilisateur : Blender, armes ou titres.
+
+## 6. Prises et entrées portées : ses correctifs, et nous
+
+Ajout demandé par la Main le même jour. Comparé en **lisant** son code et le nôtre : rien n'a été rejoué. Lus : ses notes
+2.1.2 à 2.3.0 et sa liste de changements 2.3.0. Beaucoup de ses correctifs sont marqués chez lui « potentiel » ou
+« pas encore testé » : ce ne sont pas des preuves.
+
+**Le point principal : nos prises ajoutées sont coupées par défaut** (`wwe12_added_moves = false`). Un joueur qui n'y
+touche pas ne peut pas avoir les bugs marqués (1). Les entrées portées, elles, sont actives.
+
+### Touché
+
+| Correctif de Kaiko | Chez nous |
+|---|---|
+| Catcheur figé sur une prise manquante : libéré après 1 s | **Touché.** Notre filet existe (`wwe12_motion_guard`, son idée) mais il est coupé. Vu marcher sur un catcheur seul. **Jamais vu sur une prise à deux** : à essayer avant de l'allumer. |
+| Entrées de 2K15 : le sol du ring de 2K15 vient avec (dalle grise dans le ring) | **Très probablement touché.** C'est l'objet 2755, dans 55 entrées sur 138 selon lui. WWE '12 ne l'a pas, notre outil copie tout objet manquant, et rien n'écarte celui-là. Pas encore vu en jeu. Correction simple : ne jamais le prendre. |
+| Deux mods sur le même numéro de prise (1) | **À moitié.** Le second reçoit déjà un numéro libre (`SpreadNewMoves`). Mais ce numéro n'est pas gardé : ajouter ou retirer un mod peut le changer, et un moveset enregistré jouerait alors une autre prise. S'il n'y a plus de numéro libre, le premier gagne, sans message. |
+
+### Pas touché
+
+| Correctif de Kaiko | Pourquoi |
+|---|---|
+| Prises 2K14 aux corps pliés (bras calculés comme des jambes) | Chaque bras est calculé sur sa propre chaîne, bras, avant-bras, main (`yanm_ik.h`), depuis le 2026-11-08. |
+| Prises 2K14 jouées plusieurs fois | Le modèle doit avoir exactement les mêmes parties que la prise (`model_moves.h`). Sinon elle n'est pas ajoutée. |
+| Catcheurs convertis avec la taille, les prises et les commentaires de Big Show | Chez lui, l'ancien choix restait en mémoire. Chez nous, la base est écrite dans le mod, et refusée si elle n'existe pas. **Une petite faille proche** : rouvrir un projet dont la base a disparu garde la base affichée avant, sans le dire. |
+| Petites personnes qui flottent, entrées WWE '12 à 2K14 | Erreur de traduction vers 2011. Nos entrées gardent les commandes d'origine. |
+| Casquettes et lunettes qui ne suivent pas la tête | Même raison. |
+| Feux d'artifice absents | On reprend déjà la table qui les lance (`GMEV`) et les effets. |
+| Retirer un mod laisse son moveset au suivant | La fiche du jeu est remise quand le mod part. |
+| Sol décalé, entrées SvR 2006 et 2007 | Déjà corrigé (décalage de 12). |
+
+### À essayer
+
+| Correctif de Kaiko | Ce qu'on ne sait pas |
+|---|---|
+| CREATE A MOVE-SET : noms illisibles et plantage (1) | Chez lui, de gros packs débordent de la place des aperçus. Les nôtres n'ont pas d'aperçu, donc risque faible. Pas essayé avec beaucoup de prises. |
+| Superstar créée qui garde une prise dont le mod est parti ou coupé (1) | Nos catcheurs reviennent à la prise de base, mais rien trouvé pour les superstars créées. Gel possible. |
+| Entrées PS2 (HCTP, SYM, JBI) : gens mal placés autour du ring | Il remplit les places vides des personnes qui attendent ; pas trouvé chez nous pour ces trois jeux. Se voit seulement dans un vrai match, pas dans l'aperçu. |
+| Entrées d'équipe : plantage si la fiche d'une personne manque | Même famille de jeu, notre fonction équivalente n'est pas cherchée. Aucun cas connu chez nous. |
+| Feux d'artifice 2K16 et 2K17 | On met des effets d'un autre jeu à la place. Un effet peut manquer ; Kaiko retire ces lignes. |
+| Objets transparents (casquette de Cena 2K14) | Pas de traitement chez nous, et pas de plainte connue. À regarder à l'occasion. |
+| Petites personnes dans une entrée 2K15 à 2K17 | Ces jeux ont deux valeurs que Kaiko non plus ne comprend pas. |
+
+### Conseil
+
+1. **Petites corrections sûres, sans attendre** : ne plus prendre l'objet 2755 ; prévenir quand la base d'un projet a
+   disparu. Moins d'une séance pour les deux.
+2. **Un seul essai en jeu** : une entrée 2K15 qui a cet objet, pour voir la dalle avant et après.
+3. **Garder les prises ajoutées coupées.** Aucun de ses correctifs n'explique notre vrai problème (un catcheur envoyé dans
+   les cordes traverse le ring). Si on les rallume un jour : d'abord des numéros gardés d'une fois sur l'autre et le
+   retour à la prise de base pour les superstars créées.
