@@ -897,6 +897,9 @@ inline std::vector<Part> Objects(const disc::GameDisc &src, const disc::GameDisc
         if (const uint32_t m = be(p.data, t + 32 * size_t(i) + 4); m >= 1000 && m < 10000)
           want.insert(m);
     }
+  // (2755: WWE 2K15's ring floor, a prop of 55 of its 138 entrances, its one-takes; WWE '12 has its own ring, and the
+  // added one stood as a grey slab through it in Kaiko's SvR 2011 port, 2.3.0. Left out here, HideMissing hides it.)
+  want.erase(2755);
   auto open = [](const disc::GameDisc &g, const std::string &f, svrfmt::Archive &a) {
     Bytes b;
     if (!g.Read(f, b))

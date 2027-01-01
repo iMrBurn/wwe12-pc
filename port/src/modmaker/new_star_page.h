@@ -127,6 +127,11 @@ class Page {
       ImGui::SameLine();
       ImGui::TextDisabled("%s", project_note_.c_str());
     }
+    if (!project_warning_.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.35f, 1.0f));
+      ImGui::TextWrapped("%s", project_warning_.c_str());
+      ImGui::PopStyleColor();
+    }
     // The assistant: where its look comes from, its base, its name, its entrance video, a look at it, the mod.
     const char *steps_fr[] = {"1. Apparence", "2. Catcheur de base", "3. Nom et attributs", "4. Vidéo d'entrée",
                               "5. Aperçu", "6. Terminer"};
@@ -2439,10 +2444,15 @@ class Page {
     star_game_ = uint32_t(strtoul(value("star_game").c_str(), nullptr, 10));
     svr_game_ = value("svr_game").empty() ? 0x5451085D : uint32_t(strtoul(value("svr_game").c_str(), nullptr, 10));
     const int base_id = atoi(value("base").c_str());
-    for (int i = 0; i < int(stars_.size()); ++i)
-      if (stars_[size_t(i)].id == base_id)
-        base_ = i;
-    chosen_ = value("chosen") == "1";
+    // (a base that's gone - its DLC or pack removed: the average one, and said. The page's superstar before stayed.)
+    const auto based = std::find_if(stars_.begin(), stars_.end(), [&](const Star &s) { return s.id == base_id; });
+    const bool base_gone = based == stars_.end();
+    project_warning_.clear();
+    if (!base_gone)
+      base_ = int(based - stars_.begin());
+    else if (default_ >= 0)
+      base_ = default_;
+    chosen_ = value("chosen") == "1" && !base_gone;
     base_by_player_ = chosen_;
     entrance_ = -1;
     for (int i = 0, e = atoi(value("entrance").c_str()); e > 0 && i < int(stars_.size()); ++i)
@@ -2548,6 +2558,11 @@ class Page {
     attire_entry_ = value("attire_entry");
     step_ = 0;
     project_note_ = (fr ? "Projet ouvert : " : "Project opened: ") + media::Utf8(in.filename().wstring());
+    if (base_gone)
+      project_warning_ = fr ? "Attention : son catcheur de base (n° " + std::to_string(base_id) +
+                                ") n'est plus dans le jeu. Un catcheur moyen le remplace : choisissez une base avant de créer le mod."
+                          : "Warning: its base superstar (no. " + std::to_string(base_id) +
+                                ") isn't in the game any more. An average one stands in: pick a base before making the mod.";
   }
 
   // The FBX model over the base's attire 1 (fbx_star.h), fitted into its room as a port.
@@ -3167,6 +3182,7 @@ class Page {
   std::string menu2_of_;
   Bytes portraits_[2][3];  // a SvR 2011 / WWE '13 superstar's portraits ([SD / HD][SSFA, SSFB, SSFC]), else empty
   fs::path fbx_path_;                   // the FBX model (look 4)
+  std::string project_warning_;         // ... its base superstar isn't in the game any more
   std::string project_note_;            // the last project saved / opened
   const disc::GameDisc *disc_ = nullptr;  // (the game files, for the hair's collisions)
   bool as_attire_ = false;              // the mod: an attire of the base (else a new superstar)
