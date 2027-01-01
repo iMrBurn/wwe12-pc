@@ -95,6 +95,9 @@ struct Star {
   // Its own portraits, else empty (the base's): [0 SD / 1 HD][SSFA, SSFB, SSFC], DDS as the game's (DXT5; HD 512 x 512,
   // 512 x 512, 256 x 256; SD 512 x 256, 512 x 256, 256 x 256: WWE '13's are the same).
   Bytes portraits[2][3];
+  // Its attires 2-4's own pictures (superstar/SSFx_HD_2.dds ... _4.dds), else empty: the select screen asks
+  // SSFx "ANNN" for attire A + 1.
+  Bytes attire_portraits[3][2][3];
 };
 
 // An attire mod's attire (attire_mod.h): put into our pack as the game's superstar's own entry, so the pack's
@@ -1022,6 +1025,16 @@ inline bool Build(const Inputs &in, const std::vector<Star> &stars, std::vector<
         for (int k = 0; k < 3; ++k)
           mp.dds[hd][k] = at.render[hd][k];
         all_media.push_back(std::move(mp));
+      }
+    for (const auto &st : stars)  // (an added superstar's other attires: its slot is known only now)
+      for (int a = 1; a < 4; ++a) {
+        MediaPortraits mp;
+        mp.key = st.key;
+        mp.superstar = a * 1000 + st.slot;
+        for (int k = 0; k < 3; ++k)
+          mp.dds[hd][k] = st.attire_portraits[a - 1][hd][k];
+        if (st.slot && !(mp.dds[hd][0].empty() && mp.dds[hd][1].empty() && mp.dds[hd][2].empty()))
+          all_media.push_back(std::move(mp));
       }
     std::set<std::string> media_given;
     for (const auto &mp : all_media) {

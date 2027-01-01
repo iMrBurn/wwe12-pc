@@ -1579,6 +1579,12 @@ void Wwe12MountSuperstarMods(rex::filesystem::VirtualFileSystem *vfs, const fs::
       for (int k = 0; k < 3; ++k)
         ReadHost(list[i].model.parent_path() / (std::string("SSF") + char('A' + k) + (hd ? "_HD.dds" : "_SD.dds")),
                  st.portraits[hd][k]);
+    for (int a = 1; a < 4; ++a)  // (and its other attires': SSFA_HD_2.dds ... _4.dds)
+      for (int hd = 0; hd < 2; ++hd)
+        for (int k = 0; k < 3; ++k)
+          ReadHost(list[i].model.parent_path() / (std::string("SSF") + char('A' + k) + (hd ? "_HD_" : "_SD_") +
+                                                  std::to_string(a + 1) + ".dds"),
+                   st.attire_portraits[a - 1][hd][k]);
     if (ReadHost(list[i].model, st.model)) {
       if (REXCVAR_GET(wwe12_belt_donor)) {
         static const std::set<int> divas = Divas(in.chetc);

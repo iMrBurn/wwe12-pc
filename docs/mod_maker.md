@@ -294,7 +294,7 @@ projets `.wwe12proj`), PRISES & ENTRÉES / MOVES & ENTRANCES (`moves_page.h`), V
 
 ### Ajouter un catcheur (pack DLC maison)
 - Mod `type=superstar` : `name=`, `base=NNN`, `superstar\ch.pac` facultatif (sinon `look.txt` = apparence de la base),
-  `attributes=12 nombres`, `record=OFF:HEX,...` (jamais 0x2C..0x103), `titantron.bik`, portraits `SSF?_HD|SD.dds`,
+  `attributes=12 nombres`, `record=OFF:HEX,...` (jamais 0x2C..0x103), `titantron.bik`, portraits `SSF?_HD|SD.dds` (tenues 2 à 4 : `SSF?_HD_2.dds`…`_4.dds`),
   `theme.wem`, `moves/`, `entrance/`, `victory/`, `objects/`.
 - Pack `WWE12PCMODS` (numéro = dernier pack + 1, au plus 9) fait des fichiers du joueur, réécrit seulement s'il change
   (cache du jeu vidé alors). **Places** : d'abord une fiche vide du disque (100+), puis DLC 85-99, puis les autres DLC ;
