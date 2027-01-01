@@ -159,3 +159,11 @@ Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton ch
   de la scène comme ils sont à l'image J. Quelqu'un qui l'accompagne (563, 616, 637, 651) n'apparaît qu'après la scène.
 - Les entrées de champion génériques ont le corps d'Orton ou de Big Show : elles prennent une scène commune. 179 entrées
   faites sur 179.
+
+## Ordre des entrées (2027-01-01, compilé, pas encore vu en jeu)
+
+- `sub_82A37CE8` range les participants dans l'ordre du menu (ou le tire au sort, valeur 6) avant le match : les participants 0 et 1
+  commencent sur le ring, 2 à 5 dans les cabines (G+294 à G+297 = ordre de sortie).
+- L'ordre des entrées venait des places du menu. Crochet de `sub_82A3F828` : mêmes rangs, mais les participants 0 et 1 passent en
+  dernier (5e et 6e entrées). Actif avec `wwe12_chamber_entrances`.
+- Cabines du jeu : table `0x830699E0` (±450). Supposé : cabine i = participant i + 2 ; la ligne `places` du journal le dira.

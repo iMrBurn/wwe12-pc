@@ -24,7 +24,9 @@ REXCVAR_DEFINE_BOOL(wwe12_rumble_any_arena, true, "WWE12",
                     "2026-12-14)");
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -263,11 +265,22 @@ extern "C" REX_FUNC(sub_828D35B8) {
   __imp__sub_828D35B8(ctx, base);
 }
 
+// Where the six are (x, z; 0x8317B770 the actors, + 752 the place): who starts in the ring, who in which pod.
+static std::string ChamberPlaces() {
+  std::string said;
+  for (u32 i = 0; i < 6; ++i)
+    if (const u32 actor = bd::mem::try_load<u32>(0x8317B770 + 4 * i))
+      said += fmt::format(" {}:({:.0f}, {:.0f})", i, std::bit_cast<float>(bd::mem::try_load<u32>(actor + 752)),
+                          std::bit_cast<float>(bd::mem::try_load<u32>(actor + 760)));
+  return said;
+}
+
 REX_EXTERN(__imp__sub_823DC978);  // the match flow's next step (2: the entrances, 24: none)
 extern "C" REX_FUNC(sub_823DC978) {
   __imp__sub_823DC978(ctx, base);
   if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
-    BD_INFO("[chamber entrances] next step of the match: {} (no entrances = {})", ctx.r3.u32, ChamberSkip());
+    BD_INFO("[chamber entrances] next step of the match: {} (no entrances = {}), places{}", ctx.r3.u32, ChamberSkip(),
+            ChamberPlaces());
 }
 
 REX_EXTERN(__imp__sub_828C1D38);  // the entrances are skipped
@@ -279,7 +292,7 @@ extern "C" REX_FUNC(sub_828C1D38) {
 REX_EXTERN(__imp__sub_82405E60);
 extern "C" REX_FUNC(sub_82405E60) {
   if (bd::mem::ready() && ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
-    BD_INFO("[chamber entrances] entrances ended / skipped (from {:08X})", u32(ctx.lr));
+    BD_INFO("[chamber entrances] entrances ended / skipped (from {:08X}), places{}", u32(ctx.lr), ChamberPlaces());
   __imp__sub_82405E60(ctx, base);
 }
 
@@ -461,6 +474,42 @@ extern "C" REX_FUNC(sub_828D9980) {
             s_drop, s_put, s_game, bd::mem::try_load<float>(prop + 752), s_put, bd::mem::try_load<float>(prop + 760), at);
   }
 }
+// The entrances' order (the user, 2027-01-01: the two in the ring when the bell rings must be the 5th and the 6th to have
+// come in). Before a Chamber match the game puts its participants in the order chosen in the menu, or drawn (sub_82A37CE8):
+// participants 0 and 1 start in the ring, 2 to 5 wait in the pods. The entrances followed the menu's places instead. Their
+// order record (sub_82A3F828, r3: six s32, each side's rank, -1 none) gets the same ranks with those two sides moved last.
+REX_EXTERN(__imp__sub_823F8270);
+REX_EXTERN(__imp__sub_8267CD30);
+void Wwe12ChamberEntranceOrder(PPCContext &ctx, u8 *base) {
+  const u32 order = ctx.r3.u32;
+  if (!order || !bd::mem::ready() || !ChamberEntrances(bd::mem::try_load<u8>(kMatchG)))
+    return;
+  std::array<std::pair<int, u32>, 6> by{};  // {rank, side}, those in the ring after the others
+  u32 seen = 0;
+  for (u32 n = 0; n < 6; ++n) {
+    PPCContext c = ctx;
+    c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
+    c.r3.u64 = n;
+    __imp__sub_823F8270(c, base);
+    __imp__sub_8267CD30(c, base);
+    const u32 part = c.r3.u32, side = part ? bd::mem::try_load<u8>(part + 13) : 255;
+    const int rank = side < 6 ? int32_t(bd::mem::try_load<u32>(order + 4 * side)) : -1;
+    if (side > 5 || (seen >> side & 1) || rank < 0 || rank > 5 || bd::mem::try_load<u32>(part + 16) == 51200) {
+      BD_INFO("[chamber entrances] order left as it is: participant {} has side {}, rank {}", n, side, rank);
+      return;
+    }
+    seen |= 1u << side;
+    by[n] = {rank + (n < 2 ? 100 : 0), side};
+  }
+  std::sort(by.begin(), by.end());
+  std::string said;
+  for (u32 k = 0; k < 6; ++k) {
+    bd::mem::store<u32>(order + 4 * by[k].second, k);
+    said += fmt::format(" {}", by[k].second);
+  }
+  BD_INFO("[chamber entrances] order of the entrances, by side:{} (the last two start in the ring)", said);
+}
+
 // Those already in, seen during the next entrances (the user, 2026-12-29: "in their pods, and the 5th in the ring while the
 // 6th comes in"). Every entrance's script has five objects, 1 to 5, for them, which sub_828CF1A0 fills from the list of its
 // place (+44: who, which object, their actor), standing (animation 25001 of the common ones, 100); but sub_82A3F828 leaves
@@ -483,9 +532,9 @@ extern "C" REX_FUNC(sub_828D11A0) {
   c.r1.u64 = (ctx.r1.u32 - 1024) & ~15u;
   __imp__sub_8267CD60(c, base);
   const u32 list = c.r3.u32;
-  // the pods (their glass: 284 to 589 from the centre both ways), those by the ramp first; then the ring
-  static constexpr float kSpots[5][4] = {{-437, -120, 437, -0.785f}, {437, -120, 437, 0.785f},
-                                         {-437, -120, -437, -2.356f}, {437, -120, -437, 2.356f},
+  // the pods in the game's order (its table 0x830699E0), for the participants 2 to 5; then the ring, for 0 and 1
+  static constexpr float kSpots[5][4] = {{-450, -120, -450, -2.356f}, {-450, -120, 450, -0.785f},
+                                         {450, -120, 450, 0.785f}, {450, -120, -450, 2.356f},
                                          {75, -120, -215, 3.0f}};
   std::string said;
   for (u32 n = 0; list && n < place; ++n) {
@@ -493,7 +542,9 @@ extern "C" REX_FUNC(sub_828D11A0) {
     const u32 who = bd::mem::try_load<u32>(from + 8), many = bd::mem::try_load<u16>(object + 24);
     if (!bd::mem::try_load<u32>(from) || who == 51200 || !slots || many > 64)
       continue;
-    bd::mem::store<u32>(object + 16, u32(int32_t(int8_t(bd::mem::load<u8>(from + 38)))));
+    const int actor = int8_t(bd::mem::load<u8>(from + 38));
+    const u32 spot = actor >= 2 && actor <= 5 ? u32(actor - 2) : 4;
+    bd::mem::store<u32>(object + 16, u32(int32_t(actor)));
     for (u32 i = 0; i < many; ++i) {
       const u32 slot = slots + 212 * i;
       bd::mem::store<u8>(slot + 2, 1);
@@ -501,7 +552,7 @@ extern "C" REX_FUNC(sub_828D11A0) {
       bd::mem::store<u32>(slot + 8, 0);
       bd::mem::store<u32>(slot + 12, 100);
       for (u32 k = 0; k < 4; ++k)
-        bd::mem::store<float>(slot + 16 + 4 * k, kSpots[n][k]);
+        bd::mem::store<float>(slot + 16 + 4 * k, spot == 4 && actor == 1 && !k ? -kSpots[spot][k] : kSpots[spot][k]);
     }
     said += fmt::format(" {}:{} actor {} ({} slots)", n + 1, who, int32_t(bd::mem::load<u32>(object + 16)), many);
   }

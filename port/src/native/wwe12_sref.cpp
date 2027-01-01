@@ -602,7 +602,9 @@ bool Wwe12SrefWantsMic() {
 // the referee's side has the rank 0 - he comes first - and the others follow in the participants' order; he is a
 // fighter's kind for the time of the call. Only for a match of ours being set up (the select's commit calls this
 // after the kinds are set; the game's two other callers run their own setups).
+void Wwe12ChamberEntranceOrder(PPCContext &ctx, u8 *base);  // wwe12_rumble_arena.cpp: the two who start come last
 extern "C" REX_FUNC(sub_82A3F828) {
+  Wwe12ChamberEntranceOrder(ctx, base);
   const u32 order = ctx.r3.u32;
   u32 ref = 0;
   if (On() && Match() && REXCVAR_GET(wwe12_sref_entrance) && order) {
