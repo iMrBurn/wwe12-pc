@@ -621,7 +621,7 @@ class Page {
     game_icons::DrawList(
         fr, device_, discs_, icons_, game_,
         [](const game_discs::Known &k) {
-          return k.title != 0x54510890 && !k.ps2 && k.superstars != game_discs::Can::kNo;  // (PS2: 2.0 lots 1-3)
+          return k.title != 0x54510890 && !k.ps2 && !k.pc && k.superstars != game_discs::Can::kNo;  // (PS2: 2.0 lots 1-3)
         },
         [](uint32_t t) { return star_port::GameName(t); },
         [fr](uint32_t) { return fr ? "prises, entrée, victoire, musique" : "moves, entrance, victory, theme"; },

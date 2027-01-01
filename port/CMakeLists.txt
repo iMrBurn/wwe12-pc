@@ -118,6 +118,7 @@ if(WIN32)
         src/modmaker/svrfmt/texture.cpp
         src/modmaker/svrfmt/xcompress.cpp
         src/modmaker/third_party/libmspack/lzxd.c
+        src/modmaker/third_party/ooz/kraken.cpp
         src/modmaker/video/bink_decode.c
         src/modmaker/video/bink2_decode.c
         src/modmaker/video/bink_encode.c
@@ -132,6 +133,8 @@ if(WIN32)
     # (ufbx.c: the FBX reader of the FBX import, MIT / public domain; rig_map.cpp: Kaiko's bone names.)
     # (lzxd.c: libmspack's LZX reader, LGPL 2.1: WWE '13 files are XMemCompress'd. The Mod Maker's own copy, with
     # LZX_NO_ODD_PAD: the Xbox 360 writes no pad byte after an odd stored block; the SDK's copy is unchanged.)
+    # (kraken.cpp: Powzix's ooz, GPL-3.0-or-later: WWE 2K19's files.)
+    set_source_files_properties(src/modmaker/third_party/ooz/kraken.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1;-w")
     # (bink2_decode.c: Bink 2 frames, Paul B Mahol's FFmpeg-devel decoder, LGPL 2.1+, video/bink2/.)
     target_include_directories(wwe12_modmaker PRIVATE src/modmaker src/launcher "${WWE12_IMGUI_DIR}"
         src/modmaker/third_party/libmspack

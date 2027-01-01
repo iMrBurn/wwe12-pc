@@ -60,6 +60,7 @@ inline const char *GameName(uint32_t title) {
          : title == 0x50320008 ? "SvR 2009 (PS2)"
          : title == 0x50320009 ? "SvR 2010 (PS2)"
          : title == 0x5032000A ? "SvR 2011 (PS2)"
+         : title == 0x50430019 ? "WWE 2K19 (PC)"
          : title == 0x545408B2 ? "WWE 2K14"
          : title == 0x545408B6 ? "WWE 2K15"
          : title == 0x315A07D2 ? "WWE 2K16"

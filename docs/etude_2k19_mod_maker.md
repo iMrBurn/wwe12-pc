@@ -32,16 +32,41 @@ prendre. À savoir avant de l'intégrer :
 - son auteur prévient qu'il n'est pas protégé contre un fichier abîmé ou piégé : vérifier les tailles et garder une
   marge ; ne lire que le jeu du joueur, pas un fichier reçu d'un inconnu ;
 - seulement `Kraken_Decompress` et ses dépendances ; crédit dans `THIRD_PARTY.md` ;
-- **l'accord de l'utilisateur pour le mettre dans le Mod Maker reste à demander.**
+- **accord de l'utilisateur pour le mettre dans le Mod Maker : donné** (« oui vas-y ») ; fait : `third_party/ooz`.
 
 La DLL Oodle du jeu n'est pas signée : pas exécutée, et pas nécessaire.
 
+## Dans le Mod Maker (2027-01-01) : `port/src/modmaker/twok19.h`
+
+Vérifié hors jeu : 253 catcheurs, 473 tenues converties sans échec (environ 1,5 s chacune), toutes dans la place d'une
+tenue de WWE '12, une trentaine comparées à leur portrait officiel. **Pas encore vu en jeu.**
+
+- Liste et noms, portrait (BC7 1024 x 1024, décodé par la carte graphique) ; tenues `...2` ring, `...4` entrée. Une
+  entrée sans cheveux prend ceux de la tenue de ring.
+- Maillage : +0x60 = numéro de sa pièce (pas dans l'ordre) ; palette d'os dans une table à part (en-tête +0x54), 1 ou
+  2 octets par os (+0xA4, bit 0x80). **Cheveux et barbes : deux UV par point (16 octets)**, le premier est celui de
+  l'image ; reconnu à l'écart entre +0x70 et +0x74.
+- **Pièces à part** : 24998 (body de Carmella, collants de Bianca Belair) ; 26 et 27 (peignoir de Rick Rude, coudières du
+  Rock) ; 22xxx = ce que le jeu montre ou cache en route, `M_SubDisp_...` affiché au départ (manteau et chapeau
+  d'Undertaker, robe de Charlotte), `M_SubHide_...` caché, `S_...` ombre.
+- Images : dans le fichier (10, 12) ou ailleurs (20 : nom -> `txNNNNN.pac` et numéro) ; communes dans `chcommon.pac` ;
+  noms sans majuscules. Une image absente : celle du nom de la pièce (`M_Mask` -> `mask`). Transparence des cheveux =
+  alpha de la normal map. **`facepaint`** = le visage peint, posé selon son alpha (Goldust, Usos, Balor démon).
+- Squelette : articulations à d'autres endroits que WWE '12 (poitrine, clavicules) : tronc gardé en place, membres
+  étirés (`smooth_joints`) ; os de muscles sans équivalent : poids de la peau de la base autour (`LooseBones`).
+- Taille mesurée sur le corps et les chaussures seulement (une traîne faussait Charlotte et Asuka de 5 %).
+- Base chauve : les matières de cheveux de ch100, lues dans le jeu du joueur (`hair_donor::Model`).
+- Cheveux jamais allégés ; le corps garde au moins 9 000 points.
+- Trouvé en route : l'allègement (`Decimate`) pouvait ne jamais finir sur un triangle dont deux coins sont au même
+  point (Daniel Bryan). Corrigé, vaut aussi pour les modèles `.fbx` et PS2.
+
+Manque encore : peinture de corps des variantes `_p2`, larmes, quelques petits accessoires dont l'image n'est pas dans
+le fichier (le Mod Maker le dit). Le sexe du catcheur vient de la base choisie.
+
 ## La suite
 
-1. Relier points et os, relier les noms d'os aux nôtres, puis passer par la voie de l'import `.fbx` (`SourceToAttire`),
-   qui sait déjà poser un corps, l'alléger et ranger ses images. Contrôle : aperçu 3D du Mod Maker.
-2. 2K19 dans MES DISQUES : un dossier de jeu PC, pas une image disque Xbox 360. Noms et portraits.
-3. Essai en jeu d'un catcheur sans cheveux, puis avec cheveux.
-4. Plus tard : musique, vidéo (Bink 2), entrée, puis prises.
+1. Essai en jeu d'un catcheur sans cheveux, puis avec cheveux.
+2. Plus tard : musique, vidéo (Bink 2), entrée, puis prises.
 
-Les mods tirés de 2K19 contiennent des données du jeu : pour l'usage du joueur, jamais dans le dépôt ni dans un zip.
+Les mods tirés de 2K19 contiennent des données du jeu : pour l'usage du joueur (`private=1`), jamais dans le dépôt ni
+dans un zip.

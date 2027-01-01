@@ -41,6 +41,7 @@
 #include "svr_scenes.h"
 #include "screens_ui.h"
 #include "theme_convert.h"
+#include "twok19.h"
 #include "theme_source.h"
 #include "ratings_import.h"
 #include "moveset_port.h"
@@ -244,6 +245,8 @@ class Page {
     ImGui::RadioButton(fr ? "Un modèle 3D (.fbx)" : "A 3D model (.fbx)", &look, 4);
     ImGui::SameLine();
     ImGui::RadioButton("PS2", &look, 5);
+    ImGui::SameLine();
+    ImGui::RadioButton("2K19 (PC)", &look, 6);
     if (look != look_) {
       if ((look >= 2) != (look_ >= 2) || look >= 2) {  // (another game: its file chosen again)
         svr_file_.clear();
@@ -264,6 +267,11 @@ class Page {
         SetModel(look_ == 1 ? other_ : ported_);
       if (look_ == 5 && ps2_pick_ >= 0)
         PortPs2(fr);
+      if (look_ == 6) {  // (no music, video nor entrance of an earlier choice)
+        SetPs2Media({});
+        if (k19_pick_ >= 0)
+          PortTwok19(fr);
+      }
     }
     if (look_ == 1) {
       if (ImGui::Button(fr ? "Choisir le fichier (chNNN.pac)..." : "Choose the file (chNNN.pac)...")) {
@@ -363,6 +371,81 @@ class Page {
                            ImGuiSliderFlags_AlwaysClamp);
           if (ImGui::IsItemDeactivatedAfterEdit())
             PortPs2(fr);
+          for (const auto &l : fbx_lines_)
+            ImGui::BulletText("%s", l.c_str());
+        }
+      }
+    } else if (look_ == 6) {
+      // A superstar of WWE 2K19, the player's own PC copy (twok19.h), read in place; for their own use (private=1).
+      ImGui::TextDisabled("%s", fr ? "Un catcheur de votre WWE 2K19 (PC, MES DISQUES) : son apparence et son portrait. "
+                                     "Musique, entrée et prises : celles de la base. Pour votre usage seulement : ce mod "
+                                     "n'est jamais partagé."
+                                   : "A superstar of your WWE 2K19 (PC, MY GAME DISCS): its look and portrait. Music, "
+                                     "entrance and moves: the base's. For your own use only: this mod is never shared.");
+      const fs::path game = discs_ ? discs_->PathOf(twok19::kTitle) : fs::path();
+      if (game.empty()) {
+        ImGui::TextColored(red, "%s", fr ? "WWE 2K19 n'est pas réglé : ajoutez le dossier du jeu dans MES DISQUES."
+                                         : "WWE 2K19 isn't set: add the game's folder in MY GAME DISCS.");
+      } else {
+        ReadTwok19(game);
+        if (k19_roster_.empty())
+          ImGui::TextColored(red, "%s", fr ? "Aucun catcheur trouvé dans ce dossier." : "No superstar found in this folder.");
+      }
+      if (!game.empty() && !k19_roster_.empty()) {
+        const auto &roster = k19_roster_;
+        const bool have = k19_pick_ >= 0 && k19_pick_ < int(roster.size());
+        ImGui::SetNextItemWidth(320);
+        if (ImGui::BeginCombo(fr ? "Catcheur" : "Superstar",
+                              have ? roster[size_t(k19_pick_)].name.c_str() : (fr ? "(choisir)" : "(choose)"),
+                              ImGuiComboFlags_HeightLarge)) {
+          ImGui::SetNextItemWidth(-1);
+          if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+          ImGui::InputTextWithHint("##k19_filter", fr ? "Rechercher" : "Search", k19_filter_, sizeof(k19_filter_));
+          for (int i = 0; i < int(roster.size()); ++i) {
+            std::string a = roster[size_t(i)].name, b = k19_filter_;
+            for (auto *x : {&a, &b})
+              std::transform(x->begin(), x->end(), x->begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (!b.empty() && a.find(b) == std::string::npos)
+              continue;
+            ImGui::PushID(i);
+            if (ImGui::Selectable(roster[size_t(i)].name.c_str(), i == k19_pick_) && i != k19_pick_) {
+              k19_pick_ = i;
+              k19_attire_ = 0;
+              const std::string plain = twok19::PlainName(roster[size_t(i)].name);
+              Twok19Base(fr, plain);
+              if (!name_[0] || k19_named_ == name_) {  // (the name of the one chosen before, unless the player's own)
+                snprintf(name_, sizeof(name_), "%s", plain.c_str());
+                k19_named_ = name_;
+              }
+            }
+            ImGui::PopID();
+          }
+          ImGui::EndCombo();
+        }
+        if (k19_pick_ >= 0 && k19_pick_ < int(roster.size())) {
+          const auto &attires = roster[size_t(k19_pick_)].attires;
+          const auto label = [&](int a) {
+            const auto &t = attires[size_t(a)];
+            return std::string(fr ? "Tenue " : "Attire ") + std::to_string(t.index + 1) +
+                   (t.entrance ? (fr ? " (entrée)" : " (entrance)") : "");
+          };
+          k19_attire_ = std::clamp(k19_attire_, 0, int(attires.size()) - 1);
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(170);
+          if (ImGui::BeginCombo("##k19_attire", label(k19_attire_).c_str())) {
+            for (int a = 0; a < int(attires.size()); ++a)
+              if (ImGui::Selectable(label(a).c_str(), a == k19_attire_) && a != k19_attire_) {
+                k19_attire_ = a;
+                PortTwok19(fr);
+              }
+            ImGui::EndCombo();
+          }
+          ImGui::SetNextItemWidth(200);
+          ImGui::SliderInt(fr ? "Sommets au plus" : "Vertices at most", &k19_budget_, 8000, 30000, "%d",
+                           ImGuiSliderFlags_AlwaysClamp);
+          if (ImGui::IsItemDeactivatedAfterEdit())
+            PortTwok19(fr);
           for (const auto &l : fbx_lines_)
             ImGui::BulletText("%s", l.c_str());
         }
@@ -899,6 +982,23 @@ class Page {
     PortPs2(fr);
   }
 
+  // (as Ps2Base, for a WWE 2K19 superstar)
+  void Twok19Base(bool fr, const std::string &name) {
+    k19_ported_ = -1;
+    if (SameNameBase(fr, name)) {
+      if (k19_ported_ != k19_pick_)
+        PortTwok19(fr);
+      return;
+    }
+    if (!base_by_player_ && chosen_ && default_ >= 0 && disc12_) {
+      base_ = default_;
+      chosen_ = false;
+      OpenBase(fr, *disc12_);
+      return;
+    }
+    PortTwok19(fr);
+  }
+
   void ChooseBase(bool fr, const disc::GameDisc &disc) {
     OpenBase(fr, disc);  // (the look ported over it again)
   }
@@ -1408,6 +1508,8 @@ class Page {
       PortFbx(fr);
     if (look_ == 5 && ps2_pick_ >= 0)
       PortPs2(fr);
+    if (look_ == 6 && k19_pick_ >= 0)
+      PortTwok19(fr);
     SetModel(look_ == 0 ? base_file_ : look_ == 1 ? other_ : ported_);
   }
 
@@ -2296,7 +2398,9 @@ class Page {
                     (ps2_load_ && ps2_load_->done && ps2_pick_ >= 0 && ps2_pick_ < int(ps2_load_->roster.size())
                          ? ps2_load_->roster[size_t(ps2_pick_)].name
                          : std::string()) +
-                    "\nps2_attire=" + std::to_string(ps2_attire_) + "\nportrait=" +
+                    "\nps2_attire=" + std::to_string(ps2_attire_) +
+                    "\nk19_star=" + std::to_string(k19_pick_ >= 0 && k19_pick_ < int(k19_roster_.size()) ? k19_roster_[size_t(k19_pick_)].number : 0) +
+                    "\nk19_attire=" + std::to_string(k19_attire_) + "\nk19_budget=" + std::to_string(k19_budget_) + "\nportrait=" +
                     u8(custom_portrait_) + "\ncut_background=" + (cut_background_ ? "1" : "0") + "\nkeep_portraits=" + (keep_portraits_ ? "1" : "0") + "\nas_attire=" +
                     (as_attire_ ? "1" : "0") + "\nattire_entry=" + attire_entry_ + "\nown_moves=" + (use_own_moves_ ? "1" : "0") + "\nadded_moves=" + (use_added_moves_ ? "1" : "0") + "\ngender=" + std::to_string(gender_) + "\nbrand=" + std::to_string(brand_) + "\nentrance=" + std::to_string(entrance_ >= 0 ? stars_[size_t(entrance_)].id : 0) + AttireEntranceLines() + "\nown_attributes=" +
                     (own_attributes_ ? "1" : "0") + "\nattributes=";
@@ -2382,6 +2486,17 @@ class Page {
           ps2_pick_ = int(i);
       ps2_attire_ = std::max(0, atoi(value("ps2_attire").c_str()));
       PortPs2(fr);
+    } else if (look_ == 6 && atoi(value("k19_star").c_str()) > 0) {
+      SetPs2Media({});
+      k19_budget_ = std::clamp(atoi(value("k19_budget").c_str()), 8000, 30000);
+      k19_pick_ = -1;
+      if (const fs::path game = discs_ ? discs_->PathOf(twok19::kTitle) : fs::path(); !game.empty())
+        ReadTwok19(game);
+      for (size_t i = 0; i < k19_roster_.size(); ++i)
+        if (k19_roster_[i].number == atoi(value("k19_star").c_str()))
+          k19_pick_ = int(i);
+      k19_attire_ = std::max(0, atoi(value("k19_attire").c_str()));
+      PortTwok19(fr);
     }
     snprintf(name_, sizeof(name_), "%s", value("name").c_str());
     snprintf(author_, sizeof(author_), "%s", value("author").c_str());
@@ -2614,6 +2729,61 @@ class Page {
     FinishImport(fr, w, rep);
   }
 
+  // WWE 2K19's superstars, read once from its folder.
+  void ReadTwok19(const fs::path &game) {
+    if (k19_game_ == game)
+      return;
+    k19_game_ = game;
+    k19_pick_ = -1;
+    k19_roster_ = twok19::Roster(game);
+  }
+
+  // The chosen WWE 2K19 superstar's attire over the base's attire 1 (twok19::ToSource, fbx_star::SourceToAttire).
+  void PortTwok19(bool fr) {
+    k19_ported_ = k19_pick_;
+    note_.clear();
+    ported_.clear();
+    fbx_lines_.clear();
+    if (k19_pick_ < 0 || k19_pick_ >= int(k19_roster_.size())) {
+      SetModel(ported_);
+      return;
+    }
+    const auto &s = k19_roster_[size_t(k19_pick_)];
+    k19_attire_ = std::clamp(k19_attire_, 0, int(s.attires.size()) - 1);
+    fbx_star::detail::Source src;
+    std::vector<std::string> warnings;
+    svrfmt::Archive w;
+    std::string why;
+    fbx_star::Options opts;
+    opts.max_vertices = k19_budget_;
+    if (disc_)
+      opts.hair_model = hair_donor::Model(*disc_);
+    fbx_star::Report rep;
+    rep.rig = "WWE 2K19";
+    if (!twok19::ToSource(k19_game_, s.attires[size_t(k19_attire_)], src, warnings, &why) ||
+        !svrfmt::ArchiveOpen(base_file_, w, &why) || w.root.kids.empty() ||
+        !fbx_star::SourceToAttire(src, w.root.kids[0], opts, rep, &why)) {
+      note_ok_ = false;
+      note_ = (fr ? "Import impossible : " : "Can't import it: ") + why;
+      SetModel(ported_);
+      return;
+    }
+    rep.bones = int(src.bind.size());
+    rep.textures = int(src.pictures.size());
+    rep.warnings.insert(rep.warnings.begin(), warnings.begin(), warnings.end());
+    // (its own portrait, unless the player chose another; else one drawn from the model)
+    if (portraits_[1][0].empty() || drawn_portrait_) {
+      svrfmt::Image face;
+      if (twok19::Portrait(device_, s, face) || model_portrait::Draw(w.root.kids[0], face)) {
+        const bool keep = !drawn_portrait_ || keep_portraits_;
+        SetPortraits(face);
+        drawn_portrait_ = true;
+        keep_portraits_ = keep;
+      }
+    }
+    FinishImport(fr, w, rep);
+  }
+
   // An imported model's attire (w: the base's file, its attire 1 replaced) fitted into its room; what it found.
   void FinishImport(bool fr, svrfmt::Archive &w, const fbx_star::Report &rep) {
     std::string why;
@@ -2738,10 +2908,11 @@ class Page {
     if (author_[0])
       manifest += std::string("author=") + author_ + "\n";
     manifest += "description=" + std::string(name_) + ", an attire of " + b.name +
-                (look_ == 5   ? " from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
+                (look_ == 6   ? std::string(" from WWE 2K19 (the player's own copy)")
+                 : look_ == 5 ? " from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
                  : look_ == 4 ? " from a 3D model (FBX)" : look_ == 3 ? " ported from WWE '13 or 2K" : look_ == 2 ? " ported from " + std::string(GameName(svr_game_)) : std::string()) +
                 ", made with the WWE '12 Mod Maker.\n";
-    if (look_ == 5)  // (from a PS2 disc: personal use, never shared)
+    if (look_ == 5 || look_ == 6)  // (from a PS2 disc, WWE 2K19: personal use, never shared)
       manifest += "private=1\n";
     if (!mods::Manager::WriteZip(save_, {{"manifest.txt", Bytes(manifest.begin(), manifest.end())},
                                          {"attire/attire.pac", std::move(one)}})) {
@@ -2797,7 +2968,8 @@ class Page {
       manifest += champ_.ManifestLine(champ_parts_);
     manifest += "description=" + std::string(name_) + ", a new superstar starting from " +
                 (chosen_ ? b.name : "an average superstar (" + b.name + ")") +
-                (look_ == 5   ? ", its look from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
+                (look_ == 6   ? std::string(", its look from WWE 2K19 (the player's own copy)")
+                 : look_ == 5 ? ", its look from " + std::string(GameName(ps2_game_)) + " (the player's own disc)"
                  : look_ == 4 ? ", its look from a 3D model (FBX)"
                  : look_ == 3 ? ", its look ported from WWE '13 (the player's own copy)"
                  : look_ == 2 ? ", its look ported from " + std::string(GameName(svr_game_)) + " (the player's own file)"
@@ -2809,7 +2981,7 @@ class Page {
                  : twok_movie_ ? ", its entrance video from " + std::string(GameName(game_title_))
                               : ", its own entrance video (" + movie_.Parts() + ")") +
                 ", made with the WWE '12 Mod Maker.\n";
-    if (look_ == 5)  // (its look from a PS2 disc: personal use, never shared)
+    if (look_ == 5 || look_ == 6)  // (its look from a PS2 disc, WWE 2K19: personal use, never shared)
       manifest += "private=1\n";
     std::vector<std::pair<std::string, Bytes>> entries = {{"manifest.txt", Bytes(manifest.begin(), manifest.end())}};
     if (look_ != 0)
@@ -3001,6 +3173,14 @@ class Page {
   std::string attire_entry_;            // ... which ("000NNNAK"): one of its attires, or a new one
   int fbx_budget_ = 12000;              // ... its vertices at most
   std::vector<std::string> fbx_lines_;  // ... what the import found (look 4 and 5)
+  // look 6: a superstar of WWE 2K19 (twok19.h)
+  fs::path k19_game_;                          // ... the folder k19_roster_ was read from
+  std::vector<twok19::Superstar> k19_roster_;
+  int k19_pick_ = -1, k19_attire_ = 0;         // ... the one chosen, its attire
+  int k19_ported_ = -1;                        // ... the one PortTwok19 last took
+  int k19_budget_ = 16000;                     // ... its vertices at most (their hair alone: 6,000)
+  char k19_filter_[64] = {};
+  std::string k19_named_;                      // ... the name it gave the new superstar
   // look 5: a superstar of a PS2 disc (ps2_star.h)
   struct Ps2Load {
     std::atomic<bool> done{false};

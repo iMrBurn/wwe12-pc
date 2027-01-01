@@ -8,6 +8,7 @@
 // contributors): an ISO 9660 image or a folder, told by the serial in its SYSTEM.CNF ("BOOT2 = cdrom0:\SLES_520.36;1");
 // kept under an id of ours, 5032xxxx ("P2"), in the same file. What is made from a PS2 disc is for the player's own
 // use: never shared (Community, archive).
+// PC games: a folder, told by its exe; ids of ours too, 5043xxxx ("PC"). WWE 2K19 only, its superstars (twok19.h).
 #pragma once
 
 #include "../launcher/path_utf8.h"
@@ -46,6 +47,7 @@ struct Known {
   bool ps2 = false;
   const char *serials = nullptr;  // (PS2: its discs' serials, Europe first, then USA)
   bool dlc_only = false;          // (no disc to read: its DLC only - WWE All Stars' jumbotrons)
+  bool pc = false;                // (a PC game's folder)
 };
 
 inline constexpr Known kKnown[] = {
@@ -85,6 +87,8 @@ inline constexpr Known kKnown[] = {
     {0x50320008, "WWE SmackDown vs. Raw 2009 (PS2)", Can::kYes, Can::kYes, Can::kYes, true, "SLES_552.51 SLUS_218.10"},
     {0x50320009, "WWE SmackDown vs. Raw 2010 (PS2)", Can::kYes, Can::kYes, Can::kYes, true, "SLES_555.45 SLUS_219.01"},
     {0x5032000A, "WWE SmackDown vs. Raw 2011 (PS2)", Can::kYes, Can::kYes, Can::kNo, true, "SLES_556.35 SLUS_219.39"},
+    // PC (docs/etude_2k19_mod_maker.md)
+    {0x50430019, "WWE 2K19 (PC)", Can::kNo, Can::kYes, Can::kNo, false, nullptr, false, true},
 };
 
 // The PS2 game of a serial ("SLES_520.36", any case), else 0.
@@ -138,7 +142,13 @@ inline std::string U8(const fs::path &p) {
 
 // The title id of the game in an ISO or a folder (a PS2 disc: our id for its serial); 0 when it has no readable
 // default.xex / SYSTEM.CNF.
+inline bool IsTwok19(const fs::path &p) {
+  std::error_code ec;
+  return fs::exists(p / "WWE2K19_x64.exe", ec) && fs::is_directory(p / "pac" / "ch", ec);
+}
 inline uint32_t TitleOf(const fs::path &p) {
+  if (IsTwok19(p))
+    return 0x50430019;
   disc::GameDisc d;
   std::vector<uint8_t> x;
   if (!d.OpenPath(p))
@@ -225,8 +235,8 @@ class Discs {
   std::string Add(bool fr, const fs::path &p) {
     const uint32_t title = TitleOf(p);
     if (!title || !Find(title))
-      return fr ? "Pas un jeu WWE reconnu : ni un jeu Xbox 360 (default.xex), ni un disque PS2 de la liste (SYSTEM.CNF)."
-                : "Not a known WWE game: neither an Xbox 360 game (default.xex) nor a PS2 disc of the list (SYSTEM.CNF).";
+      return fr ? "Pas un jeu WWE reconnu : ni un jeu Xbox 360 (default.xex), ni un disque PS2 de la liste (SYSTEM.CNF), ni le dossier de WWE 2K19 (PC)."
+                : "Not a known WWE game: neither an Xbox 360 game (default.xex), nor a PS2 disc of the list (SYSTEM.CNF), nor WWE 2K19's folder (PC).";
     if (title == 0x54510890)
       return fr ? "C'est WWE '12 : le Mod Maker le lit déjà à côté du jeu." : "That's WWE '12: the Mod Maker reads it "
                                                                               "next to the game already.";
@@ -262,7 +272,7 @@ class Discs {
           c = char(tolower(static_cast<unsigned char>(c)));
         const bool iso = it->is_regular_file(ec) && ext == ".iso";
         const bool folder =
-            it->is_directory(ec) && (fs::exists(p / "default.xex", ec) || fs::exists(p / "SYSTEM.CNF", ec));
+            it->is_directory(ec) && (fs::exists(p / "default.xex", ec) || fs::exists(p / "SYSTEM.CNF", ec) || IsTwok19(p));
         if (!iso && !folder)
           continue;
         found.push_back(p);
@@ -366,14 +376,20 @@ class Discs {
                          note_.c_str());
     ImGui::Dummy(ImVec2(0, 8));
     int remove = -1;
-    for (const bool ps2 : {false, true}) {
-      ImGui::SeparatorText(ps2 ? "PlayStation 2" : "Xbox 360");
+    for (const int kind : {0, 1, 2}) {
+      const bool ps2 = kind == 1, pc = kind == 2;
+      ImGui::SeparatorText(ps2 ? "PlayStation 2" : pc ? "PC" : "Xbox 360");
+      if (pc)
+        ImGui::TextDisabled("%s", fr ? "Votre propre jeu installé : choisissez son dossier (celui de WWE2K19_x64.exe). Ce qu'on "
+                                       "en tire reste pour vous : jamais partagé."
+                                     : "Your own installed game: choose its folder (the one of WWE2K19_x64.exe). What is made "
+                                       "from it stays yours: never shared.");
       if (ps2)
         ImGui::TextDisabled("%s", fr ? "Votre propre disque PS2 (.iso) ou son dossier. Ce qu'on en tire reste pour vous : "
                                        "jamais partagé (COMMUNAUTÉ)."
                                      : "Your own PS2 disc (.iso) or its folder. What is made from it stays yours: never "
                                        "shared (COMMUNITY).");
-      if (!ImGui::BeginTable(ps2 ? "discs_ps2" : "discs", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH))
+      if (!ImGui::BeginTable(ps2 ? "discs_ps2" : pc ? "discs_pc" : "discs", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH))
         continue;
       ImGui::TableSetupColumn(fr ? "Jeu" : "Game", ImGuiTableColumnFlags_WidthFixed, 280);
       ImGui::TableSetupColumn(fr ? "Arènes" : "Arenas", ImGuiTableColumnFlags_WidthFixed, 70);
@@ -384,7 +400,7 @@ class Discs {
       ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 150);
       ImGui::TableHeadersRow();
       for (const auto &k : kKnown) {
-        if (k.title == 0x54510890 || k.ps2 != ps2)
+        if (k.title == 0x54510890 || k.ps2 != ps2 || k.pc != pc)
           continue;
         const fs::path p = PathOf(k.title);
         ImGui::TableNextRow();
@@ -399,7 +415,7 @@ class Discs {
         }
         ImGui::TableNextColumn();
         ImGui::PushID(int(k.title) ^ 0x5A5A);
-        if (const auto g = ps2 ? nullptr : dlc_.For(k.title)) {
+        if (const auto g = ps2 || pc ? nullptr : dlc_.For(k.title)) {
           if (k.dlc_only)
             ImGui::Text(fr ? "%d paquet(s)" : "%d package(s)", int(g->Packs().size()));
           else
@@ -414,7 +430,7 @@ class Discs {
           ImGui::TextDisabled("-");
         }
         // (its DLC where the player keeps it, no folder to make: the user 2026-12-12)
-        if (!ps2) {
+        if (!ps2 && !pc) {
           if (ImGui::SmallButton(fr ? "+ DLC" : "+ DLC"))
             ImGui::OpenPopup("dlc_add");
           if (ImGui::IsItemHovered())
@@ -484,7 +500,7 @@ class Discs {
         ImGui::TableNextColumn();
         ImGui::PushID(int(k.title));
         if (ImGui::SmallButton(p.empty() ? (fr ? "Choisir..." : "Choose...") : (fr ? "Changer..." : "Change..."))) {
-          const fs::path q = Pick(fr, false);
+          const fs::path q = Pick(fr, pc);
           if (!q.empty()) {
             const uint32_t got = TitleOf(q);
             if (got && got != k.title && Find(got))

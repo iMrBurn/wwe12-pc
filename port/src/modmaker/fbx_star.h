@@ -50,6 +50,7 @@ struct Options {
   bool keep_face = true;                    // ... the head's kept as long as possible
   std::map<std::string, bool> include;      // by mesh name ("node / material"): off leaves it out
   std::map<std::string, std::string> kind;  // by mesh name: "skin", "gear", "eye", "hair" (default: by its names)
+  svrfmt::Bytes hair_model;                 // another superstar's hair (10000), for a base with none: its materials
   bool keep_extras = false;                 // (test) the base's hair, eyelashes and masks kept as they are
 };
 
@@ -240,6 +241,14 @@ inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
     members[size_t(it->second)].push_back(i);
   }
   const int np = int(members.size());
+  // (a triangle with two corners at one point: nothing to draw, and that point its own neighbour below - the loop over
+  // its neighbours then changed the list it was going through and never ended; Daniel Bryan of WWE 2K19, 2027-01-01)
+  m.tris.erase(std::remove_if(m.tris.begin(), m.tris.end(),
+                              [&](const auto &t) {
+                                const int a = pid[size_t(t[0])], b = pid[size_t(t[1])], c = pid[size_t(t[2])];
+                                return a == b || b == c || a == c;
+                              }),
+               m.tris.end());
   std::vector<bool> plock(static_cast<size_t>(np));
   if (lock)
     for (int i = 0; i < nv && i < int(lock->size()); ++i)
@@ -383,7 +392,8 @@ inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
       dead[size_t(u)] = true;
       --live;
     }
-    for (int other : fadj[size_t(c.pu)]) {
+    const std::set<int> beside = fadj[size_t(c.pu)];
+    for (int other : beside) {
       fadj[size_t(other)].erase(c.pu);
       if (other != c.pv)
         fadj[size_t(other)].insert(c.pv), fadj[size_t(c.pv)].insert(other);
@@ -620,7 +630,14 @@ struct Source {
   std::vector<bool> skinned;
   std::vector<SrcMesh> meshes;
   std::map<std::string, SrcPicture> pictures;
+  bool whole_hair = false;       // (its hair cards never lightened: merged vertices smear the strands)
   bool face_with_head = false;   // (the jaw, the eyes... moved with the head, not each onto the base's own joint)
+  // (its trunk, head, collarbones and hips left in place, only the limbs brought to the base's joints, stretched along
+  // them: a skeleton drawn otherwise - WWE 2K19's chest joint 4 cm higher, its collarbones at the throat - stepped
+  // the skin where two bones' moves met)
+  bool smooth_joints = false;
+  // (bones free of the skeleton - WWE 2K19's muscles -, if any: each takes the bones of the base's skin around it)
+  std::vector<bool> loose;
   std::set<std::string> no_aim;  // (bones not turned to the base's direction: kAimPairs' first names)
 };
 
@@ -870,6 +887,107 @@ inline bool LoadFbx(const fs::path &fbx, const Options &opts, Report &rep, detai
   return true;
 }
 
+namespace detail {
+
+// The loose bones' own: the base's skin brought into the source's rest pose, the weights nearest to each.
+inline std::map<int, std::vector<std::pair<int, double>>> LooseBones(const Source &src, const svrfmt::Model &base,
+                                                                     const std::vector<port_svr::M4> &wb,
+                                                                     const std::vector<M> &posed, const std::vector<M> &skin,
+                                                                     const M &to_src, const std::map<std::string, int> &src_of) {
+  std::map<int, std::vector<std::pair<int, double>>> out;
+  const size_t nn = base.nodes.size();
+  std::map<std::string, int> base_node;
+  for (size_t j = 0; j < nn; ++j)
+    base_node.emplace(base.nodes[j].name, int(j));
+  std::vector<std::string> name(nn);  // (each base node's SvR 2011 bone, or its parent's)
+  for (const auto &[n, b] : src_of)
+    if (const auto it = base_node.find(port_svr::MapBone(n)); it != base_node.end())
+      name[size_t(it->second)] = n;
+  for (size_t j = 0; j < nn; ++j)
+    for (int q = int(j), k = 0; q >= 0 && name[j].empty() && k < 64; q = base.nodes[size_t(q)].parent, ++k)
+      name[j] = name[size_t(q)];
+  auto at = [&](const std::string &n) {
+    const auto &w = wb[size_t(base_node[port_svr::MapBone(n)])];
+    return V3{w.m[3], w.m[7], w.m[11]};
+  };
+  auto org = [&](const std::string &n) {
+    const M &m = posed[size_t(src_of.at(n))];
+    return V3{m.t[0], m.t[1], m.t[2]};
+  };
+  const double up = Len(Sub(org("atama"), org("root")));
+  const double scale = up > 1e-6 ? Len(Sub(at("atama"), at("root"))) / up : 10;
+  // (a base point held by this bone, in the source's rest pose: limbs about their joint, the rest about the hips)
+  std::map<std::string, M> back;
+  auto place = [&](const std::string &n, const V3 &p) {
+    const bool limb = n.find("ninoude") != std::string::npos || n.find("kote") != std::string::npos ||
+                      n.find("te") == 2 || n.find("yubi") != std::string::npos || n.find("sune") != std::string::npos ||
+                      n.find("ashi") != std::string::npos || n.find("tsumasaki") != std::string::npos;
+    const std::string joint = limb ? n : "root";
+    const V3 d = ApplyDir(to_src, Sub(p, at(joint))), o = org(joint);
+    auto [it, fresh] = back.try_emplace(n);
+    if (fresh)
+      it->second = InvAffine(skin[size_t(src_of.at(n))]);
+    return Apply(it->second, V3{o[0] + d[0] / scale, o[1] + d[1] / scale, o[2] + d[2] / scale});
+  };
+  struct Near {
+    V3 p;
+    std::vector<std::pair<int, double>> w;
+  };
+  std::vector<Near> cloud;
+  for (const auto &m : base.meshes)
+    for (size_t k = 0; k < m.verts.size(); ++k) {
+      Near v{{0, 0, 0}, {}};
+      double sum = 0;
+      for (const auto &wt : m.weights) {
+        if (k >= wt.size() || wt[k].bones[0] >= m.palette.size())
+          continue;
+        const double w = m.weights.size() == 1 ? 1.0 : wt[k].weight;
+        const int node = m.palette[wt[k].bones[0]] - 1;
+        if (w <= 0 || node < 0 || size_t(node) >= nn || name[size_t(node)].empty())
+          continue;
+        const V3 q = place(name[size_t(node)], {m.verts[k].pos[0], m.verts[k].pos[1], m.verts[k].pos[2]});
+        for (int c = 0; c < 3; ++c)
+          v.p[size_t(c)] += w * q[size_t(c)];
+        v.w.push_back({src_of.at(name[size_t(node)]), w});
+        sum += w;
+      }
+      if (sum <= 0)
+        continue;
+      for (auto &c : v.p)
+        c /= sum;
+      for (auto &w : v.w)
+        w.second /= sum;
+      cloud.push_back(std::move(v));
+    }
+  constexpr size_t kAround = 24;
+  if (cloud.size() < kAround)
+    return out;
+  for (size_t b = 0; b < src.loose.size(); ++b) {
+    if (!src.loose[b])
+      continue;
+    const V3 o{src.bind[b].t[0], src.bind[b].t[1], src.bind[b].t[2]};
+    std::vector<std::pair<double, size_t>> near_(cloud.size());
+    for (size_t k = 0; k < cloud.size(); ++k) {
+      const V3 d = Sub(cloud[k].p, o);
+      near_[k] = {Dot(d, d), k};
+    }
+    std::partial_sort(near_.begin(), near_.begin() + kAround, near_.end());
+    const double wide = near_[kAround - 1].first + 1e-9;
+    std::map<int, double> sum;
+    double tot = 0;
+    for (size_t k = 0; k < kAround; ++k)
+      for (const auto &[bone, w] : cloud[near_[k].second].w) {
+        const double g = w * std::exp(-2 * near_[k].first / wide);
+        sum[bone] += g, tot += g;
+      }
+    for (const auto &[bone, w] : sum)
+      out[int(b)].push_back({bone, w / tot});
+  }
+  return out;
+}
+
+}  // namespace detail
+
 // A Source made into a WWE '12 attire over the base attire's EMD node (expanded or not): its model (entry 0), colour
 // (12), normal map (10), Superstar Threads masks (13-15); its hair and eyelashes (10000, 20000) left out.
 inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const Options &opts, Report &rep,
@@ -888,9 +1006,11 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
         return &k;
     return nullptr;
   };
+  std::string e;
+  if (!opts.hair_model.empty() && !opts.keep_extras && !child(10000))  // (taken out again below when nothing uses it)
+    svrfmt::ArchiveAdd(attire, "", "", 10000, opts.hair_model, &e);
   svrfmt::ArcNode *model_node = child(0);
   svrfmt::Model base;
-  std::string e;
   if (!model_node || !svrfmt::JboyRead(svrfmt::ArchiveData(*model_node), base, &e) || !base.w12 || base.meshes.empty())
     return fail("the base model can't be read " + e);
 
@@ -1042,6 +1162,27 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
   std::vector<M> skin(nb);
   for (size_t i = 0; i < nb; ++i)
     skin[i] = Mul(posed[i], InvAffine(bind[i]));
+  if (src.loose.size() == nb) {
+    const auto carried = LooseBones(src, base, wb, posed, skin, to_src, src_of);
+    for (auto &sm : src.meshes)
+      for (auto &inf : sm.infl) {
+        std::vector<SrcInfl> out;
+        auto add = [&](int bone, double w, const SrcInfl &in) {
+          auto it = std::find_if(out.begin(), out.end(), [&](const SrcInfl &x) { return x.bone == bone; });
+          if (it != out.end())
+            it->w += w;
+          else
+            out.push_back({bone, w, in.p, in.n});
+        };
+        for (const auto &in : inf)
+          if (const auto c = carried.find(in.bone); c != carried.end())
+            for (const auto &[bone, share] : c->second)
+              add(bone, in.w * share, in);
+          else
+            add(in.bone, in.w, in);
+        inf = std::move(out);
+      }
+  }
   std::vector<OutMesh> meshes;
   for (const auto &sm : src.meshes) {
     OutMesh om;
@@ -1091,9 +1232,14 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
 
   // Scale: the soles as far below the hips as the base's; then the base's units and place (cm, the hips at Bip).
   double sole = -1e30;
-  for (const auto &m : meshes)
-    for (const auto &v : m.pos)
-      sole = std::max(sole, v[1]);
+  for (const bool all : {false, true}) {
+    for (const auto &m : meshes)  // (WWE 2K19: the feet and shoes only, not a coat trailing on the floor)
+      if (all || !src.smooth_joints || m.name == "M_Body" || m.name == "M_Shoes")
+        for (const auto &v : m.pos)
+          sole = std::max(sole, v[1]);
+    if (sole > -1e29)
+      break;
+  }
   double scale = sole > 0.5 && tfloor - troot[1] > 1 ? (tfloor - troot[1]) / sole : 10.0;
   // (and the hips to the head as the base's: a model whose legs are long for its body - GTA San Andreas' CJ, the hips
   // at 61 % of his height against ~52 % for a superstar, 2026-11-06 - came out with its upper body small and its neck
@@ -1169,11 +1315,42 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       rep.lines.push_back(t);
     }
   }
+  // (smooth_joints: each bone's own joint, the next one's, and the next one's move)
+  struct Along {
+    bool on = false;
+    V3 from, line, next;
+  };
+  std::vector<Along> along(out_bones.size());
+  if (src.smooth_joints) {
+    static const std::set<std::string> kKept = {"root", "koshi", "mune", "kubi", "atama", "l_sakotsu", "r_sakotsu", "l_momo", "r_momo"};
+    for (size_t b = 0; b < out_bones.size(); ++b)
+      if (kKept.count(out_bones[b]))
+        shift[b] = {0, 0, 0};
+    if (src.face_with_head)
+      for (size_t b = 0; b < out_bones.size(); ++b)
+        if (Parent2011(out_bones[b]) == "atama")
+          shift[b] = {0, 0, 0};
+    for (const auto &pr : kAimPairs) {
+      const auto a = out_index.find(pr[0]), b = out_index.find(pr[1]);
+      if (a == out_index.end() || b == out_index.end() || !src_of.count(pr[0]) || !src_of.count(pr[1]))
+        continue;
+      auto &l = along[size_t(a->second)];
+      l.from = out_pos(game(origin(posed[size_t(src_of[pr[0]])])));
+      l.line = Sub(out_pos(game(origin(posed[size_t(src_of[pr[1]])]))), l.from);
+      l.next = shift[size_t(b->second)];
+      l.on = Dot(l.line, l.line) > 1e-6;
+    }
+  }
   for (auto &m : meshes)
-    for (size_t k = 0; k < m.pos.size(); ++k)
-      for (const auto &[b, w] : m.w[k])
+    for (size_t k = 0; k < m.pos.size(); ++k) {
+      const V3 at = m.pos[k];
+      for (const auto &[b, w] : m.w[k]) {
+        const Along &l = along[size_t(b)];
+        const double t = l.on ? std::clamp(Dot(Sub(at, l.from), l.line) / Dot(l.line, l.line), 0.0, 1.0) : 0;
         for (int c = 0; c < 3; ++c)
-          m.pos[k][c] += w * shift[size_t(b)][c];
+          m.pos[k][c] += w * (l.on ? shift[size_t(b)][c] * (1 - t) + l.next[c] * t : shift[size_t(b)][c]);
+      }
+    }
 
   // Fewer vertices past the budget (eyes left as they are; the face kept as long as possible).
   {
@@ -1192,19 +1369,22 @@ inline bool SourceToAttire(detail::Source &src, svrfmt::ArcNode &attire, const O
       }
     }
     int total = 0, eyes_n = 0;
+    auto whole = [&](const OutMesh &m) { return m.kind == "eye" || (m.cut && m.kind == "hair" && src.whole_hair); };
     for (const auto &m : meshes)
-      total += int(m.pos.size()), eyes_n += m.kind == "eye" ? int(m.pos.size()) : 0;
-    if (opts.max_vertices > 0 && total > opts.max_vertices) {
+      total += int(m.pos.size()), eyes_n += whole(m) ? int(m.pos.size()) : 0;
+    // (long hair left whole: the body keeps its share - Asuka's with her robe, 2027-01-01)
+    const int most = src.whole_hair ? std::max(opts.max_vertices, eyes_n + 9000) : opts.max_vertices;
+    if (most > 0 && total > most) {
       rep.reduced_from = total;
-      for (int pass = 0; pass < 3 && total > opts.max_vertices; ++pass) {
-        const double ratio = std::max(0.05, double(opts.max_vertices - eyes_n) / std::max(1, total - eyes_n));
+      for (int pass = 0; pass < 3 && total > most; ++pass) {
+        const double ratio = std::max(0.05, double(most - eyes_n) / std::max(1, total - eyes_n));
         total = eyes_n;
         for (size_t mi = 0; mi < meshes.size(); ++mi)
-          if (meshes[mi].kind != "eye")
+          if (!whole(meshes[mi]))
             total += Decimate(meshes[mi], std::max(24, int(double(meshes[mi].pos.size()) * ratio)),
                               locks[mi].empty() ? nullptr : &locks[mi]);
       }
-      if (total > opts.max_vertices)
+      if (total > most)
         rep.warnings.push_back("still " + std::to_string(total) + " vertices after reducing the detail");
     }
   }

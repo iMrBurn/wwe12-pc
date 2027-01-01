@@ -32,4 +32,22 @@ inline const svrfmt::Bytes &Collision(const disc::GameDisc &disc) {
   return found;
 }
 
+// A whole hair model (10000), for an imported model's hair on a base that has none (fbx_star::Options::hair_model): its
+// materials only are used. ch100's, on the trunk and the head's bones, with no strand the physics would move.
+inline const svrfmt::Bytes &Model(const disc::GameDisc &disc) {
+  static svrfmt::Bytes found;
+  static bool tried = false;
+  if (tried)
+    return found;
+  tried = true;
+  svrfmt::Bytes pac;
+  svrfmt::Archive a;
+  if (disc.Read("pac/ch/ch100.pac", pac) && svrfmt::ArchiveOpen(pac, a, nullptr) && !a.root.kids.empty() &&
+      svrfmt::ArchiveExpand(a.root.kids[0]))
+    for (const auto &k : a.root.kids[0].kids)
+      if (k.id == 10000)
+        found = svrfmt::ArchiveData(k);
+  return found;
+}
+
 }  // namespace hair_donor
