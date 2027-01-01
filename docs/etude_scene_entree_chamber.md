@@ -160,10 +160,36 @@ Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton ch
 - Les entrées de champion génériques ont le corps d'Orton ou de Big Show : elles prennent une scène commune. 179 entrées
   faites sur 179.
 
-## Ordre des entrées (2027-01-01, compilé, pas encore vu en jeu)
+## Ordre des entrées (2027-01-01, vu en jeu : « ça marche »)
 
 - `sub_82A37CE8` range les participants dans l'ordre du menu (ou le tire au sort, valeur 6) avant le match : les participants 0 et 1
   commencent sur le ring, 2 à 5 dans les cabines (G+294 à G+297 = ordre de sortie).
 - L'ordre des entrées venait des places du menu. Crochet de `sub_82A3F828` : mêmes rangs, mais les participants 0 et 1 passent en
   dernier (5e et 6e entrées). Actif avec `wwe12_chamber_entrances`.
-- Cabines du jeu : table `0x830699E0` (±450). Supposé : cabine i = participant i + 2 ; la ligne `places` du journal le dira.
+- Cabines du jeu : table `0x830699E0` (±450). Cabine i = participant i + 2, confirmé par la ligne `places` du journal (essai de 21:09 :
+  participants 2 à 5 en (-369, -369), (-369, 369), (369, 369), (369, -369)).
+
+## La ceinture sur l'épaule des champions (2027-01-01, à revoir en jeu)
+
+- Essai du 01/01/2027 : Randy Orton champion (604) avait l'avant-bras droit en travers du torse pendant la scène.
+- Cause : sa ceinture est attachée à l'épaule droite (161, valeur 9 ; 5 = la gauche), et l'événement 289 du corps tire la main
+  vers un point de la ceinture (1 = gauche, 2 = droite ; 290 la lâche). La scène jouait le bras de 2K19, avec la ceinture placée
+  comme à l'image J et le 289 du début toujours actif : la main était tirée au mauvais endroit.
+- Correction : pendant la scène, une ceinture attachée au début du segment, et le bras qui la tient (clavicule à doigts), restent
+  comme à la première image du segment. Leurs changements (visible, attache, main tirée ou lâchée) sont faits d'un coup à la fin
+  de la scène, sur la coupe de caméra.
+- Concerne les entrées 600 à 652 avec une ceinture ; les entrées 100 à 599 n'ont pas de tels événements au début du segment 15.
+
+## Tout le monde entre par l'avant du ring (2027-01-01, à revoir en jeu)
+
+- Essai du 01/01/2027 : à la fin de la scène, Orton (et « pas mal d'entrées ») réapparaissait sur un autre côté du ring. La scène
+  finit devant, près de la porte ; 62 entrées sur 179 montent par un côté ou par l'arrière. Les cabines remplissent les quatre coins :
+  personne ne peut faire le tour du ring.
+- Correction, hors des fichiers du jeu (`Quarter`, `Spin`, `SpinCamera`, `SpinSlot`) : la fin de ces entrées est tournée d'un
+  quart de tour (54 à droite, 7 à gauche) ou d'un demi-tour (1) autour du centre du ring : le corps, les caméras, les cordes et
+  les coins (piste `base` et fiche du script : position, hauteur, z et image, 24 octets à partir de 16).
+- Une caméra tournée qui tomberait dans le public est avancée le long de son regard, avec un champ plus large d'autant.
+- Entre la scène et le ring, une marche courte (`Walk`) : un pas de la scène répété, filmé depuis le ring, jusqu'au bord avant.
+  Pas de marche sous 1,10 m (182, 290, 642, 650 : simple coupe).
+- Vérifié hors jeu sur les 179 : trajet du corps, cadrage d'origine conservé, 930 cordes et coins à leur place.
+- Effet attendu : le décor derrière lui change dans les plans du ring des entrées tournées.

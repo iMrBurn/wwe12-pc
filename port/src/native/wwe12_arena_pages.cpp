@@ -1717,6 +1717,7 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
       else
         REXLOG_WARN("[chamber door] scene file {} not as expected", name);
     }
+    chamber_door::Strides(scenes);
     REXLOG_INFO("[chamber door] scene files:{}", read.empty() ? " none" : read);
     const bool scene = !scenes.empty();
     struct Job {

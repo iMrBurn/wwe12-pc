@@ -17,7 +17,9 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -312,6 +314,14 @@ struct Scene {
   std::map<uint32_t, std::vector<d::V3>> turns;
   std::vector<d::V3> root;
   std::vector<Eye> eyes;
+  // A stride of a walk, to be repeated (FindStride): its keys, every other frame, then kMore of the next one.
+  struct Steps {
+    std::map<uint32_t, std::vector<d::V3>> turns;
+    std::vector<d::V3> root;
+    double speed = 0;  // (cm a frame)
+    size_t Keys() const { return root.size() - kMore; }
+    static constexpr size_t kMore = 5;
+  } steps;
   explicit operator bool() const { return !at.empty(); }
 };
 inline int Ropes(const Scene *scene) { return scene && *scene ? scene->frames : kRopes; }
@@ -372,7 +382,7 @@ inline bool ReadScene(const Bytes &b, Scene &out) {
 // Its frames `from` to `to`, on their own.
 inline Scene Part(const Scene &s, int from, int to) {
   Scene o;
-  o.frames = to - from;
+  o.frames = to - from, o.steps = s.steps;
   size_t first = 0;
   while (first + 1 < s.at.size() && s.at[first + 1] <= from)
     ++first;
@@ -494,14 +504,18 @@ inline bool Places(const d::RawTrack &o, int from, std::vector<At> &keys) {
 // all of it, with the same bones), or what they are at `join`, held; then the segment's own from `join` on, at `ropes`.
 // `tail` false: the scene alone, its last frame held at `ropes` (his own way goes on in the next segment).
 // `away`: out of sight before that (a thing carried or left on his way round the ring).
-inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, bool tail, bool away, d::Raw &out, std::string &why) {
+// `held`: the tracks kept during the scene as they are at the segment's first frame, scene or not (a belt on his shoulder and
+// the arm that holds it); `all_held`: every one.
+inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, bool tail, bool away, d::Raw &out, std::string &why,
+                 const std::set<uint32_t> &held = {}, bool all_held = false) {
   out = own;
   const int shift = ropes - join;
   for (size_t i = 0; i < own.tracks.size(); ++i) {
     const auto &o = own.tracks[i];
     auto &t = out.tracks[i];
     const auto found = scene ? scene->turns.find(o.hash) : decltype(scene->turns.find(0)){};
-    const bool played = scene && found != scene->turns.end();
+    const bool kept = all_held || held.count(o.hash) != 0;
+    const bool played = !kept && scene && found != scene->turns.end();
     std::vector<At> after, keys;
     const bool turns = (o.flags & ~(d::kBits[d::kScale] | d::kBits[d::kPos8] | d::kBits[d::kPos16])) != 0;
     if (turns && !Turns(o, join, after))
@@ -512,6 +526,8 @@ inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, boo
       if (played)
         for (size_t j = 0; j < scene->at.size(); ++j)
           keys.push_back({scene->at[j], found->second[j]});
+      else if (std::vector<At> first; kept && Turns(o, 0, first))
+        keys.push_back({0, first[0].v}), keys.push_back({ropes - 1, first[0].v});
       else
         keys.push_back({0, after[0].v});
       if (!tail)
@@ -527,6 +543,8 @@ inline bool Join(const Scene *scene, int ropes, const d::Raw &own, int join, boo
       if (body)
         for (size_t j = 0; j < scene->at.size(); ++j)
           keys.push_back({scene->at[j], scene->root[j]});
+      else if (std::vector<At> first; kept && Places(o, 0, first))
+        keys.push_back({0, first[0].v}), keys.push_back({ropes - 1, first[0].v});
       else
         for (int f : {0, ropes - 1})
           keys.push_back({f, {after[0].v[0], after[0].v[1] + (away ? 3000 : 0), after[0].v[2]}});
@@ -775,10 +793,310 @@ inline int JoinFrame(const d::Raw &body, const std::vector<const d::Raw *> &rope
   return std::max(1, std::min(last - 1, std::max(up, moved - 72)));
 }
 
+// ---- everybody gets into the ring by its front, facing the door (the user, 2027-01-01: "he comes from another place, by the
+// side of the ring"). The pods fill the four corners, nobody can go round the ring: the end of an entrance made for another
+// side is turned by quarters about the ring's middle, with its ropes and its cameras; a short walk leads to it.
+struct Quarter {
+  int k = 0;  // (1: the side x > 0 to the front, 3: x < 0, 2: the back)
+  d::V3 Place(const d::V3 &v) const {
+    return k == 1 ? d::V3{-v[2], v[1], v[0]} : k == 2 ? d::V3{-v[0], v[1], -v[2]} : k == 3 ? d::V3{v[2], v[1], -v[0]} : v;
+  }
+  d::M3 Turn(const d::M3 &m) const {
+    const d::V3 x = Place({1, 0, 0}), z = Place({0, 0, 1});
+    return d::Mul3({x[0], 0, z[0], 0, 1, 0, x[2], 0, z[2]}, m);
+  }
+};
+inline d::M3 Turned16(const d::V3 &v) {
+  const double u = d::kPi / 32768;
+  return d::Rotm(v[0] * u, v[1] * u, v[2] * u);
+}
+inline d::V3 Angles16(const d::M3 &m) {
+  const auto e = d::Eul16(m);
+  return {double(e[0]), double(e[1]), double(e[2])};
+}
+// (two keys far apart as angles: a key a frame between them, the short way)
+inline void Denser(std::vector<At> &keys) {
+  std::vector<At> out;
+  for (size_t i = 0; i < keys.size(); ++i) {
+    if (i && keys[i].t > keys[i - 1].t + 1) {
+      double most = 0;
+      for (size_t a = 0; a < 3; ++a) {
+        const double x = keys[i].v[a] - keys[i - 1].v[a];
+        most = std::max(most, std::fabs(x - 65536 * std::floor((x + 32768) / 65536)));
+      }
+      if (most > 2500) {
+        const auto a = Turned16(keys[i - 1].v), b = Turned16(keys[i].v);
+        const int n = keys[i].t - keys[i - 1].t;
+        for (int f = 1; f < n; ++f)
+          out.push_back({keys[i - 1].t + f, Angles16(Between(a, b, double(f) / n))});
+      }
+    }
+    out.push_back(keys[i]);
+  }
+  keys = std::move(out);
+}
+// A track's place and turn in the arena, turned from frame `from` on.
+inline bool Spin(d::RawTrack &t, const Quarter &q, int from) {
+  std::vector<At> turns, places;
+  if ((t.flags & ~(d::kBits[d::kScale] | d::kBits[d::kPos8] | d::kBits[d::kPos16])) != 0) {
+    if (!Turns(t, 0, turns))
+      return false;
+    for (auto &x : turns)
+      if (x.t >= from)
+        x.v = Angles16(q.Turn(Turned16(x.v)));
+    Denser(turns);
+  } else {
+    turns.push_back({0, {0, 0, 0}});
+    if (from > 0)
+      turns.push_back({from - 1, {0, 0, 0}});
+    turns.push_back({from, Angles16(q.Turn(d::Eye3()))});
+    if (from == 0)
+      turns.erase(turns.begin());
+  }
+  const bool placed = Places(t, 0, places);
+  for (auto &x : places)
+    if (x.t >= from)
+      x.v = q.Place(x.v);
+  d::RawTrack now;
+  if (!Turned(t, turns, now))
+    return false;
+  if (placed) {
+    now.c[d::kPos8] = d::Comp{};
+    now.flags = uint16_t((now.flags & ~d::kBits[d::kPos8]) | d::kBits[d::kPos16]);
+    d::Comp place;
+    place.on = true;
+    if (!Relative(d::kPos16, places, place, now.c[d::kPos16]))
+      return false;
+  }
+  t = std::move(now);
+  return true;
+}
+// The same of a camera's tracks. Its height goes with its own place on the ramp (Ramp); one that would be among the people,
+// seated where the ramp was, comes nearer along its look, its field wider by as much. `man`: where he is, turned already.
+inline bool SpinCamera(d::Raw &raw, const Quarter &q, int from, const std::vector<At> &man) {
+  d::RawTrack *eye = nullptr, *target = nullptr, *field = nullptr;
+  for (auto &t : raw.tracks)
+    (t.hash == 0x5edfdf5f ? eye : t.hash == 0x70d146a5 ? target : t.hash == 0x70d304a4 ? field : eye) = &t;
+  std::vector<At> look, at, fov;
+  if (!eye || !field || !Turns(*eye, 0, look) || !Places(*eye, 0, at) || !Places(*field, 0, fov))
+    return false;
+  const auto put = [](d::RawTrack &t, const std::vector<At> &keys) {
+    t.c[d::kPos8] = d::Comp{};
+    t.flags = uint16_t((t.flags & ~d::kBits[d::kPos8]) | d::kBits[d::kPos16]);
+    d::Comp c;
+    c.on = true;
+    return Relative(d::kPos16, keys, c, t.c[d::kPos16]);
+  };
+  const auto turned = [&](d::V3 v) {
+    const double was = Ramp(v[2]);
+    v = q.Place(v), v[1] += was - Ramp(v[2]);
+    return v;
+  };
+  if (target) {
+    std::vector<At> keys;
+    if (Places(*target, 0, keys)) {
+      for (auto &x : keys)
+        if (x.t >= from)
+          x.v = turned(x.v);
+      if (!put(*target, keys))
+        return false;
+    }
+  }
+  for (auto &x : look)
+    if (x.t >= from)
+      x.v = Angles16(q.Turn(Turned16(x.v)));
+  Denser(look);
+  std::map<int, bool> frames;
+  for (const auto *v : {&at, &fov})
+    for (const auto &x : *v)
+      frames[x.t] = true;
+  std::vector<At> near_at, near_fov;
+  for (const auto &[f, on] : frames) {
+    d::V3 e = Value(d::kPos16, at, f), w = Value(d::kPos16, fov, f);
+    if (f >= from) {
+      e = turned(e);
+      const auto m = Turned16(Value(d::kRot16, look, f));
+      const d::V3 ahead{m[1], m[4], m[7]};
+      const auto his = Value(d::kPos16, man, f);
+      const double away = (his[0] - e[0]) * ahead[0] + (his[1] - 100 - e[1]) * ahead[1] + (his[2] - e[2]) * ahead[2];
+      const auto clear = [&](double on_) {
+        const double x = e[0] + ahead[0] * on_, y = e[1] + ahead[1] * on_ + Ramp(e[2] + ahead[2] * on_), z = e[2] + ahead[2] * on_;
+        const double out = std::max(std::fabs(x), std::fabs(z));
+        return out < 900 || (z > 900 && std::fabs(x) < 150) || y <= -142 - (out - 1091) * 0.29;
+      };
+      double on_ = 0;
+      while (away > 300 && on_ < away * 0.8 && !clear(on_))
+        on_ += 10;
+      if (on_ > 0) {
+        for (size_t a = 0; a < 3; ++a) {
+          e[a] += ahead[a] * on_;
+          w[a] = 2 * std::atan(std::tan(w[a] / 2) * away / (away - on_));
+        }
+      }
+    }
+    near_at.push_back({f, e}), near_fov.push_back({f, w});
+  }
+  d::RawTrack now;
+  if (!Turned(*eye, look, now) || !put(now, near_at) || !put(*field, near_fov))
+    return false;
+  *eye = std::move(now);
+  return true;
+}
+// A rope's or a turnbuckle's slot: up to eight times 24 bytes, the place where it is taken (x, height, z), a turn, the frame.
+inline void SpinSlot(Bytes &slot, const Quarter &q, int join, int shift) {
+  const auto get = [&](size_t o) {
+    const uint32_t u = svrfmt::Be32(&slot[o]);
+    float f;
+    std::memcpy(&f, &u, 4);
+    return double(f);
+  };
+  const auto set = [&](size_t o, double v) {
+    const float f = float(v);
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    svrfmt::PutBe32(&slot[o], u);
+  };
+  for (size_t o = 16; o + 24 <= 208 && o + 24 <= slot.size(); o += 24) {
+    const d::V3 v{get(o), get(o + 4), get(o + 8)};
+    if (v[0] == 0 && v[1] == 0 && v[2] == 0)
+      break;
+    const auto w = q.Place(v);
+    set(o, w[0]), set(o + 8, w[2]);
+    if (const double f = get(o + 20); f > 0 && f >= join)
+      set(o + 20, f + shift);
+  }
+}
+
+// The scene, then him walking from where it leaves him to `to`, seen from the ring. `to` within reach: false, as it is.
+inline bool Walk(const Scene &s, const d::V3 &to, Scene &out) {
+  const auto from = s.root.back();
+  const double dx = to[0] - from[0], dz = to[2] - from[2], way = std::hypot(dx, dz);
+  const auto &step = s.steps;
+  if (way < 110 || step.speed == 0)
+    return false;
+  out = s;
+  const int frames = int(way / step.speed), n = int(step.Keys());
+  const double heading = std::atan2(dx, dz);
+  const double was = std::atan2(step.root[size_t(n)][0] - step.root[0][0], step.root[size_t(n)][2] - step.root[0][2]);
+  const double a = heading - was, co = std::cos(a), si = std::sin(a);
+  const d::M3 yaw{co, 0, si, 0, 1, 0, -si, 0, co};
+  const uint32_t bip = yanm::NameHash("Bip");
+  const double base = [&] {
+    double y = 0;
+    for (int k = 0; k < n; ++k)
+      y += step.root[size_t(k)][1] / n;
+    return y;
+  }();
+  for (int i = 0, f = s.frames; f < s.frames + frames; ++i, f = f == s.frames + frames - 1 ? f + 1 : std::min(f + 2, s.frames + frames - 1)) {
+    const size_t k = size_t(i % n), after = k + size_t(n);
+    const double in = i >= n && i % n < 5 ? (i % n) / 5.0 : 1.0;  // (out of the stride before, into this one)
+    out.at.push_back(f);
+    for (auto &[hash, v] : out.turns) {
+      const auto has = step.turns.find(hash);
+      if (has == step.turns.end()) {  // (a bone the other scene's walk has not: as it was)
+        v.push_back(d::V3(v.back()));
+        continue;
+      }
+      const auto &own = has->second;
+      d::M3 m = Turned16(own[k]);
+      if (in < 1)
+        m = Between(Turned16(own[after]), m, in);
+      v.push_back(Angles16(hash == bip ? d::Mul3(yaw, m) : m));
+    }
+    const double part = double(f - s.frames) / frames;
+    out.root.push_back({from[0] + dx * part, from[1] + (to[1] - from[1]) * part + step.root[k][1] - base, from[2] + dz * part});
+  }
+  const double tall = 30 * d::kPi / 180, t = std::tan(tall / 2);
+  const d::V3 eye{(from[0] + to[0]) * 0.15, -150, -30};
+  for (int i = 0;; i = std::min(i + 6, frames - 1)) {
+    const double part = double(i) / frames;
+    const d::V3 his{from[0] + dx * part, from[1] - 112, from[2] + dz * part};
+    const d::V3 look = Unit(Sub(his, eye)), side = Unit(Cross(look, {0, -1, 0})), up = Cross(side, look);
+    Scene::Eye e;
+    e.f = s.frames + i, e.eye = eye, e.target = his;
+    e.turn = Angles16({side[0], look[0], up[0], side[1], look[1], up[1], side[2], look[2], up[2]});
+    e.fov = {tall, 2 * std::atan(t * 4 / 3), 2 * std::atan(t * 0.8)};
+    out.eyes.push_back(e);
+    if (i == frames - 1)
+      break;
+  }
+  out.frames = s.frames + frames;
+  return true;
+}
+
 // The scenes the player has, by file name's end: his own (his number, "161"), else one of the men's or the women's (each
 // superstar always the same one). The entrance's script says whose it is: its first object's model, number x 100 + attire
 // (104 and 174: the created men's and women's).
 using Scenes = std::map<std::string, Scene>;
+// A stride of the scene's own walk: the keys between which he goes straight on, level, and is the same again after them.
+inline double FindStride(Scene &s) {
+  struct {
+    size_t from = 0, to = 0;
+    double speed = 0;
+  } best;
+  double least = 1e9;
+  std::vector<std::vector<d::M3>> bones;
+  for (const char *n : {"Bip L Thigh", "Bip R Thigh", "Bip L Calf", "Bip R Calf", "Bip L UpperArm", "Bip R UpperArm", "Bip L Forearm",
+                        "Bip R Forearm", "Bip Spine", "Bip Spine1", "Bip Neck", "Bip"})
+    if (const auto it = s.turns.find(yanm::NameHash(n)); it != s.turns.end()) {
+      bones.emplace_back();
+      for (const auto &v : it->second)
+        bones.back().push_back(Turned16(v));
+    }
+  const auto angle = [](const d::M3 &a, const d::M3 &b) {
+    const d::M3 m = d::Mul3(d::Tr(a), b);
+    return std::acos(std::max(-1.0, std::min(1.0, (m[0] + m[4] + m[8] - 1) / 2)));
+  };
+  constexpr size_t kMore = Scene::Steps::kMore;
+  if (bones.size() < 12)
+    return least;
+  for (size_t i = 0; i + kMore < s.at.size(); ++i)
+    for (size_t j = i + 16; j <= i + 70 && j + kMore < s.at.size(); ++j) {
+      const int n = s.at[j + kMore] - s.at[i];
+      if (n != int(j + kMore - i) * 2)
+        break;
+      const double dx = s.root[j][0] - s.root[i][0], dz = s.root[j][2] - s.root[i][2], way = std::hypot(dx, dz), v = way / double((j - i) * 2);
+      if (v < 0.6 || v > 6 || std::fabs(s.root[j][1] - s.root[i][1]) > 3)
+        continue;
+      bool level = true;
+      for (size_t k = i; k <= j && level; ++k) {
+        const double a = double(k - i) / double(j - i);
+        level = std::fabs(s.root[k][1] - s.root[i][1]) < 7 && std::fabs(s.root[k][0] - s.root[i][0] - dx * a) < 12 &&
+                std::fabs(s.root[k][2] - s.root[i][2] - dz * a) < 12;
+      }
+      if (!level)
+        continue;
+      double sum = 0, swing = 0;
+      for (const auto &b : bones)
+        sum += angle(b[i], b[j]) + 0.5 * angle(b[i + kMore], b[j + kMore]);
+      for (size_t k = i; k < j; ++k)
+        swing = std::max(swing, angle(bones[0][i], bones[0][k]));
+      if (swing > 0.4 && sum < least)
+        least = sum, best.from = i, best.to = j, best.speed = v;
+    }
+  if (best.speed == 0 || least > 2.0)  // (radians, all of them together: no walk in it)
+    return least;
+  s.steps = {};
+  s.steps.speed = best.speed;
+  for (size_t k = best.from; k < best.to + kMore; ++k) {
+    s.steps.root.push_back(s.root[k]);
+    for (const auto &[hash, v] : s.turns)
+      s.steps.turns[hash].push_back(v[k]);
+  }
+  return least;
+}
+// Every scene's stride, another's for those without one.
+inline void Strides(Scenes &scenes) {
+  for (auto &[name, s] : scenes)
+    FindStride(s);
+  for (auto &[name, s] : scenes)
+    if (!s.steps.speed)
+      for (const char *other : {name[0] == 'w' ? "women_1" : "279", name[0] == 'w' ? "women_2" : "men_2", "279", "men_3"})
+        if (const auto it = scenes.find(other); it != scenes.end() && it->second.steps.speed) {
+          s.steps = it->second.steps;
+          break;
+        }
+}
 inline const char *const kSceneFiles[] = {"279", "men_2", "men_3", "men_4", "men_5", "men_6", "women_1", "women_2", "women_3",
                                           "women_4", "100", "101", "102", "103", "161", "324", "334", "337", "343"};
 constexpr int kMen = 6, kWomen = 4;
@@ -812,6 +1130,26 @@ inline const Scene *SceneOf(const Scenes &scenes, const Bytes &evp, int entrance
     }
   return nullptr;
 }
+
+// A belt worn or held: how a segment's first frame ties it to him (161 a bone, 166 and 167 his body's; 161's 5 and 9 are the
+// left and the right shoulder).
+inline bool Tied(const std::vector<d::Ev> &events, int &shoulder) {
+  bool tied = false, seen = true;
+  shoulder = 0;
+  for (const auto &e : events)
+    if (e.frame == 0)
+      for (const auto &c : e.cmds) {
+        tied |= c.id == 161 || c.id == 166 || c.id == 167;
+        if (c.id == 161 && !c.data.empty())
+          shoulder = c.data[0] == 5 ? 1 : c.data[0] == 9 ? 2 : 0;
+        seen = c.id == 148 ? true : c.id == 149 ? false : seen;
+      }
+  if (!seen)
+    shoulder = 0;
+  return tied;
+}
+// Commands that set how a thing stands until the next one: shown / hidden, and how it is tied.
+inline bool Sets(int id) { return id == 148 || id == 149 || id == 161 || id == 166 || id == 167 || id == 179 || id == 180; }
 
 // The entrance's script and tracks (unpacked) -> the same with the scene. False, `why` said, when they aren't as expected
 // (a mod's own entrance under that number): it is then played as it is.
@@ -873,6 +1211,8 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
   };
   std::vector<Step> steps;
   Scene half[2];
+  std::list<Scene> walks;
+  Quarter quarter;  // (from the last step's scene's end on)
   const auto height = [&](int s) {
     std::vector<At> p;
     for (const auto &t : own[s].tracks)
@@ -932,7 +1272,55 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
         if (in)
           others.push_back(std::move(x));
       }
+    // The side he gets into the ring by: where he is for the last time out of the ropes, after `join` or before it.
+    const auto side_of = [&](const Step &step, d::V3 &edge) {
+      std::vector<d::V3> way_;
+      size_t from = 0;
+      for (const auto &[s, raw] : own) {
+        if (s < step.segment)
+          continue;
+        std::vector<At> p;
+        for (const auto &t : raw.tracks)
+          if (t.hash == yanm::NameHash("Bip"))
+            Places(t, 0, p);
+        if (s == step.segment)
+          from = way_.size() + size_t(step.join);
+        for (int f = 0; f <= lasts[s] && !p.empty(); ++f)
+          way_.push_back(Value(d::kPos16, p, f));
+      }
+      if (from >= way_.size())
+        return 0;
+      const auto in = [&](size_t i) { return std::fabs(way_[i][0]) < 285 && std::fabs(way_[i][2]) < 285; };
+      size_t i = from;
+      if (in(i))
+        while (i > 0 && in(i))
+          --i;
+      else
+        while (i + 1 < way_.size() && !in(i + 1))
+          ++i;
+      const auto v = way_[i];
+      edge = in(from) ? v : way_[from];
+      return std::fabs(v[0]) >= std::fabs(v[2]) ? (v[0] > 0 ? 1 : 3) : v[2] > 0 ? 0 : 2;
+    };
     for (auto &step : steps) {
+      // The champions': a belt on a shoulder stays there, with the arm on it, as at the segment's start (the scene's arm, with
+      // the belt as it is later and his hand still pulled to it by 289, went through his chest: the user, 2027-01-01).
+      // 289 pulls a hand (1 left, 2 right) to a point of the belt, 290 lets go.
+      std::set<uint32_t> arms;
+      const auto hold = [&](int side) {
+        for (const char *b : {"Clavicle", "UpperArm", "Forearm", "Hand", "Finger0", "Finger01", "Finger02", "Finger1", "Finger11",
+                              "Finger12", "Finger2", "Finger21", "Finger22", "Finger3", "Finger31", "Finger32", "Finger4",
+                              "Finger41", "Finger42"})
+          arms.insert(yanm::NameHash((std::string(side == 1 ? "Bip L " : "Bip R ") + b).c_str()));
+      };
+      for (const auto &x : others)
+        for (const auto &b : x.blocks)
+          if (int side = 0; x.obj->t0 == 0x100 && step_of(b.Name()) == &step && Tied(Events(b.data), side) && side)
+            hold(side);
+      for (const auto &e : Events(way[step.segment]->data))
+        for (const auto &c : e.cmds)
+          if (e.frame <= 2 && c.id == 289 && !c.data.empty() && (c.data[0] == 1 || c.data[0] == 2))
+            hold(c.data[0]);
       std::vector<const d::Raw *> ropes;
       for (const auto &x : others)
         if (x.obj->t0 == 1)
@@ -942,7 +1330,16 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
       const auto &his = own[step.segment];
       if (step.tail)
         step.join = JoinFrame(his, ropes);
-      if (step.join < 1 || !Join(step.scene, step.start, his, step.join, step.tail, false, step.made, why))
+      if (step.tail) {
+        d::V3 edge{0, 0, 0};
+        quarter.k = side_of(step, edge);
+        edge = quarter.Place(edge);
+        const d::V3 to{std::max(-250.0, std::min(250.0, edge[0])), step.scene->root.back()[1], std::max(335.0, std::min(360.0, edge[2]))};
+        walks.emplace_back();
+        if (Walk(*step.scene, to, walks.back()))
+          step.scene = &walks.back(), step.start = walks.back().frames;
+      }
+      if (step.join < 1 || !Join(step.scene, step.start, his, step.join, step.tail, false, step.made, why, arms))
         return why = why.empty() ? "he has no way" : why, false;
     }
     for (auto &x : others) {
@@ -963,19 +1360,26 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
           else if (x.obj->t0 == 0x100 && t.hash == yanm::NameHash("base") && Places(t, 0, p))
             away |= std::hypot(p[0].v[0], p[0].v[2]) > 100;
         }
+        int shoulder = 0;
+        const bool tied = x.obj->t0 == 0x100 && Tied(Events(x.blocks[i].data), shoulder);
         d::Raw now;
-        if (!Join(same ? step->scene : nullptr, start, x.raws[i], join, step->tail, away, now, why))
+        if (!Join(same ? step->scene : nullptr, start, x.raws[i], join, step->tail, away, now, why, {}, tied))
           return false;
-        // What he holds is held as at `join`: which of two belts is seen (148 shown, 149 hidden) and how it is attached
-        // (the others of these) are set at once, not on the way.
+        // What he holds stays as at the segment's start, and is as at `join` after the scene: which of two belts is seen
+        // (148 shown, 149 hidden) and how it is attached (the others of these). A thing not tied to him at the start is as
+        // at `join` at once.
         std::vector<d::Ev> events;
-        d::Ev first{0, {}};
+        d::Ev first{tied ? start : 0, {}};
         for (auto &e : Events(x.blocks[i].data)) {
+          if (tied && e.frame == 0) {
+            events.push_back(e);
+            continue;
+          }
           if (x.obj->t0 == 0x100 && e.frame < join) {
             std::vector<d::Cmd> rest;
             for (auto &c : e.cmds) {
               const bool seen = c.id == 148 || c.id == 149;
-              if (!seen && c.id != 161 && c.id != 166 && c.id != 167 && c.id != 179 && c.id != 180) {
+              if (!Sets(c.id)) {
                 rest.push_back(c);
                 continue;
               }
@@ -997,8 +1401,8 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
           e.frame = e.frame >= join ? e.frame + start - join : std::min(e.frame, start - 1);
           events.push_back(e);
         }
-        if (!first.cmds.empty())
-          events.insert(events.begin(), first);
+        if (!first.cmds.empty() && step->tail)
+          events.insert(std::find_if(events.begin(), events.end(), [&](const d::Ev &e) { return e.frame >= first.frame; }), first);
         x.blocks[i].data = Data(now, events, ctx);
         changed = true;
       }
@@ -1014,7 +1418,12 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     const int start = step.start, join = step.join;
     std::vector<d::Ev> keep;
     d::Ev hands{start, {}};
+    std::map<int, d::Cmd> pulled;  // (a hand -> its last 289 or 290 before `join`, set there at once)
     for (auto &e : Events(way[step.segment]->data)) {
+      if (e.frame > 2 && e.frame < join)
+        for (const auto &c : e.cmds)
+          if ((c.id == 289 && c.data.size() > 8) || (c.id == 290 && c.data.size() > 1))
+            pulled[c.data[0]] = c, pulled[c.data[0]].data[c.id == 289 ? 8 : 1] = 0;
       if (e.frame >= join)
         e.frame += start - join;
       else if (e.frame >= start)  // (his way was longer: the end of it isn't seen, only its hands kept)
@@ -1024,17 +1433,27 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
       if (e.frame > 0 && e.frame < start) {
         std::vector<d::Cmd> cmds, h;
         for (auto &c : e.cmds)
-          (c.id == 1 || c.id == 4 || c.id == 215 || c.id == 212 ? cmds : h).push_back(c);
+          (c.id == 1 || c.id == 4 || c.id == 215 || c.id == 212 || (c.id == 289 && e.frame <= 2) ? cmds : h).push_back(c);
         h.erase(std::remove_if(h.begin(), h.end(), [](const d::Cmd &c) { return c.id != 51 && c.id != 52; }), h.end());
         if (!h.empty())
           hands.cmds = h;
         if (cmds.empty())
           continue;
         e.cmds = cmds;
-      } else if (e.frame >= start && !hands.cmds.empty()) {
-        keep.push_back(hands), hands.cmds.clear();
+      } else if (e.frame >= start) {
+        if (step.tail)
+          for (const auto &[hand, c] : pulled)
+            hands.cmds.push_back(c);
+        pulled.clear();
+        if (!hands.cmds.empty())
+          keep.push_back(hands), hands.cmds.clear();
       }
       keep.push_back(e);
+    }
+    if (step.tail && !pulled.empty()) {  // (nothing after: still to do)
+      for (const auto &[hand, c] : pulled)
+        hands.cmds.push_back(c);
+      keep.push_back(hands);
     }
     way[step.segment]->data = Data(step.made, keep, ctx);
   }
@@ -1126,6 +1545,76 @@ inline bool Make(const Bytes &evp, const Bytes &evz, Bytes &evp_out, Bytes &evz_
     ++next;
     return true;
   };
+  if (filmed && quarter.k) {
+    // His body's way first: the cameras look at him. Then everything in the ring, in that segment and the next ones.
+    const Step &end = steps.back();
+    std::map<int, std::vector<At>> man;
+    const auto spin = [&](svrfmt::PachEntry &rec, const d::EvpObj &o) {
+      Bytes h;
+      std::vector<Block> all;
+      if (!Open(svrfmt::Unpack(rec.data), h, all))
+        return true;
+      const bool rope = o.t0 == 1 || o.t1 == 0x1000000, person = o.t0 == 0x1000000, cam = o.t0 == 0x10000;
+      if (!rope && !person && !cam && o.t0 != 0x100)
+        return true;
+      bool changed = false;
+      for (auto &b : all) {
+        const int segment = atoi(b.Name().substr(0, 4).c_str());
+        if (segment < end.segment)
+          continue;
+        const int from = segment == end.segment && (&rec == body || cam) ? end.start : 0;
+        d::Raw raw;
+        if (!Parse(b.data, raw, ctx, why))
+          return false;
+        const auto events = Events(b.data);
+        if (cam) {
+          if (!SpinCamera(raw, quarter, from, man[segment]))
+            return why = "a camera that can't be turned", false;
+        } else {
+          if (!person && !rope) {  // (a thing free of him, near the ring: the others follow him, or stay by the stage)
+            int shoulder = 0;
+            bool free = false;
+            for (const auto &e : events)
+              for (const auto &c : e.cmds)
+                free |= e.frame == 0 && c.id == 179;
+            if (!free || Tied(events, shoulder))
+              continue;
+          }
+          const uint32_t root_ = yanm::NameHash(person ? "Bip" : "base");
+          for (auto &t : raw.tracks)
+            if (t.hash == root_) {
+              std::vector<At> p;
+              if (!Places(t, 0, p))
+                continue;
+              if (&rec != body && !rope && std::hypot(p.back().v[0], p.back().v[2]) > 800)
+                continue;
+              if (!Spin(t, quarter, from))
+                return why = "a way that can't be turned", false;
+              if (&rec == body)
+                p.clear(), Places(t, 0, p), man[segment] = p;
+            }
+        }
+        b.data = Data(raw, events, ctx);
+        changed = true;
+      }
+      if (changed)
+        rec.data = Close(h, all);
+      return true;
+    };
+    for (int pass = 0; pass < 2; ++pass)
+      for (const auto &o : script.objs)
+        for (auto &r : recs)
+          if (r.id == o.idx && (&r == body) == (pass == 0) && !spin(r, o))
+            return false;
+  }
+  if (filmed)
+    for (auto &o : script.objs)
+      if (o.t0 == 1 || o.t1 == 0x1000000)
+        for (size_t s = 0; s < o.slots.size(); ++s)
+          if (int(s) >= steps.back().segment && o.slots[s].size() >= 208 && o.slots[s][2]) {
+            const auto &end = steps.back();
+            SpinSlot(o.slots[s], quarter, int(s) == end.segment ? end.join : 0, int(s) == end.segment ? end.start - end.join : 0);
+          }
   if (!add(kCage, [](int last) { return Cage(last); }))
     return false;
   if (filmed)
