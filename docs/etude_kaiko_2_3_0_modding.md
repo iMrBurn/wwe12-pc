@@ -141,6 +141,7 @@ touche pas ne peut pas avoir les bugs marqués (1). Les entrées portées, elles
 | Feux d'artifice absents | On reprend déjà la table qui les lance (`GMEV`) et les effets. |
 | Retirer un mod laisse son moveset au suivant | La fiche du jeu est remise quand le mod part. |
 | Sol décalé, entrées SvR 2006 et 2007 | Déjà corrigé (décalage de 12). |
+| Entrées PS2 : gens mal placés autour du ring | Les personnes sans place reçoivent déjà celles de WWE '12 (`Waiting12`, `People12` dans `entrance13.h`, appelées aussi pour les jeux PS2). |
 
 ### À essayer
 
@@ -148,7 +149,6 @@ touche pas ne peut pas avoir les bugs marqués (1). Les entrées portées, elles
 |---|---|
 | CREATE A MOVE-SET : noms illisibles et plantage (1) | Chez lui, de gros packs débordent de la place des aperçus. Les nôtres n'ont pas d'aperçu, donc risque faible. Pas essayé avec beaucoup de prises. |
 | Superstar créée qui garde une prise dont le mod est parti ou coupé (1) | Nos catcheurs reviennent à la prise de base, mais rien trouvé pour les superstars créées. Gel possible. |
-| Entrées PS2 (HCTP, SYM, JBI) : gens mal placés autour du ring | Il remplit les places vides des personnes qui attendent ; pas trouvé chez nous pour ces trois jeux. Se voit seulement dans un vrai match, pas dans l'aperçu. |
 | Entrées d'équipe : plantage si la fiche d'une personne manque | Même famille de jeu, notre fonction équivalente n'est pas cherchée. Aucun cas connu chez nous. |
 | Feux d'artifice 2K16 et 2K17 | On met des effets d'un autre jeu à la place. Un effet peut manquer ; Kaiko retire ces lignes. |
 | Objets transparents (casquette de Cena 2K14) | Pas de traitement chez nous, et pas de plainte connue. À regarder à l'occasion. |
