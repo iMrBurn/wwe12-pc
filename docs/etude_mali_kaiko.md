@@ -31,15 +31,23 @@ Ce refus est voulu : sans eux, nos shaders ne lisent rien et l'écran reste noir
 | #50 (fermé) | iQOO Neo7, Mali-G610 | Plantage juste après la première image. Cause inconnue |
 | #34 (fermé) | Poco X7 Pro, Mali-G720 | **Marche** depuis l'alpha 6 (textures converties) |
 
-### L'image noire de #114 [déduit]
+### L'image noire de #114 : ce que dit le journal
 
-- Le compteur d'images est noir lui aussi. Il ne passe pas par l'anticrénelage : la première piste du joueur (MSAA) ne
-  suffit donc pas à expliquer la panne.
-- Le jeu et le compteur ont un point commun : tous deux lisent leurs textures dans la table géante
-  (`imgui_overlay_drawer.cpp` utilise le même `texture_descriptor_set`). C'est la deuxième piste du joueur, et la plus probable.
-- Si c'est bien ça, le mode « compact » réglerait aussi #114. L'autre piste restante est l'affichage (transparence de l'image).
-  Notre code choisit « opaque » si le pilote le propose, sinon « inherit » (`plume_vulkan.cpp`, vers la ligne 2288).
-- Le journal joint au ticket n'a pas été lu : il faut l'accord de l'utilisateur pour le télécharger.
+Journal `wwe12_006.log` (jeu 2.0.0, PanVK r11, 71 secondes), lu le 2027-01-01 avec l'accord de l'utilisateur.
+
+- **La cause très probable** : le pilote annonce « update-after-bind sampled images per stage **0** (the game uses 196608) »,
+  et 256 textures au plus par étape **[vu]**. Notre table géante est modifiée pendant qu'elle sert : le pilote ne le permet
+  pas. Les textures écrites dedans ne sont sans doute jamais lues **[déduit]**.
+- **Le jeu et le compteur d'images** lisent tous deux cette table (`imgui_overlay_drawer.cpp`) : cela explique que les
+  deux soient noirs **[déduit]**.
+- **Notre contrôle laisse passer ce cas [vu]** : `plume_vulkan.cpp` (ligne 4094) vérifie trois fonctions, mais pas le droit
+  de modifier la table en service, ni sa limite.
+- **L'anticrénelage est écarté** : les 32 pipelines du jeu décrits dans le journal sont en `samples 1` **[vu]**. C'était la
+  première piste du joueur.
+- **Vitesse** : 26 à 31 ms par image, tout en travail du processeur ; attente du GPU 0 à 0,1 ms **[vu]**. Comme l'image est
+  noire, cela ne dit rien de la vitesse du GPU. Le processeur seul limite déjà vers 32 à 38 images/s : viser **30** images/s.
+- La dernière ligne (`vkCreateSwapchainKHR` en échec, surface perdue) arrive à la fin du journal, sans doute quand
+  l'appli est quittée **[déduit]**. Ce n'est pas la cause du noir.
 
 ## 2. Ce que fait Kaiko, et nous
 
@@ -68,7 +76,7 @@ README. Sa page Mali date d'octobre et dit « nobody on the team has a Mali phon
 | Lot | Contenu | Taille | Risque |
 |---|---|---|---|
 | 1 | **Mode compact** : 2e version SPIR-V des 726 shaders, liste de textures par dessin, constantes dans un tampon, nos propres shaders (copie, gamma, compteur) aussi | **Gros** : environ 550 lignes ajoutées chez Kaiko pour ses deux commits | Moyen, voir dessous |
-| 2 | Interrupteur de test sur PC + GPU décrit en entier dans le journal | Petit | Faible |
+| 2 | Interrupteur de test sur PC + GPU décrit en entier dans le journal + contrôle de la table au démarrage (droit de la modifier en service, limites) : il choisit le mode compact, ou donne un message clair au lieu d'un écran noir | Petit | Faible, mais ne doit refuser aucun téléphone qui marche aujourd'hui |
 | 3 | Textures 16 bits converties | Petit | Faible |
 | 4 | Réglages « téléphone lent » proposés (pas imposés) sur Mali | Petit | Faible |
 | Plus tard | PowerVR sur un seul fil | Moyen | Seulement si un joueur le signale |
@@ -78,7 +86,8 @@ version de tous les shaders). Il reste à écrire la partie Vulkan et les consta
 
 **Risques du lot 1**
 
-- **Adreno et PC** : aucun si le mode ne s'allume que sur un GPU aujourd'hui refusé. Ils gardent leur chemin actuel.
+- **Adreno et PC** : aucun si le mode ne s'allume que sur un GPU refusé aujourd'hui, ou qui n'accepte pas notre table (#114).
+  Les autres gardent leur chemin actuel.
 - **Limite de 16 textures par dessin** : chez Kaiko les shaders en prennent 12 au plus. À compter sur les nôtres **avant** de coder.
 - **Vitesse** : ses 57 à 60 images/s sont pour SvR 2011. Rien ne dit que WWE '12 fera pareil sur un Mali-G52.
 - **Mémoire** : les textures décodées prennent 4 à 8 fois plus de place. Le Galaxy A06 existe avec peu de mémoire.
@@ -102,5 +111,4 @@ SvR 2011 PC port contributors », licence MIT. L'auteur de #114 mérite un merci
 
 ## À décider par l'utilisateur
 
-1. Lancer le lot 1 (avec 2 et 3) ? Ce serait pour une version après la 2.1.
-2. Télécharger le journal du ticket #114 (`wwe12_006.log`, joint par le joueur) pour vérifier la piste de l'image noire ?
+Lancer le lot 1 (avec 2 et 3) ? Candidat pour la 2.2 ; rien n'est codé sans son accord.
