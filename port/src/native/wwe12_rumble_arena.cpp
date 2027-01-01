@@ -283,6 +283,24 @@ namespace {
 constexpr u32 kPhaseWord = 0x8317B7BC;
 std::atomic<int> g_metal_since{0};  // the game's own drawings of the metal since the panes' last
 }  // namespace
+// Issue 115 (2027-01-01), the briefcase entrance in Universe.
+// The component of an entrance's prop is still updated once the entrances are over: sub_828D9980 asks the entrance
+// manager ([0x8324DF2C]) which entrance plays, but it is gone by then: a crash as the match starts, reading guest 0x14.
+// Nothing to place without an entrance: the function is left out.
+REX_EXTERN(__imp__sub_828D9980);
+extern "C" REX_FUNC(sub_828D9980) {
+  if (bd::mem::try_load<u32>(0x8324DF2C))
+    __imp__sub_828D9980(ctx, base);
+}
+// An empty object (number 0) has no prop. The 17 briefcase entrances mark theirs as props where the disc's entrances mark
+// superstars: in some matches sub_828CF1A0 puts a superstar's slot in one, read here as a place among the props. Slot 0
+// gave the announcers' table, which the entrance then moved into the ring.
+REX_EXTERN(__imp__sub_828E8370);  // an entrance's object (r4: +4 number, +16 place) tied to the prop at its place
+extern "C" REX_FUNC(sub_828E8370) {
+  if (ctx.r4.u32 && !bd::mem::try_load<u32>(ctx.r4.u32 + 4))
+    return;
+  __imp__sub_828E8370(ctx, base);
+}
 REX_EXTERN(__imp__sub_823C0EF0);
 extern "C" REX_FUNC(sub_823C0EF0) {
   g_metal_since.fetch_add(1);
