@@ -63,6 +63,18 @@ tenue de WWE '12, une trentaine comparées à leur portrait officiel. **Pas enco
 Manque encore : peinture de corps des variantes `_p2`, larmes, quelques petits accessoires dont l'image n'est pas dans
 le fichier (le Mod Maker le dit). Le sexe du catcheur vient de la base choisie.
 
+## Premier essai en jeu (2027-01-01) : plantage à l'écran de choix, cause trouvée
+
+Stone Cold, base 261. « write of guest 0x00000000 » dès la sélection (`test_stonecold.log`).
+
+- **Cause : corps trop lourd une fois déplié.** 1 351 848 octets, alors que la place des modèles du jeu (tas 18-23) fait
+  1 088 Ko (1 114 112). Les catcheurs ajoutés qui marchent : 1 070 984 au plus. Même signature que l'arbitre d'arène du
+  2026-12-23 (place refusée, puis écriture à 0). Non tracé bloc par bloc : ce journal n'avait pas la sonde des tas.
+- **D'où ça vient** : le réglage de points de 2K19 est à 16 000 par défaut (`k19_budget_`) ; refait hors jeu à 16 000, le
+  corps a exactement la même taille. Le contrôle ne portait que sur la taille **compressée** de la tenue, pas dépliée.
+- À 12 000 points : 971 876 octets pour Stone Cold, 918 000 à 944 000 pour sept autres (Rollins, Charlotte, Goldust, Balor,
+  Undertaker, Asuka, Velveteen Dream). Tous sous la limite.
+
 ## La suite
 
 1. Essai en jeu d'un catcheur sans cheveux, puis avec cheveux.
