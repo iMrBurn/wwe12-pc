@@ -75,6 +75,27 @@ Stone Cold, base 261. « write of guest 0x00000000 » dès la sélection (`test_
 - À 12 000 points : 971 876 octets pour Stone Cold, 918 000 à 944 000 pour sept autres (Rollins, Charlotte, Goldust, Balor,
   Undertaker, Asuka, Velveteen Dream). Tous sous la limite.
 
+## Allègement automatique (2027-01-01) : `port/src/modmaker/model_fit.h`
+
+- **Où le jeu plante** : `sub_82837228` (création du tampon de triangles d'un maillage), mémoire refusée puis écriture à 0.
+  Le refus passe par `sub_827D3770` -> `sub_827D3600` (appel depuis 827D37DC), que `wwe12_heap_probe` ignore exprès :
+  rien dans le journal. Le poids du corps reste l'explication la plus probable, à confirmer en jeu.
+- **Limites** : les plus lourds des catcheurs ajoutés installés. Corps 1 053 000 octets dépliés (Skip Sheffield), cheveux
+  635 000 (Darren Young).
+- **Comment** : d'abord des bandes de triangles courtes (les nôtres prenaient 6 indices par triangle) : sans perte, 13 à
+  31 % de moins sur Kaval et Sheffield. Puis des sommets fusionnés là où l'écart est le plus petit sur tout le corps.
+  Visage et mains gardés le plus longtemps ; yeux et coutures entre maillages intacts. Refus avec message sinon.
+- **Partout** : 2K19, FBX, PS2, SvR, WWE '13, jeux 2K, fichier .pac. Un modèle sous la limite garde ses octets.
+- **Hors jeu** : les 473 tenues de 2K19 passent, corps de 12 104 à 13 837 sommets (médiane 12 596), 1 s au plus. 51 perdent
+  aussi un peu de cheveux. À l'image, presque aucune différence.
+- **Réserve** : les corps allégés ont plus de sommets que ceux déjà installés (11 217 au plus). Si l'essai plante encore, c'est
+  le nombre de sommets qui compte, et pas seulement les octets : baisser la limite.
+
+**Des places plus grandes dans le jeu ?** Possible sur PC : le catcheur de test de Jay (corps 3,62 Mo, cheveux 5,02 Mo) a
+joué avec +8 Mo par place (`wwe12_heap_grow`, `wwe12_mem_unbound`). Pas conseillé maintenant : le gain se voit à peine, et un
+mod plus lourd planterait sur Android et sur les versions déjà sorties. À garder pour plus tard, seulement quand un mod
+installé le demande.
+
 ## La suite
 
 1. Essai en jeu d'un catcheur sans cheveux, puis avec cheveux.

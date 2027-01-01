@@ -24,6 +24,7 @@
 #include "attire_mod.h"
 #include "entrance13.h"
 #include "fbx_star.h"
+#include "model_fit.h"
 #include "game_disc.h"
 #include "game_discs.h"
 #include "game_process.h"
@@ -547,7 +548,7 @@ class Page {
       ImGui::SliderInt(fr ? "Sommets au plus##fbx" : "Vertices at most##fbx", &fbx_budget_, 4000, 30000, "%d",
                        ImGuiSliderFlags_AlwaysClamp);
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", fr ? "(un catcheur du jeu : ~9 000)" : "(a game superstar: ~9,000)");
+      ImGui::TextDisabled("%s", fr ? "(le plus possible est gardé tout seul)" : "(as many as the game takes are kept)");
     }
   }
 
@@ -561,6 +562,12 @@ class Page {
     if (!svrfmt::ArchiveOpen(file_, w, &why) || index < 0 || size_t(index) >= w.root.kids.size() ||
         !fbx_star::FbxToAttire(fbx_path_, w.root.kids[size_t(index)], opts, rep, &why)) {
       note = (fr ? "Import impossible : " : "Can't import it: ") + why;
+      return {};
+    }
+    bool fits = true;
+    const std::string lighter = model_fit::FitAttire(w.root.kids[size_t(index)], fr, fits);  // (the game's memory)
+    if (!fits) {
+      note = lighter;
       return {};
     }
     svrfmt::ArchiveTouch(w.root);
@@ -578,6 +585,8 @@ class Page {
     note = b;
     if (rep.reduced_from)
       note += (fr ? " Détail réduit de " : " Detail reduced from ") + std::to_string(rep.reduced_from) + ".";
+    if (!lighter.empty())
+      note += " " + lighter;
     for (const auto &warn : rep.warnings)
       note += " (" + warn + ")";
     return out;
@@ -686,6 +695,14 @@ class Page {
         }
       }
     }
+    bool fits = true, outfit_fits = true;
+    std::string lighter = model_fit::FitAttire(w.root.kids[size_t(attire_)], fr, fits);  // (the game's memory)
+    if (const int oi = OutfitIndex(); outfit_ported_ && oi >= 0)
+      lighter += model_fit::FitAttire(w.root.kids[size_t(oi)], fr, outfit_fits);
+    if (!fits || !outfit_fits) {
+      svr_note_ = lighter;
+      return;
+    }
     svrfmt::ArchiveTouch(w.root);
     const Bytes out = svrfmt::ArchiveSave(w);
     if (!edit_.Load(out, &why, attire_)) {  // (the budget stays the shipped attire's)
@@ -708,7 +725,7 @@ class Page {
              !w13 && rep.unmapped_bones ? (fr ? " (quelques os sans équivalent suivent leur parent)"
                                       : " (a few bones without a counterpart follow their parent)")
                                 : "");
-    svr_note_ = b;
+    svr_note_ = b + (lighter.empty() ? std::string() : " " + lighter);
   }
 
   // The entrance outfit of the attire open (kind 4, "000NNNA2" -> "000NNNA4", worn only during his entrance: a jacket,
@@ -913,6 +930,13 @@ class Page {
       outfit_note_ = (fr ? "Portage impossible : " : "Can't port it: ") + why;
       return;
     }
+    bool fits = true;
+    const std::string lighter = model_fit::FitAttire(w.root.kids[size_t(oi)], fr, fits);  // (the game's memory)
+    if (!fits) {
+      outfit_ok_ = false;
+      outfit_note_ = lighter;
+      return;
+    }
     svrfmt::ArchiveTouch(w.root);
     Bytes out = svrfmt::ArchiveSave(w);
     arena_edit::Arena probe;
@@ -932,7 +956,7 @@ class Page {
     snprintf(b, sizeof(b), fr ? "Tenue d'entrée portée : %d maillages convertis. Voyez-la en 3D, puis créez le mod ci-dessous."
                               : "Entrance outfit ported: %d meshes converted. See it in 3D, then make the mod below.",
              w13 ? rep13.meshes : rep.meshes);
-    outfit_note_ = b;
+    outfit_note_ = b + (lighter.empty() ? std::string() : " " + lighter);
   }
 
   void ClearOutfit() {
@@ -1332,7 +1356,7 @@ class Page {
   // A 3D model (.fbx, fbx_star.h) chosen for the attire or its entrance outfit, its vertex budget; the attire open /
   // the entrance outfit chosen come from it (EXPERIMENTAL, FbxWarning).
   fs::path fbx_path_;
-  int fbx_budget_ = 12000;
+  int fbx_budget_ = 30000;
   bool fbx_ported_ = false, outfit_fbx_ = false;
   // His entrance outfit chosen (DrawEntranceOutfit): a superstar file holding it at entry outfit_idx_ (his own file,
   // another attire of his; or his file with the outfit ported over), for attire outfit_attire_; empty: none.

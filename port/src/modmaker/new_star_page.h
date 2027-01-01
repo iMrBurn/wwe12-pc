@@ -51,6 +51,7 @@
 #include "port13_star.h"
 #include "attire_mod.h"
 #include "fbx_star.h"
+#include "model_fit.h"
 #include "model_portrait.h"
 #include "ps2_media.h"
 #include "ps2_star.h"
@@ -310,7 +311,7 @@ class Page {
       if (ImGui::IsItemDeactivatedAfterEdit() && !fbx_path_.empty())
         PortFbx(fr);
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", fr ? "(un catcheur du jeu : ~9 000)" : "(a game superstar: ~9,000)");
+      ImGui::TextDisabled("%s", fr ? "(le plus possible est gardé tout seul)" : "(as many as the game takes are kept)");
       for (const auto &l : fbx_lines_)
         ImGui::BulletText("%s", l.c_str());
     } else if (look_ == 5) {
@@ -1581,6 +1582,12 @@ class Page {
     } else {
       note_ok_ = true;
       note_ = fr ? "Fichier chargé." : "File loaded.";
+      bool fits = true;
+      if (const std::string n = model_fit::FitFile(other_, fr, fits); !n.empty())
+        note_ += "\n" + n;
+      note_ok_ = fits;
+      if (!fits)
+        other_.clear();
     }
     SetModel(other_);
   }
@@ -2329,6 +2336,19 @@ class Page {
       }
     }
     attires_made_ = attires;
+    fit_note_.clear();
+    for (auto &k : w.root.kids) {  // (the room the game unpacks a model in: model_fit.h)
+      bool fits = true;
+      const std::string n = model_fit::FitAttire(k, fr, fits);
+      if (!n.empty())
+        fit_note_ += (fit_note_.empty() ? "" : "\n") + n;
+      if (!fits) {
+        note_ok_ = false;
+        note_ = fit_note_;
+        SetModel(ported_);
+        return;
+      }
+    }
     if (!base_outfit.empty() && std::none_of(w.root.kids.begin(), w.root.kids.end(),
                                              [&](const auto &k) { return k.name == base_outfit; })) {
       svrfmt::ArchiveTouch(w.root);
@@ -2371,6 +2391,8 @@ class Page {
                               : "Ported: %d meshes converted (the new superstar's attire 1).",
              look_ == 3 ? rep13.meshes : rep.meshes);
     note_ = b;
+    if (!fit_note_.empty())
+      note_ += " " + fit_note_;
     if (attires > 1)
       note_ += fr ? " " + std::to_string(attires) + " tenues." : " " + std::to_string(attires) + " attires.";
     if (outfit_added)
@@ -2802,7 +2824,15 @@ class Page {
   // An imported model's attire (w: the base's file, its attire 1 replaced) fitted into its room; what it found.
   void FinishImport(bool fr, svrfmt::Archive &w, const fbx_star::Report &rep) {
     std::string why;
-    const size_t budget = w.root.kids[0].stored.size();
+    const size_t budget = w.root.kids[0].stored.size();  // (the base's, until Save)
+    bool fits = true;
+    const std::string lighter = model_fit::FitAttire(w.root.kids[0], fr, fits);  // (the room the game unpacks it in)
+    if (!fits) {
+      note_ok_ = false;
+      note_ = lighter;
+      SetModel(ported_);
+      return;
+    }
     svrfmt::ArchiveTouch(w.root);
     const Bytes out = svrfmt::ArchiveSave(w);
     arena_edit::Arena fit;
@@ -2829,6 +2859,8 @@ class Page {
     if (rep.reduced_from)
       fbx_lines_.push_back((fr ? "Détail réduit : " : "Detail reduced: ") + std::to_string(rep.reduced_from) + " -> " +
                            std::to_string(rep.vertices) + (fr ? " sommets" : " vertices"));
+    if (!lighter.empty())
+      fbx_lines_.push_back(lighter);
     for (const auto &warn : rep.warnings)
       fbx_lines_.push_back("! " + warn);
     note_ok_ = true;
@@ -3187,14 +3219,15 @@ class Page {
   const disc::GameDisc *disc_ = nullptr;  // (the game files, for the hair's collisions)
   bool as_attire_ = false;              // the mod: an attire of the base (else a new superstar)
   std::string attire_entry_;            // ... which ("000NNNAK"): one of its attires, or a new one
-  int fbx_budget_ = 12000;              // ... its vertices at most
+  int fbx_budget_ = 30000;              // ... its vertices at most
+  std::string fit_note_;                // ... made lighter for the game's memory (model_fit.h)
   std::vector<std::string> fbx_lines_;  // ... what the import found (look 4 and 5)
   // look 6: a superstar of WWE 2K19 (twok19.h)
   fs::path k19_game_;                          // ... the folder k19_roster_ was read from
   std::vector<twok19::Superstar> k19_roster_;
   int k19_pick_ = -1, k19_attire_ = 0;         // ... the one chosen, its attire
   int k19_ported_ = -1;                        // ... the one PortTwok19 last took
-  int k19_budget_ = 16000;                     // ... its vertices at most (their hair alone: 6,000)
+  int k19_budget_ = 30000;                     // ... its vertices at most (their hair alone: 6,000)
   char k19_filter_[64] = {};
   std::string k19_named_;                      // ... the name it gave the new superstar
   // look 5: a superstar of a PS2 disc (ps2_star.h)

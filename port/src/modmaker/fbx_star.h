@@ -205,7 +205,8 @@ struct OutMesh {
 
 // Fewer vertices (Kaiko's): quadric error half-edge collapses - a vertex merges into a neighbour, so the kept ones
 // keep their exact UVs, normals and weights; seam vertices and open edges stay put; a collapse that flips or squashes
-// a triangle is refused. keep: the vertices to keep at most; lock: vertices dear to remove (the face).
+// a triangle is refused. keep: the vertices to keep at most; lock: vertices dear to remove (the face); pin: vertices
+// that stay where they are (model_fit.h: the seams between two meshes); curve: the error reached -> the vertices left.
 struct Quadric {
   double a[10] = {};
   void AddPlane(const V3 &n, double d, double w) {
@@ -226,7 +227,8 @@ struct Quadric {
   }
 };
 
-inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
+inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr, const std::vector<bool> *pin = nullptr,
+                    std::vector<std::pair<double, int>> *curve = nullptr) {
   const int nv = int(m.pos.size());
   if (keep >= nv || m.tris.empty())
     return nv;
@@ -254,6 +256,11 @@ inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
     for (int i = 0; i < nv && i < int(lock->size()); ++i)
       if ((*lock)[size_t(i)])
         plock[size_t(pid[size_t(i)])] = true;
+  std::vector<bool> ppin(static_cast<size_t>(np));
+  if (pin)
+    for (int i = 0; i < nv && i < int(pin->size()); ++i)
+      if ((*pin)[size_t(i)])
+        ppin[size_t(pid[size_t(i)])] = true;
   std::vector<std::vector<int>> vt(static_cast<size_t>(nv));
   for (int t = 0; t < int(m.tris.size()); ++t)
     for (int c = 0; c < 3; ++c)
@@ -296,7 +303,9 @@ inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
   }
   std::vector<bool> tri_dead(m.tris.size()), dead(static_cast<size_t>(nv)), pdead(static_cast<size_t>(np));
   std::vector<int> stamp(static_cast<size_t>(np));
-  auto movable = [&](int pu) { return fadj[size_t(pu)].empty() || fadj[size_t(pu)].size() == 2; };
+  auto movable = [&](int pu) {
+    return !ppin[size_t(pu)] && (fadj[size_t(pu)].empty() || fadj[size_t(pu)].size() == 2);
+  };
   struct Cand {
     double cost;
     int pu, pv, su;
@@ -402,6 +411,8 @@ inline int Decimate(OutMesh &m, int keep, std::vector<bool> *lock = nullptr) {
     fadj[size_t(c.pv)].erase(c.pu);
     pdead[size_t(c.pu)] = true;
     q[size_t(c.pv)].Add(q[size_t(c.pu)]);
+    if (curve)
+      curve->push_back({curve->empty() ? c.cost : std::max(curve->back().first, c.cost), live});
     std::set<int> around;
     for (int v : members[size_t(c.pv)])
       for (int t : vt[size_t(v)])
