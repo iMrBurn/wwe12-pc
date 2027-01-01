@@ -211,7 +211,7 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
   sa place ; place 0 = numéro 6, la table des commentateurs). Dans un script EVP, le type d'un objet dit comment lire
   sa place (+16) : 0x1000000 = place d'un catcheur, 0x100 = place d'un accessoire. Le jeu (`sub_828CF1A0`) range la
   place d'un catcheur dans les objets 1 à 5 sans regarder le type : un objet vide (numéro 0) laissé en 0x100 (format
-  SvR, nos 17 entrées de mallette) déplace alors la table dans le ring. Corrigé dans `sub_828E8370` : numéro 0 = rien.
+  SvR, nos 17 entrées de mallette) déplace alors la table dans le ring. Corrigé dans `sub_828E8370` : numéro 0 = rien (validé en jeu).
   Le composant donné à l'accessoire survit à l'entrée et lisait le gestionnaire d'entrées devenu nul (0x8324DF2C,
   lecture de 0x14, plantage au début du match) : garde dans `sub_828D9980`. Journal : `wwe12_universe_scene_probe`.
 
