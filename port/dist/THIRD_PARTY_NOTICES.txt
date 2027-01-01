@@ -51,6 +51,9 @@ In WWE12 Launcher.exe and WWE12 Mod Maker.exe
 - libmspack's LZX decoder (Mod Maker; (C) 2003-2023 Stuart Caie), with one marked change in lzxd.c (odd stored
   blocks): LGPL 2.1 - licenses\libmspack-LGPL-2.1.txt. Its source is in this port's source code
   (port/src/modmaker/third_party/libmspack).
+- ooz, by Powzix (Copyright (C) 2016; Mod Maker; https://github.com/powzix/ooz, commit 0503806): the Kraken
+  decompressor for WWE 2K19 (PC) files, cut down and changed (size checks and guarded memory added): GPL 3.0 or
+  later - licenses\GPL-3.0.txt. Its source is in this port's source code (port/src/modmaker/third_party/ooz).
 
 
 In rexruntime.dll and rexgpu-xenos.dll (ReXGlue SDK)
