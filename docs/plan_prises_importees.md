@@ -57,16 +57,29 @@ Son propre bug ressemble au nôtre : une soumission insérée au milieu d'une ba
 après elle, d'où corps étirés et plantage. Il ajoute maintenant ces animations à la fin. C'est le même genre de décalage que
 notre erreur de `m3.pac`. Avant l'essai A, vérifier hors jeu qu'il ne nous reste **aucune autre** table lue par la place.
 
-## Essai A : les cordes (un seul match)
+## Essai A : les cordes (un seul match) : PRÊT, pas encore joué
 
-Un catcheur avec des prises ajoutées est installé, prises ajoutées allumées, données de `wwe12_test`.
+`tools/dev/lancer_test_cordes.bat` : prises ajoutées allumées pour ce lancement seulement, données à part
+(`wwe12_test\cordes`). Deux mods privés refaits avec le code actuel, les cas des bugs de novembre : Maria SvR 2009 (13 prises,
+sur Chavo Guerrero) et AJ Styles 2K17 (3 prises, sur John Cena).
 
-1. Match simple avec deux catcheurs **du jeu**, pas celui du mod (le bug touchait tout le monde).
+1. Match simple, **The Rock contre Randy Orton** (pas Cena ni Chavo : le bug touchait tout le monde).
 2. Envoyer l'adversaire dans les cordes trois fois. **Attendu : il rebondit.** Avant, il traversait le ring.
-3. Lui faire un Gut Kick. **Attendu : il marche normalement.**
+3. Lui faire un Gut Kick (coup de pied au ventre). **Attendu : il marche normalement.**
 
-Si c'est bon : étape 2. Sinon : on garde la coupure et on cherche dans les données du pack, hors jeu.
+Si c'est bon : étape 2. Sinon : on garde la coupure et on cherche ailleurs que dans ces tables.
 
-À préparer avant (pas de code) : refaire le mod d'essai avec le Mod Maker actuel, car un ancien mod n'a pas les données
-corrigées, et contrôler hors jeu que les données des prises du
-jeu restent identiques, table par table (voir plus haut).
+### Contrôle hors jeu (2027-01-01)
+
+Le paquet a été construit comme le jeu le fait, puis comparé animation par animation à celui du disque :
+
+| | Animations du jeu changées |
+|---|---|
+| `m3.pac`, code actuel (toutes les tables) | **0** |
+| `m3.pac`, code d'avant le 2026-11-14, mêmes prises | **1 880 sur 2 830** (listes 0/8), dont les deux Gut Kick (400xx, 401xx) |
+| Fiches de prises (`misc.pac`) | 0 sur 1 937 (16 ajoutées) |
+| Listes de coups | seulement celles de Cena et Chavo |
+
+La cause du Gut Kick cassé est donc très probablement celle-là ; pour les cordes, c'est l'essai qui le dira. Les 16 prises ont
+leur bon numéro dans leur animation et leurs listes au complet. Les packs 3 et 4 du jeu changent aussi la table 0/21 (moins
+de 100 octets, même taille) : elle n'est pas rangée par animation, rien à y ajouter.
