@@ -361,9 +361,70 @@ REXCVAR_DEFINE_INT32(wwe12_chamber_door_drop, 0, "WWE12",
                      "Chamber entrance through the door: the cage lower by this many cm");
 REXCVAR_DEFINE_BOOL(wwe12_chamber_door_adjust, false, "WWE12",
                     "Test: numpad - / + or Page Down / Page Up move the cage of the Chamber's door entrance down / up, its height in the log");
+// Issue 115 (2027-01-01): a crash as the match starts, reading guest 0x14. The component of an entrance's prop is still
+// updated once the entrances are over: sub_828D9980 asks the entrance manager ([0x8324DF2C]) which entrance plays, but it is
+// gone by then (0, + 16, + 4). Nothing to place without an entrance: the function is left out.
+// The rest is the probe for the announcers' table seen in the middle of the ring during the briefcase entrance: which prop
+// each place (0-71, [0x83113630]) is asked for, what an entrance's objects are tied to, what is left at the end.
+REXCVAR_DECLARE(bool, wwe12_universe_scene_probe);
+static constexpr u32 kEntranceManager = 0x8324DF2C, kProps = 0x83113630, kPropPlaces = 72;
+static u32 PropNumber(u32 prop) { return prop ? bd::mem::try_load<u32>(prop + 80) : 0; }
+static void SayProps(const char *when) {
+  for (u32 i = 0; i < kPropPlaces; ++i)
+    if (const u32 prop = bd::mem::try_load<u32>(kProps + i * 4))
+      BD_INFO("[entrance props] {}: place {} = prop {} (0x{:08X}, its own place {})", when, i, PropNumber(prop), prop,
+              int(bd::mem::try_load<u32>(prop + 1760)));
+}
+REX_EXTERN(__imp__sub_823B4D80);  // a prop asked for: r4 -> {u16 number, u8 place}
+extern "C" REX_FUNC(sub_823B4D80) {
+  if (REXCVAR_GET(wwe12_universe_scene_probe) && ctx.r4.u32) {
+    const u32 number = bd::mem::try_load<u16>(ctx.r4.u32), place = bd::mem::try_load<u8>(ctx.r4.u32 + 2);
+    const u32 there = place < kPropPlaces ? bd::mem::try_load<u32>(kProps + place * 4) : 0;
+    BD_INFO("[entrance props] prop {} asked for at place {} (there: {} 0x{:08X}), from 0x{:08X}", number, place,
+            PropNumber(there), there, u32(ctx.lr));
+  }
+  __imp__sub_823B4D80(ctx, base);
+}
+REX_EXTERN(__imp__sub_828E8370);  // an entrance's object (r4: +4 number, +16 place) tied to the prop at its place
+extern "C" REX_FUNC(sub_828E8370) {
+  if (REXCVAR_GET(wwe12_universe_scene_probe) && ctx.r4.u32) {
+    const u32 object = ctx.r4.u32, place = bd::mem::try_load<u32>(object + 16);
+    const u32 prop = place < kPropPlaces ? bd::mem::try_load<u32>(kProps + place * 4) : 0;
+    static u32 s_object = 0, s_prop = 0;
+    if (object != s_object || prop != s_prop)
+      BD_INFO("[entrance props] object {} (number {}) tied to place {} = prop {} (0x{:08X}){}",
+              bd::mem::try_load<u32>(object), bd::mem::try_load<u32>(object + 4), int(place), PropNumber(prop), prop,
+              prop && PropNumber(prop) != bd::mem::try_load<u32>(object + 4) ? " NOT THE SAME" : "");
+    s_object = object, s_prop = prop;
+  }
+  __imp__sub_828E8370(ctx, base);
+}
+REX_EXTERN(__imp__sub_828D98E0);  // a prop given the component below
+extern "C" REX_FUNC(sub_828D98E0) {
+  if (REXCVAR_GET(wwe12_universe_scene_probe)) {
+    static u32 s_prop = 0;
+    if (const u32 prop = ctx.r3.u32; prop != s_prop) {
+      s_prop = prop;
+      BD_INFO("[entrance props] component given to prop {} (0x{:08X}, place {})", PropNumber(prop), prop,
+              prop ? int(bd::mem::try_load<u32>(prop + 1760)) : -1);
+    }
+  }
+  __imp__sub_828D98E0(ctx, base);
+}
 REX_EXTERN(__imp__sub_828D9980);
 extern "C" REX_FUNC(sub_828D9980) {
   const u32 prop = ctx.r3.u32 ? bd::mem::try_load<u32>(ctx.r3.u32 + 32) : 0;
+  if (!bd::mem::try_load<u32>(kEntranceManager)) {
+    static u32 s_left = 0;
+    if (prop != s_left) {
+      BD_INFO("[entrance props] prop {} (0x{:08X}, place {}) still updated after the entrances: left out", PropNumber(prop),
+              prop, prop ? int(bd::mem::try_load<u32>(prop + 1760)) : -1);
+      if (REXCVAR_GET(wwe12_universe_scene_probe))
+        SayProps("after the entrances");
+    }
+    s_left = prop;
+    return;
+  }
   __imp__sub_828D9980(ctx, base);
   if (!prop || !Wwe12ChamberDoorEntrance(0) || bd::mem::try_load<u32>(prop + 80) != 2555 || !Wwe12ChamberEntrances())
     return;
