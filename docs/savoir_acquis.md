@@ -327,6 +327,11 @@ Les entrées sont classées par sujet, pas par date ; ajouter les nouvelles déc
   de l'écrivain `svr11_entrance` : copier les pistes octet pour octet, ne pas les réécrire.
 - **Thèmes portés** : Wwise Vorbis (aoTuV q0.2, 32 kHz stéréo) avec la table de livres de codes du jeu (599 pointeurs à
   0x8310D1D8) ; le paquet n'accepte que l'en-tête du thème 139 ; un thème PCM de plus de ~20 Mo reste muet.
+- **« Données abîmées » à l'écran titre (2027-01-01, lu dans le code)** : `sub_82895B28` refuse `SaveData.dat` si l'en-tête
+  ou la somme (+0x18) est faux, ou si un paquet de contenu manque : `sub_826B1B10` lit un masque de bits à l'octet 0xA796C du
+  fichier (bit n = paquet n° n, 3e champ de 16 bits de `info/catalog.dlc`) et `sub_82699B58` le compare aux paquets installés ;
+  un bit sans paquet = refus, un paquet en plus = accepté. Cas vu : paquet WWE12PCMODS n° 7 (0x9E) refait en n° 5 (0x3E).
+  La sauvegarde est alors bonne : remettre le même paquet, ne pas la supprimer.
 - **Sauvegarde et mods** : le jeu remet la copie de la fiche d'un catcheur ajouté seulement si le mod a changé
   (`records_applied.txt`, comme `moves_applied.txt`), sinon les attributs modifiés en jeu étaient perdus. Les caches
   du démarrage (`entrance_slots\cache.txt`, `arena_slots\cache.txt`) sont gardés tant que rien ne change sous `mods`
