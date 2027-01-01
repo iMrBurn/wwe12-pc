@@ -410,6 +410,11 @@ extern "C" REX_FUNC(sub_828E8370) {
               prop && PropNumber(prop) != bd::mem::try_load<u32>(object + 4) ? " NOT THE SAME" : "");
     s_object = object, s_prop = prop;
   }
+  // An empty object (number 0) has no prop. The 17 briefcase entrances mark theirs as props where the disc's entrances mark
+  // superstars: in some matches sub_828CF1A0 puts a superstar's slot in one, read here as a place among the props. Slot 0
+  // gave the announcers' table, which the entrance then moved into the ring (issue 115).
+  if (ctx.r4.u32 && !bd::mem::try_load<u32>(ctx.r4.u32 + 4))
+    return;
   __imp__sub_828E8370(ctx, base);
 }
 REX_EXTERN(__imp__sub_828D98E0);  // a prop given the component below
