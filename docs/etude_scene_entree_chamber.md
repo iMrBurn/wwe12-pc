@@ -169,7 +169,7 @@ Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton ch
 - Cabines du jeu : table `0x830699E0` (±450). Cabine i = participant i + 2, confirmé par la ligne `places` du journal (essai de 21:09 :
   participants 2 à 5 en (-369, -369), (-369, 369), (369, 369), (369, -369)).
 
-## La ceinture sur l'épaule des champions (2027-01-01, à revoir en jeu)
+## La ceinture sur l'épaule des champions (2027-01-01, validé en jeu le 2027-01-02)
 
 - Essai du 01/01/2027 : Randy Orton champion (604) avait l'avant-bras droit en travers du torse pendant la scène.
 - Cause : sa ceinture est attachée à l'épaule droite (161, valeur 9 ; 5 = la gauche), et l'événement 289 du corps tire la main
@@ -180,7 +180,7 @@ Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton ch
   de la scène, sur la coupe de caméra.
 - Concerne les entrées 600 à 652 avec une ceinture ; les entrées 100 à 599 n'ont pas de tels événements au début du segment 15.
 
-## Tout le monde entre par l'avant du ring (2027-01-01, à revoir en jeu)
+## Tout le monde entre par l'avant du ring (2027-01-01, validé en jeu le 2027-01-02)
 
 - Essai du 01/01/2027 : à la fin de la scène, Orton (et « pas mal d'entrées ») réapparaissait sur un autre côté du ring. La scène
   finit devant, près de la porte ; 62 entrées sur 179 montent par un côté ou par l'arrière. Les cabines remplissent les quatre coins :
