@@ -272,14 +272,21 @@ void QualifierEdited(const PPCContext &in, u8 *base, u32 match, const EditedQual
 // title or a #1 contender's match, a qualifying match, nor a match of a story or of the road to WrestleMania.
 bool RandomMysteryFits(const PPCContext &in, u8 *base, u32 match) {
   const u32 entry = MysteryEntry(in, base, match);
-  if (!entry || bd::mem::load<u8>(entry + 3) != 1 || Call(in, base, __imp__sub_826D4DC8, entry) ||
-      Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1 ||
-      bd::mem::load<u8>(entry + 6) == kContenderHeader || bd::mem::load<u32>(entry + 8) || bd::mem::load<u32>(entry + 12) ||
-      (bd::mem::load<u8>(entry + 4) & 0x30))  // (bits 4 and 5: sub_826D4E68)
+  if (!entry)
     return false;
   u32 a = 512, b = 512;
   const u32 day = UniverseDay(in, base);
-  return !(SinglesOf(in, base, entry, a, b) && QualifierOf(a, b, day / 336, day));
+  const char *no = bd::mem::load<u8>(entry + 3) != 1 ? "played"
+                   : Call(in, base, __imp__sub_826D4DC8, entry) ? "title"
+                   : Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1 ? "Royal Rumble"
+                   : bd::mem::load<u8>(entry + 6) == kContenderHeader ? "#1 contender"
+                   : StoryMatch(entry) ? "story"
+                   : bd::mem::load<u8>(entry + 4) & 0x30 ? "WrestleMania"  // (bits 4 and 5: sub_826D4E68)
+                   : SinglesOf(in, base, entry, a, b) && QualifierOf(a, b, day / 336, day) ? "qualifying match"
+                   : nullptr;
+  if (no)
+    BD_INFO("[univers] random mystery: not on card match {} ({})", match, no);
+  return !no;
 }
 bool RandomMystery(u32 id, u32 today) {
   std::istringstream f = LiveStats(today);

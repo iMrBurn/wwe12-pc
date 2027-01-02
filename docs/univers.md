@@ -1732,7 +1732,8 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   marque et du même sexe, absent de la carte du jour (les deux moitiés d'un gros PPV), y est tiré par nous
   (`DrawRandomMystery`, wwe12_universe_mitb.h) et marqué +6. Son nom n'est pas montré : « RANDOM: ??? » dans la boîte
   (A dessus le révèle), « ??? » dans le choix du vainqueur (X). Ligne absente pour un match de titre, de prétendant, de
-  qualification, d'histoire (+8 / +12) ou de la route de WrestleMania (+4 bits 4-5). Ligne « mystrand <id> <jour> » dans
+  qualification, d'histoire (+4 bit 8 ; +8 / +12 sont des scènes dont le 4e octet, jamais écrit par le jeu, vaut 0x60 :
+  ne pas les tester en entier) ou de la route de WrestleMania (+4 bits 4-5). Ligne « mystrand <id> <jour> » dans
   universe_stats.txt. Limites : EDIT montre le nom (c'est l'écran du jeu) ; un enjeu déjà mis sur le match est perdu.
 - **Barre de boutons** : MATCH CARDS demande le jeu 521 (513 si `sub_82555DD0`, 517 sans match à jouer, 6 joué) ;
   521 / 513 sont UN seul texte (45415 / 45413, toute la barre avec ses icônes), complété par « [LB] MATCH OPTIONS »

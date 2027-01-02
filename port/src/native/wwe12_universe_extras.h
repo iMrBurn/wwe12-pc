@@ -88,6 +88,10 @@ struct CardMatch {
   std::vector<u32> who;                   // all of them, sorted
   u32 title = 255;                        // at stake (255: none)
 };
+// A match of a story: +4 bit 8 (sub_826D4D30, its 8 bytes at +8). Without it, +8 and +12 are two scenes {played, scene,
+// its argument, a byte the game never sets: 0x60 on every match of a save, 2027-01-02}: never test them as whole words.
+bool StoryMatch(u32 entry) { return (bd::mem::load<u8>(entry + 5) & 1) != 0; }
+bool SceneMatch(u32 entry) { return ((bd::mem::load<u32>(entry + 8) | bd::mem::load<u32>(entry + 12)) & 0x00FFFF00) != 0; }
 CardMatch ReadCardMatch(const PPCContext &in, u8 *base, u32 entry) {
   CardMatch m;
   if (Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1)
@@ -903,7 +907,7 @@ void ExtrasResult(const PPCContext &in, u8 *base, u32 record, u32 winner_side, u
   g_due.on = !m.who.empty();
   g_due.day = day, g_due.title = m.title;
   g_due.kind = StakeOf(m.who, day);
-  g_due.story = bd::mem::load<u32>(record + 8) || bd::mem::load<u32>(record + 12);
+  g_due.story = StoryMatch(record) || SceneMatch(record);
   for (const auto &[side, who] : m.sides)
     for (const u32 id : who)
       (side == winner_side ? g_due.winners : g_due.losers).push_back(id);
