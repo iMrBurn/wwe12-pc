@@ -71,6 +71,8 @@ public class WWE12Activity extends SDLActivity {
                     for (int n; (n = c.read(buf)) > 0; ) o.write(buf, 0, n);
                 }
             }
+            // The buttons set in the launcher (CONTROLLER BUTTONS), last: they win.
+            o.write(PadMap.lines(context).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             Log.e(TAG, "cannot write gamecontrollerdb.txt", e);
         }
@@ -88,6 +90,8 @@ public class WWE12Activity extends SDLActivity {
             Os.setenv("PLUME_PIPELINE_CACHE", new File(context.getCacheDir(), "vk_pipelines.bin").getAbsolutePath(), true);
             // SDL hint read from the environment: landscape only, whatever the phone's rotation lock.
             Os.setenv("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight", true);
+            String pads = PadMap.usbIgnored(context);
+            if (!pads.isEmpty()) Os.setenv("SDL_HIDAPI_IGNORE_DEVICES", pads, true);
         } catch (Exception e) {
             Log.e(TAG, "setenv failed", e);
         }

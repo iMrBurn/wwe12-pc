@@ -376,17 +376,18 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
     boolean realControllerConnected() {
         // "Always show" (launcher): some phones (Xiaomi Mi 10T Pro, #38) still pass for a controller.
         if (prefs.getBoolean("touch_always", false)) return false;
-        return realControllerName() != null;
+        return realControllerName(getContext()) != null;
     }
 
     // Name of a connected game controller, or null. The source bits alone are not enough: some
     // phones (Poco F7...) have built-in devices that claim SOURCE_GAMEPAD / SOURCE_JOYSTICK and
     // hid the on-screen buttons. Android gives a controller number (player slot) only to real
-    // controllers, so that is required too.
-    static String realControllerName() {
+    // controllers, so that is required too, or buttons set by the player in the launcher (PadMap).
+    static String realControllerName(Context c) {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
-            if (d == null || d.isVirtual() || d.getControllerNumber() <= 0) continue;
+            if (d == null || d.isVirtual()) continue;
+            if (d.getControllerNumber() <= 0 && !PadMap.set(c, d)) continue;
             int s = d.getSources();
             if ((s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                     || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return d.getName();

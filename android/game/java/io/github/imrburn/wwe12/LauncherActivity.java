@@ -171,8 +171,9 @@ public class LauncherActivity extends Activity {
         super.onResume();
         hideLoading();
         // A controller paired while the launcher was in the background shows up on return.
-        String pad = TouchControls.realControllerName();
-        controllerStatus.setText(pad != null
+        String pad = TouchControls.realControllerName(this), unknown = pad == null ? PadMap.unknown(this) : null;
+        controllerStatus.setText(unknown != null
+                ? unknown + ": the game does not know its buttons. Press SET CONTROLLER BUTTONS." : pad != null
                 ? "Controller detected: " + pad + " (the on-screen buttons hide while it is connected)"
                 : "No controller detected: the on-screen buttons will show.");
         refreshHome();
@@ -445,6 +446,9 @@ public class LauncherActivity extends Activity {
         ctl = panel(controlsPage, "CONTROLLER");
         controllerStatus = text("", 13, Color.WHITE, false);
         ctl.addView(controllerStatus);
+        Button padButtons = button("SET CONTROLLER BUTTONS", false);
+        padButtons.setOnClickListener(v -> startActivity(new Intent(this, PadActivity.class)));
+        ctl.addView(padButtons);
         ctl.addView(text("USB controller: plug it in BEFORE starting the game, and accept Android's USB permission "
                 + "request when it appears. Bluetooth controllers: pair them in Android first.", 12, Color.GRAY, false));
         ctl.addView(text("Bluetooth / USB controllers (Xbox, PlayStation...) work too: pair it in Android's settings.",
@@ -653,8 +657,9 @@ public class LauncherActivity extends Activity {
         homeLine(d == null ? "Checking your phone..." : d.ok() ? "This phone can run the game"
                 : d.blockers.isEmpty() ? "This phone may struggle: tap to see why" : "This phone cannot run the game: tap to see why",
                 d == null ? Ui.MUTED : d.ok() ? Ui.GREEN : d.blockers.isEmpty() ? Ui.ORANGE : Ui.RED, () -> showPage("ABOUT"));
-        String pad = TouchControls.realControllerName();
-        homeLine(pad != null ? "Controller: " + pad : "No controller: on-screen buttons", pad != null ? Ui.GREEN : Ui.MUTED,
+        String pad = TouchControls.realControllerName(this), unknown = pad == null ? PadMap.unknown(this) : null;
+        homeLine(unknown != null ? "Controller to set up: " + unknown : pad != null ? "Controller: " + pad
+                : "No controller: on-screen buttons", unknown != null ? Ui.ORANGE : pad != null ? Ui.GREEN : Ui.MUTED,
                 () -> showPage("CONTROLS"));
     }
 
