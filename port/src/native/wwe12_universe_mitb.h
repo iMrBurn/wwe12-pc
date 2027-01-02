@@ -17,6 +17,7 @@
 //                                         2 from the start)
 //   "chambershot <id> <title> <day>", "chambershotdone <id> <title> <day of the shot> <day>"
 //   "cup <id> <day>"                       a Prestige Cup won
+//   "mystrand <id> <day>"                  a mystery opponent drawn at random (MATCH OPTIONS > MYSTERY)
 
 namespace {
 
@@ -262,6 +263,95 @@ void QualifierEdited(const PPCContext &in, u8 *base, u32 match, const EditedQual
   CancelQualifier(in, base, was.event, was.a, was.b);
   if (singles && AlreadyIn(in, base, was.event, {a, b}) >= 512)
     SetQualifier(in, base, was.event, a, b);
+}
+
+// ---- a mystery Superstar drawn at random (2.2, a player's wish, issue #111) ------------------------------------------
+//
+// MATCH OPTIONS > MYSTERY > "RANDOM: ???": the place chosen goes to a Superstar of the same brand and sex who is not on
+// today's card (both halves of a big PPV), marked "???" (the place's +6), and no box of ours tells his name. Not on a
+// title or a #1 contender's match, a qualifying match, nor a match of a story or of the road to WrestleMania.
+bool RandomMysteryFits(const PPCContext &in, u8 *base, u32 match) {
+  const u32 entry = MysteryEntry(in, base, match);
+  if (!entry || bd::mem::load<u8>(entry + 3) != 1 || Call(in, base, __imp__sub_826D4DC8, entry) ||
+      Call(in, base, __imp__sub_82A2FA18, bd::mem::load<u8>(entry)) == 1 ||
+      bd::mem::load<u8>(entry + 6) == kContenderHeader || bd::mem::load<u32>(entry + 8) || bd::mem::load<u32>(entry + 12) ||
+      (bd::mem::load<u8>(entry + 4) & 0x30))  // (bits 4 and 5: sub_826D4E68)
+    return false;
+  u32 a = 512, b = 512;
+  const u32 day = UniverseDay(in, base);
+  return !(SinglesOf(in, base, entry, a, b) && QualifierOf(a, b, day / 336, day));
+}
+bool RandomMystery(u32 id, u32 today) {
+  std::istringstream f = LiveStats(today);
+  std::string line;
+  const std::string is = fmt::format("mystrand {} {}", id, today);
+  while (std::getline(f, line)) {
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    if (line == is)
+      return true;
+  }
+  return false;
+}
+void DrawRandomMystery(const PPCContext &in, u8 *base, u32 match, u32 place) {
+  static const Words5 kNobodyFree = {{"MYSTERY\nNo other Superstar of this brand is free today.",
+                                      "MYSTÈRE\nAucune autre Superstar de cette marque n'est libre aujourd'hui.",
+                                      "GEHEIM\nHeute ist kein anderer Superstar dieser Marke frei.",
+                                      "MISTERIO\nHoy no hay otra Superstar de esta marca libre.",
+                                      "MISTERO\nOggi nessun'altra Superstar di questo brand è libera."}};
+  const u32 entry = MysteryEntry(in, base, match);
+  if (!entry || !RandomMysteryFits(in, base, match) || place >= std::min<u32>(bd::mem::load<u8>(entry + 2), 6))
+    return;
+  const u32 at = entry + 16 + 12 * place, old = bd::mem::load<u16>(at);
+  if (old >= 512)
+    return;
+  std::set<u32> busy = OthersToday(in, base, match);
+  for (const u32 id : ReadCardMatch(in, base, entry).who)
+    busy.insert(id);
+  {
+    std::lock_guard<std::mutex> lock(g_big_lock);
+    if (const BigCard *c = BigToday(UniverseBlock(in, base)))
+      busy.merge(HalfPeople(c->other));
+  }
+  const bool woman = IsWoman(in, base, old);
+  const u32 brand = Call(in, base, __imp__sub_826D2B50, old);
+  std::vector<u32> free;
+  for (u32 id = 0; id < 373; ++id)
+    if (!busy.count(id) && CanWrestle(in, base, id) && Call(in, base, __imp__sub_826D2B50, id) == brand &&
+        IsWoman(in, base, id) == woman)
+      free.push_back(id);
+  if (free.empty()) {
+    Inform(in, base, kNobodyFree());
+    return;
+  }
+  const u32 id = free[ChaosRand(u32(free.size()))], day = UniverseDay(in, base);
+  PlainEntry(in, base, entry);
+  bd::mem::store<u16>(at, u16(id));
+  bd::mem::store<u8>(at + 6, u8(bd::mem::load<u8>(at + 6) | 1));
+  AppendStats({fmt::format("mystrand {} {}", id, day)});
+  g_card_redraw = true;
+  BD_INFO("[univers] random mystery: card match {} place {}: {} replaces {} ({} could)", match, place, id, old, free.size());
+}
+void RandomMysteryMenu(const PPCContext &in, u8 *base, u32 match) {
+  static const Words5 kWho = {{"RANDOM MYSTERY\nWhose place will the mystery Superstar take?",
+                               "MYSTÈRE ALÉATOIRE\nQui la Superstar mystère va-t-elle remplacer ?",
+                               "ZUFÄLLIGES GEHEIMNIS\nWen ersetzt der geheime Superstar?",
+                               "MISTERIO ALEATORIO\n¿A quién sustituirá la Superstar misteriosa?",
+                               "MISTERO CASUALE\nChi verrà sostituito dalla Superstar misteriosa?"}};
+  const u32 entry = MysteryEntry(in, base, match), day = UniverseDay(in, base);
+  if (!entry)
+    return;
+  std::vector<std::string> lines;
+  for (u32 p = 0; p < std::min<u32>(bd::mem::load<u8>(entry + 2), 6); ++p) {
+    const u32 at = entry + 16 + 12 * p, id = bd::mem::load<u16>(at);
+    lines.push_back((bd::mem::load<u8>(at + 6) & 1) && RandomMystery(id, day) ? std::string("???") : NameOf(in, base, id));
+  }
+  const size_t places = lines.size();
+  lines.push_back(BackWord());
+  Choose(in, base, kWho(), lines, [match, places](const PPCContext &in, u8 *base, size_t k) {
+    if (k < places)
+      DrawRandomMystery(in, base, match, u32(k));
+  });
 }
 
 // MATCH OPTIONS > QUALIFYING MATCH

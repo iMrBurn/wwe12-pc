@@ -1728,6 +1728,12 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   (`sub_82555A38`), « ??? » à la sélection et au VS (`sub_826BE900` → `sub_828AAFC8(M, p, 0)`), révélé à l'entrée,
   nos news l'écartent. **Jamais** +28 (bit 0x40 : `sub_826E26A8` tire au hasard dans tout le roster) ni +12 (tirage au
   chargement). Gardé après EDIT > SAVE pour les catcheurs restés. Validé (« nickel », BATISTA VS. ???).
+- **MYSTERY > « + RANDOM: ??? »** (2.2, issue #111, essai en jeu à faire) : on choisit la place, un catcheur de la même
+  marque et du même sexe, absent de la carte du jour (les deux moitiés d'un gros PPV), y est tiré par nous
+  (`DrawRandomMystery`, wwe12_universe_mitb.h) et marqué +6. Son nom n'est pas montré : « RANDOM: ??? » dans la boîte
+  (A dessus le révèle), « ??? » dans le choix du vainqueur (X). Ligne absente pour un match de titre, de prétendant, de
+  qualification, d'histoire (+8 / +12) ou de la route de WrestleMania (+4 bits 4-5). Ligne « mystrand <id> <jour> » dans
+  universe_stats.txt. Limites : EDIT montre le nom (c'est l'écran du jeu) ; un enjeu déjà mis sur le match est perdu.
 - **Barre de boutons** : MATCH CARDS demande le jeu 521 (513 si `sub_82555DD0`, 517 sans match à jouer, 6 joué) ;
   521 / 513 sont UN seul texte (45415 / 45413, toute la barre avec ses icônes), complété par « [LB] MATCH OPTIONS »
   (textes 27057 / 27058). Validé.

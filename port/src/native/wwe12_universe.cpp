@@ -146,6 +146,10 @@ REXCVAR_DEFINE_BOOL(wwe12_universe_cash_in_ai, false, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_universe_chamber_shot, false, "WWE12",
                     "Universe: the Elimination Chamber's winner gets a title match at WrestleMania (false = the game's: "
                     "the title is at stake in it).");
+// (2.2, issue #111) MATCH OPTIONS > MYSTERY > RANDOM: ??? (wwe12_universe_mitb.h)
+bool RandomMysteryFits(const PPCContext &in, uint8_t *base, uint32_t match);
+bool RandomMystery(uint32_t id, uint32_t today);
+void RandomMysteryMenu(const PPCContext &in, uint8_t *base, uint32_t match);
 bool EventsOn();
 bool QualifiersOn();
 bool AiCash();
@@ -753,7 +757,7 @@ std::filesystem::path StatsFile() {
 // day than the last one tells it, and what was noted for later days goes. (The same day played again: kept.)
 std::string LiveLines(std::istream &f, u32 today) {
   static const std::set<std::string> kDayLast = {
-      "cashin", "cashlate", "cashplan", "chambershot", "chambershotdone", "cup", "defense", "kotr", "kotrshot", "mitb", "mitbbrand", "mitbclear",
+      "cashin", "cashlate", "cashplan", "chambershot", "chambershotdone", "cup", "defense", "kotr", "kotrshot", "mystrand", "mitb", "mitbbrand", "mitbclear",
       "qualbegin", "qualcancel", "qualdone", "qualified", "qualifier", "res", "rumble", "mania", "title", "bdue", "wmitb",
       "wmitbclear", "wrumble", "titlevacant"};
   std::vector<std::pair<u32, std::string>> kept;
@@ -4540,6 +4544,10 @@ const char *MysteryDoneWord() {
   static const char *const kDone[5] = {"DONE", "TERMIN\xC3\x89", "FERTIG", "LISTO", "FATTO"};
   return kDone[CurrentLang()];
 }
+namespace {
+const char *RandomText();  // (defined in an unnamed namespace, below)
+}
+u32 UniverseDay(const PPCContext &in, u8 *base);
 const char *MysteryQuestion() {
   static const char *const kText[5] = {
       "MYSTERY\nA Superstar set to ??? stays hidden until his entrance.",
@@ -4568,17 +4576,29 @@ void MysteryBox(const PPCContext &in, u8 *base, size_t cursor) {
     return;
   const u32 places = std::min<u32>(bd::mem::load<u8>(entry + 2), 6);
   std::vector<std::string> lines;
+  const u32 today = UniverseDay(in, base);
   for (u32 p = 0; p < places; ++p) {
     const u32 at = entry + 16 + 12 * p, id = bd::mem::load<u16>(at);
+    if ((bd::mem::load<u8>(at + 6) & 1) && RandomMystery(id, today)) {  // (drawn: nobody knows who)
+      lines.push_back(std::string(RandomText()) + ":  ???");
+      continue;
+    }
     const u32 name = id < 512 ? Call(in, base, __imp__sub_82A32618, id) : 0;
     std::string line = name ? std::string(bd::mem::at<char>(name)) : "-";
     if (bd::mem::load<u8>(at + 6) & 1)
       line += ":  ???";
     lines.push_back(line);
   }
+  const bool random = RandomMysteryFits(in, base, g_mystery_match);
+  if (random)
+    lines.push_back(std::string("+ ") + RandomText() + ":  ???");
   lines.push_back(MysteryDoneWord());
   Choose(in, base, MysteryQuestion(), lines,
-         [places](const PPCContext &in, u8 *base, size_t k) {
+         [places, random](const PPCContext &in, u8 *base, size_t k) {
+           if (random && k == places) {
+             RandomMysteryMenu(in, base, g_mystery_match);
+             return;
+           }
            if (k >= places)
              return;
            const u32 entry = MysteryEntry(in, base, g_mystery_match);
@@ -13223,13 +13243,16 @@ bool CardButtons(const PPCContext &in, u8 *base, u32 screen) {
       if (!Call(x, base, __imp__sub_826D4958, record, out, p) || bd::mem::load<u16>(out) >= 512)
         continue;
       const u32 id = bd::mem::load<u16>(out), team = rumble ? p : bd::mem::load<u8>(out + 3);
+      // (a mystery drawn at random stays one here)
+      const std::string name = !rumble && (bd::mem::load<u8>(out + 6) & 1) && RandomMystery(id, UniverseDay(in, base))
+                                   ? std::string("???") : NameOf(in, base, id);
       const auto it = std::find(teams.begin(), teams.end(), team);
       if (it == teams.end()) {
         teams.push_back(team);
         g_winner_places.push_back(p);
-        options.push_back(NameOf(in, base, id));
+        options.push_back(name);
       } else {
-        options[it - teams.begin()] += " & " + NameOf(in, base, id);
+        options[it - teams.begin()] += " & " + name;
       }
     }
   }
