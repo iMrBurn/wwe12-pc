@@ -363,7 +363,7 @@ const Texts kEnglish = {
     "A higher priority can help on a busy PC; High may slow your other programs.",
     "Graphics options apply the next time you start the game.",
     "Window mode and size apply the next time you start the game.",
-    "Draw the crowd", "Off = empty stands, much lighter on small PCs.", "Anti-aliasing (smooth edges)",
+    "Crowd", "Fewer people = lighter on small PCs; Empty = empty stands.", "Anti-aliasing (smooth edges)",
     "Depth of field (blur behind the wrestlers)", "Shadows", "Shadow distance",
     "Edge blur filter", "The console's own anti-aliasing blur; off keeps the picture sharp.",
     "MUSIC",
@@ -473,7 +473,7 @@ const Texts kFrench = {
     "Une priorité plus haute peut aider sur un PC chargé ; Haute peut ralentir vos autres programmes.",
     "Les options graphiques s'appliquent au prochain lancement du jeu.",
     "Le mode et la taille de la fenêtre s'appliquent au prochain lancement du jeu.",
-    "Afficher la foule", "Désactivée = gradins vides, bien plus léger sur les petits PC.",
+    "Foule", "Moins de monde = plus léger sur les petits PC ; Vide = gradins vides.",
     "Anticrénelage (bords lissés)", "Profondeur de champ (flou derrière les catcheurs)", "Ombres",
     "Distance des ombres", "Filtre de flou des bords",
     "Le flou anticrénelage de la console ; désactivé garde l'image nette.",
@@ -585,6 +585,7 @@ struct Settings {
   bool mc_unlock = true;     // wwe12_mc_unlock (extended Match Creator), on by default
   int api = 0;  // gpu_backend: 0 automatic ("any"), 1 vulkan, 2 d3d12 (wwe12_d3d12.exe), 3 d3d11 (wwe12_d3d11.exe)
   bool crowd = true;
+  int crowd_density = 100;  // wwe12_crowd_density: how many of the crowd are drawn (100 / 50 / 25 %, #113)
   bool shadows = true;
   bool dof = true;  // depth of field
   int icons = 0;       // wwe12_button_icons: 0 auto, 1 xbox, 2 playstation
@@ -638,6 +639,7 @@ void LoadSettings() {
   g_s.aspect = g_toml.GetInt("bd_aspect_ratio", 5);
   g_s.widescreen = g_toml.GetBool("wwe12_widescreen", true);
   g_s.crowd = g_toml.GetBool("wwe12_crowd", true);
+  g_s.crowd_density = std::clamp(g_toml.GetInt("wwe12_crowd_density", 100), 0, 100);
   g_s.shadows = g_toml.GetBool("wwe12_shadows", true);
   g_s.dof = g_toml.GetBool("wwe12_dof", true);
   {
@@ -685,6 +687,8 @@ void SaveSettings() {
   g_toml.SetInt("bd_aspect_ratio", g_s.aspect);
   g_toml.SetBool("wwe12_widescreen", g_s.widescreen);
   g_toml.SetBool("wwe12_crowd", g_s.crowd);
+  if (g_s.crowd_density != 100 || g_toml.Raw("wwe12_crowd_density"))  // (absent = full: written once a level is chosen)
+    g_toml.SetInt("wwe12_crowd_density", g_s.crowd_density);
   g_toml.SetBool("wwe12_shadows", g_s.shadows);
   g_toml.SetBool("wwe12_dof", g_s.dof);
   g_toml.SetString("wwe12_button_icons", g_s.icons == 1 ? "xbox" : g_s.icons == 2 ? "playstation" : "auto");
@@ -933,6 +937,7 @@ void ApplyPreset(const Preset &p) {
     std::ofstream f(LowEndBackupPath(), std::ios::trunc);
     f << "svr_render_scale=" << g_s.scale << "\n"
       << "wwe12_crowd=" << (g_s.crowd ? 1 : 0) << "\n"
+      << "wwe12_crowd_density=" << g_s.crowd_density << "\n"
       << "wwe12_shadows=" << (g_s.shadows ? 1 : 0) << "\n"
       << "wwe12_dof=" << (g_s.dof ? 1 : 0) << "\n"
       << "wwe12_widescreen=" << (g_s.widescreen ? 1 : 0) << "\n"
@@ -972,6 +977,8 @@ void UndoLowEndPreset() {
       g_s.scale = value;
     else if (key == "wwe12_crowd")
       g_s.crowd = value != 0;
+    else if (key == "wwe12_crowd_density" && value >= 0 && value <= 100)
+      g_s.crowd_density = value;
     else if (key == "wwe12_shadows")
       g_s.shadows = value != 0;
     else if (key == "wwe12_dof")
@@ -1032,6 +1039,7 @@ std::string ApplyBenchAdvice(const std::string &verdict, bool fr) {
     std::ofstream f(BenchBackupPath(), std::ios::trunc);
     f << "svr_render_scale=" << g_s.scale << "\n"
       << "wwe12_crowd=" << (g_s.crowd ? 1 : 0) << "\n"
+      << "wwe12_crowd_density=" << g_s.crowd_density << "\n"
       << "wwe12_frame_mode=" << g_s.frame_mode << "\n";
     if (!f)
       return fr ? "Impossible de sauvegarder vos réglages : rien n'a été changé." : "Could not back up your settings: nothing was changed.";
@@ -1081,6 +1089,8 @@ void UndoBenchAdvice() {
       g_s.scale = value;
     else if (key == "wwe12_crowd")
       g_s.crowd = value != 0;
+    else if (key == "wwe12_crowd_density" && value >= 0 && value <= 100)
+      g_s.crowd_density = value;
     else if (key == "wwe12_frame_mode" && value >= 0 && value <= 2)
       g_s.frame_mode = value;
   }
@@ -1299,9 +1309,22 @@ void PageSettings() {
         g_s.aniso = kAniso[ai];
         changed = true;
       }
-      changed |= ImGui::Checkbox(t.crowd, &g_s.crowd);
-      ImGui::SameLine();
-      ImGui::TextDisabled("(%s)", t.crowd_hint);
+      {  // the same four levels and thresholds as the game's OPTIONS > GRAPHICS (#113)
+        const bool fr_ = g_s.language == 4;
+        static const int kCrowd[] = {100, 50, 25, 0};
+        const char *levels[] = {fr_ ? "Pleine" : "Full", fr_ ? "Moyenne" : "Medium", fr_ ? "Un quart" : "Quarter",
+                                fr_ ? "Vide" : "Empty"};
+        const int density = g_s.crowd ? g_s.crowd_density : 0;
+        int level = density == 0 ? 3 : density < 38 ? 2 : density < 75 ? 1 : 0;
+        ImGui::SetNextItemWidth(320);
+        if (ImGui::Combo(t.crowd, &level, levels, 4)) {
+          g_s.crowd = kCrowd[level] != 0;  // (Empty: the switch alone, the density stays)
+          if (g_s.crowd)
+            g_s.crowd_density = kCrowd[level];
+          changed = true;
+        }
+        ImGui::TextDisabled("%s", t.crowd_hint);
+      }
       changed |= ImGui::Checkbox(t.shadow_res, &g_s.shadows);
       changed |= ImGui::Checkbox(t.dof, &g_s.dof);
       {
@@ -1836,7 +1859,7 @@ std::string BuildDiagnostics() {
   r += "Settings:";
   for (const char *key : {"user_language", "svr_render_scale", "fullscreen", "bd_vsync", "bd_anisotropy",
                           "wwe12_frame_mode", "wwe12_60fps", "svr_gpu_device", "wwe12_quit_entry", "wwe12_graphics_menu",
-                          "mnk_mode", "wwe12_crowd", "wwe12_shadows", "wwe12_dof"}) {
+                          "mnk_mode", "wwe12_crowd", "wwe12_crowd_density", "wwe12_shadows", "wwe12_dof"}) {
     const auto v = g_toml.Raw(key);
     r += std::string(" ") + key + "=" + (v ? *v : "default");
   }
