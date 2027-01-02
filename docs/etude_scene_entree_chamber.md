@@ -193,3 +193,12 @@ Essai du 29/12/2026 (20:20) : « tout le reste c'est pas mal » ; Randy Orton ch
   Pas de marche sous 1,10 m (182, 290, 642, 650 : simple coupe).
 - Vérifié hors jeu sur les 179 : trajet du corps, cadrage d'origine conservé, 930 cordes et coins à leur place.
 - Effet attendu : le décor derrière lui change dans les plans du ring des entrées tournées.
+
+## Les scènes dans l'exe (2027-01-02, décision de l'utilisateur ; à voir en jeu)
+
+- Les 19 scènes sont dans l'exe (ressource 106, `port/res/chamber_2k19.bin`, `tools/pack_chamber_scenes.py`, +2 Mo) ; voir
+  `docs/donnees_autorisees.md`. Un `chamber_scene_*.bin` du dossier utilisateur passe avant celui de l'exe.
+- `wwe12_chamber_entrances`, `wwe12_chamber_door` et `wwe12_chamber_screens` sont actives par défaut. La case « Elimination Chamber
+  entrances » du launcher (PC et Android) coupe tout.
+- Place chez le joueur : environ 200 Mo dans `entrance_slots` (les `Nyujyo*.pac` refaits au premier lancement, puis réutilisés).
+- Pas encore compilé ni mesuré sur Android.

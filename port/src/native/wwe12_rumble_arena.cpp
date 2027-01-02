@@ -205,8 +205,8 @@ extern "C" REX_FUNC(sub_82A2FA48) {
 // Option 38 of a rule's OPT record says whether the match has entrances; the Chamber's rules (39, 40) have it locked off
 // (0x80), and sub_82A3E090(rule, out, player's options) would turn it off again for a Chamber ring if it were only
 // unlocked. So: set in the options that function hands out (the match set-up's + 12, then G + 12), the record untouched.
-REXCVAR_DEFINE_BOOL(wwe12_chamber_entrances, false, "WWE12",
-                    "Elimination Chamber: the Superstars' entrances are played (off until seen in game)");
+REXCVAR_DEFINE_BOOL(wwe12_chamber_entrances, true, "WWE12",
+                    "Elimination Chamber: the Superstars' entrances are played (ENTRANCE ON / OFF in the menus).");
 REX_EXTERN(__imp__sub_82A3E090);
 extern "C" REX_FUNC(sub_82A3E090) {
   const u32 rule = ctx.r3.u32, out = ctx.r4.u32;

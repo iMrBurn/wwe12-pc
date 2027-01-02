@@ -405,6 +405,7 @@ public class LauncherActivity extends Activity {
                 new String[] {"Auto", "Xbox", "PlayStation"},
                 new String[] {"auto", "xbox", "playstation"}));
         lang.addView(toggle("Fast loading screens (shorter loads; untick if a load ever hangs)", "wwe12_fast_loading", true));
+        lang.addView(toggle("Elimination Chamber: entrances through the cage's door", "wwe12_chamber_entrances", true));
         lang.addView(choice("Loading screens", "wwe12_load_slice_ms",
                 new String[] {"Original pace", "About 2x faster"}, new String[] {"0", "12"}));
 

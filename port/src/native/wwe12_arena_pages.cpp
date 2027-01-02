@@ -122,10 +122,10 @@ REXCVAR_DEFINE_BOOL(wwe12_arena_pages, true, "WWE12",
 REXCVAR_DEFINE_BOOL(wwe12_entrance_mods, true, "WWE12",
                     "Added superstars' own entrances (superstar mods with entrance_own=, from WWE '13), served to the game.");
 REXCVAR_DECLARE(bool, wwe12_chamber_entrances);  // (wwe12_rumble_arena.cpp)
-REXCVAR_DEFINE_BOOL(wwe12_chamber_screens, false, "WWE12",
-                    "Elimination Chamber entrances: the arena's video screens, taken from the show's arena (a first try, off)");
-REXCVAR_DEFINE_BOOL(wwe12_chamber_door, false, "WWE12",
-                    "Elimination Chamber entrances: Sheamus enters the cage through its door (a first try, off)");
+REXCVAR_DEFINE_BOOL(wwe12_chamber_screens, true, "WWE12",
+                    "Elimination Chamber entrances: the arena's video screens, taken from the show's arena.");
+REXCVAR_DEFINE_BOOL(wwe12_chamber_door, true, "WWE12",
+                    "Elimination Chamber entrances: the Superstars enter the cage through its door (WWE 2K19's scenes, in the exe).");
 REXCVAR_DEFINE_BOOL(wwe12_arena_staff, true, "WWE12",
                     "The added arenas' own referee and ring announcer (staff mods, made in the Mod Maker).");
 REXCVAR_DECLARE(bool, wwe12_universe_mitb_entrance);  // (wwe12_universe_mitb_entrance.h)
@@ -725,6 +725,66 @@ bool ChamberScreensMake(const std::vector<uint8_t> &chamber, const std::vector<u
 }
 u32 g_chamber_stage_sector = 0, g_chamber_stage_units = 0;  // (units 0: not served)
 
+// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py), or an "AZ11" one, each file packed
+// (tools/pack_mitb_entrances.py); empty if it isn't there (Android has neither) or can't be read.
+struct ShippedFile {
+  std::string name;
+  const uint8_t *data;
+  uint32_t len;         // (in the exe)
+  bool packed = false;  // (raw DEFLATE)
+  uint32_t size = 0;    // (of a packed one, once unpacked)
+
+  // Its bytes; false if they can't be unpacked.
+  bool Read(std::vector<uint8_t> &out) const {
+    out.clear();
+    if (!packed) {
+      out.assign(data, data + len);
+      return true;
+    }
+    return Inflater::Inflate(data, len, out) && out.size() == size;
+  }
+};
+
+std::vector<ShippedFile> ShippedFiles(int resource) {
+  std::vector<ShippedFile> files;
+#if defined(_WIN32) || defined(__ANDROID__) || defined(WWE12_IOS)
+  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(resource), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
+  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
+  const size_t size = res ? SizeofResource(nullptr, res) : 0;
+  if (!d || size < 8 || (std::memcmp(d, "AR11", 4) != 0 && std::memcmp(d, "AZ11", 4) != 0))
+    return {};
+  const bool packed = d[1] == 'Z';
+  uint32_t count;
+  std::memcpy(&count, d + 4, 4);
+  for (size_t o = 8, i = 0; i < count; ++i) {
+    uint16_t nlen;
+    uint32_t len, whole = 0;
+    if (o + 2 > size)
+      return {};
+    std::memcpy(&nlen, d + o, 2);
+    o += 2;
+    if (o + nlen + (packed ? 8 : 4) > size)
+      return {};
+    std::string name(reinterpret_cast<const char *>(d + o), nlen);
+    o += nlen;
+    if (packed) {
+      std::memcpy(&whole, d + o, 4);
+      o += 4;
+    }
+    std::memcpy(&len, d + o, 4);
+    o += 4;
+    if (o + len > size)
+      return {};
+    files.push_back({std::move(name), d + o, len, packed, whole});
+    o += len;
+  }
+#else
+  (void)resource;
+#endif
+  return files;
+}
+
 std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
   std::vector<std::string> extra = {"entrances",
                                     std::to_string(int(REXCVAR_GET(wwe12_belt_fit))) +
@@ -733,7 +793,7 @@ std::string EntrancesKey(const fs::path &user_root, const fs::path &mods) {
                                         (Wwe12MitbCopies() >= 3 ? "p" : "") +
                                         (REXCVAR_GET(wwe12_universe_mitb_women) > 0 ? "w2" : "") +
                                         (Wwe12StoryScenesOn() ? "s" : "") + (REXCVAR_GET(wwe12_arena_staff) ? "t" : "") +
-                                        (ChamberDoorOn() ? "d4" : "")};
+                                        (ChamberDoorOn() ? "d5" : "")};
   for (const char *f : {"superstar_slots.txt", "superstar_movies.txt", "belts.txt", "added_videos.txt"}) {
     std::vector<uint8_t> t;
     extra.push_back(ReadHost(user_root / f, t) ? std::string(t.begin(), t.end()) : std::string("-"));
@@ -1701,24 +1761,32 @@ void MountEntrances(rex::filesystem::VirtualFileSystem *vfs, const std::string &
     parts[l.rel].push_back(std::move(part));
   }
   if (ChamberDoorOn()) {
-    // WWE 2K19's way in, when the player has it made from their own game (chamber_scene_*.bin in the user folder;
-    // docs/etude_scene_entree_chamber.md): never part of the port. With it, every superstar's own entrance goes through the
+    // WWE 2K19's way in: the exe's (resource 106, port/res/chamber_2k19.bin, tools/pack_chamber_scenes.py), or a
+    // chamber_scene_*.bin of the user folder in its place (docs/etude_scene_entree_chamber.md). With it, every superstar's own entrance goes through the
     // door (100-599 and the champions', 600-659), some with a scene of their own (SceneOf); without it, Sheamus's alone, made from his own walk.
     const std::string first = std::to_string(chamber_door::kNumber);
     chamber_door::Scenes scenes;
     std::string read;
+    int own = 0;
+    const std::vector<ShippedFile> shipped = ShippedFiles(106);
     for (const char *name : chamber_door::kSceneFiles) {
       std::vector<uint8_t> file;
       chamber_door::Scene one;
-      if (!ReadHost(user_root / ("chamber_scene_" + std::string(name) + ".bin"), file) || file.empty())
-        continue;
+      if (ReadHost(user_root / ("chamber_scene_" + std::string(name) + ".bin"), file) && !file.empty()) {
+        ++own;
+      } else {
+        const auto it = std::find_if(shipped.begin(), shipped.end(), [&](const ShippedFile &f) { return f.name == name; });
+        if (it == shipped.end() || !it->Read(file))
+          continue;
+      }
       if (chamber_door::ReadScene(file, one))
         scenes[name] = std::move(one), read += std::string(" ") + name;
       else
         REXLOG_WARN("[chamber door] scene file {} not as expected", name);
     }
     chamber_door::Strides(scenes);
-    REXLOG_INFO("[chamber door] scene files:{}", read.empty() ? " none" : read);
+    REXLOG_INFO("[chamber door] scenes ({} of the exe, {} of the user folder):{}", scenes.size() - std::min<size_t>(scenes.size(), size_t(own)),
+                own, read.empty() ? " none" : read);
     const bool scene = !scenes.empty();
     struct Job {
       std::string rel, group, name;
@@ -2027,66 +2095,6 @@ bool Wwe12ChamberDoorEntrance(u32 number) {
 bool Wwe12ModScreen(uint32_t kind, uint32_t n) { return g_mod_screens.count({kind, n}) != 0; }
 
 namespace {
-
-// The files of an "AR11" resource of the exe (tools/pack_ecw_svr11.py), or an "AZ11" one, each file packed
-// (tools/pack_mitb_entrances.py); empty if it isn't there (Android has neither) or can't be read.
-struct ShippedFile {
-  std::string name;
-  const uint8_t *data;
-  uint32_t len;         // (in the exe)
-  bool packed = false;  // (raw DEFLATE)
-  uint32_t size = 0;    // (of a packed one, once unpacked)
-
-  // Its bytes; false if they can't be unpacked.
-  bool Read(std::vector<uint8_t> &out) const {
-    out.clear();
-    if (!packed) {
-      out.assign(data, data + len);
-      return true;
-    }
-    return Inflater::Inflate(data, len, out) && out.size() == size;
-  }
-};
-
-std::vector<ShippedFile> ShippedFiles(int resource) {
-  std::vector<ShippedFile> files;
-#if defined(_WIN32) || defined(__ANDROID__) || defined(WWE12_IOS)
-  HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(resource), MAKEINTRESOURCEW(10));  // 10 = RT_RCDATA
-  HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
-  const uint8_t *d = mem ? static_cast<const uint8_t *>(LockResource(mem)) : nullptr;
-  const size_t size = res ? SizeofResource(nullptr, res) : 0;
-  if (!d || size < 8 || (std::memcmp(d, "AR11", 4) != 0 && std::memcmp(d, "AZ11", 4) != 0))
-    return {};
-  const bool packed = d[1] == 'Z';
-  uint32_t count;
-  std::memcpy(&count, d + 4, 4);
-  for (size_t o = 8, i = 0; i < count; ++i) {
-    uint16_t nlen;
-    uint32_t len, whole = 0;
-    if (o + 2 > size)
-      return {};
-    std::memcpy(&nlen, d + o, 2);
-    o += 2;
-    if (o + nlen + (packed ? 8 : 4) > size)
-      return {};
-    std::string name(reinterpret_cast<const char *>(d + o), nlen);
-    o += nlen;
-    if (packed) {
-      std::memcpy(&whole, d + o, 4);
-      o += 4;
-    }
-    std::memcpy(&len, d + o, 4);
-    o += 4;
-    if (o + len > size)
-      return {};
-    files.push_back({std::move(name), d + o, len, packed, whole});
-    o += len;
-  }
-#else
-  (void)resource;
-#endif
-  return files;
-}
 
 // ---- The 17 Money in the Bank briefcase entrances in the exe: resource 104 (port/res/mitb_2k25.bin,
 // tools/pack_mitb_entrances.py), WWE 2K25's from BryanCisf's pack, the user's decision of 2026-12-25

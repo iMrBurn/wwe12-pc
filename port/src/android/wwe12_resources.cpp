@@ -35,6 +35,7 @@ __asm__(
     WWE12_RES_DATA(103, "ecw_svr11.bin")    // SvR 2011's ECW arena
     WWE12_RES_DATA(104, "mitb_2k25.bin")    // the Money in the Bank briefcase entrances
     WWE12_RES_DATA(105, "cashin_2k25.bin")  // the briefcase cash-in scene
+    WWE12_RES_DATA(106, "chamber_2k19.bin") // the Elimination Chamber's door scenes
 #if defined(WWE12_IOS)
     // 201 / 202 (iPhone only, not in wwe12.rc.in): the pipelines and vertex declarations a developer's PC has
     // already met (pso_recorder.cpp, svr_resources.cpp). The PC zip and the APK ship them as files; the
@@ -59,6 +60,7 @@ const Wwe12Resource *Wwe12AndroidResource(int id) {
     WWE12_RES_CASE(103)
     WWE12_RES_CASE(104)
     WWE12_RES_CASE(105)
+    WWE12_RES_CASE(106)
 #if defined(WWE12_IOS)
     WWE12_RES_CASE(201)
     WWE12_RES_CASE(202)

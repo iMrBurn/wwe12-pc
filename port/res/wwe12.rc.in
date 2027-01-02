@@ -18,6 +18,9 @@
 // The Money in the Bank cash-in scene (tools/pack_cash_in_scene.py, native/wwe12_universe_cash_pause.h).
 105 RCDATA "@WWE12_RES_DIR@/cashin_2k25.bin"
 
+// The Elimination Chamber's door scenes (tools/pack_chamber_scenes.py, native/wwe12_arena_pages.cpp).
+106 RCDATA "@WWE12_RES_DIR@/chamber_2k19.bin"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0
 PRODUCTVERSION @WWE12_VERSION_MAJOR@,@WWE12_VERSION_MINOR@,@WWE12_VERSION_PATCH@,0
