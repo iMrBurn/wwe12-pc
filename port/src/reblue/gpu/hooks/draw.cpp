@@ -10,6 +10,7 @@
  */
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -52,6 +53,17 @@ bool Wwe12BeltProbe(u32 device_guest, u64 vs_hash, u32 count, u32 start);  // de
 
 REXCVAR_DEFINE_BOOL(wwe12_crowd, true, "WWE12",
                     "Draw the crowd. Off = empty stands, much faster on small PCs.");
+
+// Crowd density (issue #113; the levels are those of KaikoClanworth1's SvR 2011 port, its CROWD DENSITY). Each of the
+// people is one draw: 3D near (B2F2C29A, and 826B5DD1 for the ten or so with their own animation), simple model further
+// (5B5BA6E0), flat card far away (89B81CEC). The game gives each seat its own size, 0.84 to 1.01, the same bits frame
+// after frame (4 captures of one match, 1292 seats): it is the length of the world matrix's first row, and the one
+// thing that also stays put for the animated people, whose matrices move. So it says who is drawn: the same people
+// whatever the camera does, and a lower level only takes people away from a higher one.
+REXCVAR_DEFINE_UINT32(wwe12_crowd_density, 100, "WWE12",
+                      "How many of the people in the crowd are drawn, in percent: 100 = everyone (original), 50, 25, "
+                      "0 = empty stands. wwe12_crowd = false empties the stands whatever this says")
+    .range(0, 100);
 
 // Graphics option (0.9): shadows off. WWE '12 renders its shadow map as an R32_FLOAT colour target
 // with a depth buffer (1120x1120 in a match: 60 draws per frame, capture 2026-10-17); no other pass
@@ -103,6 +115,27 @@ struct SvrSlotSwap {
 namespace {
 
 namespace xe = rex::graphics::xenos;
+
+#if defined(SVR_NATIVE_RENDERER)
+// wwe12_crowd_density: this one of the crowd's people is left out. His size from his world matrix's first row (c76).
+bool CrowdLeftOut(u32 device_guest, u32 density, u32 index_count) {
+  const u32 c76 = device_guest + u32(offsetof(bd::gpu::D3DDevice, vsFloatConstants)) + 76 * 16;
+  const auto f = [](u32 va) { return std::bit_cast<float>(bd::mem::load<u32>(va)); };
+  const float x = f(c76), y = f(c76 + 4), z = f(c76 + 8);
+  const float size = std::sqrt(x * x + y * y + z * z);
+  // Spread over 0..1: 25 / 50 / 75 % of the 1292 seats came out as 24.8 / 50.2 / 74.0 %.
+  const float h = size * 211.7f;
+  const bool out = (h - std::floor(h)) * 100.0f >= float(density);
+  // The small ones of that shader aren't people (77 indices, a 128x64 picture: a sign?): noted for the first test.
+  if (index_count > 4 && index_count < 150) {
+    static std::atomic<int> s_small{0};
+    if (s_small.fetch_add(1, std::memory_order_relaxed) < 12)
+      BD_INFO("[crowd] small piece: {} indices, size {:.4f}, at {:.0f} {:.0f} {:.0f}: {}", index_count, size,
+              f(c76 + 12), f(c76 + 28), f(c76 + 44), out ? "left out" : "drawn");
+  }
+  return out;
+}
+#endif
 
 struct DrawArgs {
   bool indexed = false;
@@ -307,11 +340,26 @@ void DispatchDraw(u32 device_guest, u32 primitive_type, const char *name,
       s.textures[0] = logo;
     }
   }
-  if (!REXCVAR_GET(wwe12_crowd) && s.vertex_shader && s.vertex_shader->shaderCacheEntry) {
+  if (const u32 density = REXCVAR_GET(wwe12_crowd) ? REXCVAR_GET(wwe12_crowd_density) : 0u;
+      density < 100 && s.vertex_shader && s.vertex_shader->shaderCacheEntry) {
     const u64 vs = s.vertex_shader->shaderCacheEntry->hash;
-    if (vs == 0x5B5BA6E0BD55C5A2ull || vs == 0x89B81CEC1095FF3Bull || vs == 0xF578E8C06A67CD09ull ||
-        vs == 0xB2F2C29A78FFD857ull || vs == 0x826B5DD16C1147DCull)
-      return;
+    const bool person = vs == 0x5B5BA6E0BD55C5A2ull || vs == 0x89B81CEC1095FF3Bull ||
+                        vs == 0xB2F2C29A78FFD857ull || vs == 0x826B5DD16C1147DCull;
+    // (F578E8C0 paints the flat cards' 20 pictures: needed as long as somebody is there.)
+    if (density == 0 ? person || vs == 0xF578E8C06A67CD09ull : person) {
+      const bool out = density == 0 || CrowdLeftOut(device_guest, density, args.vertexOrIndexCount);
+      if (density != 0) {
+        // One line a level: how many of the first 20000 were drawn.
+        static u32 s_level = 0, s_seen = 0, s_drawn = 0;
+        if (s_level != density)
+          s_level = density, s_seen = s_drawn = 0;
+        s_drawn += s_seen < 20000 && !out;
+        if (s_seen < 20000 && ++s_seen == 20000)
+          BD_INFO("[crowd] density {} %: {} of 20000 people drawn", density, s_drawn);
+      }
+      if (out)
+        return;
+    }
   }
   if (!REXCVAR_GET(svr_edge_blur) && s.pixel_shader && s.pixel_shader->shaderCacheEntry &&
       s.pixel_shader->shaderCacheEntry->hash == 0x73413A409D5E296Bull)

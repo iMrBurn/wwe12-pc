@@ -44,6 +44,7 @@ REXCVAR_DECLARE(bool, bd_vsync);
 REXCVAR_DECLARE(bool, wwe12_60fps);
 REXCVAR_DECLARE(std::string, wwe12_frame_mode);
 REXCVAR_DECLARE(bool, wwe12_crowd);
+REXCVAR_DECLARE(uint32_t, wwe12_crowd_density);
 REXCVAR_DECLARE(bool, fullscreen);
 REXCVAR_DECLARE(bool, borderless);
 REXCVAR_DECLARE(int32_t, window_width);
@@ -98,6 +99,7 @@ struct Texts {
       *prio_above, *prio_high, *exit_entry;
   const char *api, *aspect, *stretch;
   const char *fr_original, *fr_30, *fr_60;  // FRAME RATE values (the label is fps60)
+  const char *crowd_empty, *crowd_quarter, *crowd_medium, *crowd_full;
 };
 constexpr Texts kTexts[] = {
     {"GRAPHICS", "INTERNAL RESOLUTION", "TEXTURE SHARPNESS", "VERTICAL SYNC",
@@ -109,7 +111,8 @@ constexpr Texts kTexts[] = {
      "DISPLAY MODE", "FULL SCREEN", "WINDOW", "BORDERLESS WINDOW", "WINDOW SIZE", "SCREEN SIZE",
      "CPU PRIORITY", "NORMAL", "ABOVE NORMAL", "HIGH", "EXIT ENTRY IN THE MAIN MENU",
      "GRAPHICS API", "PICTURE FORMAT", "STRETCH",
-     "ORIGINAL", "30 IN MATCHES (EXPERIMENTAL)", "60 IN ENTRANCES"},
+     "ORIGINAL", "30 IN MATCHES (EXPERIMENTAL)", "60 IN ENTRANCES",
+     "EMPTY", "QUARTER", "MEDIUM", "FULL"},
     {"GRAPHISMES", "R\xC3\x89SOLUTION INTERNE", "NETTET\xC3\x89 DES TEXTURES", "SYNCHRO VERTICALE",
      "IMAGES PAR SECONDE", "D\xC3\x89SACTIV\xC3\x89", "ACTIV\xC3\x89", "OUI", "NON",
      "AUTO", "APPLIQU\xC3\x89 AU PROCHAIN LANCEMENT DU JEU", "OPTIONS", "CHANGER", "RETOUR",
@@ -121,7 +124,8 @@ constexpr Texts kTexts[] = {
      "TAILLE DE LA FEN\xC3\x8A" "TRE", "TAILLE DE L'\xC3\x89" "CRAN", "PRIORIT\xC3\x89 DU PROCESSEUR",
      "NORMALE", "SUP\xC3\x89" "RIEURE", "HAUTE", "ENTR\xC3\x89" "E QUITTER DANS LE MENU PRINCIPAL",
      "API GRAPHIQUE", "FORMAT DE L'IMAGE", "\xC3\x89TIRER",
-     "D'ORIGINE", "30 EN MATCH (EXP\xC3\x89RIMENTAL)", "60 DANS LES ENTR\xC3\x89" "ES"},
+     "D'ORIGINE", "30 EN MATCH (EXP\xC3\x89RIMENTAL)", "60 DANS LES ENTR\xC3\x89" "ES",
+     "VIDE", "UN QUART", "MOYENNE", "PLEINE"},
     {"GRAFIK", "INTERNE AUFL\xC3\x96SUNG", "TEXTURSCH\xC3\x84RFE", "VERTIKALE SYNC.",
      "BILDRATE", "AUS", "AN", "JA", "NEIN", "AUTO",
      "WIRD BEIM N\xC3\x84" "CHSTEN SPIELSTART \xC3\x9C" "BERNOMMEN", "OPTIONEN",
@@ -133,7 +137,8 @@ constexpr Texts kTexts[] = {
      "ANZEIGEMODUS", "VOLLBILD", "FENSTER", "RANDLOSES FENSTER", "FENSTERGR\xC3\x96" "SSE",
      "BILDSCHIRMGR\xC3\x96" "SSE", "CPU-PRIORIT\xC3\x84" "T", "NORMAL", "\xC3\x9C" "BER NORMAL", "HOCH",
      "EXIT-EINTRAG IM HAUPTMEN\xC3\x9C", "GRAFIK-API", "BILDFORMAT", "STRECKEN",
-     "ORIGINAL", "30 IM MATCH (EXPERIMENTELL)", "60 BEI EINZ\xC3\x9CGEN"},
+     "ORIGINAL", "30 IM MATCH (EXPERIMENTELL)", "60 BEI EINZ\xC3\x9CGEN",
+     "LEER", "EIN VIERTEL", "MITTEL", "VOLL"},
     {"GR\xC3\x81" "FICOS", "RESOLUCI\xC3\x93N INTERNA", "NITIDEZ DE TEXTURAS",
      "SINCRONIZACI\xC3\x93N VERTICAL", "FOTOGRAMAS POR SEGUNDO", "NO", "S\xC3\x8D", "S\xC3\x8D", "NO",
      "AUTO", "SE APLICA LA PR\xC3\x93XIMA VEZ QUE SE INICIE EL JUEGO", "OPCIONES", "CAMBIAR",
@@ -145,7 +150,8 @@ constexpr Texts kTexts[] = {
      "TAMA\xC3\x91" "O DE PANTALLA", "PRIORIDAD DE CPU", "NORMAL", "SUPERIOR", "ALTA",
      "ENTRADA SALIR EN EL MEN\xC3\x9A" " PRINCIPAL", "API GR\xC3\x81" "FICA",
      "FORMATO DE IMAGEN", "ESTIRAR",
-     "ORIGINAL", "30 EN COMBATES (EXPERIMENTAL)", "60 EN ENTRADAS"},
+     "ORIGINAL", "30 EN COMBATES (EXPERIMENTAL)", "60 EN ENTRADAS",
+     "VAC\xC3\x8D" "O", "UN CUARTO", "MEDIO", "LLENO"},
     {"GRAFICA", "RISOLUZIONE INTERNA", "NITIDEZZA TEXTURE", "SINCRONIA VERTICALE",
      "FRAME RATE", "NO", "S\xC3\x8C", "S\xC3\x8C", "NO", "AUTO",
      "APPLICATO AL PROSSIMO AVVIO DEL GIOCO", "OPZIONI", "CAMBIA", "INDIETRO",
@@ -156,7 +162,8 @@ constexpr Texts kTexts[] = {
      "MODALIT\xC3\x80 SCHERMO", "SCHERMO INTERO", "FINESTRA", "FINESTRA SENZA BORDI", "DIMENSIONE FINESTRA",
      "DIMENSIONE SCHERMO", "PRIORIT\xC3\x80 CPU", "NORMALE", "SUPERIORE", "ALTA", "VOCE ESCI NEL MENU PRINCIPALE",
      "API GRAFICA", "FORMATO IMMAGINE", "ADATTA",
-     "ORIGINALE", "30 NEI MATCH (SPERIMENTALE)", "60 NEGLI INGRESSI"},
+     "ORIGINALE", "30 NEI MATCH (SPERIMENTALE)", "60 NEGLI INGRESSI",
+     "VUOTA", "UN QUARTO", "MEDIA", "PIENA"},
 };
 
 const Texts &T() { return kTexts[CurrentLang()]; }
@@ -294,10 +301,21 @@ std::vector<Setting> BuildSettings() {
     Setting c;
     c.label = &Texts::crowd;
     c.tab = 1;
-    c.values = {t.no, t.yes};
-    c.index = REXCVAR_GET(wwe12_crowd) ? 1 : 0;
-    c.apply = [](int i) { rex::cvar::SetFlagByName("wwe12_crowd", i ? "true" : "false"); };
-    c.save = [](TomlFile &f, int i) { f.SetBool("wwe12_crowd", i != 0); };
+    // EMPTY keeps the older switch (wwe12_crowd = false) and the density; the others put it back on (issue #113).
+    static constexpr u32 kCrowd[] = {0, 25, 50, 100};
+    c.values = {t.crowd_empty, t.crowd_quarter, t.crowd_medium, t.crowd_full};
+    const u32 density = REXCVAR_GET(wwe12_crowd) ? REXCVAR_GET(wwe12_crowd_density) : 0u;
+    c.index = density == 0 ? 0 : density < 38 ? 1 : density < 75 ? 2 : 3;
+    c.apply = [](int i) {
+      rex::cvar::SetFlagByName("wwe12_crowd", i ? "true" : "false");
+      if (i)
+        rex::cvar::SetFlagByName("wwe12_crowd_density", std::to_string(kCrowd[i]));
+    };
+    c.save = [](TomlFile &f, int i) {
+      f.SetBool("wwe12_crowd", i != 0);
+      if (i)
+        f.SetInt("wwe12_crowd_density", kCrowd[i]);
+    };
     s.push_back(std::move(c));
 
     Setting sh;

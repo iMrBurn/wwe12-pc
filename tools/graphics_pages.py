@@ -44,7 +44,7 @@ CPU_AI_VALUES = [43460, 43470, 43480, 43490]  # REVERSAL CHANCE, REVERSAL WINDOW
 # Number of values of each row, per tab (DISPLAY, GRAPHICS, ADVANCED), in BuildSettings() order.
 TABS = [
     [3, 6, 8, 2, 2],  # display mode, window size, internal resolution, frame limit, vsync
-    [2, 5, 2, 2, 2],  # picture format, texture sharpness, crowd, shadows, depth of field
+    [2, 5, 4, 2, 2],  # picture format, texture sharpness, crowd, shadows, depth of field
     [4, 3, 3, 2, 2],  # graphics API, CPU priority, frame rate (original/30/60), EXIT entry, FPS counter
 ]
 
