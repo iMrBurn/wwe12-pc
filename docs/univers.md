@@ -1728,7 +1728,7 @@ qu'à `sub_82827B58`, l'entrée sauterait le passage à 30 alors que le jeu y es
   (`sub_82555A38`), « ??? » à la sélection et au VS (`sub_826BE900` → `sub_828AAFC8(M, p, 0)`), révélé à l'entrée,
   nos news l'écartent. **Jamais** +28 (bit 0x40 : `sub_826E26A8` tire au hasard dans tout le roster) ni +12 (tirage au
   chargement). Gardé après EDIT > SAVE pour les catcheurs restés. Validé (« nickel », BATISTA VS. ???).
-- **MYSTERY > « + RANDOM: ??? »** (2.2, issue #111, essai en jeu à faire) : on choisit la place, un catcheur de la même
+- **MYSTERY > « + RANDOM: ??? »** (2.2, issue #111, validé en jeu le 2027-01-02) : on choisit la place, un catcheur de la même
   marque et du même sexe, absent de la carte du jour (les deux moitiés d'un gros PPV), y est tiré par nous
   (`DrawRandomMystery`, wwe12_universe_mitb.h) et marqué +6. Son nom n'est pas montré : « RANDOM: ??? » dans la boîte
   (A dessus le révèle), « ??? » dans le choix du vainqueur (X). Ligne absente pour un match de titre, de prétendant, de
@@ -1761,7 +1761,7 @@ d'aspirant que pour le titre majeur (genre 8 des modèles de la semaine, `sub_82
   du jeu) perdait son statut. Notre crochet `sub_82548F80` remet +6 = 10 et le titre, sauf si l'édition en a fait un
   match de titre (« kept after SAVE »).
 
-
+
 ## 2.0 : menu Univers court et écran UNIVERSE OPTIONS (2026-12-20, validé en jeu ; Univers ensuite en pause)
 
 - **Menu court** (`wwe12_universe_short_menu`, activé par défaut) : 6 lignes comme WWE '13 : MATCH CARDS, SCHEDULE,
