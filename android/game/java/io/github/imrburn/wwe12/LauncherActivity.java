@@ -378,7 +378,7 @@ public class LauncherActivity extends Activity {
                 new String[] {"360p", "480p", "540p", "720p", "1080p", "Auto"},
                 new String[] {"360", "480", "540", "720", "1080", "0"}));
         gfx.addView(toggle("Shadows", "wwe12_shadows"));
-        gfx.addView(toggle("Crowd", "wwe12_crowd"));
+        gfx.addView(crowdChoice());
         gfx.addView(toggle("Depth of field (blur, heavier)", "wwe12_dof"));
         gfx.addView(choice("Texture sharpness at an angle (lower = faster)", "bd_anisotropy",
                 new String[] {"Off", "2x", "4x", "8x", "16x"},
@@ -761,6 +761,8 @@ public class LauncherActivity extends Activity {
         final String[] values = {scale, shadows, crowd, dof, aniso};
         boolean now = true;
         for (int i = 0; i < keys.length; i++) now &= values[i].equals(config.get(keys[i], ""));
+        final boolean full = "true".equals(crowd);  // a preset with the crowd has all of it
+        if (full) now &= "100".equals(config.get("wwe12_crowd_density", "100"));
         Button b = Ui.bar(this, "", 18, 62, now);
         android.text.SpannableString s = new android.text.SpannableString(label + "\n" + about);
         s.setSpan(new android.text.style.RelativeSizeSpan(0.62f), label.length() + 1, s.length(), 0);
@@ -768,6 +770,7 @@ public class LauncherActivity extends Activity {
         b.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         b.setOnClickListener(v -> {
             for (int i = 0; i < keys.length; i++) config.set(keys[i], values[i]);
+            if (full) config.set("wwe12_crowd_density", "100");
             config.set("wwe12_60fps", "false");
             config.set("wwe12_frame_mode", "original");
             config.save();
@@ -840,6 +843,23 @@ public class LauncherActivity extends Activity {
         return pick(label, names, now, pos -> {
             if (values[pos].equals(config.get(key, ""))) return;
             config.set(key, values[pos]);
+            config.save();
+        });
+    }
+
+    // How full the stands are (#113), like OPTIONS > GRAPHICS in the game: wwe12_crowd off = empty, else the density.
+    View crowdChoice() {
+        final String[] values = {"100", "50", "25", "0"};
+        int density = 100;
+        try {
+            density = Integer.parseInt(config.get("wwe12_crowd_density", "100").trim());
+        } catch (NumberFormatException ignored) {
+        }
+        if (!"true".equals(config.get("wwe12_crowd", "false"))) density = 0;
+        int now = density <= 0 ? 3 : density < 38 ? 2 : density < 75 ? 1 : 0;
+        return pick("Crowd (fewer people = faster)", new String[] {"Full", "Medium", "Quarter", "Empty"}, now, pos -> {
+            config.set("wwe12_crowd", pos == 3 ? "false" : "true");
+            if (pos < 3) config.set("wwe12_crowd_density", values[pos]);
             config.save();
         });
     }
